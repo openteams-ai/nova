@@ -497,6 +497,10 @@ CORE_CONTRACT = "1.323"  # 1.1: a decimal field (exact text) and a table field (
 # fields of the template the run's record was made from (``made_from``); a member is picked by name. A module may say what a
 # proposed step would be refused for when it runs (``ACTION_CHECKS``), and ``create_record`` takes a ``comment``.
 # 1.318: a record's JSON export says its marks (``meta.unread``, ``meta.kept``), and an NDJSON import puts them back, never takes one off, and brings in no unread record as one in force. A workflow state's ``tone`` that is not one of the tones is refused when the workflow is proposed; one already in force is drawn neutral.
+# 1.320: a workflow's state may say who edits (``edit_by``: fields, roles, authors, work) and who comments in its file (``comment_by``: roles,
+#        work) while a record is there (#768), in place of the lifecycle's keys of those names. It only narrows what the permission
+#        specification gives. A type as read has both as ``{state: [rule]}``, and a record passes every rule. A module whose workflows say
+#        either says ``requires_core`` "1.320".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

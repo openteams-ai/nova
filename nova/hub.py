@@ -8942,7 +8942,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"number": schema.first(data, rt.version), "version": span["first"], "at": span["at"],
                         "state": "in_force" if current and i == 0 else "superseded", "data": data})
-        under_review = state in ((lc.get("comment_by") or {}).get("states") or [])  # sent back, no draft written since
+        under_review = state in (lc.get("comment_by") or {})  # sent back, no draft written since
         if (drafted or under_review) and state != live and (current or state in lc.get("revising", [])) and self.sees_draft(member, ref):
             data = self.redact(member, raw)
             n = schema.first(data, rt.version)
@@ -9853,7 +9853,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not by or member.get("kind") == "automation" or getattr(self, "_upgrading", False) or run_id is not None:
             return
         state = schema.first(before, lc["path"])
-        if state not in by["states"]:
+        if state not in by:
             return
         new = schema.first(after, lc["path"])
         t = rt.transition(state, new) if new != state else None
@@ -9885,39 +9885,48 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         lc = rt.lifecycle or {}
         by = lc.get("edit_by")
         state = schema.first(rec, lc["path"]) if by else None
-        if not by or state not in by["states"] or member.get("kind") == "automation":
+        if not by or state not in by or member.get("kind") == "automation":
             return None
+        for rule in by[state]:   # (the type's and the workflow's, each to be passed)
+            if not self._one_of(member, rt, ref, rec, rule):
+                return (f"Only {self.rule_words(rt, rule)} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
+                        f"{schema.mid_sentence(rt.state_label(state))}: you can comment on it instead")
+        return None
+
+    def _one_of(self, member: dict, rt: schema.RecordType, ref: str, rec: dict, by: dict) -> bool:
+        """Whether ``member`` is one a state's rule names, for the record ``rec`` as it stands."""
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
                  for v in schema.get(rec, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
         if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
-            return None
-        if by["authors"] and member["id"] in self.revision_authors(ref):
-            return None
-        if by.get("work") and self._holds_step_on(member, ref, by["work"]) or self.key_for(member, by["roles"]):
-            return None
+            return True
+        if by.get("authors") and member["id"] in self.revision_authors(ref):
+            return True
+        return bool(by.get("work") and self._holds_step_on(member, ref, by["work"]) or self.key_for(member, by["roles"]))
+
+    def rule_words(self, rt: schema.RecordType, by: dict) -> str:
+        """Whom a state's rule names, in words: "its keeper, whoever has written it or a document controller"."""
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
-            + (["whoever has written it"] if by["authors"] else []) \
+            + (["whoever has written it"] if by.get("authors") else []) \
             + (["whoever it was given to"] if by.get("work") else []) \
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
-        words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
-        return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
-                f"{schema.mid_sentence(rt.state_label(state))}: you can comment on it instead")
+        return ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
 
     def comment_state(self, rt: schema.RecordType, rec: dict) -> bool:
-        """Whether the record is in a state its lifecycle's ``comment_by`` names (a document in review): its file is
-        opened by those the review is given to with editing, and what is saved is kept only as comments."""
+        """Whether the record is in a state that says who comments in its file (a document in review): those it names open it
+        with editing, and what is saved is kept only as comments."""
         lc = rt.lifecycle or {}
         by = lc.get("comment_by")
-        return bool(by) and schema.first(rec, lc["path"]) in by["states"]
+        return bool(by) and schema.first(rec, lc["path"]) in by
 
     def may_comment(self, member: dict, rt: schema.RecordType, ref: str, rec: dict) -> bool:
-        """Whether ``member`` may comment in the record's file as it stands: it is in a ``comment_by`` state and open work of
-        one of its steps on it is theirs (given to them or taken by them). Someone who may only read it comments on the
-        record's page."""
+        """Whether ``member`` may comment in the record's file as it stands: the permission specification lets them comment, the
+        record is in a state with a ``comment_by``, and every rule of it names them. Someone who may only read it comments on
+        the record's page."""
         if member.get("status") != "active" or member.get("kind") != "person" or not self.comment_state(rt, rec) \
                 or not self.listed(member, "comment", rec):
             return False
-        return self._holds_step_on(member, ref, rt.lifecycle["comment_by"]["work"])
+        lc = rt.lifecycle
+        return all(self._one_of(member, rt, ref, rec, rule) for rule in lc["comment_by"][schema.first(rec, lc["path"])])
 
     def only_by_refusal(self, member: dict, rt: schema.RecordType, t: dict, before: dict) -> str | None:
         """Why ``member`` may not make the move ``t`` of a record as it stands (``before``), when the move says
@@ -14761,6 +14770,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if old is not None:
             notes += who_changes.of_workflow(old, new, self.group_words, lambda wf: {
                 x["id"]: (x["said"], self.exit_takers(wf.id, x["id"], wf.record)) for x in self._edges_of(wf) if not x["automatic"]})
+        if about := self.record_type(new.record) if new.record else None:
+            labels = {s["id"]: s.get("label") for s in (new.shape or {}).get("states") or []}
+            notes += who_changes.of_states(old, new, lambda sid: labels.get(sid) or sid, lambda rule: self.rule_words(about, rule))
         notes += self._unnamed_by_type(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]

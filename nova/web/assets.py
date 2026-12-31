@@ -4442,6 +4442,20 @@ function editor(root, boot) {
       L.length ? el("small", {}, "Every gate below has to hold.") : null);
   }
   const TONE_WORDS = [["", "Plain"], ["waiting", "Waiting"], ["active", "Being worked"], ["attention", "Needs attention"], ["done", "Done"], ["ended", "Ended"]];
+  function who(s, key) {  // a state's edit_by or comment_by: groups, the people a field of the record names, whoever wrote it or has its work
+    const said = { ...(s[key] || {}) };
+    const at = new Proxy(said, { set(t, k, v) {  // what says nothing is left out, and a state that says nothing has no key
+      if (v && v.length !== 0) t[k] = v; else delete t[k];
+      if (Object.keys(t).length) s[key] = t; else delete s[key];
+      return true;
+    } });
+    const fields = gateFields().filter((f) => f.only).map((f) => [f.name, f.only]);
+    const pieces = wf.state.flatMap((x) => x.work.filter((w) => ["task", "gate"].includes(w.kind || "task")).map((w) => [w.id, stepTitle(w)]));
+    return [checks("Groups", at, "roles", cat.roles.map((r) => [r.id, r.name]), { none: "no group yet" }),
+      key === "edit_by" && fields.length ? checks("Whom the record names", at, "fields", fields) : null,
+      key === "edit_by" ? bool("Whoever has written it", at, "authors") : null,
+      pieces.length ? checks("Whoever has this work on it", at, "work", pieces) : null];
+  }
   function statePanel(s) {
     const entry = sel, added = held.added && held.root.obj === s ? held.added : null;
     const before = [...new Set(wf.edge.filter((e) => e.to === s.id && e.from !== s.id).map((e) => e.from))].map(stateById).filter(Boolean);
@@ -4479,6 +4493,11 @@ function editor(root, boot) {
         mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
         mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."),
         mark("It is final", "final", "lock", "Once here, a record stays as it is: nobody can change it or move it on."))),
+      s.within || s.final || s.put_aside ? null : s.locked
+        ? F.section("Who may comment here", "In the record's file, while it stays locked. Nothing chosen: nobody does; comments on the record's page are "
+          + "the permission specification's.", who(s, "comment_by"))
+        : F.section("Who may edit it here", "Nothing chosen: everyone the permission specification lets. Choosing only takes away from them.",
+          who(s, "edit_by")),
       F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
         ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
       rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),

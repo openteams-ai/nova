@@ -825,6 +825,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and
     ``lands`` (the states it can end in)."""
     from .gates import of_work, who_takes, work_problems as work_gates, shape_problems as gate_shape   # (gates.py reads workflows.py, which reads this)
+    from .schema import state_rule
     raw_states = doc.get("state") or []
     raw_edges = doc.get("edge") or []
     start = doc.get("start") or {}
@@ -991,19 +992,20 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", "within", "final", *MARK_KEYS}:
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", "within", "final", "edit_by", "comment_by",
+                      *MARK_KEYS}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
                             f"is done one piece after the other), terminal (the work on its record is finished there), uncounted (that work was never "
                             f"done), in_force (it is the "
-                            f"one people work from), locked (people change nothing there) and put_aside (it is left out of what lists "
-                            f"the work)")
+                            f"one people work from), locked (people change nothing there), put_aside (it is left out of what lists "
+                            f"the work), edit_by and comment_by (who of those the permission specification lets edit or comment there)")
         if not isinstance(s.get("terminal", False), bool):
             problems.append(f"{state_said(sid)}: terminal is true or false")
         if (outer := s.get("within")) is not None:   # a step inside another state: its record says that state
             of = next((x for x in raw_states if str(x.get("id", "")) == str(outer)), None)
             if of is None or str(outer) == sid or of.get("within") is not None:
                 problems.append(f"{state_said(sid)}: within names another state of the workflow, one that is not itself a step inside one")
-            if said := [k for k in ("terminal", "uncounted", "final", *MARK_KEYS) if s.get(k)]:
+            if said := [k for k in ("terminal", "uncounted", "final", "edit_by", "comment_by", *MARK_KEYS) if s.get(k)]:
                 problems.append(f"{state_said(sid)}: it is a step inside {state_said(str(outer))}, which says {', '.join(said)} for it")
         if not isinstance(s.get("uncounted", False), bool):
             problems.append(f"{state_said(sid)}: uncounted is true or false")
@@ -1012,6 +1014,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         if not isinstance(s.get("final", False), bool):
             problems.append(f"{state_said(sid)}: final is true or false")
         problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]
+        rules = {k: state_rule(s[k], keys, f"{state_said(sid)}: {k}", problems)
+                 for k, keys in (("edit_by", ("fields", "roles", "authors", "work")), ("comment_by", ("roles", "work"))) if s.get(k) is not None}
+        if len(rules) == 2:
+            problems.append(f"{state_said(sid)}: its edit_by says who edits it, so a comment_by there says nothing: comments on the record "
+                            f"are the permission specification's")
         if s.get("in_force") is True:
             if s.get("put_aside") is True:
                 problems.append(f"{state_said(sid)}: a record put aside is not in force: say in_force or put_aside, not both")
@@ -1136,6 +1143,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              **({"final": True} if s.get("final") is True else {}),
                              **({"within": str(s["within"])} if s.get("within") is not None else {}),
                              **{k: True for k in MARK_KEYS if s.get(k) is True},
+                             **{k: r for k, r in rules.items() if r},
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})

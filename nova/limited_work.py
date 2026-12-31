@@ -252,9 +252,9 @@ class LimitedWorkMixin:
         it is a task of the record's own workflow that is done by moving the record (``Hub.step_makes_move``)."""
         rt = self.record_type_for_reading(rec["resourceType"])
         lc = (self.type_for(rt, rec).lifecycle or {}) if rt is not None else {}
-        by = lc.get("edit_by") or {}
+        rules = (lc.get("edit_by") or {}).get(schema.first(rec, lc["path"])) if lc else None
         return (rt is not None and wf.id in self.own_workflows(rt) and self.step_makes_move(step, step.state)
-                or step.id in (by.get("work") or ()) and schema.first(rec, lc["path"]) in by["states"])
+                or bool(rules) and all(step.id in r["work"] for r in rules))
 
     def _records_go_on(self, actor: dict, covers: set[str] | dict, kept: Callable[[str, list[dict]], set[str]], cause: int | None,
                        only: set[str] | None = None, tell: bool = True) -> dict[str, dict[str, str]]:

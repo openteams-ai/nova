@@ -1893,6 +1893,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         locked = list(dict.fromkeys([*locked, *gone]))
         edit_by = _edit_by(lc.get("edit_by"), states, problems)
         comment_by = _comment_by(lc.get("comment_by"), states, edit_by, problems)
+        edit_by, comment_by = _by_state(edit_by), _by_state(comment_by)
         obsolete = _obsolete(lc.get("obsolete"), states, problems)
         # Where a record goes when the work that was moving it is cancelled: a state that only workflows leave
         # would otherwise strand the record for good. It is a move of its own, which the engine makes
@@ -2208,7 +2209,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                 f"lifecycle.transition to {t['to']!r}: only_by")
             if why:
                 problems.append(why)
-    for name in ((rt.lifecycle or {}).get("edit_by") or {}).get("fields", []):
+    for name in dict.fromkeys(n for rules in ((rt.lifecycle or {}).get("edit_by") or {}).values() for r in rules for n in r["fields"]):
         _, why = _one_field(rt, name, "a member field of one value", ("member",), "lifecycle.edit_by")
         if why:
             problems.append(why)
@@ -2668,6 +2669,29 @@ def plural_of(label: str) -> str:
     if re.search(r"[^aeiou]y$", label):
         return label[:-1] + "ies"
     return label + ("es" if re.search(r"(s|x|z|ch|sh)$", label) else "s")
+
+
+def _by_state(by: dict | None) -> dict | None:
+    """A lifecycle's ``edit_by`` or ``comment_by`` as a type read has it: ``{state: [rule]}``, the form a workflow's states add to
+    (``catalog._with_workflow_moves``). Whoever edits or comments passes every rule of the state the record is in."""
+    if by is None:
+        return None
+    rule = {"fields": [], "roles": [], "authors": False, **{k: v for k, v in by.items() if k != "states"}}
+    return {st: [rule] for st in by["states"]}
+
+
+def state_rule(v, keys: tuple, where: str, problems: list) -> dict | None:
+    """A workflow state's ``edit_by`` (``keys``: fields, roles, authors, work) or ``comment_by`` (roles, work): who of those the
+    permission specification lets may do it while a record is there. None when what it says is wrong."""
+    ok = isinstance(v, dict) and set(v) <= set(keys) and isinstance(v.get("authors", False), bool) \
+        and all(_strings(v.get(k) or []) for k in keys if k != "authors") and any(v.get(k) for k in keys)
+    if not ok:
+        problems.append(f"{where}: who of those the permission specification lets may do it, by any of " + ", ".join(keys)
+                        + " (fields: member fields of the record; roles: group ids; authors: true, whoever wrote it so far; "
+                          "work: steps whose open work on the record makes its holder one)")
+        return None
+    return {"fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []), "authors": v.get("authors") is True,
+            "work": list(v.get("work") or [])}
 
 
 def _edit_by(v, states: list, problems: list) -> dict | None:

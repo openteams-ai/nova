@@ -229,6 +229,12 @@
       "items": {
         "type": "object",
         "properties": {
+          "comment_by": {
+            "type": "object"
+          },
+          "edit_by": {
+            "type": "object"
+          },
           "final": {
             "type": "boolean"
           },

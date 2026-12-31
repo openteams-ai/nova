@@ -34,6 +34,7 @@ WORDS = {
     "moves": "moves by hand", "requires_links": "the links it needs", "label": "name", "open": "the record it opens", "makes": "the record it makes",
     "terminal": "whether the work is finished there", "in_force": "whether it is in force there",
     "locked": "whether it is locked there", "put_aside": "whether a record is put aside there", "final": "whether it is final there",
+    "edit_by": "who may edit it there", "comment_by": "who may comment there",
     "uncounted": "whether work that ended there counts", "within": "the state it is a step inside", "by_automation": "whether only Nova takes it",
 }
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",

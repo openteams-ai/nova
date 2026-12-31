@@ -126,6 +126,20 @@ def test_one_done_is_one_step_for_undo(hub):
         assert page.run(MODEL) == after
 
 
+def test_who_edits_a_state_is_picked_by_name_and_nothing_picked_says_nothing(hub):
+    box = "dialog.sp [data-k=roles] input"
+    with editing(hub) as page:
+        page.until(READY)
+        for ticked in (True, False):
+            page.click(card("s:doing"))
+            page.until(f"document.querySelector('{box}')")
+            page.click(box)
+            page.click(PRIMARY)
+            shut(page)
+            said = next(x for x in model(page)["state"] if x["id"] == "doing").get("edit_by")
+            assert (len(said["roles"]) == 1 and set(said) == {"roles"}) if ticked else said is None
+
+
 # every part the diagram has and the workflow's own settings, each with what opens one level in: opened, its name written again as it
 # is (so Done takes what the popup holds, not the copy from before), and closed with Done
 ALL = """(() => {

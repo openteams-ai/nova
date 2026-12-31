@@ -65,6 +65,36 @@ def of_view(old, new, groups) -> list[str]:
     return [f"It is for {groups(new.roles) if new.roles else 'everyone'} instead of {groups(old.roles) if old.roles else 'everyone'}."]
 
 
+def while_in(state: str, locked: bool, edits: list[str], comments: list[str]) -> str:
+    """"While Review: nobody edits; whoever it was given to comments in its file.": what holds in one state. ``edits``,
+    ``comments``: whom each rule names, in words; a record passes every one."""
+    said = ["nobody edits"] if locked else [f"only {' and '.join(edits)} edits"] if edits else []
+    if comments:
+        said.append(f"only {' and '.join(comments)} comments in its file")
+    return f"While {state}: {'; '.join(said)}."
+
+
+def of_states(old, new, label, words) -> list[str]:
+    """What a version of a workflow changes in who edits or comments while a record is in a state (``edit_by``, ``comment_by`` on the state;
+    ``old``: None for a first version). Each only narrows what the permission specification gives. ``label``: a state's words by
+    its id; ``words``: whom a rule names."""
+    def rules(wf):
+        return {s["id"]: {k: s[k] for k in ("edit_by", "comment_by") if s.get(k)} | {"locked": bool(s.get("locked"))}
+                for s in ((wf.shape or {}).get("states") or [] if wf is not None else [])}
+    was, out = rules(old), []
+    for sid, now in rules(new).items():
+        had = was.get(sid, {})
+        if all(had.get(k) == now.get(k) for k in ("edit_by", "comment_by")):
+            continue
+        if now.get("edit_by") or now.get("comment_by"):
+            out.append(while_in(label(sid), now["locked"], [words(now["edit_by"])] if now.get("edit_by") else [],
+                                [words(now["comment_by"])] if now.get("comment_by") else []))
+        gone = [w for k, w in (("edit_by", "edits"), ("comment_by", "comments in its file")) if had.get(k) and not now.get(k)]
+        if gone:
+            out.append(f"While {label(sid)}: the workflow no longer says who {' or '.join(gone)}; the permission specification alone does.")
+    return out
+
+
 def of_workflow(old, new, groups, ways) -> list[str]:
     """The groups that take a way out, and those the workflow itself names. ``ways``: a version's ways out, ``{id: (its words, the
     groups that take it)}``: whose they are is the access lists', by the way's id, so a version changes it with a way out that is

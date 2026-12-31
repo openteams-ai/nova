@@ -160,7 +160,7 @@ def fields_of(hub, rt, workflows: list) -> tuple[list[dict], set[str]]:
     scope (``[members]``). Work: a step of a workflow about it goes to them. Not a field a move stamps with who made it,
     nor one that says whom the record is about."""
     lc, scope = rt.lifecycle or {}, reach.plan_of(hub).scopes.get(rt.id)
-    rules = [lc.get("edit_by"), *(t.get("only_by") for t in lc.get("transition", [])), (lc.get("drop_revision") or {}).get("only_by"),
+    rules = [*(r for said in (lc.get("edit_by") or {}).values() for r in said), *(t.get("only_by") for t in lc.get("transition", [])), (lc.get("drop_revision") or {}).get("only_by"),
              *(f.get("change_by") for f in rt.fields)]
     names = {n for r in rules if r for n in r.get("fields") or []} | ({scope.field} if scope else set())
     names |= {f["name"] for f in (rt.base_field(b) or rt.field(b) for b in KEPT_BY) if f}
@@ -180,7 +180,7 @@ def _alone(hub, rt, state, fields: list[dict]) -> set[str]:
     they are a scope's list of members. (Someone in no group the rule lists, as the owner is where it lists none, could never
     edit it or move it on.)"""
     lc, scope = rt.lifecycle or {}, reach.plan_of(hub).scopes.get(rt.id)
-    rules = [r for r in [lc.get("edit_by")] if r and state in r["states"]]
+    rules = list((lc.get("edit_by") or {}).get(state, []))
     rules += [t["only_by"] for t in lc.get("transition", []) if t.get("only_by") and schema.leaves(lc, t, state)]
     rules += [f["change_by"] for f in rt.fields if f.get("change_by")]
     names = {n for r in rules if not r.get("roles") and not (r.get("escalation") and hub.organization.get("escalation_role"))

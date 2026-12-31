@@ -305,6 +305,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **Final** (`"final": true`) says that nothing changes a record there any more: not a person, an automation, an action or an
   upgrade step. It is finished and locked, no way leads out of it, and a new version that takes the mark, or the state, away
   while records are there is refused.
+- **Who edits and comments there** (`"edit_by"`, `"comment_by"`) takes away from what the permission specification gives, and
+  never adds. A person passes the specification, limits and the record's own permissions first; then the state may refuse.
+  `"edit_by": {"fields": ["keeper"], "roles": ["editor"], "authors": true, "work": ["revise"]}`: while a record is there only
+  whom a member field of it names, a member of a group, whoever has written it, or whoever has open work of one of those steps
+  edits it. `"comment_by": {"work": ["approve"], "roles": []}`, on a locked state: those it names, if the specification lets
+  them comment, open its file and comment in it (the words are unchanged, and it stays locked); comments on the record's page
+  stay the specification's. Where a type's lifecycle still says the same keys, a record passes both. A new version that changes
+  either says so to whoever approves it, and the permission specification's page says it by state.
 - **A step inside a state** (`"within": "<state>"`): the record says the outer state while the work is in this one, one level
   deep, and the marks are said on the outer state.
 - **A way only Nova takes** (`"by_automation": true` on an edge): only an automation makes the move; it is offered to nobody, a

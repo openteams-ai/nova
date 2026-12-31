@@ -1350,6 +1350,13 @@ class CatalogMixin:
         final = [s for s in marked_states(wf.shape, "final") if s in states]
         lc["final"] = list(dict.fromkeys([*lc.get("final", []), *final]))
         lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *marks["locked"], *marks["put_aside"], *final]))
+        # who edits and comments in a state: the type's rule, where it lists one, and the workflow's, each to be passed
+        for key in ("edit_by", "comment_by"):
+            by = {s: list(rules) for s, rules in (lc.get(key) or {}).items()}
+            for st in wf.shape["states"]:
+                if st.get(key) and st["id"] in states and st[key] not in by.get(st["id"], []):
+                    by.setdefault(st["id"], []).append(st[key])
+            lc[key] = by or None
         # where the work is finished: its workflow says it of its own states, the type of the values the workflow has no
         # state for. What the type lists counts beside a workflow from before the mark (else ``lifecycle_fit`` has them agree).
         walked = {st["id"]: st for st in wf.shape["states"]}

@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import approved, field_lines, permission_lines, schema, space_choice, specifications, state_moves
+from .. import approved, field_lines, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..access_edit import ACTION_LABELS, EVERYONE, HELP
@@ -44,6 +44,7 @@ class PermissionPages:
         writes = rec.get(approved.STATUS) == approved.DRAFT and bool(hub.may(me, "edit", ref)) and (not standard or permission_lines.written(hub))
         at, unlike = f"{HOME}/{urllib.parse.quote(rec['id'])}/line", self._unlike(me, permission_lines.TYPE, rec) or ()
         records, said_of = permission_lines.linked(rec), self._written_for(me, rec)
+        flows = [specifications.says(hub, r) for r in written_for.written_against(hub, specifications.WORKFLOWS, records)] if records else []
         left = permission_lines.unlisted(hub, said_of) if said_of and not standard else lambda t: False
         ordered = permission_lines.types_of(hub, said_of) if said_of and not standard and said_of.get("offers") == specifications.LISTED else []
         seen: set[int] = set()
@@ -68,7 +69,7 @@ class PermissionPages:
             anchor = f' id="line-{n}"' if first else ""
             return (f'<li class="spec-may"{anchor}><div class="spec-may-of">{head}{last}</div>{mark}{shared}<dl>'
                     + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
-                    + "</dl>" + fields + "</li>")   # (the line's own lists, then its fields)
+                    + "</dl>" + self._by_state(me, [t for t in shown if t in of], flows) + fields + "</li>")   # (the line's own lists, then by state, then its fields)
 
         def not_used(types: list[str]) -> str:
             gone = [t for t in types if left(t)]
@@ -556,6 +557,30 @@ class PermissionPages:
         return self.layout(req, "What becomes of the records", f"<div data-modal-body>{asked}</div>", crumbs=[(back, name), (None, "Change")])
 
     # ------------------------------------------------------------------------------------------ a new one
+    def _by_state(self, me: dict, types: list[str], flows: list[dict]) -> str:
+        """What the workflows each of ``types`` follows by the workflow specifications ``flows`` (else the type's own) say of who edits or
+        comments while a record is in a state: less than the lists above give, never more. Where a type follows several, each is named, to
+        who may open it."""
+        hub, out = self.hub, []
+        for t in types:
+            rt = hub.record_type(t)
+            usual = specification_effects.usual_workflow(rt)
+            named_ = [{r["type"]: r.get("workflow") for r in specification_effects.rows(said, "workflows")}.get(t) or usual for said in flows]
+            followed = list(dict.fromkeys(named_ or [usual]))
+            for wid in followed:
+                wf = hub._active_workflow(wid) if wid else None
+                own = hub.type_following(rt, wf) if wf is not None else rt
+                lc = own.lifecycle or {}
+                by_edit, by_comment = lc.get("edit_by") or {}, lc.get("comment_by") or {}
+                ref = hub.definition_ref("workflow", wid) if wf is not None and len(followed) > 1 else None
+                where = f", by {wf.title}" if ref and hub.may(me, "view", ref) else ""
+                for state in dict.fromkeys([*by_edit, *by_comment]):
+                    line = who_changes.while_in(own.state_label(state), state in lc.get("locked", []),
+                                                [hub.rule_words(own, r) for r in by_edit.get(state, [])],
+                                                [hub.rule_words(own, r) for r in by_comment.get(state, [])])
+                    out.append(f"<li>{e(rt.label + where)}: {e(line[0].lower() + line[1:])}</li>")
+        return f'<ul class="spec-by-state muted">{"".join(out)}</ul>' if out else ""
+
     def page_permissions_new(self, req, error: str = "", kept: dict | None = None):
         """The form for a new one: its name, the record specification it is written for, and whose lines it starts with. Then its own page,
         a draft."""

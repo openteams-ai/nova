@@ -238,7 +238,7 @@ class Lines:
         or one of a discarded draft. A state a released revision later reached (obsolete, proposed for withdrawal) is not."""
         state = schema.first(data, lc["path"])
         return state == lc.get("initial") or state in (lc.get("revising") or []) \
-            or state in ((lc.get("comment_by") or {}).get("states") or []) or state in (lc.get("gone") or [])
+            or state in (lc.get("comment_by") or {}) or state in (lc.get("gone") or [])
 
     def rows(self, ref: str) -> list[dict]:
         if ref not in self.versions:
