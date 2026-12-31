@@ -30,11 +30,11 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G8 | A step after an agent's work runs an action, which got only what the **agent** may read. | **Built**: the step says `"as": "workflow"` and names with `tells_agent` what flows to where an agent may read. Where an agent's answer is passed to the action, it is given only the run's record, what that belongs to and what belongs to it. | decided |
 | G9 | An action moves another record's state (supersede a profile). No action moves a record. | The workflow's `record.update`, for each of a list an action gave | build (no new power) |
 | G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
-| G11 | Work on a clock every minute, going on by itself (collection). A workflow's schedule is monthly or daily per record; fetching is branch 770-fetch. | A schedule by the minute, fetch | build |
+| G11 | Work on a clock every minute, going on by itself (collection). | Done: `goes_on` and `nova.later`, a form in `fetches`, `nova.group`, `limits_from` (contract 1.310) | built |
 | G12 | A view shows the rows of a table field (a topic is a row of its batch), computed columns (days left, who has it) and sits on a record's page. | Views over table rows; a view as a record's panel; or viewports (phase 7) | build |
 | G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | `before` in a check's condition, or an action as check | build |
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
-| G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Calls for these, held to what the step's reader may see | build |
+| G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
 
 ## Definitions (no code of their own)
 
@@ -61,8 +61,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | Action | Lines | Becomes | Needs |
 |---|---|---|---|
 | stop-collecting | 15/25 | **action (moved)** | works |
-| open-batch | 31/188 | action | G3; creates spaces and folders |
-| load-export | 10/328 | action | G2, G3 |
+| open-batch | 31/188 | action | not moved: see the order below |
+| load-export | 10/328 | action | not moved: see the order below |
 | write-draft | 22/464 | action | G1, G5, G8 |
 | keep-review | 22/370 | action | G1, G3 |
 | pick-research | 19/62 | action + condition | G3, whether web reading is set up (G15), G10 |
@@ -126,6 +126,13 @@ First, in `nova/`, one builder each, in this order: **G3** (settings), **G1+G2**
 finished without them.
 
 1. **Collection** (`collect.py`, `source.py`, `config.py`): open-batch, load-export, the tick. Waits G3, G2, G11 and 770-fetch.
+   What still keeps it from an own action, with G11 built:
+   - open-batch: a new organization has no space to take the SBIR groups' limit from, so the documents and templates spaces would open to everyone
+     who may see spaces; a workflow's `makes` needs the new batch's reference, which a create does not give back; the month's folders are
+     remembered in a setting, which no action writes.
+   - load-export: the sandbox reads no CSV, an export may be 20 MB and a run has 2 seconds, and while the tick stays `source.py` would be there twice.
+   - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
+     holds 64 KiB, fewer than the topics read page by page.
 2. **Views** (`month.py`, `screen.py`, views): the two pages and the panel. Waits G12; can start now.
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
