@@ -2298,7 +2298,7 @@ needs something the core cannot do, add it to the core as something any organiza
 | Let an agent or a tool use Nova | MCP: every module and the organization's own definitions are MCP servers at `/mcp/<server>`, generated from the definitions in force |
 | Run an agent as its own process | `nova agents run --agent <id> --url <nova-url> --token-file <file>`, with a token its sponsor issued. A runner of your own says that it is running with `POST /api/me/alive {"interval": <seconds between its looks>}`, at each look and at least every half minute while it works: Nova counts it as running for three of its intervals, and never less than 90 seconds |
 | Let the public book online | the booking portal: `portal` in the overlay, and [The booking portal](portal.md) |
-| Bring records in from a file (a spreadsheet, another system's export) | **Import** on a type's list, `nova import`, or `POST /api/records/<Type>/$import`, with a mapping ([Importing records](#importing-records)) |
+| Bring records in from a file (a spreadsheet, another system's export) | **Import** on a type's list, or on a space's list of it (the rows go into that space), `nova import`, or `POST /api/records/<Type>/$import`, with a mapping ([Importing records](#importing-records)) |
 | Let people send you documents | `portal.uploads.<id>`: each file a record of a type whose workflow takes it in ([Sending documents](portal.md#sending-documents-portaluploadsid)) |
 
 The README's "The stack" and "MCP" sections cover each of these.

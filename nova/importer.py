@@ -662,13 +662,14 @@ class _Undone(Exception):
 
 
 def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool = False,
-        of: str | None = None, agreed: str | None = None) -> dict:
+        of: str | None = None, agreed: str | None = None, into: str | None = None) -> dict:
     """Import ``data`` (the file's bytes) as ``spec`` maps it, as ``member``. Returns what it did, or would have:
     ``{type, rows, records, created, updated, unchanged, skipped, problems, dry_run, written, import, file}`` (refs
     in the lists, of what the rows did or would have done; ``problems`` each row's, in the hub's words). ``written``
     is whether it stands: with any problem nothing was written, nor in a dry run. ``of``: as for
     :func:`parse_mapping`. ``asks``: the question of each row that moves its record to another space (``Hub.place``), with ``confirm``, the
-    mark of them all: nothing is written either until it is given back as ``agreed``. A mapping that is not sound, a file that cannot be read, or a member who may not import
+    mark of them all: nothing is written either until it is given back as ``agreed``. ``into``: an import opened from a place (a
+    space's list): a row that would make or change a record anywhere else is that row's problem, so nothing is written. A mapping that is not sound, a file that cannot be read, or a member who may not import
     is refused at once."""
     if member.get("kind") == "agent":
         hub.db.surviving(lambda: hub.track.append(member, "access.denied", "records:import",
@@ -699,6 +700,15 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
         if said := refused.get(key):
             raise Denied(said)
 
+    def lands(ref: str) -> None:
+        """Refused where the record a row has just written is not kept in ``into``, in the same space."""
+        if into is None:
+            return
+        places, up = hub.places(), hub.owner_chain(hub.records.read(*ref.split("/", 1)), m.rt)
+        if into not in up or places.space(up[0]) != places.space(into):
+            raise Invalid(f"this import is into {hub.title(hub.face_of(member, hub.resolve_record(into)[1]))}, and this row would "
+                          f"write outside it")
+
     def body() -> dict:
         report = {"type": m.rt.id, "rows": len(rows), "records": 0, "created": [], "updated": [], "unchanged": [],
                   "skipped": [], "problems": [], "asks": [], "confirm": None, "dry_run": dry_run, "written": False, "import": None,
@@ -728,7 +738,9 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, rec)})   # (where the write keeps it)
                         made = hub.create_record(member, m.rt.id, rec, imported=prov,
                                                  comment=f"Brought in as {word} from {name or 'a file'}" if word else None)
-                        report["created"].append(_marked(hub, f"{made.get('resourceType') or m.rt.id}/{made['id']}", marks))
+                        new = f"{made.get('resourceType') or m.rt.id}/{made['id']}"
+                        lands(new)
+                        report["created"].append(_marked(hub, new, marks))
                         continue
                     ref = f"{there.get('resourceType') or m.rt.id}/{there['id']}"
                     if m.on_match == "refuse":
@@ -750,6 +762,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                     except MoveAsks as asks:   # asked with those of the other rows, which are checked as if it had been agreed to
                         hub.update_record(member, ref, change, **write, agreed=asks.ask["mark"])
                         report["asks"].append({"rows": where, **{k: asks.ask[k] for k in ("title", "says", "mark")}})
+                    lands(ref)
                     report["updated"].append(_marked(hub, ref, marks, unread))
             except (Denied, NotFound, Conflict, Invalid) as exc:
                 said = [p for p in getattr(exc, "problems", None) or [str(exc)]]

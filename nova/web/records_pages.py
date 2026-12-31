@@ -364,6 +364,24 @@ class RecordPages:
         return bool(rt and not rt.abstract and me.get("kind") != "agent" and rtype not in self.hub.member_types()
                     and (self.hub.may_write(me, rtype) or self._may_create(me, rtype)))
 
+    def _imports_into(self, me, rt, ref: str) -> bool:
+        """Whether Import is offered into the place ``ref``, from the list of what is kept there: to whoever may make a record of the type
+        there, where the place takes one."""
+        rec = self.hub.records.read(*ref.split("/", 1))
+        return bool(rec is not None and self._owned_in(rt, rec) and self.may_import(me, rt.id)
+                    and self._may_create(me, rt.id, self._kept_in(rt, ref)) and not self.hub.places(me).problem(rt, ref))
+
+    def _import_place(self, me, rt, at: str | None) -> str:
+        """The place an import was opened for (``?in=<Type/id>``), by reference, or "". One the reader may not open is told as one that
+        never was (``_listed_in``); one they may not import into is refused."""
+        place, _ = self._listed_in(me, rt, at)
+        if place is None:
+            return ""
+        ref = f"{place['resourceType']}/{place['id']}"
+        if not self._imports_into(me, rt, ref):
+            raise Denied(f"{me['name']} may not import {schema.mid_sentence(rt.plural)} into {self.hub.title(place)}")
+        return ref
+
     def _import_page(self, req, rtype, *, mapping: str | None = None, dry: bool = True, flash: str = "",
                      code: int = 200, asks: dict | None = None, read: tuple | None = None) -> str:
         """The import page: the file is chosen and read, then its columns are matched in a table (``import_table``). ``read``:
@@ -376,6 +394,9 @@ class RecordPages:
             raise NotFound(f"there is no record type {rtype} to import")
         if not self.may_import(me, rtype):
             raise Denied(f"{me['name']} may not import {schema.mid_sentence(rt.plural)}")
+        into = self._import_place(me, rt, req["query"].get("in"))
+        there = f"?in={urllib.parse.quote(into, safe='')}" if into else ""
+        called = self.hub.title(hub.face_of(me, hub.resolve_record(into)[1])) if into else ""
         table, carried = "", False
         text = importer.template(rt, hub) if mapping is None else mapping
         if read is not None:
@@ -385,8 +406,8 @@ class RecordPages:
             except Invalid as exc:
                 flash, code = f'<div class="flash error" role="alert"><p>{e(str(exc))}</p></div>', 422
             else:
-                got = import_table.chosen(hub, me, rt, form, heads, rows)
-                table = (f'<p>{e(name)}: {e(schema.counted(len(rows), "row"))}. <a href="/records/{e(rtype)}/import">Choose '
+                got = import_table.chosen(hub, me, rt, form, heads, rows, into=self._import_places(me, rt, into))
+                table = (f'<p>{e(name)}: {e(schema.counted(len(rows), "row"))}. <a href="/records/{e(rtype)}/import{e(there)}">Choose '
                          f'another file</a></p>' + import_table.table(hub, me, rt, heads, rows, got))
                 if mapping is None:
                     try:
@@ -410,21 +431,36 @@ class RecordPages:
         if table:
             main = (table + ("" if carried else chooser) + check +
                     f'<div class="filters"><button class="primary" name="step" value="table">Import</button>'
-                    f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>' + written)
+                    f'<a class="btn secondary" href="/records/{e(rtype)}{e(there)}" data-modal-close>Cancel</a></div>' + written)
         else:
             main = (chooser +
                     f'<div class="filters"><button class="primary" name="step" value="read">Read the file</button>'
-                    f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>' + written)
-        body = (f'<div data-modal-body>{flash}<form method="post" action="/records/{e(rtype)}/import" '
+                    f'<a class="btn secondary" href="/records/{e(rtype)}{e(there)}" data-modal-close>Cancel</a></div>' + written)
+        # where the rows go is said wherever no drop-down says it: before the file is read, and where a column of the file names the place
+        where = f"<p>They are written into <b>{e(called)}</b>.</p>" if into and 'name="owner"' not in table else ""
+        body = (f'<div data-modal-body>{flash}<form method="post" action="/records/{e(rtype)}/import{e(there)}" '
                 f'enctype="multipart/form-data" class="card stack" id="import">'
                 f'<p class="muted">Bring {e(self._lower(rt.plural))} in from a CSV file (or NDJSON, a JSON object a '
                 f'line). Each row is checked as a form\'s change is; if any row has a problem, nothing is written and '
-                f'each one is listed. A blank cell leaves its field as it is.</p>{main}</form></div>')
+                f'each one is listed. A blank cell leaves its field as it is.</p>{where}{main}</form></div>')
         page = self.layout(req, f"Import {self._lower(rt.plural)}", body,
-                           crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Import")])
+                           crumbs=self._import_crumbs(rt, into, called, "Import"))
         if code != 200:
             raise Rendered(code, page)
         return page
+
+    def _import_crumbs(self, rt, into: str, called: str, last: str) -> list:
+        if into:
+            return [(self.record_href(into), called), (f"/records/{rt.id}?in={urllib.parse.quote(into, safe='')}", rt.plural), (None, last)]
+        return [("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, last)]
+
+    def _import_places(self, me, rt, into: str):
+        """For an import opened from a place: it, and the places its drop-down offers, ``(ref, title)``: those they may import into."""
+        if not into:
+            return None
+        _, places = import_table.owners(self.hub, me, rt)
+        offered = [(r, t) for r, t in places if r != into and self._imports_into(me, rt, r)]
+        return into, [(into, self.hub.title(self.hub.face_of(me, self.hub.resolve_record(into)[1]))), *offered]
 
     def page_import(self, req, rtype):
         return self._import_page(req, rtype)
@@ -448,8 +484,12 @@ class RecordPages:
         form = multipart(req)
         step = form.get("step")
         mapping = form.get("mapping") if step not in ("read", "table") and isinstance(form.get("mapping"), str) else None
-        read = None
+        read, into, lands = None, "", None
         try:
+            rt = hub.record_type(rtype)
+            if rt and self.may_import(me, rtype):   # (else refused below, as the page is)
+                into = self._import_place(me, rt, req["query"].get("in"))
+            lands = into or None
             if step in (None, ""):
                 mapping, data, name, dry = self._import_form(form)
             else:
@@ -457,7 +497,6 @@ class RecordPages:
                 data, name = (f[2], f[0] or "") if isinstance(f, tuple) and f[2] else import_table.unpack(form)
                 dry = str(form.get("dry_run") or "") == "1"
                 if step != "text":
-                    rt = hub.record_type(rtype)
                     if not rt or not self.may_import(me, rtype):   # (refused as the page is, before the file is read)
                         return self._import_page(req, rtype)
                     read = (data, name, {} if step == "read" else form)
@@ -465,8 +504,13 @@ class RecordPages:
                     return self._import_page(req, rtype, read=read)
                 if step == "table":
                     fmt, heads, rows = import_table.read(rt, data, name)
-                    mapping = import_table.as_text(import_table.mapping(rt, fmt, import_table.chosen(hub, me, rt, form, heads, rows)))
-            got = importer.run(hub, me, mapping, data, name=name, dry_run=dry, of=rtype, agreed=str(form.get("agreed") or "") or None)
+                    said_so = import_table.chosen(hub, me, rt, form, heads, rows, into=self._import_places(me, rt, into))
+                    spec = import_table.mapping(rt, fmt, said_so)
+                    if into and rt.owner["path"] not in spec["columns"]:
+                        lands = said_so["owner"]   # (the place picked in the drop-down, which may be another than they came from)
+                    mapping = import_table.as_text(spec)
+            got = importer.run(hub, me, import_table.kept_at(rt, mapping, into) if into else mapping, data, name=name, dry_run=dry,
+                               of=rtype, agreed=str(form.get("agreed") or "") or None, into=lands)
         except Invalid as exc:
             said = [p for p in exc.problems or [] if p != str(exc)]
             flash = (f'<div class="flash error" role="alert"><p>{e(str(exc))}</p>'
@@ -474,6 +518,7 @@ class RecordPages:
             return self._import_page(req, rtype, mapping=None if read else mapping, dry=True, flash=flash, code=422, read=read)
         rt = hub.record_type(rtype)
         counts = ", ".join(f"{len(got[k])} {k}" for k in ("created", "updated", "unchanged", "skipped") if got[k])
+        there = f"?in={urllib.parse.quote(into, safe='')}" if into else ""
         rows = f"{got['rows']} row{'' if got['rows'] == 1 else 's'}"
         if got["problems"]:
             flash = (f'<div class="flash error" role="alert"><p>Nothing was imported: {len(got["problems"])} of '
@@ -506,10 +551,11 @@ class RecordPages:
         body = (f'<div class="flash info" role="status"><p>Import {got["import"]}: {rows} of '
                 f'{e(got["file"]["name"])} gave {e(counts or "no change")}. The file is kept with the import.</p></div>'
                 + listed("created", "Created") + listed("updated", "Changed")
-                + f'<p><a class="btn secondary" href="/records/{e(rtype)}">Back to {e(self._lower(rt.plural))}</a> '
-                  f'<a class="btn secondary" href="/records/{e(rtype)}/import">Import another file</a></p>')
+                + f'<p><a class="btn secondary" href="/records/{e(rtype)}{e(there)}">Back to {e(self._lower(rt.plural))}</a> '
+                  f'<a class="btn secondary" href="/records/{e(rtype)}/import{e(there)}">Import another file</a></p>')
+        called = hub.title(hub.face_of(me, hub.resolve_record(into)[1])) if into else ""
         return self.layout(req, f"Imported {self._lower(rt.plural)}", body,
-                           crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Imported")])
+                           crumbs=self._import_crumbs(rt, into, called, "Imported"))
 
     def api_import(self, req, rtype):
         """Records from a file: multipart/form-data with ``mapping`` (TOML, a field or a file; its type is this one
@@ -2554,8 +2600,11 @@ class RecordPages:
         qs = f"?q={urllib.parse.quote(q)}" if q else ""
         export = (f'<a class="btn secondary" href="/records/{e(rtype)}/export{e(qs)}" data-modal>Export</a>'
                   if (recs or hub.is_policy_owner(me)) and not place else "")   # (an export is of all of them)
-        if not linked and not novas and not place and self.may_import(me, rtype):
-            export += f'<a class="btn secondary" href="/records/{e(rtype)}/import" data-modal>Import</a>'
+        if not linked and not novas:
+            at = f"{place['resourceType']}/{place['id']}" if place else ""
+            if self._imports_into(me, rt, at) if at else self.may_import(me, rtype):
+                export += (f'<a class="btn secondary" href="/records/{e(rtype)}/import'
+                           f'{"?in=" + e(urllib.parse.quote(at, safe="")) if at else ""}" data-modal>Import</a>')
 
         if linked:
             owner = hub.short_title(self._seen(me, linked) or {})

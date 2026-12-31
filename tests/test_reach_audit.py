@@ -270,6 +270,8 @@ FUNCTIONS = {
                                                     "time; booked_confirmation asks reach before it says any",
     ("nova/web/journey_pages.py", "_journey_html"): "reads the version of the record the page was opened on, after "
                                                     "the route's read_record (and the journey's own require_reach)",
+    ("nova/web/records_pages.py", "_imports_into"): "only the record's type is asked, of a place the reader may open (the list's own, "
+                                                    "opened by _listed_in, or one of a search of theirs); nothing of it is shown",
     ("nova/web/records_pages.py", "_move_page"): "the record was opened by read_record above; the raw copy is what its "
                                                  "signature covers (never shown)",
     ("nova/web/records_pages.py", "_sign_alone"): "a part of that page, for the organization's owner: the raw copy is what the signature "

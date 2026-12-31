@@ -8,7 +8,7 @@ import binascii
 import json
 from html import escape as e
 
-from .. import importer, schema
+from .. import importer, remarks, schema
 from ..hub import Denied, HubError, Invalid
 from ..records import fold
 from ..setup_space import SETUP_REF
@@ -100,8 +100,9 @@ def owners(hub, me, rt) -> tuple[dict | None, list[tuple[str, str]]]:
     return f, sorted(out, key=lambda x: fold(x[1]))
 
 
-def chosen(hub, me, rt, form: dict, heads: list[str], rows) -> dict:
-    """What the table says, as it was sent (nothing sent yet: by name)."""
+def chosen(hub, me, rt, form: dict, heads: list[str], rows, *, into: tuple | None = None) -> dict:
+    """What the table says, as it was sent (nothing sent yet: by name). ``into``: for an import opened from a place, that place and the
+    ``(ref, title)`` of those the drop-down offers; the rows go there unless another of them is picked."""
     to = targets(hub, me, rt)
     sent = any(f"col.{i}" in form for i in range(len(heads)))
     cols = {h: str(form.get(f"col.{i}") or "") for i, h in enumerate(heads)} if sent else by_name(heads, to)
@@ -118,12 +119,15 @@ def chosen(hub, me, rt, form: dict, heads: list[str], rows) -> dict:
         words[h] = {w: said[w] if w in said else matched(w, meant) for w in words_of(rows, h)}
     f, places = owners(hub, me, rt)
     owner = str(form.get("owner") or "") if sent else (places[0][0] if len(places) == 1 else "")
+    if into:
+        places = into[1]
+        owner = owner if sent and owner in dict(places) else into[0]
     keys = [list(k) for k in rt.unique or ()]
     mine = set(cols.values())
     usable = [k for k in keys if all(rt.field(n)["path"] in mine for n in k)] + ([["id"]] if "id" in mine else [])
     match = str(form.get("match") or "") if sent and "match" in form else (",".join(usable[0]) if usable else "")
     return {"columns": cols, "words": words, "owner": owner, "match": match,
-            "on_match": str(form.get("on_match") or "skip"), "usable": usable, "targets": to}
+            "on_match": str(form.get("on_match") or "skip"), "usable": usable, "targets": to, "into": into}
 
 
 def mapping(rt, fmt: str, got: dict) -> dict:
@@ -145,6 +149,20 @@ def mapping(rt, fmt: str, got: dict) -> dict:
         out["match"] = names[0] if len(names) == 1 else names
         out["on_match"] = got["on_match"]
     return out
+
+
+def kept_at(rt, text: str, ref: str):
+    """A mapping written as text for an import opened from a place: one that says nothing of where records are kept says that place.
+    One that does not read is left as it is, for the import to say why."""
+    try:
+        spec = remarks.raw(text)
+    except remarks.TextError:
+        return text
+    path = rt.owner["path"]
+    if isinstance(spec, dict) and isinstance(spec.get("columns"), dict) and isinstance(spec.get("set", {}), dict) \
+            and path not in spec["columns"] and path not in spec.get("set", {}):
+        return {**spec, "set": {**spec.get("set", {}), path: ref}}
+    return text
 
 
 def as_text(spec: dict) -> str:
@@ -193,9 +211,10 @@ def table(hub, me, rt, heads: list[str], rows, got: dict) -> str:
     out = (f'<div class="tablewrap"><table class="importmap"><thead><tr><th>Column of the file</th><th>Goes to</th></tr></thead>'
            f'<tbody>{"".join(body)}</tbody></table></div>')
     f, places = owners(hub, me, rt)
+    offered = got["into"][1] if got.get("into") else [("", "Nowhere chosen"), *places]
     if f is not None and f["path"] not in got["columns"].values():
         out += (f'<label>Keep every {e(schema.mid_sentence(rt.label))} in <select name="owner">'
-                f'{_options([("", "Nowhere chosen"), *places], got["owner"])}</select></label>')
+                f'{_options(offered, got["owner"])}</select></label>')
     if got["usable"]:
         keys = [("", "Make a new record of every row")] + \
             [(",".join(k), "Find it by " + " and ".join(to[rt.field(n)["path"]]["label"] if n != "id" else "id" for n in k))
