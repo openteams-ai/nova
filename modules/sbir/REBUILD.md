@@ -71,7 +71,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | write-table | 79/285 | action (or a document step of dms) | G1, G15 |
 | read-assignees | 14/183 | action | G2, G15 |
 | write-summary | 44/201 | action | G1 |
-| accept-batch | 66/309 | action | G1, G3, creates more than 20 records (`MAX_CREATES`) |
+| accept-batch | 66/309 | action | G1, G3; written, up to 59 new topics at once (item 3 below) |
 | use-template | 64/228 | action + `dms.use-template` | G1, G2 |
 | new-template | 62/209 | action + `dms.use-template` | G1; creates spaces |
 | tell | 26/104 | action or `notice.send` steps | G10 |
