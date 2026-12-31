@@ -21,7 +21,7 @@ ORCHARD = {"id": "Orchard", "label": "Orchard", "plural": "Orchards", "key": "OR
             "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
                       {"name": "site", "label": "Site", "type": "string"},
                       {"name": "quiet_site", "label": "Quiet site", "type": "string", "scheme": "correspondence"}]}
-PRUNING = {"id": "Pruning", "label": "Pruning", "plural": "Prunings", "key": "PRUN", "scheme": "drawings", "title": "{name}",
+PRUNING = {"id": "Pruning", "label": "Pruning", "plural": "Prunings", "key": "PRUN", "scheme": "drawings", "title": "{name}", "date": "day",
          "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
                    {"name": "orchard", "label": "Orchard", "type": "reference", "target": "Orchard"},
                    {"name": "day", "label": "Day", "type": "date"},
