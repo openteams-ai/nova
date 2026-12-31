@@ -235,15 +235,25 @@ def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
     unopenable = part("permission-specification", WHO | {"lines": [{**WHO["lines"][0], "types": ["Task"]}]})
     assert "who may view a space" in org.refused("setup__propose_change", **part("space-specification", SPACE),
                                                  together_with=[four[0], unopenable, *four[2:]])
-    asked = org.call("setup__propose_change", **part("space-specification", SPACE), together_with=four)
+    asked = org.call("setup__propose_change", **part("space-specification", SPACE), together_with=four, note="Projects the way the team runs them")
+    mine = lambda: [p for p in org.call("setup__list_my_proposals")["proposals"] if "set" in p]
+    assert not mine()   # nothing was said Yes to
     listed = lambda: {d["label"]: d["status"] for d in org.call("setup__list_definitions", kind="space-specification")["definitions"]}
     assert "Projects with tasks" not in listed()
     org.press(SARAH, asked["link"], "/yes")
     assert listed()["Projects with tasks"] == "review" and "organization__create_task" not in org.tools()
     spec = next(d["id"] for d in org.call("setup__list_definitions", kind="space-specification")["definitions"]
                 if d["label"] == "Projects with tasks")
+    [held] = mine()
+    assert (held["status"], held["note"], held["link"]) == ("waiting for approval", "Projects the way the team runs them",
+                                                           f"/specification-sets/{spec}")
+    assert {d["kind"] for d in held["definitions"]} == {"space-specification", "record-specification", "permission-specification",
+                                                       "workflow-specification", "screen-specification"}
+    assert mine() == [p for p in org.call("setup__list_my_proposals", kind="screen-specification")["proposals"] if "set" in p]
+    assert not [p for p in org.call("setup__list_my_proposals", kind="view")["proposals"] if "set" in p]
     org.press(DAVID, f"/specification-sets/{spec}", "/approve")
     assert listed()["Projects with tasks"] == "in-force"
+    assert mine()[0]["status"] == "approved, in force"
     # ---- a project, its sections and its tasks
     home = org.call("spaces__create_space", name="Website", space_specification="Projects with tasks")["ref"]
     org.call("organization__create_section", name="Design", owned_by="Website")

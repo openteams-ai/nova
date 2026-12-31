@@ -191,7 +191,8 @@ def _set_apply(hub, who, a):
     def body():
         ref = specification_set.write_new(hub, who, a["parts"])
         for p in specification_set.send(hub, who, ref):
-            hub.track.append(who, WRITTEN, p, data={"by_chat_of": a["chat_of"], "content": specification_set.content(hub, p)})
+            hub.track.append(who, WRITTEN, p, data={"by_chat_of": a["chat_of"], "content": specification_set.content(hub, p),
+                                                    "set": ref, "why": a["why"]})
         return ref
     return f"/specification-sets/{hub.db.atomic(body).partition('/')[2]}"
 

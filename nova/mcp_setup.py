@@ -402,6 +402,10 @@ class _Undone(Exception):
         self.got = got
 
 
+# the state of a record that counts once approved, as a proposal's status
+RECORD_STANDS = {approved.IN_FORCE: "active", approved.RETIRED: "retired", approved.DRAFT: "withdrawn"}
+
+
 class SpecificationKind(Kind):
     """A kind of specification (``specifications.KINDS``): records that count once approved. A change is written and sent for review
     by the record's own moves, as the person as a model holds them (``acting``), so what is written only in person (who may do what) is
@@ -513,12 +517,11 @@ class SpecificationKind(Kind):
     def mine(self, hub, member: dict) -> list[dict]:
         sent = hub.db.events.find({"actor": member["id"], "data.via": "model", "action": "record.transitioned",
                                    "subject": {"$regex": f"^{self.spec.type}/"}}, sort=[("seq", -1)])
-        words = {approved.IN_FORCE: "active", approved.RETIRED: "retired", approved.DRAFT: "withdrawn"}
         out = {}
         for ev in sent:
             did = ev["subject"].partition("/")[2]
             if did not in out and (rec := self._record(hub, member, did)):
-                out[did] = {"id": did, "version": int(rec["meta"]["versionId"]), "status": words.get(rec.get(approved.STATUS), "proposed"),
+                out[did] = {"id": did, "version": int(rec["meta"]["versionId"]), "status": RECORD_STANDS.get(rec.get(approved.STATUS), "proposed"),
                             "note": "", "created_at": ev["at"]}
         return list(out.values())
 
@@ -534,6 +537,8 @@ KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), 
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"),
                            *(SpecificationKind(k) for k in specifications.KINDS.values()))}
 VIEW_PAGE = "/views/{}"
+SET_PAGE = "/specification-sets/{}"
+KIND_OF = {k.spec.type: k.id for k in KINDS.values() if isinstance(k, SpecificationKind)}
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
 
 
@@ -954,6 +959,29 @@ def _set_entry(hub, entry: dict) -> dict:
             "note": entry["note"], "link": TOGETHER_PAGE.format(entry["together"]), "created_at": entry["created_at"]}
 
 
+def _sets_said_yes_to(hub, member: dict, kinds: tuple) -> list[dict]:
+    """The sets this member's chat asked for that they said Yes to, one entry each, with where the space specification stands. What a
+    member may no longer open is not listed."""
+    said: dict[str, dict] = {}   # the space specification -> the note, when, and the parts
+    for ev in hub.db.events.find({"action": chat_asks.WRITTEN, "data.by_chat_of": member["id"]}, sort=[("seq", 1)]):
+        if ref := ev["data"].get("set"):
+            said.setdefault(ref, {"note": ev["data"].get("why") or "", "at": ev["at"], "parts": []})["parts"].append(ev["subject"])
+    out = []
+    for ref, got in said.items():
+        definitions, status = [], None
+        for part in got["parts"]:
+            kind, did = KIND_OF[part.partition("/")[0]], part.partition("/")[2]
+            if not (rec := KINDS[kind]._record(hub, member, did)):
+                continue
+            here = _status({"status": RECORD_STANDS.get(rec.get(approved.STATUS), "proposed")})
+            definitions.append({"kind": kind, "id": did, "version": int(rec["meta"]["versionId"]), "status": here})
+            status = here if part == ref else status
+        if status and {d["kind"] for d in definitions} & set(kinds):
+            out.append({"set": ref, "definitions": definitions, "status": status, "note": got["note"],
+                        "link": SET_PAGE.format(ref.partition("/")[2]), "created_at": str(got["at"])})
+    return out
+
+
 def _mine(hub, member: dict, a: dict) -> dict:
     kinds = (_kind(a),) if a.get("kind") else tuple(KINDS)
     out, sets = [], set()
@@ -967,6 +995,7 @@ def _mine(hub, member: dict, a: dict) -> dict:
                 continue
             out.append({"kind": kind, "id": r["id"], "version": r["version"], "status": _status(r),
                         "note": said["note"], "link": link(kind, r["id"], r["version"]), "created_at": said["created_at"]})
+    out += _sets_said_yes_to(hub, member, kinds)
     out.sort(key=lambda x: x["created_at"], reverse=True)
     out = [_set_entry(hub, x) if "together" in x else x for x in out[:50]]
     return {"proposals": out, "_text": f"{len(out)} proposal(s)"}
