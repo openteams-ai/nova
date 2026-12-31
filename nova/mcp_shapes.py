@@ -17,7 +17,8 @@ from .catalog import DefinitionError
 from .hub import NotFound
 
 TYPE = (
-    ["A record type says its fields. Its states are said by a workflow, and who may do what with its records by a permission specification.",
+    ["A record type says its fields only. Its states are said by a workflow, which workflow its records follow by the workflow specification of a "
+     "space, and who may do what with them by a permission specification.",
      f"Each field: name, label, type (one of {', '.join(sorted(schema.FIELD_TYPES))}; left out: string), required, help, max_length.",
      "choice: choices [..]. reference: target [type ids]. table: column [fields]. Several values: list true. Written by a workflow alone: by \"workflow\". "
      "Shown only sometimes: show, a condition over record (show false: never).",
@@ -26,11 +27,12 @@ TYPE = (
      "from the name when left empty; max_length 8).",
      "owner: the type or types that keep each record (\"<space>\", or [\"<space>\", the type itself] for one under another). Records under one another: "
      "parent \"owned_by\". hidden true: found only on its owner's page, and it is not listed in a record specification.",
-     "due: the date field it is due by. workflow {\"id\": ..}: the one new records start, where the space names none. Put that workflow in the same proposal.",
+     "due: the date field it is due by. A type may still carry a workflow key from before: leave it as it is, and do not write it on a new one.",
+     "Do not propose a type that is there again to name a workflow: name it in the workflow specification (read_definition kind "
+     "workflow-specification).",
      "A new reference to a heading a record is listed under: rel \"section\", section true, same \"owned_by\".",
      "To add a field to a type that is there, use ops add_field; for keys it does not take (by, show, key_code, made_from) use edits."],
     {"id": "Item", "extends": "Record", "owner": ["<space>"], "key": "ITEM", "label": "Item", "plural": "Items", "title": "{title}",
-     "workflow": {"id": "item-way"},
      "field": [{"name": "title", "label": "Title", "required": True, "max_length": 200}, {"name": "due", "label": "Due", "type": "date"}],
      "due": "due"})
 
@@ -40,12 +42,20 @@ WORKFLOW = (
      "will not be done, work [..] while a record is there.",
      f"work: id, title, kind ({', '.join(workflows.KINDS)}). A task for whoever has the record: assign_to \"{{{{record.meta.assignee}}}}\"; add "
      "from_their_chat true to let their chat finish it. A state with one way on and a task for people says gates [{\"gate\": \"a-person\"}] on the work. A signed decision: kind gate, signer \"person\", meaning (what the signature says), "
-     "unsigned [edge ids not signed], say_why [edge ids that need a reason].",
+     "unsigned [edge ids not signed], say_why [edge ids that need a reason]. A gate has at least two ways out. A task takes due (\"2d\"), which "
+     "escalate_to needs; people_role only where an agent may do it. What an agent reads is the work's context: record.<field>, or an earlier "
+     "work's or step's id.",
+     "A later step reads an answer as {{<work id>.<field>}}, who did it as {{<work id>.by}} and a decision's comment as {{<work id>.comment}}.",
      "edge: id, label, from, to. gates: rules that must hold, each {\"gate\": id, ..its settings} (read_definition kind gate with an id for its "
-     "settings, list_definitions kind gate for the ids). stamp [field]: who took the way. do [{id, title, action, params}]: what then happens "
+     "settings, list_definitions kind gate for the ids). Who may take a decision is a gate on each of its ways out (in-group, for one), not on "
+     "the work: work takes only a-person and not-earlier. stamp [field]: who took the way. do [{id, title, action, params}]: what then happens "
      "(each id once in the workflow).",
      "A workflow the clock starts: trigger {\"schedule\": \"daily 06:30\" (or hourly, every 2h, weekdays 07:00, weekly mon 08:00, monthly 1 09:00), "
      "\"for_each\": type, \"where\": condition over record and run.today}, start {\"label\": .., \"do\": [{id, title, action}]}, no states.",
+     "The clock's run is in no space unless trigger says \"in_spaces\": true: then, with record and no for_each, one run starts in each space "
+     "that uses the workflow and makes its record there, at the step start names in makes (start {\"to\", \"makes\": <step id>, \"do\": [..]}); "
+     "the states are that record's. No specification need name it yet.",
+     "A workflow is used only where a space's workflow specification names it for its type: say where it will be used.",
      "The actions a step may name: list_definitions kind action. What one takes and answers: read_definition kind action with its id. "
      "An action of the organization is named \"own.<its id>\". Who may take a way is said by the permission specification's move."],
     {"id": "item-way", "title": "Item", "record": "Item", "start": {"to": "open"},
@@ -116,8 +126,12 @@ _SPEC = {
     specifications.RECORDS: ["offers \"listed\" with types [{\"type\": id}], or \"every\". A hidden type is not listed: it goes with what keeps it."],
     specifications.PERMISSIONS: ["lines [{types: [ids], view, create, edit, move, delete}], each a list of groups (\"everyone\" among them) or [] for "
                                  "nobody; comment \"view\"; limit [..] or \"edit\". A type no line names is closed to everybody. Name \"<space>\" in a "
-                                 "line, or nobody can open a space that follows it."],
-    specifications.WORKFLOWS: ["workflows [{type, workflow}]: the workflow each type follows in the space; one not named follows its own."],
+                                 "line, or nobody can open a space that follows it.",
+                                 "Where a type has work for an agent, move lists the groups of the people and the agents' group: with everyone "
+                                 "beside an agents' group, the work is given to that group and people are refused it."],
+    specifications.WORKFLOWS: ["workflows [{type, workflow}]: the workflow each type follows in the space; one not named follows its own.",
+                              "A workflow is approved before the next version of a specification names it: the two do not go in one call. Where "
+                              "records of the type are there already, what becomes of them is said by a person on the specification's page."],
     specifications.SCREENS: ["panel: what the space's left panel lists, [{shows: heading, text}, {shows: views}, {shows: outline}, {shows: kinds}]."]}
 
 

@@ -1241,3 +1241,24 @@ def test_a_set_that_names_a_specification_the_chat_cannot_open_is_not_asked(yard
     with acting.acting_for(yard, M(yard, "rana"), "desk-model"):   # as a model holds them
         assert "you may not open it" in json.dumps(text_of(call(yard, SETUP, "rana", "propose_change", args)))
     assert not list(yard.db.chat_asks.find({}))
+
+
+# ------------------------------------------------------------------ what a chat is told before it writes (#790)
+def test_a_chat_is_told_how_the_parts_hang_together_before_it_writes(hub):
+    on(hub)
+
+    def told(kind: str) -> dict:
+        return text_of(call(hub, SETUP, "jo", "read_definition", {"kind": kind}))
+
+    def writing(kind: str) -> str:
+        return " ".join(told(kind)["writing"])
+
+    flow = writing("workflow")
+    for said in ('"in_spaces": true', "at least two ways out", "on each of its ways out", "{{<work id>.<field>}}", "record.<field>",
+                 "workflow specification names it"):
+        assert said in flow, said
+    assert "do not write it on a new one" in writing("type") and "workflow" not in told("type")["example"]
+    assert "do not go in one call" in writing("workflow-specification")
+    assert "people are refused it" in writing("permission-specification")
+    assert "a few calls at a time" in mcp._instructions(hub, SETUP, M(hub, "jo"))
+    assert "a few calls at a time" not in mcp._instructions(hub, "organization", M(hub, "jo"))

@@ -883,8 +883,8 @@ def _read_in(hub, doc: dict, space: str, made: str = "") -> bool:
 BOTH = "Give the template itself or the name of one in the space, not both."
 KEPT_FROM = ("The template is kept from some people, and a document made from it in that space could be read by them. "
              "Use a template that everyone who reads the space may read.")
-NO_SPACE = ("A template is found by its name in the space the workflow runs in, and this one runs in no space. Name the template "
-            "itself instead.")
+NO_SPACE = ("A template is found by its name in the space the workflow runs in, and this one runs in no space. A workflow by the clock "
+            "runs in each space that uses it when its trigger says \"in_spaces\": true; else name the template itself.")
 
 
 def _of_name(hub, title: str, space: str) -> list[dict]:

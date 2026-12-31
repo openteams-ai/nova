@@ -105,8 +105,8 @@ def tools(hub, member: dict) -> list[dict]:
                         "answer gives the link to that page. Give ops, edits or text, and optionally based_on and a short "
                         "note. A view needs no approval: this saves it, and it is in force at once, so show the person the diff and ask "
                         "them first. A new view of one space (a project's tab) takes its space. Propose a new record type and its workflow together, in one call: one of them as the "
-                        "change, the other in together_with, the type's workflow naming the "
-                        "workflow so that new records start it. They are stored all or none, wait on one page, whose "
+                        "change, the other in together_with. The type names no workflow: the workflow specification of a "
+                        "space says which one its records follow. They are stored all or none, wait on one page, whose "
                         "link the answer gives, and are approved once.",
          "inputSchema": mcp._obj({**SET_PROPS, "note": {"type": "string", "maxLength": 300,
                                                          "description": "why, in a sentence (shown to the approvers)"}},

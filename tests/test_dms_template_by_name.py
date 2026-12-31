@@ -147,6 +147,7 @@ def test_a_name_is_refused_for_a_workflow_that_runs_in_no_space(org):
     import json
     (said,) = org.pack.action_checks["dms.fill-template"](org, M(org, "rana"), {"template_named": NAME, "title": "A report", "_record": ""})
     assert said[0] == "template_named" and "runs in no space" in said[1]
+    assert '"in_spaces": true' in said[1]   # (how a workflow by the clock comes to run in one)
 
 
 def test_a_name_is_taken_for_the_report(org):
