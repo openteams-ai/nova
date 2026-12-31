@@ -256,14 +256,14 @@ def _notice_kind(item: dict, run: dict) -> str | None:
 
 
 def notices_for_model(hub, member: dict) -> dict:
-    """The person's open notices as a model acting for them is told of them: ``{"notices": [{"id", "at", "kind",
+    """The person's open notices as their chat is told of them: ``{"notices": [{"id", "at", "kind",
     "record", "key", "title"}], "more": bool}``, ``record``, ``key`` and ``title`` being the record it is about as the
     model reads it. A notice is here only where the model may open every record it names or is about and its kind can be
     said without its words, which are never given. ``more``: there are others (:data:`SOME_NOTICES`). Nothing for an
-    agent or a service, and nothing outside a model's block: a person's own notices are on their pages."""
+    agent or a service."""
     from . import keep, notices, visibility
     out = {"notices": [], "more": False}
-    if member.get("kind") != "person" or not is_model(member):
+    if member.get("kind") != "person":
         return out
     mid = member["id"]
     member = held(hub, member)
