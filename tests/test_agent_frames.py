@@ -13,7 +13,7 @@ from nova import cli, frames
 from nova.hub import Denied, Hub, Invalid, NotFound
 from nova.seed import _write, without_credentials
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
-from test_seed_h5 import _load_into, _run, seeded  # noqa: F401
+from test_seed_h5 import _load_into, _run, built, seeded  # noqa: F401  (``seeded`` needs ``built``)
 
 AGENT = "yard-agent"
 

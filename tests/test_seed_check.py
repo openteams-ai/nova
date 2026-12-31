@@ -11,7 +11,7 @@ from nova import seed as seedmod
 
 h5py = pytest.importorskip("h5py")
 
-from test_seed_h5 import FILE_ID, ROWS, _run, seeded  # noqa: E402, F401
+from test_seed_h5 import FILE_ID, ROWS, _run, built, seeded  # noqa: E402, F401  (``seeded`` needs ``built``)
 
 pytestmark = pytest.mark.own_shapes
 
