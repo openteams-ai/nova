@@ -2933,8 +2933,8 @@ class RecordPages:
             return self.page_permissions_new(req)
         lc = rt.lifecycle
         q = req["query"]
-        kinds = [t for t in hub.concrete([rtype]) if self._may_create(me, t)]
-        if (rt.abstract or len(kinds) > 1) and kept is None and error is None and q.get("kind") != rtype:
+        kinds = self._kinds_here(me, rt, [t for t in hub.concrete([rtype]) if self._may_create(me, t)], q)
+        if (rt.abstract or len(kinds) > 1 or kinds and rtype not in kinds) and kept is None and error is None and q.get("kind") != rtype:
             return self._kind_pick(req, rt, kinds)
         if why and not rt.abstract:  # a page never makes one: say who does
             one = a_an(self._lower(rt.label))
@@ -3098,6 +3098,16 @@ class RecordPages:
                     seed = schema.put(seed, f["path"], {"reference": got})
                     break
         return seed
+
+    def _kinds_here(self, me, rt, kinds: list[str], q: dict) -> list[str]:
+        """Of ``kinds``, those the reader may make in the place the address names, where it takes them; all of them where it names none, or
+        one they may not open (which the form then says nothing of)."""
+        path = rt.owner and rt.owner["path"]
+        at = next((got for f in rt.fields if f["path"] == path and (got := q.get(f["name"]) or q.get(path))), None)
+        if not isinstance(at, str) or not self._form_place(me, rt, None, {"_in": at}):
+            return kinds
+        places = self.hub.places(me)
+        return [t for t in kinds if (k := self.hub.record_type(t)).owner and self._may_create(me, t, self._kept_in(k, at)) and not places.problem(k, at)]
 
     def _kind_pick(self, req, rt, kinds: list[str]) -> str:
         """Creating a record of a type with kinds under it: which kind first, each opening its own form in the same
