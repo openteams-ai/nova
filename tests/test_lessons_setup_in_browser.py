@@ -7,9 +7,10 @@ import pytest
 import test_lessons   # noqa: F401  (it puts the recorder's folder on the path)
 import setup as world
 from chrome_helper import chrome_tab
-from lesson_play import KEYS
+from lesson_play import KEYS, taking
 from live_page import _serving
 
+from nova import learn
 from nova.hub import Hub
 from nova.web.server import App, make_handler
 
@@ -112,3 +113,18 @@ def test_the_space_specification_stands_under_the_four_it_names_across_both(hub,
         of = "((s) => [...document.querySelectorAll(s)].map((x) => x.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]))"
         four, (one,) = run(f"{of}('.flow-four li')"), run(f"{of}('.flow-four + .flow-parts li')")
         assert one[0] == four[0][0] and one[2] == four[1][2] and one[1] >= four[2][3]
+
+
+def test_a_record_specification_chosen_in_a_lesson_brings_the_three_written_for_it(secret):
+    """The form draws itself again as it does in Nova: the lesson lets through what the page sends for the choice."""
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, "put-them-together")
+    steps = learn.lesson(hub, "put-them-together").steps
+    after = next(n for n, s in enumerate(steps) if s["do"] == "choose") + 1
+    picked = "[...document.querySelectorAll('dialog[open] select')].map((s) => s.selectedOptions[0].text.split(' (')[0])"
+    with taking(hub, "put-them-together", "david") as person:
+        at = None
+        while (at := int(person.step(at))) < after:
+            person.do(steps[at])
+        assert person.run("new Promise((go) => setTimeout(go, 1000))") is None
+        assert person.inside(picked) == ["Repairs"] * 4

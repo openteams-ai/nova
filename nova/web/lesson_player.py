@@ -331,7 +331,10 @@ FRAME_JS = r"""
   }, true);
   window.addEventListener("submit", function (ev) { if (!open && !acting && !(step && step["do"] === "press" && within(ev.submitter))) elsewhere(ev); }, true);
   window.addEventListener("input", function (ev) {
-    if (!acting && step && (step["do"] === "type" || step["do"] === "choose") && within(ev.target) && hands.typed(lit, step.text)) setTimeout(did, 0);
+    if (!acting && step && (step["do"] === "type" || step["do"] === "choose") && within(ev.target) && hands.typed(lit, step.text)) {
+      if (step["do"] === "choose") open = true;   // (a form the choice sends follows at once: it goes through)
+      setTimeout(did, 0);
+    }
   }, true);
   // where the page would go by itself, after its own script had its say
   window.addEventListener("click", function (ev) {
