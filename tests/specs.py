@@ -100,7 +100,12 @@ def picking(hub, says: dict, rtype: str = "Space") -> dict:
     """``says`` of a new space, with what it names one by one (``…_specification``) named by the one space specification that has it all."""
     fields = specifications.fields_of(hub.record_type(rtype))
     old = {k: v for k, v in says.items() if k in specifications.NAMES.values()}
-    if specifications.SPACE not in fields or not old:
+    if specifications.SPACE not in fields:   # as before #791: a record specification is named by the permission specification written for it
+        perm = specifications.NAMES[specifications.PERMISSIONS]
+        if OLD in says and perm not in says and hub.record_type(rtype).field(OLD) is None:
+            says = {**{k: v for k, v in says.items() if k != OLD}, perm: {"reference": written_for(hub, says[OLD])}}
+        return says
+    if not old:
         return says
     rest = {k: v for k, v in says.items() if k not in old}
     if not any(old.values()):

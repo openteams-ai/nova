@@ -11,7 +11,7 @@ from specs import RECORDS, approve, browser_form, draft, offers, send, space, wr
 from test_module_added_pages import _get
 from test_specification_pages import section
 
-PERMISSION = "permission_specification"
+PICK = "space_specification"
 NEW = "/records/Space/new"
 
 
@@ -22,6 +22,8 @@ def yard(hub):
     say_access(hub, "workshop-service", {k: ["document-controller"] for k in ("view", "create", "edit", "move", "delete")})
     hub.loans = approve(hub, draft(hub, RECORDS, name="Loans", types=offers("EquipmentLoan")))
     hub.lent = written_for(hub, hub.loans)
+    hub.for_loans = approve(hub, f"{specifications.SPACE}/{hub.create_record(M(hub, 'rana'), specifications.SPACE, {
+        'name': 'For Loans', 'record_specification': {'reference': hub.loans}, 'permission_specification': {'reference': hub.lent}})['id']}", by="rana")
     return hub
 
 
@@ -32,15 +34,15 @@ def before_more(page: str) -> str:
 def test_a_new_space_takes_a_name_and_one_pick(yard):
     page = _get(yard, "rana", NEW)
     first = before_more(page)
-    assert re.findall(r'<(?:input|textarea|select)[^>]*name="(\w+)"', first.replace('type="hidden"', 'type="hidden" x')) .count(PERMISSION) == 2
+    assert re.findall(r'<(?:input|textarea|select)[^>]*name="(\w+)"', first.replace('type="hidden"', 'type="hidden" x')) .count(PICK) == 2
     assert 'name="name"' in first and "description" not in first and "record_specification" not in page
     assert first.index("> Standard</label>") < first.index("> For Loans</label>")
     assert re.search(r'> For Loans</label><p class="muted">Equipment loans</p>', first)
-    assert f'value="{specifications.PERMISSIONS}/standard" required checked' in first
+    assert f'value="{specifications.SPACE}/standard" required checked' in first
     fields = browser_form(yard, "rana", NEW)
-    at = send(yard, "rana", "/records/Space", {**fields, "name": ["Loft"], PERMISSION: [yard.lent]})
+    at = send(yard, "rana", "/records/Space", {**fields, "name": ["Loft"], PICK: [yard.for_loans]})
     rec = yard.records.read(*at.removeprefix("/records/").split("?")[0].split("/"))
-    assert rec["name"] == "Loft" and schema.ref_of(rec[PERMISSION]) == yard.lent
+    assert rec["name"] == "Loft" and schema.ref_of(rec[PICK]) == yard.for_loans
 
 
 def test_the_pick_names_only_types_the_reader_may_open(yard):
