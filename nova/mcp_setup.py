@@ -17,12 +17,12 @@ import dataclasses
 import difflib
 import urllib.parse
 
-from . import acting, blocks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
+from . import acting, approved, blocks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions, and Setup's workflow; "
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks, actions and specifications, and Setup's workflow; "
                 "scripts and the values of settings are changed in Nova")
 
 
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, a kind of specification such as space-specification (a record; a new one has the id new), skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -389,6 +389,134 @@ class AgentKind(Kind):
         return [{**r, "id": r["agent_id"]} for r in rows]
 
 
+class _Undone(Exception):
+    """A write that was only tried: raised so that its transaction is undone."""
+
+    def __init__(self, got) -> None:
+        self.got = got
+
+
+class SpecificationKind(Kind):
+    """A kind of specification (``specifications.KINDS``): records that count once approved. A change is written and sent for review
+    by the record's own moves, as the person as a model holds them (``acting``), so what is written only in person (who may do what) is
+    refused here. Approving is theirs, on its page. To check one is to do the same and undo it."""
+    together = ("a specification is a record, approved on its own page: propose them one at a time, each after the ones it names "
+                "(leave {} out)")
+    builds = "a specification that waits is approved or sent back on its page before it is changed: leave based_on out"
+
+    def __init__(self, spec) -> None:
+        super().__init__(spec.label.lower().replace(" ", "-"), spec.label.lower(), "/records/" + spec.type + "/{}", ops=False)
+        self.spec = spec
+
+    def _record(self, hub, member: dict, did: str) -> dict | None:
+        """The stored record, for whoever may open it."""
+        rec = hub.records.read(self.spec.type, did) if hub.record_type(self.spec.type) else None
+        return rec if rec and hub.may(member, "view", rec) else None
+
+    def _said(self, hub, did: str, rec: dict) -> dict:
+        rt = hub.record_type(self.spec.type)
+        names = ("name", "about", *(f["name"] for f in self.spec.fields))
+        return {"id": did, **{n: v for n in names if rt.field(n) and (v := rec.get(rt.field(n)["path"])) not in (None, "", [])}}
+
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        if not (stored := self._record(hub, member, did)):
+            return None
+        rec = hub.face_of(member, stored)
+        now = int(rec["meta"]["versionId"])
+        if version not in (None, now):
+            return None
+        return {"source": remarks.dumps(self._said(hub, did, rec)), "version": now, "status": rec.get(approved.STATUS)}
+
+    def proposed(self, hub, did: str) -> list[dict]:
+        rec = hub.records.read(self.spec.type, did)
+        if not rec or rec.get(approved.STATUS) in (approved.DRAFT, approved.IN_FORCE, approved.RETIRED):
+            return []
+        sent = hub.db.events.find_one({"subject": f"{self.spec.type}/{did}", "action": "record.transitioned"}, sort=[("seq", -1)])
+        return [{"version": int(rec["meta"]["versionId"]), "author": sent and sent["actor"], "note": ""}]
+
+    def listed(self, hub, member: dict) -> list[dict]:
+        if not hub.record_type(self.spec.type):
+            return []
+        return [{"id": r["id"], "label": r.get("name") or r["id"], "version": int(r["meta"]["versionId"]), "status": r.get(approved.STATUS),
+                 "waiting": _waiting(hub, self.id, r["id"])} for r in hub.search_records(member, self.spec.type, limit=500)]
+
+    def _move(self, hub, rec: dict, frm: str, to=None) -> str:
+        """The state the record's own unsigned move leads to from ``frm``."""
+        lc = hub.record_type(self.spec.type).lifecycle
+        for t in lc["transition"]:
+            if schema.leaves(lc, t, frm) and not t.get("sign") and (t["to"] == to if to else t["to"] not in (frm, approved.RETIRED)):
+                return t["to"]
+        raise Invalid(f"{schema.a_an(self.words)} that is {frm!r} is not changed or sent from here: see its page")
+
+    def _write(self, hub, member: dict, doc: dict, note: str, seq: int | None) -> str:
+        """Make or change the record and send it for review, as the person, by the hub's own checks."""
+        did = doc["id"]
+        data = {k: v for k, v in doc.items() if k not in ("id", "remark")}
+        if did == "new":
+            rec = hub.create_record(member, self.spec.type, data, cause=seq)
+        else:
+            if not (rec := self._record(hub, member, did)):
+                raise NotFound(f"there is no {self.words} {did!r}")
+            data = {k: v for k, v in data.items() if v != self._said(hub, did, rec).get(k)}
+        ref = f"{self.spec.type}/{rec['id']}"
+        state = rec.get(approved.STATUS) or approved.DRAFT
+        if state != approved.DRAFT:
+            if state != approved.IN_FORCE:
+                raise Invalid(f"it is {state!r}: it is approved or sent back on its page before it is changed")
+            if not data:
+                raise Invalid("that is what it says: there is nothing to propose")
+            rec = hub.move_record(member, ref, self._move(hub, rec, state, approved.DRAFT), cause=seq)
+        if data and did != "new":
+            hub.update_record(member, ref, data, cause=seq)
+        hub.move_record(member, ref, self._move(hub, rec, approved.DRAFT), comment=note or None, cause=seq)
+        return rec["id"]
+
+    def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
+        if not hub.record_type(self.spec.type):
+            raise Invalid(f"this organization keeps no {self.words}s")
+        doc = remarks.raw(written)
+        known = {"id", "remark", "name", "about", *(f["name"] for f in self.spec.fields)}
+        if other := sorted(set(doc) - known):
+            raise Invalid(f"{schema.a_an(self.words)} says {', '.join(sorted(known - {'id', 'remark'}))}, not {', '.join(other)}")
+        return written, doc
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        def tried():
+            with acting.acting_for(hub, member, _client(hub, member, None)) as held:
+                rid = self._write(hub, held, parsed, "", None)
+            rec = hub.records.read(self.spec.type, rid)
+            raise _Undone(specifications.in_words(hub, self.spec.type, rec))
+        try:
+            with gates.quietly(not_asked=True):   # nothing of it is kept, so no action is run for it
+                hub.db.atomic(tried)
+        except _Undone as done:
+            got["impact"] = [f"It would say: {w}" for w in done.got]
+        except HubError as exc:
+            got["problems"] += [str(exc), *(p for p in getattr(exc, "problems", None) or [] if p != str(exc))]
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        def write():
+            with acting.acting_for(hub, member, extra["client"]) as held:   # the history says it came through the chat
+                return self._write(hub, held, remarks.raw(got["text"]), note, seq)
+        rid = hub.db.atomic(write)
+        rec = hub.records.read(self.spec.type, rid)
+        out = _proposed(hub, member, {**got, "id": rid}, int(rec["meta"]["versionId"]))
+        return {**out, "waits_for": "approval on its page, by whoever may approve it",
+                "_text": f"sent {self.words} {rid} for review: it waits for approval ({out['link']})"}
+
+    def mine(self, hub, member: dict) -> list[dict]:
+        sent = hub.db.events.find({"actor": member["id"], "data.via": "model", "action": "record.transitioned",
+                                   "subject": {"$regex": f"^{self.spec.type}/"}}, sort=[("seq", -1)])
+        words = {approved.IN_FORCE: "active", approved.RETIRED: "retired", approved.DRAFT: "withdrawn"}
+        out = {}
+        for ev in sent:
+            did = ev["subject"].partition("/")[2]
+            if did not in out and (rec := self._record(hub, member, did)):
+                out[did] = {"id": did, "version": int(rec["meta"]["versionId"]), "status": words.get(rec.get(approved.STATUS), "proposed"),
+                            "note": "", "created_at": ev["at"]}
+        return list(out.values())
+
+
 KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
                            ViewKind("view", "view", "/define/views/{}#v{}"),
                            Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
@@ -397,7 +525,8 @@ KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), 
                            Kind("settings", "settings page", "/define/settings/{}#v{}", ops=False),
                            CodeKind("block", "block", "/blocks/{}#v{}", ops=False), CodeKind("action", "action", "/actions/{}#v{}", ops=False),
                            AgentKind("agent", "agent profile", "/team/{}#proposed-profile", ops=False),
-                           SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
+                           SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"),
+                           *(SpecificationKind(k) for k in specifications.KINDS.values()))}
 VIEW_PAGE = "/views/{}"
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
 
@@ -467,6 +596,8 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
         raise Invalid("give ops (structural operations on what is in force), edits (passages of its text to replace) or text "
                       "(the whole definition), one of them")
     active, under = KINDS[kind].row(hub, member, did), None
+    if isinstance(KINDS[kind], SpecificationKind) and active is None and did != "new":
+        raise NotFound(f"there is no {KINDS[kind].words} {did!r}: a new one is given the id new")
     if kind == "agent" and active is None:
         raise NotFound(f"there is no agent {did!r}")
     space = _space(hub, member, kind, a.get("space"), active)

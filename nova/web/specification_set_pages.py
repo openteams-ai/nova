@@ -69,7 +69,7 @@ class SpecificationSetPages:
             words = self._set_names(me, named) if kind == specifications.SPACE else ". ".join(specifications.in_words(hub, kind, got))
             about = f'<p>{e(str(got.get("about")))}</p>' if got.get("about") else ""
             rows += (f'<li data-part="{e(p)}"><h3>{e(specifications.KINDS[kind].label)}: {self.record_link(p)} '
-                     f'<span class="muted">{e(state)}</span></h3>{about}<p>{words if kind == specifications.SPACE else e(words)}</p></li>')
+                     f'<span class="muted">{e(state)}</span></h3>{self.written_in_a_chat(p, got)}{about}<p>{words if kind == specifications.SPACE else e(words)}</p></li>')
         return f'<section class="children" aria-labelledby="set-h"><h2 id="set-h">What goes together</h2><ul class="plain">{rows}</ul></section>'
 
     def _set_names(self, me: dict, named: dict[str, str]) -> str:

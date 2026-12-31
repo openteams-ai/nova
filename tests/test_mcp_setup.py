@@ -7,8 +7,9 @@ import urllib.request
 
 import pytest
 
+import specs
 from conftest import M, notices_told
-from nova import acting, mcp, sandbox
+from nova import acting, mcp, sandbox, specifications
 from nova.hub import Denied
 from test_check_together import FLOW, LOAN, in_force, loans, with_field
 from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
@@ -97,7 +98,7 @@ def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks, actions and specifications" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -1009,3 +1010,95 @@ def test_code_that_is_wrong_is_said_and_nothing_is_stored(hub):
     on(hub)
     got = text_of(call(hub, SETUP, "rana", "check_change", {"kind": "block", "id": "double", "text": json.dumps(a_block(code="def run(input:\n"))}))
     assert got["problems"] and not hub.db.block_versions.find_one({"block_id": "double"})
+
+
+# ------------------------------------------------------------------ specifications: records, sent for review and approved on their page
+RSPEC = "record-specification"
+
+
+def a_spec(did="new", **says):
+    return {"kind": RSPEC, "id": did, "text": json.dumps({"id": did, **says})}
+
+
+@pytest.fixture
+def yard(hub):
+    made = specs.lending(hub)
+    on(made)
+    return made
+
+
+def records_of(hub):
+    return hub.count_records(M(hub, "amara"), "RecordSpecification")
+
+
+def test_a_specification_is_checked_without_being_kept_then_sent_for_review_and_never_approved(yard):
+    args = a_spec(name="Yard", offers="listed", types=specs.offers("Sketch"))
+    before = records_of(yard)
+    seen = text_of(call(yard, SETUP, "liam", "check_change", args))
+    assert seen["ok"] is True and records_of(yard) == before
+    out = text_of(call(yard, SETUP, "liam", "propose_change", args))
+    assert out.get("status") == "proposed", out
+    ref = f"RecordSpecification/{out['id']}"
+    assert out["link"] == f"/records/{ref}" and yard.records.read(*ref.split("/"))["status"] == "review"
+    assert specifications.says(yard, ref) is None
+    assert NOTE in page(yard, out["link"])
+    read = text_of(call(yard, SETUP, "liam", "read_definition", {"kind": RSPEC, "id": out["id"]}))
+    assert json.loads(read["text"])["name"] == "Yard" and read["status"] == "review"
+    listed = {d["id"] for d in text_of(call(yard, SETUP, "liam", "list_definitions", {"kind": RSPEC}))["definitions"]}
+    assert {"standard", out["id"]} <= listed
+    assert out["id"] in {p["id"] for p in text_of(call(yard, SETUP, "liam", "list_my_proposals", {"kind": RSPEC}))["proposals"]}
+
+
+def test_a_change_of_a_specification_in_force_waits_and_the_one_in_force_counts(yard):
+    ref = specs.approve(yard, specs.draft(yard, specs.RECORDS, types=specs.offers("Sketch")))
+    did = ref.partition("/")[2]
+    out = text_of(call(yard, SETUP, "liam", "propose_change", {"kind": RSPEC, "id": did, "edits": [{"old": "Sketch", "new": "EquipmentLoan"}]}))
+    assert out.get("status") == "proposed", out
+    assert specifications.says(yard, ref)["types"] == specs.offers("Sketch")
+    again = text_of(call(yard, SETUP, "liam", "propose_change", a_spec(did, name="Other")))
+    assert "approved or sent back on its page" in again["problems"][0]
+
+
+@pytest.mark.parametrize("args, said", [
+    (a_spec(name="Yard", offers="listed", types=[{"type": "Space"}]), "'Space' is not one of"),
+    (a_spec(name="Yard", offers="listed", types=[]), "say which types a space offers"),
+    (a_spec(name="Yard", nothing="here"), "not nothing"),
+    ({"kind": "permission-specification", "id": "new", "text": '{"id": "new", "name": "Open"}'}, "policy owner"),
+])
+def test_what_a_specification_page_refuses_the_chat_refuses_and_keeps_nothing(yard, args, said):
+    before = records_of(yard)
+    out = text_of(call(yard, SETUP, "liam", "propose_change", args))
+    assert said in json.dumps(out), out
+    assert records_of(yard) == before
+
+
+def test_two_specifications_are_not_proposed_as_one(yard):
+    two = {**a_spec(name="Yard"), "together_with": [a_spec(name="Dock")]}
+    out = text_of(call(yard, SETUP, "liam", "propose_change", two))
+    assert "one at a time" in out["reason"]
+
+
+@pytest.mark.parametrize("kind, spec, names", [
+    ("permission-specification", "PermissionSpecification", ("record_specification",)),
+    ("space-specification", "SpaceSpecification", ("record_specification", "permission_specification")),
+])
+def test_who_may_do_what_is_written_in_person_so_a_chat_writes_none(yard, kind, spec, names):
+    before = yard.count_records(M(yard, "amara"), spec)
+    refs = {n: {"reference": f"{''.join(w.title() for w in n.split('_'))}/standard"} for n in names}
+    out = call(yard, SETUP, "rana", "propose_change", {"kind": kind, "id": "new", "text": json.dumps({"id": "new", "name": "Closed", **refs})})
+    assert "only a policy owner" in json.dumps(text_of(out)) and "in person" in json.dumps(text_of(out)), out
+    assert yard.count_records(M(yard, "amara"), spec) == before
+
+
+def test_the_approval_of_a_set_says_which_part_a_chat_wrote(yard):
+    out = text_of(call(yard, SETUP, "liam", "propose_change", a_spec(name="Yard", offers="listed", types=specs.offers("Sketch"))))
+    records = f"RecordSpecification/{out['id']}"
+    of = {"record_specification": {"reference": records}}
+    parts = {"record_specification": records,
+             "permission_specification": specs.draft(yard, specifications.PERMISSIONS, "rana", name="Yard permissions",
+                                                     lines=[{"types": [t], "view": ["everyone"]} for t in ("Space", "Sketch")], **of),
+             "workflow_specification": specs.draft(yard, specs.WORKFLOWS, "rana", name="Yard workflows", **of),
+             "screen_specification": specs.draft(yard, specs.SCREENS, "rana", name="Yard screens", **of)}
+    made = yard.create_record(M(yard, "rana"), specifications.SPACE, {"name": "Yard", **{k: {"reference": v} for k, v in parts.items()}})
+    assert NOTE in page(yard, f"/specification-sets/{made['id']}", "rana")
+

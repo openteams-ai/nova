@@ -169,6 +169,10 @@ FUNCTIONS = {
                                        "(Hub._may_open_space)",
     ("nova/mcp_setup.py", "checked"): "the view's own record, asked only for whether whom it is for may stay (Hub.view_roles_refusal), "
                                       "after Hub.view_change_refusal said the member may change views there; nothing of the record is returned",
+    ("nova/mcp_setup.py", "_record"): "a specification, returned only when Hub.may says the member may view it, and then redacted (Hub.face_of)",
+    ("nova/mcp_setup.py", "proposed"): "a specification's version and status only, asked for one the member was just shown",
+    ("nova/mcp_setup.py", "tried"): "what the specification the member is writing would say, in a transaction that is undone",
+    ("nova/mcp_setup.py", "propose"): "only the version of the specification the member has just written",
     ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
                                         "each chain that follows is served from it; nothing is returned",
     ("nova/defaults.py", "view"): "of which type the space is whose id a tab's id ends with; who may open that tab is asked of "

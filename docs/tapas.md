@@ -169,6 +169,10 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   `space` names the space, and the person must be one who may edit it.
 - **Blocks and own actions** may hold code. A chat only proposes it: it is read for faults and never run before it is
   approved, on its page, which says a model wrote it.
+- **Specifications** (`record-specification`, `workflow-specification`, `screen-specification`) are records: a chat writes
+  one (a new one has the id `new`) and sends it for review, and whoever may approve it does so on its page.
+  Who may do what (a permission or space specification) is written only in person, so a chat is refused. One at a time, each
+  after the ones it names.
 - **An agent** (`kind: agent`) is what it may do: its models, highest risk, skills, thinking, whether it settles its
   questions and changes records directly. It is proposed by itself, by a member admin or its sponsor, and waits for approval
   on the agent's page, also when it only takes something away. What it reads to answer a mention and its Frames are changed

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-from .. import permission_lines, schema, specifications
+from .. import approved, permission_lines, schema, specifications
 
 e = html.escape
 SPACES = 12   # as many are named at once
@@ -17,9 +17,18 @@ class SpecificationPages:
         of one in force."""
         if rt.id in specifications.KINDS:
             says = self.permission_section(me, ref, rec) if rt.id == specifications.PERMISSIONS else self.specification_says(me, rt, rec, draft)
-            return (self.set_link(me, ref) + self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.written_for_it(me, rt, ref)
+            return (self.written_in_a_chat(ref, rec) + self.set_link(me, ref) + self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.written_for_it(me, rt, ref)
                     + self.default_section(me, rt.id, rec["id"]))
         return self.space_section(me, rt, ref, rec)
+
+    def written_in_a_chat(self, ref: str, rec: dict) -> str:
+        """For a specification that waits and was sent from a chat: that a model wrote it, and for whom."""
+        sent = rec.get(approved.STATUS) == approved.REVIEW and self.hub.db.events.find_one(
+            {"subject": ref, "action": "record.transitioned"}, sort=[("seq", -1)])
+        if not sent or (sent.get("data") or {}).get("via") != "model":
+            return ""
+        return (f'<div class="flash warning from-chat" role="note"><p>Proposed from the Tapas chat: a model wrote this for '
+                f'{self.who(sent["actor"])}. Read it as you would anything a model wrote.</p></div>')
 
     def _specification(self, me: dict, ref: str) -> str:
         """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it. "": it names
