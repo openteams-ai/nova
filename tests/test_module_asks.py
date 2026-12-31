@@ -246,3 +246,18 @@ def test_where_a_connector_reaches_goes_by_it(tmp_path, keys, monkeypatch):  # n
     assert "New settings of the relay connector" in waits(hub, "lee")
     approve()
     assert hub.connector_values("relay") == {"server": "https://fredericton.example.org"}
+
+
+def gave_a_way_in(hub, by: str, to: str) -> None:
+    hub.db.setup_codes.insert({"_id": f"{by}-for-{to}", "member": to, "issued_by": by, "code_hash": f"{by}-for-{to}", "used_at": None, "expires_at": "2099-01-01T00:00:00Z"})
+
+
+def test_a_review_by_whoever_signs_in_by_what_you_gave_them_is_no_second_person(gamma):  # noqa: F811
+    gave_a_way_in(gamma, "lee", "kai")
+    gamma.approve_module_code(M(gamma, "kai"), "gamma")
+    assert waits(gamma, "lee") == [] and waits(gamma, "lee", alone=True) == ["The gamma module, version 1, to put into force"]
+    assert "Whoever reviewed it signs in by what you gave them" in _get(gamma, "lee", "/modules/gamma")
+    with pytest.raises(Denied, match="has not been reviewed by another policy owner"):
+        gamma.install_module(M(gamma, "lee"), "gamma")
+    gamma.install_module(M(gamma, "lee"), "gamma", WHY)
+    assert installed_event(gamma)["alone"] == "owner"

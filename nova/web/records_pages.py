@@ -6473,7 +6473,7 @@ class RecordPages:
                    f'{"Upgrade all of it" if many else "Upgrade it"}</button></form>')
         else:
             act = f'<p class="muted">It can be upgraded once {another(two)} has reviewed {e("; ".join(missing))}.</p>'
-            if all(x["reviewed_by"] and (x["rule"][1] or set(x["reviewed_by"]) - {me["id"]}) for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
+            if all(x["reviewed_by"] and (x["rule"][1] or hub.review_stands(me, x["reviewed_by"], x["rule"])) for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
                 act += self._alone_form(me, "/modules/upgrade", hidden, label="Upgrade alone, as the organization's owner")
         left = "".join(f"<li>{e(why[0].upper() + why[1:])}.</li>" for why in waits["left"])
         return (f'<section class="card" id="what-waits"><h2>Waiting to be put into force</h2><p class="muted">All of it is upgraded together, '
@@ -6621,7 +6621,7 @@ class RecordPages:
             for c in brought:   # one review covers both, so who reviewed only one of them has not reviewed this
                 reviewers = [r for r in reviewers if r in hub.module_code_reviewers(c.id, c)]
             review = review_words("it, with what is installed with it," if brought else f"the {noun} (its code and definitions)")
-            may_put = bool([r for r in reviewers if r != me["id"]]) or not two and me["id"] in reviewers
+            may_put = hub.review_stands(me, reviewers, (two, may))
             told = "".join(
                 f'<div class="flash info" id="brings-connector"><p><b>The {e(c.organization.get("name", c.id))} connector is '
                 f'installed with it.</b> This one approval puts both into force, or neither.</p></div>'
@@ -6669,9 +6669,11 @@ class RecordPages:
                 buttons += (f'<form method="post" action="{action}" class="inline"><input type="hidden" name="name" '
                             f'value="{e(mid)}">{seen}<button class="primary" data-confirm="{sure}? You sign it '
                             f'in.">{what}</button></form>')
-            elif reviewers == [me["id"]] and two and not barred:
+            elif reviewers and not may_put and not barred:
                 alone = may and not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it")
-                buttons += ("<p class='muted'>You reviewed it: another policy owner puts it into force"
+                whose = ("You reviewed it" if me["id"] in reviewers else
+                         "Whoever reviewed it signs in by what you gave them, or answers to you")
+                buttons += (f"<p class='muted'>{whose}: another policy owner puts it into force"
                             + (", or you alone, as the organization's owner, with a reason" if alone else "") + ".</p>")
                 if alone:
                     buttons += self._alone_form(
@@ -6723,16 +6725,16 @@ class RecordPages:
         hub, asked = self.hub, self.hub.module_removal_request(mid)
         noun = hub.part_kind(mid)
         if asked:
-            mine = asked["by"] == me["id"]
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             barred = hub.ask_refusal(me, MODULES)
+            refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
                     f'this {noun} ({e(asked.get("reason") or "no reason given")}). {e(schema.sentence(second(two)))} approves it.</p>'
-                    + ("" if mine and two or barred else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
+                    + ("" if refused or barred else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')
                     + (self._alone_form(me, f"/modules/{e(mid)}/approve-removal")
-                       if mine and two and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
+                       if refused and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
         if kept := hub.module_kept_by(mid):   # (it would be refused so)

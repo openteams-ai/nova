@@ -433,3 +433,13 @@ def test_a_setting_with_the_gate_off_and_what_waits(yard):  # noqa: F811
     with pytest.raises(Denied, match="whoever proposed"):   # one from before the upgrade asks for both
         settle(yard, "amara", mine)
     assert yard.verify()["ok"]
+
+
+def test_one_question_says_who_is_a_second_person_of_what_is_asked_for(yard):  # noqa: F811
+    yard.request_switch_off(M(yard, "rana"), "noor", "left")
+    yard.db.setup_codes.insert({"_id": "amara-for-rana", "member": "rana", "issued_by": "amara", "code_hash": "amara-for-rana", "used_at": None,
+                                "expires_at": "2099-01-01T00:00:00Z"})
+    with pytest.raises(Denied, match="other than the one who asked"):
+        yard.approve_switch_off(M(yard, "amara"), "noor")
+    assert "/team/noor" not in [w["href"] for w in yard.waiting_approvals(M(yard, "amara"))]
+    assert "approve-disable" not in _get(yard, "amara", "/team/noor")

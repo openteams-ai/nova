@@ -6076,7 +6076,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     or self.ask_refusal(actor, PEOPLE):
                 continue
             two, may = self.asked_two(req)
-            own = actor["id"] == mid or two and actor["id"] in {req.get("by"), *req.get("asked_by", [])}
+            own = actor["id"] == mid or two and bool(self.no_second_person(actor["id"], req.get("by"), *req.get("asked_by", [])))
             if skip(own) or alone and not may and actor["id"] != mid:
                 continue
             roles = ", ".join(self._role_name(r) for r in req.get("roles") or []) or "no groups"
@@ -6087,7 +6087,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not target or self.ask_refusal(actor, AGENTS):
                 continue
             two, may = self.asked_two(row)
-            own = two and row["author"] == actor["id"]
+            own = two and bool(self.no_second_person(actor["id"], row["author"]))
             if skip(own) or alone and not may:
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
@@ -6099,7 +6099,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
             two, may = self.second_person_asked({"rule": req.get("rule")})
-            own = two and req.get("by") == actor["id"]
+            own = two and bool(self.no_second_person(actor["id"], req.get("by")))
             if kind not in pages or (alone and own and not may) or skip(own):
                 continue
             try:
@@ -6148,8 +6148,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             who = self._reviewers_of_digest(mid, digest)
             two, may = strictest([ev["data"].get("rule") or [True, True]])
-            own = two and actor["id"] in who
-            if self.ask_refusal(actor, MODULES) or skip(own) or (alone and (who != [actor["id"]] or not may)):   # (alone: only their own review is there)
+            own = bool(who) and not self.review_stands(actor, who, (two, may))
+            if self.ask_refusal(actor, MODULES) or skip(own) or alone and not may:
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
@@ -6189,7 +6189,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not target or target["status"] != "active" or actor["id"] == mid or self.ask_refusal(actor, PEOPLE):
                 continue
             two, may = self.asked_two(req)
-            own = two and actor["id"] == req.get("by")
+            own = two and bool(self.no_second_person(actor["id"], req.get("by")))
             if skip(own) or alone and not may:
                 continue
             out.append({"what": f"Switching {target['name']} off: {req.get('reason') or ''}", "by": req.get("by"),
@@ -6202,7 +6202,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not req or self.ask_refusal(actor, OUTSIDE):
                 continue
             two, may = self.asked_two(req)
-            own = two and actor["id"] in {req.get("by"), *req.get("asked_by", [])}
+            own = two and bool(self.no_second_person(actor["id"], req.get("by"), *req.get("asked_by", [])))
             if not (skip(own) or alone and not may):
                 out.append({"what": f"Who may connect to the {s['name']} MCP server: {req.get('reason') or ''}",
                             "by": req.get("by"), "at": req.get("at") or "", "href": "/settings/connections"})
@@ -6533,7 +6533,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(why)
         two, may = self.asked_two(req)
         asked, target, own = {req["by"], *req.get("asked_by", [])}, self.member(mid), actor["id"] == mid
-        excused = own or two and actor["id"] in asked
+        excused = own or two and bool(self.no_second_person(actor["id"], *sorted(asked)))
         if own and (shut := (set(req["roles"]) - set(target["roles"])) & self.shut_groups(actor)):
             raise Denied(f"another policy owner puts you in {_and(sorted(map(self._role_name, shut)))}: it opens what somebody limited, or made private")
         extra = self._alone_data(actor, alone, excused and (may or not two)) if not own or self.with_key(actor, "member", member_ref(mid)) else {}
@@ -6679,18 +6679,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return data if refused else {}
 
     def _review_alone(self, actor: dict, reviewers: list[str], alone: str, rule) -> dict | None:
-        """Whether code is reviewed enough to be put into force by ``actor`` under ``rule`` (``review_rule``): ``{}`` when another
-        policy owner reviewed exactly these files, or ``actor`` did and no second person is asked (a plain install or upgrade);
-        the owner's alone data when the only review is their own, the rule lets the owner approve alone and they gave a reason
-        (alone: the review and putting it into force are two acts by the one person); None when it is not reviewed enough. A
-        reason from anyone but the owner is ``Denied``."""
-        two, may = rule
-        if [r for r in reviewers if r != actor["id"]] or not two and actor["id"] in reviewers:
+        """Whether code is reviewed enough to be put into force by ``actor`` under ``rule`` (``review_rule``): ``{}`` when the review
+        stands (``review_stands``: a second person's of exactly these files, or a plain install or upgrade where none is asked for);
+        the owner's alone data when no review there is a second person's, the rule lets the owner approve alone and they gave a
+        reason (of their own review, alone: the review and putting it into force are two acts by the one person); None when it is not
+        reviewed enough. A reason from anyone but the owner is ``Denied``."""
+        if self.review_stands(actor, reviewers, rule):
             self._alone_data(actor, alone, False)   # (checked, whoever the reason is from; it marks nothing here)
             return {}
-        if actor["id"] in reviewers:
-            return (self._alone_data(actor, alone, True) or None) if may else None
-        self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner who reviewed nothing: None below
+        if reviewers:
+            return (self._alone_data(actor, alone, True) or None) if rule[1] else None
+        self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner, with no review there: None below
         return None
 
     ALONE_AS = {"owner": "as the organization's owner", "key": "with the organization's key"}   # by an approval's ``alone``
@@ -7041,7 +7040,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.ask_refusal(actor, PEOPLE):
             raise Denied(why)
         two, may = self.asked_two(req)
-        asker = two and actor["id"] == req["by"]
+        asker = two and bool(self.no_second_person(actor["id"], req["by"]))
         extra = self._alone_data(actor, alone, asker and may) if actor["id"] != mid else {}
         if actor["id"] == mid or asker and not extra:
             raise Denied("switching someone off is approved by a policy owner other than the one who asked, and not "
@@ -7069,7 +7068,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         target = self.member(mid)
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is already switched off")
-        others = [m for m in self.policy_owners() if m["id"] not in (req["by"], mid)]
+        two = self.asked_two(req)[0]
+        others = [m for m in self.policy_owners()
+                  if m["id"] not in (req["by"], mid) and not (two and self.no_second_person(m["id"], req["by"]))]
         if others:
             raise Denied(f"{', '.join(m['name'] for m in others)} can approve it: the server holder approves only "
                          "when no other policy owner can")
@@ -7484,7 +7485,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.ask_refusal(actor, AGENTS):
             raise Denied(why)
         two, may = self.asked_two(row)
-        own = two and row["author"] == actor["id"]
+        own = two and bool(self.no_second_person(actor["id"], row["author"]))
         extra = self._alone_data(actor, alone, own and may)
         if own and not extra:
             raise Denied("whoever proposed a change does not approve it")
@@ -13725,24 +13726,45 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for i, proposal, who in [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
                                  for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]:
             mine = "" if i == 0 else " in the change it builds on"
-            if who == actor["id"]:
+            how = self.no_second_person(actor["id"], who)
+            if how == "own":
                 return ("whoever proposed a change does not approve it" if i == 0 else
                         "you proposed a change this one builds on, so another policy owner approves it")
-            # a second person means someone who could not have written it: not the author's sponsor (who answers for
-            # the agent and may hold its credential), nor anyone who issued the author a credential still in use
-            author = self.db.members.get(who)
-            if author and author["sponsor"] == actor["id"]:
+            if how == "sponsor":
                 return (f"the sponsor of whoever proposed a change{mine} does not approve it: another policy owner does")
-            if self.db.tokens.exists({"member": who, "issued_by": actor["id"], "revoked": 0}):
+            if how == "credential":
                 return (f"you issued a credential to whoever proposed this change{mine}, so another policy owner "
                         f"approves it (or revoke that credential first)")
-            # a passphrase set with their code, or a setup code not yet used, is a way in as the author too
-            if (self.db.passphrases.exists({"_id": who, "issued_by": actor["id"]})
-                    or self.db.setup_codes.exists({"member": who, "issued_by": actor["id"], "used_at": None})):
+            if how == "code":
                 return f"you gave whoever proposed this change{mine} a setup code, so another policy owner approves it"
         if row.get("kind") == CODE and row.get("key") == actor["id"]:
             return own_way
         return None
+
+    def no_second_person(self, actor: str, *others: str | None) -> str | None:
+        """How ``actor`` is no second person beside one of ``others``, or None: the one question for who is a second person, of every
+        approval that asks for one. ``own``: they are that one. A second person is someone who could not have written it: not their
+        sponsor (``sponsor``), who answers for the agent and may hold its credential, nor anyone who issued them a credential still in
+        use (``credential``), nor a passphrase set with their code or a setup code not yet used (``code``)."""
+        for who in others:
+            if not who:
+                continue
+            if who == actor:
+                return "own"
+            row = self.db.members.get(who)
+            if row and row["sponsor"] == actor:
+                return "sponsor"
+            if self.db.tokens.exists({"member": who, "issued_by": actor, "revoked": 0}):
+                return "credential"
+            if (self.db.passphrases.exists({"_id": who, "issued_by": actor})
+                    or self.db.setup_codes.exists({"member": who, "issued_by": actor, "used_at": None})):
+                return "code"
+        return None
+
+    def review_stands(self, actor: dict, reviewers: list[str], rule) -> bool:
+        """Whether a review that is there lets ``actor`` put those files into force under ``rule`` (``review_rule``): one by a second
+        person, or, where none is asked for, any."""
+        return bool(reviewers) and (not rule[0] or any(not self.no_second_person(actor["id"], r) for r in reviewers))
 
     def stale_by(self, row: dict) -> int | None:
         """The version approved after this proposal was made, when there is one: the proposal is stale, approving it would

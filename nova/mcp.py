@@ -224,7 +224,7 @@ def approve_access(hub, actor: dict, sid: str, alone: str = "") -> dict:
     if why := hub.ask_refusal(actor, OUTSIDE):
         raise Denied(why)
     two, may = hub.asked_two(req)
-    asked = two and actor["id"] in {req["by"], *req.get("asked_by", [])}
+    asked = two and bool(hub.no_second_person(actor["id"], req["by"], *req.get("asked_by", [])))
     extra = hub._alone_data(actor, alone, asked and may)
     if asked and not extra:
         raise Denied("who connects to an MCP server is approved by a policy owner other than the one who asked")

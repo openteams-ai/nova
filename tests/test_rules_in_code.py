@@ -12,34 +12,38 @@ NOVA = Path(__file__).parent.parent / "nova"
 SAID = re.compile(r"other than|another policy owner|second policy owner|second person|does not (also )?approve|do not approve|not approved by|"
                   r"nobody (approves|changes their own|asks to switch|is their own)|approves? (it )?alone|did not (write|review)|"
                   r"only the (person|one) who|someone else who", re.I)
-CALLS = {"_owner_alone", "_alone_data", "_approval_alone", "_review_alone", "approval_refusal", "power_refusal"}
+CALLS = {"_owner_alone", "_alone_data", "_approval_alone", "_review_alone", "approval_refusal", "power_refusal",
+         "no_second_person", "review_stands"}
 
 FLOW = "a workflow says it: this does what its gates say, as they were kept"
 WORDS = "words only: what a workflow says, told to a person or an agent"
 RECORD = "stays: the record is true (whose act it was, and who wrote what it says)"
 SELF = "stays: nobody decides about themselves"
 ASKED = "asked of the owner, not moved: no workflow says it yet"
+ONE = "the one question for who is a second person, asked where a workflow asks for one"
 
 KNOWN = {
     # what a workflow decides
-    "catalog.py:approve_retirement": (2, FLOW), "hub.py:upgrade_pack": (2, FLOW), "hub.py:install_connector": (1, FLOW),
+    "catalog.py:approve_retirement": (3, FLOW), "hub.py:upgrade_pack": (2, FLOW), "hub.py:install_connector": (1, FLOW),
     "hub.py:upgrade_connector": (1, FLOW), "hub.py:_require_code_review": (2, FLOW), "hub.py:_connector_unreviewed": (1, FLOW),
     "hub.py:approve_connector_settings": (1, FLOW), "hub.py:approve_module_removal": (1, FLOW), "upgrades.py:not_reviewed": (1, FLOW),
-    "hub.py:approve_agent_profile": (2, FLOW), "mcp.py:approve_access": (2, FLOW), "hub.py:_approval_alone": (2, FLOW),
-    "hub.py:_approvable": (1, FLOW), "policy.py:_second_person": (1, FLOW), "hub.py:_waiting_approvals": (4, FLOW),
-    "setup_flow.py:_told_of": (1, FLOW), "hub.py:_review_alone": (3, FLOW),
+    "hub.py:approve_agent_profile": (3, FLOW), "mcp.py:approve_access": (3, FLOW), "hub.py:_approval_alone": (2, FLOW),
+    "hub.py:_approvable": (1, FLOW), "policy.py:_second_person": (1, FLOW), "hub.py:_waiting_approvals": (8, FLOW),
+    "setup_flow.py:_told_of": (1, FLOW), "hub.py:_review_alone": (4, FLOW),
+    "hub.py:_people_waiting": (2, FLOW), "leaveout.py:leave_out_waiting": (1, FLOW),
+    "hub.py:holder_approves_switch_off": (1, ONE), "hub.py:review_stands": (1, ONE),
     # the owner's exception itself, which only the gate owner-alone or a row below reaches
     "hub.py:_owner_alone": (1, "stays: who the organization's owner is, asked in person"), "hub.py:_alone_data": (1, FLOW),
     "hub.py:may_approve_alone": (1, "stays: whether a page offers it"), "setup_flow.py:restore_setup_flow": (1,
         "stays: the way out where nobody can go Setup's workflow any more"),
     # what Nova's code still asks for by itself
-    "hub.py:approval_refusal": (6, "a second person as the workflow kept it; their sponsor and whoever gave them a way in are that person "
+    "hub.py:approval_refusal": (7, "a second person as the workflow kept it; their sponsor and whoever gave them a way in are that person "
                                    "(stays: the record is true), and a way in to one's own account (stays)"),
     "moves.py:power_refusal": (2, ASKED), "moves.py:approve_record": (2, ASKED), "moves.py:move_refusal": (1, ASKED),
     "moves.py:_signs_alone": (1, ASKED), "moves.py:_records_waiting": (1, ASKED),
     "hub.py:not_by_refusal": (2, "a gate of a workflow (not_by) says it"),
-    "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (4, SELF + ", but who holds the key"),
-    "hub.py:request_switch_off": (1, SELF), "hub.py:approve_switch_off": (3, SELF), "hub.py:withdraw_switch_off": (1, SELF),
+    "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),
+    "hub.py:request_switch_off": (1, SELF), "hub.py:approve_switch_off": (4, SELF), "hub.py:withdraw_switch_off": (1, SELF),
     "people.py:member_field_refusal": (2, SELF), "people.py:_check_member_write": (1, SELF),
     "hub.py:_check_writer": (1, "stays: an agent does not change what it may do itself"),
     "pull_back.py:take_back": (1, RECORD), "live.py:delete": (1, RECORD),

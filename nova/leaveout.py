@@ -379,7 +379,7 @@ class LeaveOutMixin:
         out = []
         for r in self.leave_out_requests():
             two, may = self.second_person_asked({"rule": r.get("rule")})
-            own = two and r["by"] == actor["id"]
+            own = two and bool(self.no_second_person(actor["id"], r["by"]))
             if (not (own and may)) if alone else own:
                 continue
             names = ", ".join([r["id"], *[d for _, d in r.get("with") or []]])

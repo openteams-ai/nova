@@ -237,7 +237,7 @@ class McpPages:
                 btns = ""
                 two, may = hub.asked_two(req_)
                 groups = hub.ask_refusal(me, OUTSIDE)
-                mine = two and me["id"] in {req_["by"], *req_.get("asked_by", [])}
+                mine = two and bool(hub.no_second_person(me["id"], req_["by"], *req_.get("asked_by", [])))
                 if owner and not groups and not mine:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/approve" '
                              f'class="inline"><button data-confirm="Let them connect to {e(s["name"])}? You sign '

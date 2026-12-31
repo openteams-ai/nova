@@ -3916,7 +3916,7 @@ class CatalogMixin:
         if not req:
             raise Invalid(f"nobody has proposed retiring the {kind} {did}")
         two, may = self.second_person_asked({"rule": req.get("rule")})   # as Setup's workflow said when it was proposed
-        own = two and actor["id"] == req["by"]
+        own = two and bool(self.no_second_person(actor["id"], req["by"]))
         extra = self._alone_data(actor, alone, own and may)
         if own and not extra:
             raise Denied("a retirement is approved by a policy owner other than the one who proposed it")

@@ -691,7 +691,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         if asked:
             btns = ""
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
-            if owner and not (two and asked["by"] == me["id"]):
+            refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
+            if owner and not refused:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/approve-retire" class="inline">'
                          f'<button class="danger" data-confirm="Retire {e(did)}?">Approve and retire</button></form>')
             elif owner and may and hub.may_approve_alone(me, "you proposed it"):
@@ -746,7 +747,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         what = "not using" if ask["mode"] == "leave" else "using again"
         btns = ""
         two, may = hub.second_person_asked({"rule": ask.get("rule")})
-        if owner and not (two and ask["by"] == me["id"]):
+        refused = two and bool(hub.no_second_person(me["id"], ask["by"]))
+        if owner and not refused:
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/approve" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="primary">Approve and sign</button></form>')
         elif owner and may and hub.may_approve_alone(me, "you proposed it"):

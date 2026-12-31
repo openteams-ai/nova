@@ -122,16 +122,16 @@ class InstalledPages:
         secrets += "".join(f'<li><b>{e(s["label"])}</b>: set on the server (<code>{e(s["env"])}</code>): '
                            f'<code>{e(server[s["name"]])}</code></li>' for s in look.asked_settings if s["name"] in server)
         if asked:
-            mine = asked["by"] == me["id"]
             said = "".join(f"<li>{e(self._setting_label(look, k))}: {e(str(v))}</li>" for k, v in asked["values"].items())
             seen = f'<input type="hidden" name="settings_digest" value="{hub.values_digest(asked["values"])}">'
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             barred = hub.ask_refusal(me, MODULES)
+            refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. '
                        f'{e(schema.sentence(second(two)))} approves it.</p><ul>{said}</ul>'
-                       + ("" if mine and two or barred else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
+                       + ("" if refused or barred else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
                           '<button class="primary" data-confirm="Approve the new settings?">Approve them</button></form> ')
-                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if mine and two and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
+                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if refused and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
                        + f'<form method="post" action="/modules/{e(mid)}/withdraw-settings" class="inline">'
                          '<button class="secondary">Withdraw the ask</button></form></div>')
         if secrets:
@@ -210,18 +210,20 @@ class InstalledPages:
             two, may = hub.review_rule("module", mid, look)
             said.append(f'Version {e(str(other["version"]))} waits for a policy owner '
                         + (("who did not review it to put it in force." if two else "to put it in force.") if seen_by else "to review it."))
-            yours = owner and not hub.ask_refusal(me, MODULES) and (not two or me["id"] not in seen_by or len(seen_by) > 1
+            yours = owner and not hub.ask_refusal(me, MODULES) and (not seen_by or hub.review_stands(me, seen_by, (two, may))
                                                                    or may and hub.may_approve_alone(me, "you reviewed it"))
         if owner and (asked := hub.module_removal_request(mid)):
             mine = asked["by"] == me["id"]
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             said.append(f'{"You" if mine else self.who(asked["by"])} asked to remove it: {second(two)} approves that.')
-            yours = yours or not hub.ask_refusal(me, MODULES) and (not mine or not two or may and hub.may_approve_alone(me, "you asked for it"))
+            yours = yours or not hub.ask_refusal(me, MODULES) and (not two or not hub.no_second_person(me["id"], asked["by"])
+                                                                  or may and hub.may_approve_alone(me, "you asked for it"))
         if owner and (asked := hub.connector_values_asked(mid)):
             mine = asked["by"] == me["id"]
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             said.append(f'{"You" if mine else self.who(asked["by"])} asked to change its settings: {second(two)} approves that.')
-            yours = yours or not hub.ask_refusal(me, MODULES) and (not mine or not two or may and hub.may_approve_alone(me, "you asked for it"))
+            yours = yours or not hub.ask_refusal(me, MODULES) and (not two or not hub.no_second_person(me["id"], asked["by"])
+                                                                  or may and hub.may_approve_alone(me, "you asked for it"))
         return " ".join(said), bool(yours)
 
     def modules_section(self, me: dict) -> str:

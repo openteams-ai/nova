@@ -7102,10 +7102,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         btns = ""
         two, may = hub.asked_two(req)
         groups = hub.ask_refusal(me, PEOPLE)
-        if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != mid and not (two and me["id"] == req["by"]):
+        if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != mid and not (two and hub.no_second_person(me["id"], req["by"])):
             btns += (f'<form method="post" action="/team/{e(mid)}/approve-disable" class="inline">'
                      f'<button class="danger">Approve: switch {e(m["name"])} off</button></form>')
-        elif not groups and may and me["id"] == req["by"] and me["id"] != mid and hub.may_approve_alone(me, "you asked for it"):
+        elif not groups and may and two and hub.no_second_person(me["id"], req["by"]) and me["id"] != mid and hub.may_approve_alone(me, "you asked for it"):
             btns += self._alone_form(me, f"/team/{e(mid)}/approve-disable")
         if me["id"] != mid and (me["id"] == req["by"] or hub.is_policy_owner(me)):  # never the one it is about
             btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-disable" class="inline">'
@@ -7290,11 +7290,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             btns = ""
             two, may = hub.asked_two(prop)
             groups = hub.ask_refusal(me, AGENTS)
-            if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and not (two and me["id"] == prop["author"]):
+            if not groups and hub.is_policy_owner(me) and me["kind"] == "person" and not (two and hub.no_second_person(me["id"], prop["author"])):
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}">{read}<button>Approve version '
                          f'{prop["version"]}</button></form>')
-            elif not groups and may and me["id"] == prop["author"] and hub.may_approve_alone(me, "you proposed it"):
+            elif not groups and may and two and hub.no_second_person(me["id"], prop["author"]) and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-profile",
                                          f'<input type="hidden" name="version" value="{prop["version"]}">{read}')
             if me["id"] == prop["author"] or hub.is_policy_owner(me):
@@ -7390,7 +7390,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             btns = ""
             two, may = hub.asked_two(pending)
             groups = hub.ask_refusal(me, PEOPLE)
-            asker = two and me["id"] in {pending["by"], *pending.get("asked_by", [])}
+            asker = two and bool(hub.no_second_person(me["id"], pending["by"], *pending.get("asked_by", [])))
             if not groups and hub.is_policy_owner(me) and me["id"] != mid and not asker:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-roles" class="inline">'
                          f'<button>Approve these groups</button></form>')
