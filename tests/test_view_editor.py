@@ -228,6 +228,7 @@ def test_an_item_widget_shows_what_a_step_wrote_only_to_who_may_read_it(hub, ser
     assert json.loads(o)["widgets"][0].get("total", 0) == 0
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_the_editor_offers_the_fields_a_reference_reaches_and_a_table_s_columns(hub, server):
     from test_view_numbers import _customers, _sale, _types
     _types(hub)
@@ -252,6 +253,7 @@ def test_the_editor_offers_the_fields_a_reference_reaches_and_a_table_s_columns(
     assert w["note"] == "needs access to workshop-service records" and "line-chart" not in w["html"]
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_the_editor_offers_a_tables_rows_to_count_and_previews_a_net(hub, server):
     from test_view_numbers import _books
     _books(hub)

@@ -231,6 +231,7 @@ fact = true
 '''
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_a_member_named_by_a_not_by_is_told_what_they_are_to_the_record_in_the_words_of_its_field(hub):
     _type(hub, TICKET, "Ticket")
     amara = M(hub, "amara")
@@ -241,6 +242,7 @@ def test_a_member_named_by_a_not_by_is_told_what_they_are_to_the_record_in_the_w
     assert hub.not_by_refusal(["record.lead"], M(hub, "liam"), ref, you=True) is None
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_a_record_s_short_title_and_facts_are_made_without_the_fields_its_reader_may_not_see_and_say_a_list_by_its_words(
         hub, monkeypatch):
     monkeypatch.setattr(hub.pack, "facts", lambda *a, **k: None)  # the organization's own code answers for none

@@ -24,6 +24,9 @@ FLOW = {"id": "dossier-work", "title": "Work on a dossier", "record": "Dossier",
 NAMED = {"type": "Dossier", "workflow": "dossier-work", "screen": "dossier-desk", "view": "in-hand"}
 AT = {"type": "/define/types/", "workflow": "/workflows/", "screen": "/define/screens/", "view": "/define/views/"}
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")   # its types keep a field in a list of its own, as ones approved before may
+
+
 
 @pytest.fixture
 def sealed(chores):  # noqa: F811
