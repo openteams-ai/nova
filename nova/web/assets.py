@@ -4822,7 +4822,9 @@ function editor(root, boot) {
     }
     if (type === "do") {
       const earlier = owner.do.slice(0, owner.do.indexOf(s));
+      const byHand = owner !== wf.start && (owner.by_hand || ((wf.state.find((x) => x.id === owner.from) || {}).work || []).length === 0);
       put(el("fieldset", {}, el("legend", {}, "Where the record goes"),
+        el("small", { class: "muted" }, byHand ? "After the record has moved" : "Before the record moves"),
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
           help: "Only when its condition holds: give it Only when as well." }),
         select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),

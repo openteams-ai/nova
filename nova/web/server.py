@@ -57,6 +57,7 @@ from .. import schema
 from .. import state_keys
 from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
+from ..states import order_changes
 from .. import screens as screensmod
 from .. import space_starts
 from .. import shown as shownmod
@@ -6470,6 +6471,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
         said = ""
         if active:
+            try:   # the same text may move the record in another order (``workflows.moves_after``)
+                lines = [*order_changes(self.hub.workflow_of(active)[0], self.hub.workflow_of(v)[0]), *lines]
+            except (NotFound, Invalid):
+                pass
             later = ", which was approved after this one was proposed" if active["version"] > v["version"] else ""
             said = f'<p class="muted">Compared with v{active["version"]}, the version in force{later}.</p>'
         items = [f"<li>{e(n)}</li>" for n in lines]

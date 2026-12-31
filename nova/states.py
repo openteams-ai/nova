@@ -895,6 +895,13 @@ def moved_first(wf) -> set:
             if e["from"] == s.at_state and e.get("steps") and (s.on_edge == e["id"] or e["to"] == s.state)}
 
 
+def order_changes(old, new) -> list[str]:
+    """What a proposed version (``new``) changes of when the record moves, from the one in force (``old``), in words."""
+    after = moved_first(old) - moved_first(new)
+    return [f"The record now moves after the automations on the way “{e.get('label')}”." for e in (new.shape or {}).get("edges") or []
+            if e["id"] in after and e.get("steps")]
+
+
 def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[list[dict], dict]:
     """The steps a states-and-edges workflow runs as, and its shape for its page:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and

@@ -28,7 +28,7 @@ import re
 from .. import person_paths
 from .. import workflows as wfmod
 from ..schema import a_an
-from ..states import ON, ways
+from ..states import ON, moved_first, ways
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 EMPTY = ([], {}, "", None)
@@ -413,7 +413,7 @@ class FlowDetails:
             items.append(self._automation_item(ctx, e, a, i))
         if not items:
             items = [{"t": "None: taking it only moves the record." if e.get("to") and e["id"] != "start" else "None."}]
-        elif e.get("to"):
+        elif e.get("to") and e["id"] not in moved_first(ctx.wf):
             items.append({"t": f"Then the record moves to {ctx.state_name(e['to'])}"
                                + (", unless an automation sent it elsewhere" if e.get("lands") and len(e["lands"]) > 1 else ""),
                           **({"s": "They run side by side: each waits only for the work and for an earlier one whose result "
@@ -424,7 +424,8 @@ class FlowDetails:
         wf = ctx.wf
         title = a.get("title") or self.human(a.get("id", ""))
         parts = [self._do_sentence(ctx, a, e)]
-        extra = []
+        # a move by hand is made first; so is one of a version in force from before the record waited for every way's automations
+        extra = ["After the record has moved" if e.get("hand") or e["id"] in moved_first(wf) else "Before the record moves"]
         if a.get("when"):
             extra.append(f"Only {self._cond(ctx, a['when'], self._step_of(wf, a))}")
         if a.get("after"):
