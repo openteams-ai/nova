@@ -290,7 +290,7 @@ def act_record_create(engine, run, step, params, actor):
     if not rtype:
         raise ValueError("record.create: no type")
     # the record an own action makes for its run to be about is walked by that run, not by one its type would start
-    start = not (step is not None and step.action.startswith("own.") and engine._makes(run, step) and engine.hub.is_a(rtype, engine.hub.workflow_of(run)[0].record))
+    start = not (str(getattr(step, "action", None) or "").startswith("own.") and engine._makes(run, step) and engine.hub.is_a(rtype, engine.hub.workflow_of(run)[0].record))
     rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step), start_workflow=start,
                                    sent_about=portal.sent_about(engine.hub, run))
     ref = f"{rtype}/{rec['id']}"

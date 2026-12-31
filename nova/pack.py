@@ -705,7 +705,7 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
 # The first part of every address the core serves: a subject's path is none of these (``/clients`` is the pack's to
 # name, ``/records`` is not). tests/test_neutral_pack.py holds this to the web app's routes.
 TOP_SEGMENTS = frozenset({
-    "", "access", "actions", "all-work", "api", "blocks", "board", "connectors", "create", "define", "items", "login", "logout", "me", "modules", "notices",
+    "", "access", "actions", "all-work", "api", "blocks", "board", "connectors", "create", "define", "items", "listed", "login", "logout", "me", "modules", "notices",
     "outbox", "panel", "records", "runs", "schedule", "settings", "setup", "start", "static", "team", "track", "views",
     "workflows", "your-work", "oidc", "mcp", "oauth", ".well-known", "chat", "agents", "pages", "organization", "search", "learn"})
 SUBJECT_KEYS = {"type", "label", "plural", "path", "icon", "registered_event", "register_label", "search_hint"}

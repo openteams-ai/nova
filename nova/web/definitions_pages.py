@@ -518,7 +518,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         cannot be read: what is wrong with it is said below."""
         try:
             if kind == "action":
-                return self._action_body(actions.parse(row["source"]))
+                return self._action_body(actions.parse(row["source"]), self._local.me)
             return self._block_runs(blocks.parse(row["source"], self.hub.pack)) if kind == "block" else ""
         except DefinitionError:
             return ""
