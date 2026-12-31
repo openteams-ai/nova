@@ -443,7 +443,9 @@ class PolicyPages:
                 f'<div class="filters"><button class="primary">Propose {"that it is not fetched" if on else "to approve it"}</button></div></form></details>')
             out.append(f'<tr><th scope="row">{e(x["title"])}</th><td>{e(x["said"].partition(": ")[2])}</td>'
                        f'<td>{"approved: the action may fetch it" if on else "not approved: the action cannot fetch it"}</td><td>{act}</td></tr>')
-        return ('<h3 id="actions-fetch">What actions ask to fetch</h3><div class="tablewrap"><table><thead><tr><th scope="col">Action and place</th>'
+        off = "" if web_access.server_allows() else ('<p class="muted">This server does not reach the internet: no action fetches anything, whatever is '
+                                                     'approved here, until whoever looks after the server switches it on.</p>')
+        return (f'<h3 id="actions-fetch">What actions ask to fetch</h3>{off if out else ""}<div class="tablewrap"><table><thead><tr><th scope="col">Action and place</th>'
                 '<th scope="col">Address, and why</th><th scope="col">Now</th><th scope="col"></th></tr></thead>'
                 f'<tbody>{"".join(out)}</tbody></table></div>') if out else ""
 

@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
-from . import acting, decimals, fetches, internet, limits, listing, schema, visibility
+from . import acting, decimals, fetches, internet, limits, listing, schema, visibility, web_access
 from .actions import file_of, given_as, held_value, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -282,6 +282,8 @@ class Asks:
         if place is None:
             raise Refused(f"it fetches {str(id)[:48]!r}, which its definition does not name (fetches)")
         address = fetches.address(place, values or {}, coerce(self.a.settings, {}))
+        if not web_access.server_allows():   # the server's own key, over whatever was approved
+            raise Refused(f"this server does not reach the internet ({web_access.ENV} is not 1): {place['id']} is not fetched")
         if not hub.db.action_versions.exists({"action_id": self.a.id, "status": "active"}):
             raise Refused(f"{self.a.title} is not an approved action any more: it fetches nothing")
         if not hub.place_approved(self.a.id, place):

@@ -64,6 +64,7 @@ def clock(monkeypatch):
 @pytest.fixture
 def site(monkeypatch, clock):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
+    monkeypatch.setenv(web_access.ENV, "1")
     srv.hits, srv.said, srv.url = [], SAID, f"https://127.0.0.1:{srv.server_port}"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset({("127.0.0.1", srv.server_port)}))
@@ -138,6 +139,9 @@ def get(ask, id="topics", **values):
     ({"values": {"agency": {"one_of": ["A"]}}}, "has {start}, which values does not say"),
     ({"values": {"agency": {"one_of": ["A"]}, "start": {"type": "integer"}, "more": {"type": "date"}}}, "which the address does not have"),
     ({"why": ""}, "say in why"),
+    ({"address": "https://www.example.org/a/../b?agency={agency}&start={start}"}, "a path has no .."),
+    ({"address": "https://www.example.org/a/%2e%2E/b?agency={agency}&start={start}"}, "a path has no .."),
+    ({"values": {"agency": {"one_of": ["A", "x/../y"]}, "start": {"type": "integer"}}}, "a value has no .."),
     ({"headers": {"a": "b"}}, "headers is not something a place says"),
 ])
 def test_a_place_is_written_whole_and_takes_no_free_text(hub, over, says):
@@ -166,6 +170,34 @@ def test_a_value_is_only_what_the_place_says_it_may_be():
                        ({"start": -1}, "whole number"), ({"start": fetches.MAX_NUMBER + 1}, "whole number"), ({"more": 1}, "and nothing else")):
         with pytest.raises(sandbox.Refused, match=says):
             fetches.address(there, {**ok, **over}, said)
+
+
+def test_no_address_that_climbs_is_made(hub):
+    _world(hub)
+    listed = [{"name": "agencies", "type": "list", "default": ["A", ".."]}]
+    there = place("https://www.example.org", "/a/{kind}", values={"kind": {"setting": "agencies"}})
+    a_problem(problems(hub, fetching([there], settings=listed)), "a value has no ..")
+    with pytest.raises(sandbox.Refused, match="has .. as a part of a path"):
+        fetches.address(there, {"kind": ".."}, {"agencies": [".."]})
+    two = {"id": "t", "address": "https://www.example.org/{a}{b}/x", "values": {"a": {"one_of": ["."]}, "b": {"one_of": ["."]}}}
+    with pytest.raises(sandbox.Refused, match="would ask for a path with .."):
+        fetches.address(two, {"a": ".", "b": "."}, {})
+
+
+def test_a_server_that_does_not_reach_the_internet_fetches_nothing_whatever_was_approved(world, monkeypatch):
+    hub, refs, site = world
+    app = App(hub, dev=True)
+    page = lambda: app.handle("GET", "/settings/data-location", {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin"}, b"")[2].decode()  # noqa: E731
+    monkeypatch.delenv(web_access.ENV)
+    with pytest.raises(sandbox.Refused, match="this server does not reach the internet"):
+        get(ask_of(hub, refs))   # (before the organization's approval is looked at: there is none yet)
+    approve_place(hub)
+    with pytest.raises(sandbox.Refused, match="this server does not reach the internet"):
+        get(ask_of(hub, refs))
+    assert site.hits == [] and "This server does not reach the internet" in page()
+    monkeypatch.setenv(web_access.ENV, "1")
+    assert get(ask_of(hub, refs))["text"] == SAID and len(site.hits) == 1
+    assert "This server does not reach the internet" not in page()
 
 
 def test_an_undeclared_place_is_refused_when_it_runs(world):

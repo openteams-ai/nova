@@ -1299,9 +1299,11 @@ The definition names each place whole. The code gives only the values that the p
 
 - An address is `https`, on the ordinary port, with a fixed host and no user name or password. A `{value}` stands only after the host, in the path or the query.
 - A value is one of a list (`{"one_of": [...]}`, or `{"setting": "agencies"}` for a list among the action's settings), a whole number from 0 to
-  1,000,000 (`{"type": "integer"}`) or a date (`{"type": "date"}`). There is no free text, so what an action has read does not leave through an address.
+  1,000,000 (`{"type": "integer"}`) or a date (`{"type": "date"}`). There is no free text, so no text an action has read leaves through an address. Which listed value, which number or which date the
+  code chooses can still carry something: whoever approves the code sees what it sends. No path or listed value has a `..` segment.
 - It is a GET with no header, cookie, key or body of the code's own. Private, loopback and link-local addresses are refused, and a redirect is followed
   only on the same host. `text` is what was sent (an HTML page with its markup); a PDF is given as its words.
+- A server whose `NOVA_ALLOW_INTERNET` is not `1` fetches nothing, whatever was approved, and Where data goes says so.
 - **Two approvals.** The action's approver reads each place and why. The organization approves it too: a policy owner proposes it on **Settings, Where
   data goes**, under **What actions ask to fetch**, and another approves it (the organization's owner may alone, with a reason). Until then the step
   fails and says which place waits. Withdrawn, the next fetch is refused. A version that changes the address or what a value may be is approved there again.

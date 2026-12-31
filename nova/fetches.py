@@ -6,11 +6,12 @@
     nova.fetch("topics", agency="A", start=100)     {"status", "content_type", "text", "truncated"}
 
 The definition names the whole address. The host and the start of the path are fixed; a ``{value}`` stands only after them, and is one of a list
-(written there, or ``{"setting": name}``, a list among the action's settings), a whole number or a date. Never free text, so what an action has read
-does not leave through an address. The request is ``nova/internet.py``'s own GET: no header, cookie, key or body of the code's, only public
+(written there, or ``{"setting": name}``, a list among the action's settings), a whole number or a date. Never free text, so no text an action has read
+leaves through an address. Which listed value, which number (up to :data:`MAX_NUMBER`) or which date the code chooses can still carry something:
+whoever approves the code sees what it sends. No part of a path climbs (``..``). The request is ``nova/internet.py``'s own GET: no header, cookie, key or body of the code's, only public
 addresses, redirects to the same host alone.
 
-Two approvals hold when it runs (``nova/asks.py``): the action's, whose approver signs each place and why, and the organization's, on Settings,
+A server whose ``NOVA_ALLOW_INTERNET`` is not 1 fetches nothing. Two approvals hold when it runs (``nova/asks.py``): the action's, whose approver signs each place and why, and the organization's, on Settings,
 Where data goes. What comes back was written by strangers: everything an action that fetches gives back or writes is marked so for agents.
 """
 
@@ -20,7 +21,7 @@ import re
 import threading
 import time
 from datetime import date
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import internet
 from .sandbox import Refused
@@ -43,6 +44,11 @@ _last: dict[str, float] = {}                  # by host: when its latest fetch w
 _turns = threading.Lock()
 
 
+def _climbs(text: str) -> bool:
+    """Whether a path, or a value put into one, has a ``..`` segment, however it is written."""
+    return ".." in re.split(r"[/\\]", unquote(text))
+
+
 # ------------------------------------------------------------------------------------------------- the definition
 def _address_problem(address) -> str | None:
     if not isinstance(address, str) or not address.startswith("https://"):
@@ -60,6 +66,8 @@ def _address_problem(address) -> str | None:
         return str(exc)
     if port != 443 and (host, port) not in internet._TEST_REACHABLE:
         return "only the ordinary https port is fetched"
+    if _climbs(tail.partition("?")[0]):
+        return "a path has no .. in it"
     if any(c in HOLE.sub("", tail) for c in "{}") or any(ord(c) < 0x21 or ord(c) == 0x7F for c in tail):
         return "a value is written {name}, and an address has no spaces"
     return None
@@ -69,10 +77,10 @@ def _value_problem(declared, settings: list[dict]) -> str | None:
     if isinstance(declared, dict) and len(declared) == 1:
         if (listed := declared.get("one_of")) is not None:
             if isinstance(listed, list) and listed and all(isinstance(x, str) and x or type(x) is int for x in listed):
-                return None
+                return "a value has no .. as a part of a path" if any(_climbs(str(x)) for x in listed) else None
         elif (name := declared.get("setting")) is not None:
-            if any(s["name"] == name and (s.get("type") == "list" or s.get("list")) for s in settings):
-                return None
+            if found := [s for s in settings if s["name"] == name and (s.get("type") == "list" or s.get("list"))]:
+                return "a value has no .. as a part of a path" if any(_climbs(str(x)) for x in found[0].get("default") or []) else None
             return f"there is no list among the settings named {str(name)[:48]!r}"
         elif declared.get("type") in ("integer", "date"):
             return None
@@ -133,6 +141,8 @@ def _written(name: str, declared: dict, value, settings: dict) -> str:
     if "one_of" in declared or "setting" in declared:
         listed = declared["one_of"] if "one_of" in declared else settings.get(declared["setting"]) or []
         if any(type(x) is type(value) and x == value for x in listed):
+            if _climbs(str(value)):
+                raise Refused(f"{name} has .. as a part of a path, which no address takes")
             return str(value)
         raise Refused(f"{name} is not one of those it may be: {', '.join(map(str, listed)) or 'the list is empty'}")
     if declared["type"] == "integer":
@@ -152,7 +162,10 @@ def address(place: dict, given: dict, settings: dict) -> str:
     if not isinstance(given, dict) or set(given) != set(place["values"]):
         raise Refused(f"{place['id']} takes {', '.join(place['values']) or 'no values'}, each of them and nothing else")
     text = {n: _written(n, d, given[n], settings) for n, d in place["values"].items()}
-    return HOLE.sub(lambda m: quote(text[m[1]], safe=""), place["address"])
+    made = HOLE.sub(lambda m: quote(text[m[1]], safe=""), place["address"])
+    if _climbs(made.partition("?")[0]):   # (two values, or a value and the fixed part, that make one only together)
+        raise Refused(f"{place['id']} would ask for a path with .. in it")
+    return made
 
 
 def turn(host: str) -> None:
