@@ -1,5 +1,6 @@
 """An organization's own action writes an agent's answer before anybody has read it (#770, ``nova/agent_writes.py``): only where the step says
 ``"unread": true``, only into a draft, and the record says so until a person has read it."""
+import json
 from functools import partial
 from types import SimpleNamespace
 
@@ -7,7 +8,7 @@ import pytest
 
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, drafted, rec, step
-from conftest import M, off_the_list
+from conftest import M, off_the_list, set_access
 from nova import acting, agent_writes, state_moves, web_access
 from nova.hub import Conflict, Denied, Invalid
 from nova.web.server import App
@@ -235,3 +236,82 @@ def test_the_approver_reads_which_answer_goes_into_which_field(made):
     assert line in agent_writes.told(hub, wf)
     said = [e["data"].get("unread") for e in hub.track.list(limit=200) if e["action"] == "workflow.proposed"]
     assert any(line in (x or []) for x in said) and version > 0
+
+
+# ------------------------------------------------------------------------------------- copied on by another automation
+def copying(hub, do, wid="copying") -> None:
+    """A workflow on a sheet whose start runs ``do``."""
+    world.in_force(hub, json.dumps({"id": wid, "title": "Copying", "record": "Sheet", "trigger": {},
+        "start": {"to": "look", "do": [{"id": "copy", "title": "Copy it", **do}]}, "state": [
+            {"id": "look", "label": "Look", "work": [{"id": "look", "title": "Look", "kind": "task", "persons_only": True,
+                                                      "fields": [{"name": "ok", "label": "Ok", "type": "string", "required": False}]}]},
+            {"id": "end", "label": "End", "terminal": True}], "edge": [{"id": "over", "from": "look", "to": "end"}]}))
+
+
+def copied(hub, ref, wid="copying"):
+    set_access(hub, wid, start=M(hub, "amara")["roles"], exits={"over": M(hub, "amara")["roles"]})
+    run = hub.engine.start(M(hub, "amara"), wid, record=ref)
+    return hub.engine.run(run["id"])["steps"]["copy"]
+
+
+def marked(hub, ref, fields=("summary",), words=False):
+    agent_writes.mark(hub, ref, by="An agent", step="Write", run="r", fields=list(fields), words=words)
+
+
+def test_an_automation_that_copies_it_within_a_record_keeps_the_mark_up(made):
+    hub, refs = made
+    marked(hub, refs["sheet"])
+    copying(hub, {"action": "record.update", "params": {"set": {"title": "{{record.summary}}"}}})
+    assert copied(hub, refs["sheet"])["state"] == "done"
+    found = mark(hub, refs)
+    assert found["step"] == "Copy it" and found["by"] == "An agent" and set(found["fields"]) == {"summary", "title"}
+
+
+def test_an_automation_that_copies_it_into_a_new_record_marks_that_one(made):
+    hub, refs = made
+    marked(hub, refs["sheet"])
+    copying(hub, {"action": "record.create", "params": {"type": "Batch", "data": {"title": "Copy", "note": "{{record.summary}}"}}})
+    assert copied(hub, refs["sheet"])["state"] == "done"
+    new = next(r for r in hub.search_records(M(hub, "amara"), "Batch") if r["title"] == "Copy")
+    assert agent_writes.mark_of(new)["words"] is True
+
+
+def test_an_automation_that_copies_none_of_it_marks_nothing(made):
+    hub, refs = made
+    marked(hub, refs["sheet"])
+    copying(hub, {"action": "record.create", "params": {"type": "Batch", "data": {"title": "Copy", "note": "{{record.title}}"}}})
+    assert copied(hub, refs["sheet"])["state"] == "done"
+    new = next(r for r in hub.search_records(M(hub, "amara"), "Batch") if r["title"] == "Copy")
+    assert agent_writes.mark_of(new) is None
+
+
+def test_it_is_copied_only_into_a_draft(made):
+    hub, refs = made
+    marked(hub, refs["sheet"])
+    hub.move_record(M(hub, "amara"), refs["sheet"], "held")
+    agent_writes.mark(hub, refs["sheet"], by="An agent", step="Write", run="r", fields=["summary"], words=False)
+    copying(hub, {"action": "record.update", "params": {"set": {"title": "{{record.summary}}"}}})
+    st = copied(hub, refs["sheet"])
+    assert st["state"] == "failed" and "is locked" in st["error"] and rec(hub, refs["sheet"])["title"] == "Sheet", st
+
+
+@pytest.mark.parametrize("reads, params", [(["summary"], {}), ([], {"body": "{{record.summary}}"})])
+def test_an_own_action_that_copies_it_marks_what_it_writes(made, reads, params):
+    hub, refs = made
+    marked(hub, refs["sheet"])
+    code = "def run(input):\n    return {'create': [{'type': 'Batch', 'data': {'title': 'Copy'}}]}\n"
+    approved(hub, world.keep(reads=reads, writes={"create": ["Batch"]}, code=code))
+    copying(hub, {"action": "own.keep", "params": params})
+    st = copied(hub, refs["sheet"])
+    assert st["state"] == "done", st
+    new = next(r for r in hub.search_records(M(hub, "amara"), "Batch") if r["title"] == "Copy")
+    assert agent_writes.mark_of(new)["by"] == "An agent"
+
+
+def test_a_record_turned_into_another_type_keeps_the_mark(made):
+    hub, refs = made
+    tray = {"id": "Tray", "scheme": "workshop-service", "label": "Tray", "field": [{"name": "title", "type": "string"}]}
+    hub.approve(M(hub, "amara"), "type", "Tray", hub.propose("type", M(hub, "rana"), json.dumps(tray), "Tray")["version"])
+    marked(hub, refs["other"])
+    new = hub.convert_record(M(hub, "amara"), refs["other"], "Tray", {"title": "other"})
+    assert agent_writes.mark_of(rec(hub, f"Tray/{new['id']}"))["by"] == "An agent"

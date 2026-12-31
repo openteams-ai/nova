@@ -485,6 +485,7 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.assign"): "who has it, not its state",
     ("nova/records.py", "LocalRecordStore.draft_by"): "a mark beside the record: the agent that writes a draft for whoever has it",
     ("nova/records.py", "LocalRecordStore.report"): "who asked for it, not its state",
+    ("nova/records.py", "LocalRecordStore.mark_unread"): "a mark beside the record: an agent wrote into it and nobody has read that; not its state",
     ("nova/reporters.py", "ReportersMixin._reporters_ready"): "who asked for an older record, not its state",
     ("nova/records.py", "LocalRecordStore.give_workflow"): "the workflow an older record follows already",
     ("nova/people.py", "PeopleMixin._write_member_record"): "a member's record, which has no states",

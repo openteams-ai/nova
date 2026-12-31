@@ -63,6 +63,15 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/agent_writes.py", "draft_only"): "the state of a record the action is about to write is checked; the refusal says its type and that it is no draft, nothing of its values",
+    ("nova/agent_writes.py", "mark"): "the number of the write before is read from the mark, to count this one; nothing is told",
+    ("nova/agent_writes.py", "read_refusal"): "asked by whoever opened the record (``read`` opens it first, a page draws it for them); what follows is asked of them by name",
+    ("nova/agent_writes.py", "leads_into_force"): "the record's state alone is compared, a yes or no",
+    ("nova/agent_writes.py", "warning"): "told to whoever finishes work on the record: who wrote and at which step, nothing of the record's values",
+    ("nova/agent_writes.py", "finished"): "compared for the person finishing the work, after asking whether they see what was written; nothing is told",
+    ("nova/agent_writes.py", "steered"): "a yes or no: whether the run's record holds what nobody has read",
+    ("nova/agent_writes.py", "_above"): "the references a record belongs to, to answer a yes or no (``related``); none of them is told",
+    ("nova/agent_writes.py", "answer_closed"): "whether an agent may see what an answer was worked out from; the reason names a type, never a record",
     ("nova/gates.py", "_start_asked"): "the record a start's check is given: a person or an agent gets only one they reach (``reached_record``), and "
                                        "``_record_given`` redacts it for them; a start nobody makes reads the record the workflow is about, without "
                                        "its classed fields, and what the check says of it is told to nobody",

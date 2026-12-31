@@ -24,6 +24,8 @@ TYPE_NAMES = {"rtype", "rt", "t", "tid", "kt", "st"}
 
 # why -> (module, function): what is asked is about the type itself
 AT_LARGE: dict[str, list[tuple[str, str]]] = {
+    "whoever approves a workflow is told, per type and field, what an action reads that an agent may not and writes where it may: no record is there "
+    "yet (each record it was given and wrote is asked about again as it runs)": [("nova/agent_writes.py", "_may")],
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
         ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"), ("nova/state_keys.py", "__init__"),
         ("nova/query.py", "_of_person"), ("nova/query.py", "offered_columns"), ("nova/drawing_agent.py", "offer"), ("nova/web/screen_kind.py", "lists"),

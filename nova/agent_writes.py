@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import acting, schema, visibility, web_access
+from . import acting, field_lines, schema, visibility, web_access
 from .store import utcnow
 from .workflows import TEMPLATE
 
@@ -187,6 +187,69 @@ def moved(hub, member: dict, rt, ref: str, before: dict, new: str, *, signed: bo
         clear(hub, member, ref, "signed it" if signed else "put it into force", cause)
 
 
+# ------------------------------------------------------------------------------------- what is copied on by another automation
+_QUOTED = re.compile(r"(?<![\w.])(each_record|record)(?:\.(\w+))?")
+_WRITES_WORDS = ("record.update", "record.create", "record.child", "record.comment")
+
+
+def quoted(params: dict) -> dict[str, set[str]]:
+    """The paths of the run's record (``record``) and of the one a ``for_each`` is at (``each_record``) that the parameters' text quotes;
+    ``*``: the record whole. The parameters that say which record is written, and by whom, carry nothing."""
+    out: dict[str, set[str]] = {}
+    said = {k: v for k, v in (params or {}).items() if k not in ("ref", "by", "type")}
+    for found in TEMPLATE.finditer(json.dumps(said, default=str)):
+        for m in _QUOTED.finditer(found.group(1)):
+            out.setdefault(m.group(1), set()).add(m.group(2) or "*")
+    return out
+
+
+def names_of(hub, ref: str, paths: set[str]) -> list[str]:
+    """The fields of the record's type at the quoted paths."""
+    rt = hub.record_type_for_reading(ref.partition("/")[0])
+    return [f["name"] for f in rt.fields if "*" in paths or f["path"].split(".")[0] in paths] if rt is not None else []
+
+
+def carried(hub, given: dict[str, list[str]]) -> dict | None:
+    """The mark of the first record of ``given`` (``ref: the fields taken from it``) from which what nobody has read is taken: a field an
+    agent wrote, or any of a record an agent also wrote on in other words."""
+    for ref, names in given.items():
+        found = mark_of(hub.records.read(*ref.split("/", 1))) if "/" in ref else None
+        if found and names and (found.get("words") or set(names) & set(found.get("fields") or [])):
+            return found
+    return None
+
+
+def copying(engine, run: dict, step, params: dict):
+    """For one of Nova's own automations that writes what a record says: ``(the mark it takes along, or None)``."""
+    if step.action not in _WRITES_WORDS:
+        return None
+    hub, at = engine.hub, {"record": str(run.get("record") or ""), "each_record": str(engine.each_now() or "")}
+    given: dict[str, list[str]] = {}
+    for head, paths in quoted(step.params).items():
+        if "/" in at[head]:
+            given.setdefault(at[head], []).extend(names_of(hub, at[head], paths))
+    return carried(hub, given)
+
+
+def copy_on(engine, run: dict, step, params: dict, found: dict, act) -> dict:
+    """Do the automation's write (``act``) as one of what nobody has read: only into a draft, and the record written is marked."""
+    hub = engine.hub
+    says = {"by": found["by"], "step": step.title or step.id, "run": run["id"]}
+    if step.action in ("record.update", "record.comment"):
+        ref = str((params.get("ref") if step.action == "record.update" and "ref" in step.params else run.get("record")) or "")
+        if "/" not in ref:
+            return act()   # (refused by the action itself)
+        draft_only(hub, ref)
+        written = [*(params.get("set") or {}), *(params.get("append") or {})] if step.action == "record.update" else []
+        mark(hub, ref, **says, fields=names_of(hub, ref, {p.split(".")[0] for p in written}), words=step.action == "record.comment")
+        return act()
+    out = act()
+    if ref := str((out or {}).get("reference") or ""):
+        draft_only(hub, ref)
+        mark(hub, ref, **says, fields=[], words=True)
+    return out
+
+
 # ------------------------------------------------------------------------------------------------------ G8: as the workflow
 def reads_as_workflow(step, who: dict | None, client) -> bool:
     """Whether the step's action reads and changes as the workflow: an agent set it going (or nobody did). A person, and a model acting for
@@ -263,17 +326,22 @@ def _agents(hub) -> list[dict]:
     return [hub.member(m["_id"]) for m in hub.db.members.find({"kind": "agent", "status": "active"}, sort=[("_id", 1)])]
 
 
-def _may(hub, agent: dict, tid: str, field: str | None = None) -> bool:
+def _may(hub, agent: dict, tid: str, field: str | None = None, where=None) -> bool:
+    """``where``: None, the field is open in every space the agent reads the type in (the careful answer for what is read from);
+    ``SOMEWHERE``, in any of them (the careful one for what is written into)."""
     if not hub.may_read(agent, tid):
         return False
     rt = hub.record_type(tid)
-    return not field or (f := rt.field(field)) is None or visibility.may_field(hub, agent, rt, f)
+    return not field or (f := rt.field(field)) is None or visibility.may_field(hub, agent, rt, f, where=where)
 
 
-def _sources(hub, action, step) -> list[tuple[str, str | None]]:
-    """What the action may be given as the workflow: each type both name, and its fields."""
+def _sources(hub, action, step, rtype: str | None) -> list[tuple[str, str | None]]:
+    """What the action may be given as the workflow: each type both name with its fields, and the fields of the run's record it reads."""
     types = [t for t in action.asks if any(hub.is_a(t, x) or hub.is_a(x, t) for x in step.reads)]
-    return [(t, n) for t in types for n in [None, *action.asks[t]]]
+    out = [(t, n) for t in types for n in [None, *action.asks[t]]]
+    if rtype and action.reads:
+        out += [(rtype, n) for n in [None, *action.reads] if (rtype, n) not in out]
+    return out
 
 
 def _targets(hub, action, step, rtype: str | None) -> list[tuple[str, str | None]]:
@@ -297,7 +365,7 @@ def _pairs(hub, sources, targets) -> dict[tuple[str, str], str]:
         if not closed:
             continue
         for tid, n in targets:
-            if _may(hub, agent, tid, None if n in ("comment", "notice") else n):
+            if _may(hub, agent, tid, None if n in ("comment", "notice") else n, field_lines.SOMEWHERE):
                 for source in sorted(closed, key=str):
                     out.setdefault((_name(*source), _name(tid, n)), agent["name"])
     return out
@@ -336,7 +404,7 @@ def flow_problems(hub, wf, step, action) -> list[str]:
         if not ends or any(hub.record_type(t) is None or f and f not in ("comment", "notice") and hub.record_type(t).field(f) is None
                            for t, _, f in ends):
             problems.append(f'tells_agent: {x!r} is not written as "Type -> Type.field" of types and fields there are')
-    needed = _pairs(hub, _sources(hub, action, step), _targets(hub, action, step, wf.record))
+    needed = _pairs(hub, _sources(hub, action, step, wf.record), _targets(hub, action, step, wf.record))
     for pair, agent in sorted(needed.items()):
         if pair not in _named(step):
             problems.append(f'{action.title} {_flow_words(hub, pair, agent)}: name it in the step\'s tells_agent as "{pair[0]} -> {pair[1]}"')
@@ -348,18 +416,44 @@ def flow_problems(hub, wf, step, action) -> list[str]:
     return problems
 
 
-def flows_kept(hub, block, step, written: dict[str, list[str]], made: list[str]) -> None:
-    """Asked again as it writes. ``written``: the records it wrote, each with what of them; ``made``: the types of those it made."""
+def flows_kept(hub, run: dict, block, step, written: dict[str, list[str]], made: list[str]) -> None:
+    """Asked again as it writes, of the records themselves. ``written``: the records it wrote, each with what of them; ``made``: those it
+    made."""
     from .actions import KeptApart
-    targets = [(ref.partition("/")[0], n) for ref, names in written.items() for n in names] + [(t, None) for t in made]
-    pairs = _pairs(hub, _sources(hub, block.action, step), targets)
-    for agent in _agents(hub) if block.asks.read_for else []:
-        closed = {ref.partition("/")[0] for ref in block.asks.read_for if not _opens(hub, agent, ref)}
-        for ref, names in written.items():
-            if closed and _opens(hub, agent, ref):
-                pairs.update({(source, _name(ref.partition("/")[0], n)): agent["name"] for source in closed for n in names})
+    rtype = str(run["record"]).partition("/")[0]
+    targets = [(ref.partition("/")[0], n) for ref, names in written.items() for n in names] + [(ref.partition("/")[0], None) for ref in made]
+    pairs = _pairs(hub, _sources(hub, block.action, step, rtype), targets)
+    given = given_to(hub, run, block)
+    for agent in _agents(hub) if given else []:
+        closed = {name for ref, names in given.items() for name in _closed(hub, agent, ref, names)}
+        if not closed:
+            continue
+        for ref, names in [*written.items(), *((ref, [None]) for ref in made)]:
+            if not _opens(hub, agent, ref):
+                continue
+            for n in names:
+                if n in (None, "comment", "notice") or _sees(hub, agent, hub.records.read(*ref.split("/", 1)), [n]):
+                    pairs.update({(source, _name(ref.partition("/")[0], n)): agent["name"] for source in closed})
     if left := sorted(set(pairs) - _named(step)):
         raise KeptApart(f"the action {_flow_words(hub, left[0], pairs[left[0]])}, which its step does not name (tells_agent)")
+
+
+def given_to(hub, run: dict, block) -> dict[str, list[str]]:
+    """What the action was given, record by record: what it asked for, and the fields of the run's record it reads."""
+    given = {ref: sorted(names) for ref, names in block.asks.read_for.items()}
+    if block.action.reads:
+        mine = str(run["record"])
+        given[mine] = sorted({*given.get(mine, ()), *block.action.reads})
+    return given
+
+
+def _closed(hub, agent: dict, ref: str, names) -> list[str]:
+    """What of the record the agent may not read, as flows name it: the type, or each field."""
+    tid = ref.partition("/")[0]
+    if not _opens(hub, agent, ref):
+        return [tid]
+    rec = hub.records.read(*ref.split("/", 1))
+    return [f"{tid}.{n}" for n in names if rec is not None and not _sees(hub, agent, rec, [n])]
 
 
 def _opens(hub, member: dict, ref: str) -> bool:
@@ -410,12 +504,14 @@ def told(hub, wf) -> list[str]:
             out.append(f"workflow {wf.id}: {s.title} ({a.title}) writes {answers} into {', '.join(into) or 'nothing'} before anybody "
                        f"has read it")
         if getattr(s, "as_workflow", False):
-            reads = "; ".join(f"{_said(hub, t)} ({', '.join(names) or 'that they are there'})"
-                              for t, names in a.asks.items() if (t, None) in _sources(hub, a, s))
+            types: dict[str, list[str]] = {}
+            for t, n in _sources(hub, a, s, wf.record):
+                types.setdefault(t, []).extend([n] if n else [])
+            reads = "; ".join(f"{_said(hub, t)} ({', '.join(names) or 'that they are there'})" for t, names in types.items())
             changes = "; ".join(f"{_said(hub, t)} ({', '.join(names)})" for t, names in a.change.items())
             out.append(f"workflow {wf.id}: {s.title} ({a.title}), after an agent's step, reads as the workflow "
                        f"{reads or 'nothing'}" + (f" and changes {changes}" if changes else ""))
-            agents = _pairs(hub, _sources(hub, a, s), _targets(hub, a, s, wf.record))
+            agents = _pairs(hub, _sources(hub, a, s, wf.record), _targets(hub, a, s, wf.record))
             for pair in sorted({*agents, *_named(s)}):
                 who = agents.get(pair)
                 out.append(f"workflow {wf.id}: {s.title} " + (_flow_words(hub, pair, who) if who else

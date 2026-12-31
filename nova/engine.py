@@ -4037,6 +4037,9 @@ class Engine:
         before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
         try:
             with self.hub.reading_as(None), acting.at_a_page(None):
+                if found := agent_writes.copying(self, run, step, params):
+                    with self.hub.db:
+                        return agent_writes.copy_on(self, run, step, params, found, lambda: fn(self, run, step, params, actor) or {})
                 return fn(self, run, step, params, actor) or {}
         finally:
             self._via = before
@@ -4414,8 +4417,15 @@ class Engine:
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"), block.asks.wrote if block.asks is not None else 0)
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
-            changed, written, made_types = [], {}, []
+            changed, written, made_refs = [], {}, []
             by = agent_writes.author(self, run, step, cause) if unread else None
+            # what it was given that nobody has read goes on as that: only into a draft, with the mark
+            if block.asks is not None:
+                taken = agent_writes.given_to(self.hub, run, block)
+                mine = str(run["record"])
+                taken[mine] = [*taken.get(mine, ()), *agent_writes.names_of(self.hub, mine, agent_writes.quoted(step.params).get("record", set()))]
+                if found := agent_writes.carried(self.hub, taken):
+                    unread, by = True, by or found["by"]
             says = {"by": by, "step": step.title or a.title, "run": run["id"]}
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
                 if unread:
@@ -4460,7 +4470,7 @@ class Engine:
                         made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
                 new_ref = as_run(act_record_create, made)["reference"]
                 mark(new_ref)
-                made_types.append(made["type"])
+                made_refs.append(new_ref)
                 if unread:   # (a workflow that starts on it may have moved it already)
                     agent_writes.draft_only(self.hub, new_ref)
                 if by:
@@ -4472,7 +4482,7 @@ class Engine:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
                 as_run(_tell_whoever_has, {**writes["notice"], **({"fetched": a.title} if outside else {})})
             if step.as_workflow and block.asks is not None:
-                agent_writes.flows_kept(self.hub, block, step, written, made_types)
+                agent_writes.flows_kept(self.hub, run, block, step, written, made_refs)
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
@@ -4488,9 +4498,7 @@ class Engine:
         if outside:   # what it gives back is from outside to whatever later reads it (``_step_done``)
             extra["outside"] = True
         if step.as_workflow and block.asks is not None:   # who may be given its answer (``agent_writes.answer_closed``)
-            given = {ref: sorted(names) for ref, names in block.asks.read_for.items()}
-            if a.reads:
-                given[str(run["record"])] = sorted({*given.get(str(run["record"]), ()), *a.reads})
+            given = agent_writes.given_to(self.hub, run, block)
             extra["read_for"] = given
         return writes["output"], extra
 

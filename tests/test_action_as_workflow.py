@@ -160,7 +160,44 @@ def test_a_flow_the_step_does_not_name_is_refused_when_it_runs(made, monkeypatch
     monkeypatch.setattr(keep, "tells_agent", [])
     block = SimpleNamespace(action=hub.written_action("own.gather"), given=[refs["mine"]], asks=SimpleNamespace(read_for={refs["mine"]: {"note"}}))
     with pytest.raises(Exception, match="may not read"):
-        agent_writes.flows_kept(hub, block, keep, {refs["sheet"]: ["summary"]}, [])
+        agent_writes.flows_kept(hub, {"record": refs["sheet"]}, block, keep, {refs["sheet"]: ["summary"]}, [])
+
+
+def shut(monkeypatch, fields, wheres):
+    """``fields`` of a type are closed to the agent where ``wheres(where)`` says, as a space's specification would close them."""
+    from nova import visibility
+    may = visibility.may_field
+
+    def asked(hub, member, rt, f, *, write=False, where=None):
+        if (member or {}).get("id") == AGENT and f"{rt.id}.{f['name']}" in fields and wheres(where):
+            return False
+        return may(hub, member, rt, f, write=write, where=where)
+    monkeypatch.setattr(visibility, "may_field", asked)
+
+
+def test_a_field_written_is_one_the_agent_reads_when_any_of_its_spaces_opens_it(made, monkeypatch):
+    hub, _ = made
+    shut(monkeypatch, {"Sheet.summary"}, lambda where: where is None)   # (closed in one space, open in another)
+    a_problem(refused(hub, drafting(step(**{"as": "workflow"}))), "may not read")
+
+
+def test_a_field_of_the_run_s_record_the_agent_may_not_read_is_a_flow_too(made, monkeypatch):
+    hub, _ = made
+    approved(hub, gather(reads=["title"], asks={}, code="def run(input):\n    return {'set': {'summary': input['record']['fields']['title']}}\n"))
+    shut(monkeypatch, {"Sheet.title"}, lambda where: True)
+    a_problem(refused(hub, drafting(named(tells_agent=[], reads=[]))), "Sheet.title -> Sheet.summary")
+
+
+def test_what_is_closed_on_the_record_given_is_a_flow_when_it_runs(made, monkeypatch):
+    from nova import agent_writes
+    hub, refs = made
+    off_the_list(hub, monkeypatch, {"Batch"}, AGENT, on=True)   # (the agent reads batches, but not this one's note)
+    world.in_force(hub, drafting(step(**{"as": "workflow"})))
+    shut(monkeypatch, {"Batch.note"}, lambda where: where == refs["mine"])
+    keep = next(s for s in hub.workflow("drafting")[0].steps if s.id == "keep")
+    block = SimpleNamespace(action=hub.written_action("own.gather"), asks=SimpleNamespace(read_for={refs["mine"]: {"note"}}))
+    with pytest.raises(Exception, match="may not read"):
+        agent_writes.flows_kept(hub, {"record": refs["sheet"]}, block, keep, {refs["sheet"]: ["summary"]}, [])
 
 
 # ------------------------------------------------------------------------------------------------ 10: a record the answer names
@@ -184,3 +221,20 @@ def test_who_is_related_to_whom(made):
 # ------------------------------------------------------------------------------------------------ 11: the editor's form
 def test_the_editor_has_both_as_switches_under_more():
     assert "before anybody has read it" in JS and "Read and change as the workflow" in JS
+
+
+def test_a_run_s_page_shows_no_answer_worked_out_from_a_record_the_viewer_may_not_read(made, monkeypatch):
+    from nova.visibility import Viewer
+    hub, refs = made
+    approved(hub, gather(code=FIND.replace("return {'set': {'summary': ", "return {'set': {'summary': 'kept'}, 'output': {'found': ")
+                         .replace("for b in found))}}", "for b in found))}}"), output=[{"name": "found", "type": "string"}]))
+    run, st = ran(hub, refs)
+    assert st["state"] == "done", st
+    off_the_list(hub, monkeypatch, {"Batch"}, AGENT, on=True)   # (batches are open to the agent by class, but one field of one of them is not)
+    shut(monkeypatch, {"Batch.note"}, lambda where: where == refs["mine"])
+    wf = hub.workflow_of(run)[0]
+    agent, person = Viewer(hub, M(hub, AGENT)), Viewer(hub, M(hub, "amara"))
+    assert "Paint" in person.step_output(wf, run, "keep")["found"] and not agent.step_output(wf, run, "keep")
+    assert "output" not in agent.run_steps(wf, run).get("keep", {})
+    told = [agent.event(e) for e in hub.track.list(limit=200) if e["action"] == "action.ran" and e.get("run_id") == run["id"]]
+    assert told and all("Paint" not in json.dumps(e, default=str) for e in told if e)

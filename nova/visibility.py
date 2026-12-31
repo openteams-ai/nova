@@ -1578,8 +1578,11 @@ class Viewer:
         action's and was given no such input (``given_missing``), or they read it all. An empty list when which schemes can't
         be known: withheld from everyone."""
         given = self.given_missing(run, wf, sid)
-        if not any(data.get(k) for k in (self.OWN_SAID if given is None else self.GIVEN_SAID)):
+        worked = self.worked_from_missing(run, wf, sid)
+        if not any(data.get(k) for k in (self.OWN_SAID if given is None and worked is None else self.GIVEN_SAID)):
             return None
+        if worked is not None:
+            return sorted({*worked, *(given or ())})
         step = next((s for s in wf.steps if s.id == sid), None) if wf else None
         name = step.action if step else data.get("action") or data.get("block")
         if not ((str(name).startswith(OWN) or name in own_pins(run)) if name or step else bool(own_pins(run))):
@@ -1591,6 +1594,19 @@ class Viewer:
             self._own[key] = [] if classes is None else self.missing(classes, wf.under) or None
         own = self._own[key]
         return own if given is None or own == [] else sorted({*(own or ()), *given})
+
+    def worked_from_missing(self, run: dict | None, wf: Workflow | None, sid: str | None) -> list[str] | None:
+        """For a step whose action read as the workflow: the classes of the records it was given that the member may not read whole, else
+        None. Asked of each record, as a space may close one the member's classes otherwise open."""
+        held = ((((run or {}).get("ctx") or {}).get("run") or {}).get("read_for") or {}).get(sid)
+        if not held or _sees_all(self.me):
+            return None
+        key = ("worked", run.get("id"), sid)
+        if key not in self._own:
+            from . import agent_writes
+            shut = [ref for ref, names in held.items() if not self.me or agent_writes._closed(self.hub, self.me, ref, names)]
+            self._own[key] = sorted({self.hub.lists_or_none(t) or t for t in (r.partition("/")[0] for r in shut)}) or None
+        return self._own[key]
 
     def own_words(self, missing: list[str]) -> str:
         """What is said in place of an automation's error."""
@@ -1604,7 +1620,7 @@ class Viewer:
         missing = self.own_missing(run, wf, sid, data)
         if missing is None:
             return data
-        gone = self.OWN_SAID if self.given_missing(run, wf, sid) is None else self.GIVEN_SAID
+        gone = self.OWN_SAID if self.given_missing(run, wf, sid) is None and self.worked_from_missing(run, wf, sid) is None else self.GIVEN_SAID
         return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
                 if k not in gone or (k == "error" and v)}
 
