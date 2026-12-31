@@ -49,8 +49,15 @@ class PolicyMixin:
         """The roles and the data classes made under Settings (``made_by`` names who proposed them). Asked on every read of the
         types (a record write asks for them a hundred times), so a request reads the two tables once (``_row_once``) and a
         write to either one ends the keeping (``_definition_written``)."""
-        return self._row_once(("made",), lambda: ([r for r in self._group_rows() if r.get("made_by") is not None],
-                                                  self.db.data_classes.find({"made_by": {"$ne": None}}, sort="name")))
+        return self._row_once(("made",), lambda: ([r for r in self._group_rows() if r.get("made_by") is not None], self._made_classes()))
+
+    def _made_classes(self) -> list[dict]:
+        """The data classes made under Settings. The same query brings the row of the specifications' own class, which says whether any of
+        them limits a field (``field_lines.lines``)."""
+        from . import permission_lines
+        rows = self.db.data_classes.find({"$or": [{"made_by": {"$ne": None}}, {"_id": permission_lines.SCHEME}]}, sort="name")
+        self._defs[("fields somewhere",)] = any(r["id"] == permission_lines.SCHEME and bool(r.get("has_fields")) for r in rows)
+        return [r for r in rows if r.get("made_by") is not None]
 
     def _group_rows(self) -> list[dict]:
         """Every group as it is kept, by name, read once a request: for those made under Settings and for the list a field offers."""

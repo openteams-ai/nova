@@ -32,17 +32,23 @@ def class_of(rtype: str, name: str) -> str:
 
 
 def lines(hub) -> dict[str, list[dict]]:
-    """The lines in force of every specification there is, by its reference, for those that say something of a field somewhere."""
+    """The lines in force of every specification there is, by its reference, for those that say something of a field somewhere. Where the
+    last change of a specification found none (``permission_lines._keep_lists``), none of them is read for it."""
     from . import permission_lines
     from . import specifications
 
     def work():
-        if not hub.pack or hub.record_type_for_reading(permission_lines.TYPE) is None:
+        if not hub.pack or hub._defs.get(("fields somewhere",)) is False:
             return {}
-        said = {ref: (specifications.says(hub, ref) or {}).get("lines") or []
-                for ref in (permission_lines.STANDARD, *permission_lines.others(hub))}
-        return {ref: x for ref, x in said.items() if any(line.get("fields") for line in x)}
+        return naming_fields({permission_lines.STANDARD: specifications.says(hub, permission_lines.STANDARD), **{
+            ref: {"lines": x} for ref, x in permission_lines.said(hub).items()}})
     return hub._worked_out(("field lines",), work)
+
+
+def naming_fields(said: dict) -> dict[str, list[dict]]:
+    """Of what specifications say, by reference (None: not in force), the lines of those that say something of a field."""
+    found = {ref: (x or {}).get("lines") or [] for ref, x in said.items()}
+    return {ref: x for ref, x in found.items() if any(line.get("fields") for line in x)}
 
 
 def said_fields(line: dict):

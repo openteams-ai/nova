@@ -252,7 +252,7 @@ def message_classes(hub, run, step) -> set[str]:
         if src is None:
             continue
         shown = src.schemes
-        out |= shown | visibility.given_classes(wf, src, held) | set(held.get(f"@{src.id}", ()))
+        out |= shown | visibility.given_classes(wf, src, held) | set(held.get(f"^{src.id}", ()))
         if src.kind in ("task", "gate") and not shown:
             out.add(sensitive)
         todo += [c.split(".", 1)[0] for c in src.context if not c.startswith("record:")]
@@ -5580,7 +5580,7 @@ class Engine:
         ids = {s.id for s in wf.steps}
         for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
             if ref in ids and ref != step.id:
-                for dc in sorted(step_classes(wf, wf.step(ref), held)):
+                for dc in sorted(step_classes(wf, wf.step(ref), held, on=True)):
                     if not hub.reads_given(member, dc, step):
                         yield self._reason(member, wf, ref, "it reads '{}', which holds " + f"{dc} data")
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)

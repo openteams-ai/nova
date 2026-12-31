@@ -286,16 +286,22 @@ def by_type(lines: list[dict]) -> dict[str, str]:
     return {t: f"scheme:{line['lists']}" for line in lines for t in line["types"]}
 
 
-def others(hub) -> dict[str, dict[str, str]]:
-    """The other specifications there are, by reference, each with the types it names and the lists it gives (none for one that is not in
-    force: whoever goes by it goes by nobody's). Worked out once until a definition or a list changes, which putting one into force is
-    (:func:`keep_in_step`)."""
+def said(hub) -> dict[str, list[dict]]:
+    """The lines of every other specification there ever was, by reference, as they are in force; none for one that is not. Read once until a
+    definition or a list changes."""
     from . import specifications
 
     def work():   # (every one that ever was: a space whose own is gone goes by nobody's lists, not by Standard's)
         refs = [f"{TYPE}/{rid}" for rid in hub.db.record_versions.distinct("id", {"type": TYPE})]
-        return {ref: _own(ref, (specifications.says(hub, ref) or {}).get("lines") or []) for ref in sorted(refs) if ref != STANDARD}
-    return hub._worked_out(("permission specifications",), work)
+        return {ref: (specifications.says(hub, ref) or {}).get("lines") or [] for ref in sorted(refs) if ref != STANDARD}
+    return hub._worked_out(("specification lines",), work)
+
+
+def others(hub) -> dict[str, dict[str, str]]:
+    """The other specifications there are, by reference, each with the types it names and the lists it gives (none for one that is not in
+    force: whoever goes by it goes by nobody's). Worked out once until a definition or a list changes, which putting one into force is
+    (:func:`keep_in_step`)."""
+    return hub._worked_out(("permission specifications",), lambda: {ref: _own(ref, lines) for ref, lines in said(hub).items()})
 
 
 def relation_in(hub, act: str, lists: str, rtype: str) -> str:
@@ -450,9 +456,10 @@ def _put_in_step(hub) -> list[dict]:
     """What :func:`keep_in_step` writes. The lines that held until now, where there are others now; else none."""
     from . import specifications
     _keep_unsaid(hub)
-    _keep_lists(hub)
-    lines, said = standard(hub), specifications.says(hub, STANDARD)
-    if said is not None and said["lines"] == lines:
+    before = specifications.says(hub, STANDARD)
+    _keep_lists(hub, before)
+    lines = standard(hub)
+    if before is not None and before["lines"] == lines:
         return []
     held = in_force(hub, STANDARD)
     if hub.records.read(*STANDARD.split("/")) is None:
@@ -508,13 +515,20 @@ def counts_whole(move):
     return made
 
 
-def _keep_lists(hub) -> None:
+def _keep_lists(hub, standard_says: dict | None) -> None:
     """The lists of every other specification are, with the authorizer, what its lines say now: where who is on one is asked. Those of a line
     that is no longer there are taken away."""
-    for kept in ("permission specifications", "lists said in a word", "field lines"):
+    for kept in ("specification lines", "permission specifications", "lists said in a word", "field lines"):
         hub._defs.pop((kept,), None)
     for write in (False, True):
         hub._defs.pop(("fields limited", write), None)
+    found = field_lines.naming_fields({STANDARD: standard_says, **{ref: {"lines": x} for ref, x in said(hub).items()}})
+    hub._defs[("field lines",)], hub._defs[("fields somewhere",)] = found, bool(found)
+    row = hub.db.data_classes.get(SCHEME)
+    if row is not None and bool(row.get("has_fields")) != bool(found):
+        hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"has_fields": bool(found)}})
+    if not found and not others(hub):
+        return
     want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
             for a, rel in LINE_RELATIONS.items() if isinstance(line.get(a), list) for g in line[a]}
     want |= field_lines.lists(hub)

@@ -54,6 +54,12 @@ def test_who_reads_and_changes_a_field_goes_by_the_record(priced, who, where, re
     assert visibility.may_field(h, me, rt, rt.field("title"), where=at)   # a field nothing is said of is as the record
 
 
+def test_the_limit_holds_where_the_definitions_are_read_anew(priced):
+    h, _, b = priced
+    h._defs_reset()   # as where another process takes the change up
+    assert not visibility.may_field(h, M(h, "sam"), h.record_type("Quote"), h.record_type("Quote").field("price"), where=b)
+
+
 def test_a_group_on_neither_list_reads_no_field(priced):
     h, _, b = priced
     jo = M(h, "jo")

@@ -184,7 +184,8 @@ def test_what_a_step_answers_is_read_by_those_who_read_the_fields_it_was_given(o
         {"id": "again", "title": "Again", "kind": "task", "context": ["say"], "fields": [{"name": "more", "type": "string"}]}]})
     then["edge"] = [{"id": "ok", "from": "asking", "to": "more", "label": "Go on"}, {"id": "end", "from": "more", "to": "done", "label": "End"}]
     wf = h.check_workflow(json.dumps(then))
-    assert {COST, PRICE} <= visibility.step_classes(wf, wf.step("again"), visibility.input_classes(h, wf))   # by an earlier step
+    again = visibility.step_classes(wf, wf.step("again"), visibility.input_classes(h, wf))
+    assert PRICE in again and COST not in again   # by an earlier step: the field a specification limits
 
 
 def test_an_answer_is_withheld_where_the_field_is_closed(open_hub):
