@@ -542,7 +542,7 @@ def flows_kept(hub, run: dict, block, step, written: dict[str, list[str]], made:
 def given_to(hub, run: dict, block) -> dict[str, list[str]]:
     """What the action was given, record by record: what it asked for, and the fields of the run's record it reads."""
     given = {ref: sorted(names) for ref, names in block.asks.read_for.items()}
-    if block.action.reads:
+    if block.action.reads and run["record"]:
         mine = str(run["record"])
         given[mine] = sorted({*given.get(mine, ()), *block.action.reads})
     return given

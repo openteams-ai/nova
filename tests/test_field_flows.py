@@ -6,7 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from conftest import M
+from conftest import M, set_access
 from dmstree import in_force, link, ref
 
 from nova import field_lines, schema, visibility
@@ -205,3 +205,58 @@ def test_a_field_inside_a_limited_one_is_limited_the_same_way():
     assert schema._check_field_classes(rt, {"about": "g"}) == ["field sum: it is inside about, which is limited: give it the same limit"]
     assert schema._check_field_classes(rt, {"about": "g", "sum": "g"}) == []
     assert schema._check_field_classes(rt, {"sum": "g"}) == []
+
+
+def passing(aid: str, **says) -> str:
+    return json.dumps({"id": aid, "title": aid.title(), "record": "Quote", "summary": "Passes words on.", **says})
+
+
+FETCH = passing("fetch-price", reads=["price"], output=[{"name": "words", "type": "string"}],
+                code="def run(input):\n    return {'output': {'words': input['record']['fields']['price']}}\n")
+PASS_ON = passing("pass-on", writes={"comment": True}, params=[{"name": "by", "type": "member", "required": True}, {"name": "words", "type": "string"}],
+                  code="def run(input):\n    return {'comment': input['params']['words']}\n")
+
+
+def passed_on(h, yard, who: str, limited: bool = False):
+    """A run of two steps, the second quoting what the first read, on a quote in the yard, or in a space whose price the desk alone reads."""
+    for source in (FETCH, PASS_ON):
+        out = h.propose_action(M(h, "jo"), source, "x")
+        h.approve_action(M(h, "rana"), out["action_id"], out["version"])
+    in_force_flow = json.dumps({"id": "pass-price", "title": "Pass the price", "record": "Quote", "start": {"label": "Go", "do": [
+        {"id": "fetch", "title": "Fetch", "action": "own.fetch-price"},
+        {"id": "say", "title": "Say", "action": "own.pass-on", "params": {"by": "{{run.started_by}}", "words": "{{fetch.words}}"}}]}})
+    put_flow(h, in_force_flow)
+    set_access(h, "pass-price", start=["everyone"])
+    annex = limit(h) if limited else yard   # limited after the steps were approved
+    at = ref(h.create_record(NOVA, "Quote", {"title": "Zephyr", "price": "seven pounds", "owned_by": link(annex)}))
+    run = h.engine.start(M(h, who), "pass-price", record=at)
+    h.engine.tick()
+    run = h.engine.run(run["id"])
+    said = [c for c in h.db.events.find({"action": "comment.added", "subject": at})]
+    assert run["steps"]["fetch"]["state"] == "done", run["steps"]["fetch"]
+    assert "seven pounds" in str(run["steps"]["fetch"].get("answered") or run["ctx"]), run["ctx"]
+    return run, said
+
+
+@pytest.mark.parametrize("limited", [False, True], ids=["read by all who read the quote", "read by the desk"])
+def test_what_a_step_quotes_counts_as_read_by_it(open_hub, limited):
+    h, yard = open_hub
+    run, said = passed_on(h, yard, "jo" if limited else "sam", limited)
+    if limited:
+        assert run["steps"]["say"]["state"] == "failed" and not said, run["steps"]["say"]
+    else:
+        assert run["steps"]["say"]["state"] == "done" and len(said) == 1, run["steps"]["say"]
+
+
+def test_a_record_a_quoted_step_read_that_is_not_there_keeps_its_words(open_hub, monkeypatch):
+    h, yard = open_hub
+    given = h.engine._own_given
+
+    def gone(run, step, params, read=None):
+        out = given(run, step, params, read)
+        if step.id == "say":
+            read["Quote/gone"] = {"price"}
+        return out
+    monkeypatch.setattr(h.engine, "_own_given", gone)
+    run, said = passed_on(h, yard, "sam")
+    assert run["steps"]["say"]["state"] == "failed" and not said, run["steps"]["say"]

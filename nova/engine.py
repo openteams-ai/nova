@@ -3069,6 +3069,9 @@ class Engine:
         if (given := extra.pop("read_for", None)) is not None:   # (kept with the run, never on the track: it names records)
             held = run["ctx"].setdefault("run", {}).setdefault("read_for", {})
             held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **given}.items()}
+        if (read := extra.pop("read_by", None)) is not None:
+            held = run["ctx"].setdefault("run", {}).setdefault("read_by", {})
+            held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **read}.items()}
         if extra.get("outside") and step.id not in (said := run["ctx"].setdefault("run", {}).setdefault("outside", [])):
             said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
@@ -4450,7 +4453,15 @@ class Engine:
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and rec and (f := rt.field(n))}
         block.follows = hub.reach(None).follows(ref if rec else "")   # (with no record yet: the usual specification)
         block.beyond = actionsmod.beyond_schemes(hub, a)
-        block.limits, block.given = limits.holding(hub, ref) if rec else set(), self._own_given(run, step, params)
+        read: dict[str, set[str]] = {}
+        block.limits, block.given = limits.holding(hub, ref) if rec else set(), self._own_given(run, step, params, read)
+        # what the steps it quotes read counts as read by it, where not everybody who reads the run's record reads that, or it cannot be told
+        def open_to_all(r: str, names: set[str]) -> bool:
+            was = hub.records.read(*r.split("/", 1))
+            return (rec is not None and was is not None and not hub.restrictions.restricted(was) and not hub.in_force_rows([was])
+                    and flows.within(flows.of_record(hub, ref), flows.of_record(hub, r, names, certain=True)))
+        block.quoted = {r: names for r, names in read.items() if not open_to_all(r, names)}
+        block.beyond = block.beyond or bool(block.quoted)
         block.given_limits = limits.holding(hub, *block.given)
         block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
@@ -4469,10 +4480,10 @@ class Engine:
         """Whether the step reads what a step of this run answered that fetched from the internet, or was given what one fetched."""
         return step is not None and any(web_access.reads(step, sid) for sid in ((run.get("ctx") or {}).get("run") or {}).get("outside") or ())
 
-    def _own_given(self, run: dict, step, params: dict) -> list[str]:
+    def _own_given(self, run: dict, step, params: dict, read: dict | None = None) -> list[str]:
         """The records, besides its own, whose words an own action's parameters may hold: those named in what the steps they quote gave or were
         shown, followed back, and in what they take from the run's input. A parameter that is a reference and no more only names a record, and
-        who answered a step, and when, is of no record."""
+        who answered a step, and when, is of no record. Into ``read``, when it is given: each record those steps read, with the fields of it."""
         def quoted(values) -> set[str]:
             paths = (m.group(1).partition(".") for m in wfmod.TEMPLATE.finditer(json.dumps(values, default=decimals.jsonable)))
             return {head for head, _, rest in paths if rest not in visibility.ANSWERED}
@@ -4484,6 +4495,9 @@ class Engine:
             seen.add(sid := todo.pop())
             if (src := steps.get(sid)) is not None:
                 told += [(run.get("ctx") or {}).get(sid), [d.get("ref") for d in self.sources_shown(run, sid)]]
+                for r, names in ((((run.get("ctx") or {}).get("run") or {}).get("read_by") or {}).get(sid) or {}).items():
+                    if read is not None:
+                        read.setdefault(r, set()).update(names)
                 todo |= quoted(src.params or {}) - seen
         own = str(run.get("record") or "")
         return [ref for ref in visibility.refs_named(self.hub, told, True) if ref != own]
@@ -4496,6 +4510,8 @@ class Engine:
         recalled = block.asks.recalled if block.asks is not None else ()
         sources = {ref: None if ref in recalled else names for ref, names in read.items()}
         sources.update({ref: None for ref in block.given if ref not in sources})   # (named in a parameter: any field of it may be meant)
+        for ref, names in block.quoted.items():
+            sources[ref] = None if sources.get(ref, ()) is None else {*sources.get(ref, ()), *names}
         if own := str(run["record"] or ""):
             sources[own] = None if sources.get(own, ()) is None else {*sources.get(own, ()), *block.action.reads}
         return flows.lets(hub, sources, target, fields, **block.when_read(own))
@@ -4697,6 +4713,11 @@ class Engine:
             extra["log"] = log
         if outside:   # what it gives back is from outside to whatever later reads it (``_step_done``)
             extra["outside"] = True
+        if block.asks is not None:   # what a later step that quotes its answer counts as having read (``_own_given``)
+            extra["read_by"] = agent_writes.given_to(self.hub, run, block)
+            if block.quoted:   # and what it was given that way itself
+                for ref, names in block.quoted.items():
+                    extra["read_by"][ref] = sorted({*extra["read_by"].get(ref, ()), *names})
         if step.as_workflow and block.asks is not None:   # who may be given its answer (``agent_writes.answer_closed``)
             given = agent_writes.given_to(self.hub, run, block)
             extra["read_for"] = given
