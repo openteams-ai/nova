@@ -257,7 +257,7 @@ def test_whoever_makes_a_space_picks_one_in_force_by_its_name_and_the_space_says
     h.authz.write([("group:document-controller", "member", "member:sam")])   # who makes spaces here
     assert not h.may(M(h, "sam"), "view", spec)
     form = _get(h, "sam", "/records/Space/new")
-    chosen = form[form.find('name="permission_specification"'):][:900]
+    chosen = form[form.find('name="permission_specification"'):].partition("</fieldset>")[0]
     assert "Shed work" in chosen and spec in chosen and other not in chosen and "Not approved" not in chosen
     shop = ref(h.create_record(M(h, "sam"), "Space", {**h.space_defaults("Space"), "name": "The shop", "permission_specification": {"reference": spec}}))
     page = _get(h, "sam", f"/records/{shop}")

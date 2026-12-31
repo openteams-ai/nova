@@ -25,7 +25,7 @@ class SpaceSetupPages:
                        f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS else ""}</li>'
                        for kind, label in said)
         return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'
-                f'<ul class="plain">{rows}</ul>{self._chain(me, rec) if chain else ""}{self._no_line_yet(me, rec) if chain else ""}'
+                f'<ul class="plain">{rows}</ul>{self._starts_here(me, ref)}{self._chain(me, rec) if chain else ""}{self._no_line_yet(me, rec) if chain else ""}'
                 f'{self._shown_to_nobody(me, ref) if specifications.PERMISSIONS in fields else ""}'
                 f'{self._permissions_waiting(me, lambda r: r["key"] == ref)}</section>') if rows else ""
 
@@ -48,6 +48,10 @@ class SpaceSetupPages:
                      f'<td>{screens or "The usual ones"}</td></tr>')
         return (f'<table class="list space-chain"><thead><tr><th scope="col">Type</th><th scope="col">Workflow</th>'
                 f'<th scope="col">Screens</th></tr></thead><tbody>{rows}</tbody></table>') if rows else ""
+
+    def _starts_here(self, me: dict, ref: str) -> str:
+        """The place, below the specifications, for which workflows start in the space by the clock, and when next (#788). Nothing yet."""
+        return ""
 
     def _in_the_space(self, me: dict, kind: str, ref: str) -> str:
         if not ref and kind == specifications.WORKFLOWS:
