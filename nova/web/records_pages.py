@@ -5859,7 +5859,8 @@ class RecordPages:
                 lrt = None
             if w.get("stack"):
                 return (f"<div class='section'>{head}"
-                        + self._stack_bar(w, lrt, counts, named, w["title"] or fallback)
+                        + self._stack_bar(w, lrt, counts, named, w["title"] or fallback,
+                                          state_keys.of(hub, me, lrt).words() if lrt else {})
                         + aside + "</div>")
             bars = "".join(f"<tr><th scope='row'>{e(named(k))}</th><td><div class='bar-row'><span class='bar-track'>"
                            f"<span class='bar' style='width:{max(4, int(100 * size[k] / top)) if size[k] else 0}%'>"
@@ -5949,10 +5950,11 @@ class RecordPages:
         x = views_rows.cell(self.hub, w, r, c)
         return keep_dates(self._cell_words(x)) if x not in (None, "") else ""
 
-    def _stack_bar(self, w, srt, counts: dict, named, title: str) -> str:
+    def _stack_bar(self, w, srt, counts: dict, named, title: str, shared: dict) -> str:
         """A stacked bar chart (``stack``): one bar split into its groups, each as wide as its share, then each group's
         words and number. Its own parts (``[[widget.column]]``) each hold some states, in its order (the groups none
-        names after them, as Other); a lifecycle's part takes its first state's tone."""
+        names after them, as Other); a lifecycle's part takes its first state's tone. ``shared``: the words for each
+        state's key, where two workflows' words say whose they are (``state_keys``)."""
         from decimal import Decimal
 
         def num(ks):
@@ -5974,8 +5976,7 @@ class RecordPages:
         elif not spec:
             said = ((srt.lifecycle or {}).get("labels") or {}) if srt else {}   # a worked-out chart's are in words
             code = {**{words: k for k, words in said.items()}, **({srt.state_label(s): s for s in srt.states()} if srt else {})}
-            if srt is not None:   # words two workflows share say whose they are (``state_keys``)
-                code.update({words: k for k, words in state_keys.of(hub, me, srt).words().items()})
+            code.update({words: k for k, words in shared.items()})
             parts = [{"label": named(k), "n": num([k])[0], "text": num([k])[1],
                       "tone": self._state_tone(code.get(k, k), srt) if srt else ""} for k in counts]
         top = sum((abs(p["n"]) for p in parts), Decimal(0))
