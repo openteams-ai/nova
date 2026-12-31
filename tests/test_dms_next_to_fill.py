@@ -376,6 +376,7 @@ def test_the_provider_gives_the_form_the_tags_the_digest_and_what_is_left_and_sa
     title = read(h, got["document"])["title"]
     head, *lines = got["form"].splitlines()
     assert head.startswith(f"Document {got['document_key']} {title}")
+    assert ("**Two asterisks**" in head) == (title == "Cover letter")   # said of a Word file, not of a workbook
     assert len(lines) == len(got["tags"]) and all(l.startswith("- ") for l in lines)
     if title == "Cover letter":
         assert got["tags"] == ["theme", "lead"]

@@ -130,3 +130,11 @@ def test_marks_use_up_no_limit(lib):
 def test_an_answer_that_says_what_the_field_holds_writes_nothing(lib):
     held = lib.package_fields.held_words(fill(lib, docx(BLOCK), {"scope": ANSWER}), "docx")
     assert lib.templates._changed({"scope": ANSWER}, held, None) == ({}, [])
+
+
+def test_the_form_of_a_word_file_says_once_that_marks_make_words_bold_and_a_sheets_does_not(lib, fake):
+    fake()
+    template = docx(para("Owner: ", sdt(2, "owner", "Owner")), BLOCK)
+    helps = [s["help"] for s in lib.templates.read_fields(template, "docx")["form"]]
+    assert [h.count(lib.templates.BOLD_SAID) for h in helps] == [1, 0]
+    assert all(lib.templates.BOLD_SAID not in s["help"] for s in lib.templates.read_sheet_fields(book())["form"])

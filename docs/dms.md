@@ -304,6 +304,8 @@ if Collabora is not set up: the start is refused in a sentence.
    the template has it, and at least one must have words. The answer is held to the template: a value that is not text is
    named back and nothing is filled. (A workflow that asks the skill's own answer instead gives one JSON object keyed by each
    field's tag, a value for every one of them.)
+   `**Words**` in an answer are bold in a Word file's rich-text field (dms 122) and written without the marks in a plain-text
+   field, a sheet or a slide; words from a fact or a record are written as they stand.
 3. **The template is filled and filed.** Collabora fills each field by its index
    (`/cool/transform-document-structure`), so a tag that appears twice (a worksheet and a layout page) gets its value in
    both places; Nova then takes the placeholder look (`showingPlcHdr`, the placeholder run style) off every field it

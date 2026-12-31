@@ -115,6 +115,9 @@ def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
     return {c.tag: True for c in lib.word_controls.scan(text or "") if c.block and c.tag}   # noqa: F821
 
 
+BOLD_SAID = "**Two asterisks** around words make them bold; use it for names or amounts that matter, not for whole sentences."
+
+
 def _held_words(data: bytes) -> dict[str, str]:
     """What each fill-in field of a Word document holds now (its words, a line for each paragraph, by tag): only a field with words of its own, not one that
     shows the template's guidance, is empty or is marked {REQUIRES INPUT}."""
@@ -313,7 +316,10 @@ def read_fields(data: bytes, ext: str = "docx", current: bool = False, sources: 
         f["name"] = name
         if (d := lib.package_fields.definition_of(definitions, f["tag"])):   # noqa: F821
             f["definition"] = d
-    return {"fields": found, "form": _form(found, kinds, _held_words(data) if current else None, sources), "skipped": list(dict.fromkeys(skipped)),
+    form = _form(found, kinds, _held_words(data) if current else None, sources)
+    if (first := next((s for s in form if s["type"] == "text"), None)):   # said once, of a Word file only
+        first["help"] += f" {BOLD_SAID}"
+    return {"fields": found, "form": form, "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 

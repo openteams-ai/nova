@@ -638,6 +638,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
         return {**none, "package": name, "form": f"Every field of {name} is filled: there is nothing left to fill."}
     how = {"empty": "empty", "guidance": "shows the template's guidance"}
     lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
+    file = lib.package_fields._file(hub, hub.records.read(*got["document"].split("/", 1)))   # noqa: F821
+    if file and file[1] == "docx":
+        lines[0] += f" {lib.templates.BOLD_SAID}"   # noqa: F821
     if got.get("needed_when"):
         lines.append(f'The template says this document is needed only when: "{got["needed_when"]}". Nobody has written in it, so it may '
                      f"be left blank instead, with the reason, when it is plain that it is not needed.")
