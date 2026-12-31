@@ -415,7 +415,7 @@ def main():
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, later=later, group=group, agent_for=agent_for, limited=limited))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, comments=comments, later=later, group=group, agent_for=agent_for, limited=limited))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)

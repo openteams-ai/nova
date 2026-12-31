@@ -81,3 +81,12 @@ def test_nothing_is_told_of_a_file_whoever_is_looking_may_not_be_given(world, mo
     monkeypatch.setattr(asks.Asks, "_read", lambda self, member, rt, rid: {k: v for k, v in real(self, member, rt, rid).items() if k != "scan"})
     _, ask = asking(world, "liam", *of)
     assert ask(what) is None
+
+
+def test_every_thing_an_action_may_ask_is_there_for_its_code():
+    """``nova/sandbox.py`` writes out what ``nova`` holds beside ``nova/asks.py``'s list of what is answered: one left out of the first is
+    never reached, however well the second answers it."""
+    calls = list(asks.CALLS)
+    held = ", ".join(f"{name!r}: nova.{name} is not None" for name in calls)
+    got = sandbox.run_code("def run(input, nova):\n    return {'output': {" + held + "}}\n", {}, answer=lambda what, given: None)
+    assert got["output"]["output"] == {name: True for name in calls}
