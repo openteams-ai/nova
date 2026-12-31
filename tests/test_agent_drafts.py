@@ -4,12 +4,14 @@ import json
 
 import pytest
 
+import test_doable_everyday as chat
 from conftest import M, quiet
 from nova import acting, mcp, schema
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid
 from nova.live import live_of
 from nova.models import ModelGateway
+from nova.web.server import App
 from tasks_yard import a_yard, go, has, reviewed, space, status, stored, task, work
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -179,3 +181,24 @@ def test_a_type_with_its_own_field_for_who_has_it_cannot_say_so():
     with pytest.raises(schema.DefinitionError) as no:
         schema.parse(json.dumps({**doc, "agent_drafts": "yes", "assignee": None}))
     assert "agent_drafts: true or false" in str(no.value.problems)
+
+
+def test_a_chat_fills_in_the_question_for_an_agent_and_the_person_sends_it(hub, ref):
+    can = chat.offered(hub, "bo", ref)
+    assert AGENT in can["record.agent"]["needs"][0]["choices"] and "record.agent_stop" not in can
+    out = chat.ok(chat.do(hub, "bo", "record.agent", ref, agent=AGENT, ask="List the steps."))
+    assert out["done"] is False and out["link"] == f"/records/{ref}/assign"
+    assert not live_of(hub).comments(M(hub, "bo"), ref) and "agent" not in stored(hub, ref)["meta"]   # nothing is asked
+    assert hub.prepared_ask(M(hub, "bo"), ref)["ask"] == "List the steps." and hub.prepared_ask(M(hub, "mel"), ref) is None
+    assert "Choose one of the agents" in chat.refused(chat.do(hub, "bo", "record.agent", ref, agent="nobody"), "invalid")
+    with acting.acting_for(hub, M(hub, "bo"), "desk-model") as me, pytest.raises(Denied, match="only a person asks"):
+        hub.ask_agent(me, ref, AGENT)
+    page = App(hub, dev=True).page_assign({"me": M(hub, "bo"), "query": {}, "headers": {}, "path": "", "method": "GET"}, *ref.split("/"))
+    assert "List the steps." in page and "Written in your chat" in page
+    hub.ask_agent(M(hub, "bo"), ref, AGENT, "List the steps.")
+    assert hub.prepared_ask(M(hub, "bo"), ref) is None
+    chat.ok(chat.do(hub, "bo", "record.agent_stop", ref, "remove_it"))
+    assert "agent" not in stored(hub, ref)["meta"]
+    closed = task(hub, space(hub, "Vault", people=["mel"]), "Survey the keel", who="mel")
+    chat.kept_out(chat.do(hub, "bo", "record.agent", closed, agent=AGENT))
+    chat.kept_out(chat.do(hub, "bo", "record.agent_stop", closed, "remove_it"))

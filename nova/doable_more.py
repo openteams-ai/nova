@@ -10,8 +10,10 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from .hub import Denied, NotFound
+from . import acting, mcp_names, naming
+from .hub import Denied, Invalid, NotFound
 from .live import live_of
+from .pull_back import NOTHING_TO_TAKE_BACK
 
 
 @dataclass(frozen=True)
@@ -121,3 +123,144 @@ def suggestion(accept: bool):
         live.decide_suggestion(member, ref, cid, rid, accept)
         return {"ref": ref, "said": "the change is made" if accept else "turned down"}
     return run
+
+
+# ------------------------------------------------------------------------------------------------- records
+AGENT = Need("agent", "text", "the agent, by id or name")
+
+
+def _rec(hub, ref):
+    """The record as it is kept, and the type whose lifecycle and links it follows."""
+    rec = hub.records.read(*ref.split("/", 1))
+    return rec, hub.type_for(hub.record_type(rec["resourceType"]), rec)
+
+
+def _title(hub, member, ref) -> str | None:
+    rec = naming.told(hub, member, ref)
+    return hub.title(rec) if rec else None
+
+
+def may_ask_agent(hub, member, ref):
+    rec, rt = _rec(hub, ref)
+    if hub.draft_refusal(member, rt, rec, prepared=True):
+        return None
+    got = {m["id"]: m["name"] for m in hub.draft_agents(ref)}
+    return {"agent": got} if got else None
+
+
+def ask_agent(hub, member, ref, given):
+    said = str(given["agent"]).strip()
+    agent = next((m["id"] for m in hub.draft_agents(ref) if said.casefold() in (m["id"].casefold(), m["name"].casefold())), said)
+    ref = hub.prepare_agent_ask(member, ref, agent, str(given.get("ask") or ""))
+    return on_the_page(f"/records/{ref}/assign", f"Nothing is asked yet: the box on this page is filled in for {name_of(hub, agent)}. "
+                                                 f"Check it and press Ask for a draft there.")
+
+
+def may_stop_agent(hub, member, ref):
+    rec, rt = _rec(hub, ref)
+    return {} if hub.draft_agent(rec) and not hub.draft_refusal(member, rt, rec, prepared=True) else None
+
+
+def stop_agent(hub, member, ref, given):
+    hub.drop_agent(member, ref)
+    return {"ref": ref, "said": "no agent writes for it now"}
+
+
+def may_reporter(hub, member, ref):
+    rec, _ = _rec(hub, ref)
+    return {} if hub.following.may_read(member, ref) and hub.reporter_refusal(member, rec) is None else None
+
+
+def reporter(hub, member, ref, given):
+    said = str(given["to"])
+    if may_reporter(hub, member, ref) is not None:   # (names are looked for only for whoever the page shows its picker)
+        names = mcp_names.Names(hub, member)
+        said = names.one_of("with.to", said, [m for m in hub.members("person") if m["status"] == "active"])
+        names.done()
+    hub.set_reporter(member, ref, said)
+    return {"ref": ref, "said": "the reporter is changed"}
+
+
+def _hand_links(rt) -> dict:
+    return {x["rel"]: x["label"] for x in rt.allowed_links() if not x.get("field")}
+
+
+def may_link(hub, member, ref):
+    _, rt = _rec(hub, ref)
+    got = _hand_links(rt)
+    return {"rel": got} if got and hub.may_unlink(member, ref) else None   # (may write it, and it is not locked)
+
+
+def may_unlink(hub, member, ref):
+    _, rt = _rec(hub, ref)
+    if not hub.may_unlink(member, ref):
+        return None
+    rows = [(x, _title(hub, member, x["to_ref"])) for x in hub.db.links.find({"from_ref": ref, "hand": True})]
+    rows = [(x, t) for x, t in rows if t is not None]
+    words = _hand_links(rt)
+    return {"rel": {x["rel"]: words.get(x["rel"], x["rel"]) for x, _ in rows}, "to": {x["to_ref"]: t for x, t in rows}} if rows else None
+
+
+def _other_end(hub, member, ref, given) -> str:
+    """The record ``to`` names, among those the link may be to; one the member is told nothing of is one that isn't there."""
+    _, rt = _rec(hub, ref)
+    x = rt.link(str(given["rel"]))
+    names = mcp_names.Names(hub, member)
+    to = names.record("with.to", str(given["to"]), x["to"] if x and "*" not in x["to"] else ["*"])
+    names.done()
+    if not acting.may_see_ref(hub, member, to) or naming.told(hub, member, to) is None:
+        raise NotFound(f"there is no {given['to']}")
+    return to
+
+
+def link(hub, member, ref, given):
+    to = _other_end(hub, member, ref, given)
+    out = hub.link(member, ref, str(given["rel"]), to)
+    return {"ref": ref, "to": to, "said": "linked" if out["changed"] else "they are linked already"}
+
+
+def unlink(hub, member, ref, given):
+    to = _other_end(hub, member, ref, given)
+    if ask := asks(member, "record.unlink", ref, given, f"Unlink {_title(hub, member, ref)} from {_title(hub, member, to)}?"):
+        return ask
+    hub.unlink(member, ref, str(given["rel"]), to)
+    return {"ref": ref, "to": to, "said": "the link is taken off"}
+
+
+def may_repin(hub, member, ref):
+    rec, rt = _rec(hub, ref)
+    if not hub.may(member, "edit", ref):
+        return None
+    behind = [(b, _title(hub, member, b["reference"])) for b in hub.pins_behind(rt, rec)]
+    behind = [(b, t) for b, t in behind if t is not None]
+    return {"field": {b["field"]: rt.field(b["field"])["label"] for b, _ in behind},
+            "target": {b["reference"]: t for b, t in behind}} if behind else None
+
+
+def repin(hub, member, ref, given):
+    hub.repin(member, ref, str(given["field"]), str(given.get("target") or "") or None)
+    return {"ref": ref, "said": "it points at the latest version"}
+
+
+def may_take_back(hub, member, ref):
+    offer = hub.take_back_offer(member, ref, prepared=True)
+    return {} if offer and not offer["why"] else None
+
+
+def take_back(hub, member, ref, given):
+    offer = hub.take_back_offer(member, ref, prepared=True)
+    if offer is None:
+        raise Invalid(NOTHING_TO_TAKE_BACK)
+    if offer["why"]:
+        raise Invalid(offer["why"])
+    return on_the_page(f"/records/{ref}/take-back", "Nothing is taken back yet: you do that yourself, on this page.")
+
+
+def may_drop_revision(hub, member, ref):
+    return None if hub.drop_refusal(member, ref, prepared=True) else {}
+
+
+def drop_revision(hub, member, ref, given):
+    if why := hub.drop_refusal(member, ref, prepared=True):
+        raise Denied(why)
+    return on_the_page(f"/records/{ref}/drop-revision", "Nothing is dropped yet: you do that yourself, on this page.")

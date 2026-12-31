@@ -19,6 +19,7 @@ from .store import DESC, RUNS_NEWEST
 SENT = ("item.completed", "gate.decided", "record.transitioned")   # what sends a record on: work done, a decision made, a move by hand
 ACTED = (*SENT, "item.claimed", "record.updated", "record.signed", "hold.decided")   # what the next person does with it
 _WORDS = ("string", "text", "markdown")
+NOTHING_TO_TAKE_BACK = "There is nothing to take back: you did not send it where it is now, or nobody is waited for there."
 
 
 class PullBackMixin:
@@ -86,15 +87,15 @@ class PullBackMixin:
             return None
         return {"seq": ev["seq"], "run": run, "wf": wf, "from": origin, "step": step, "here": here}
 
-    def take_back_offer(self, member: dict, ref: str) -> dict | None:
+    def take_back_offer(self, member: dict, ref: str, *, prepared: bool = False) -> dict | None:
         """The way back for whoever sent the record ``ref`` on: ``{"from", "to" (where they sent it from), "to_label", "why"}`` (``why``: in words, why it
         can't be taken back now, or None). None when ``member`` did not send it where it is, or nobody waits for it there, and for a record
-        whose module was removed: it is only read."""
+        whose module was removed: it is only read. ``prepared``: whether their chat may point them to it."""
         from .hub import HubError
         rec = self.records.read(*ref.split("/", 1))
         kind = self.record_type(rec["resourceType"]) if rec else None
         rt = self.type_for(kind, rec) if kind is not None else None
-        if rt is None or not rt.lifecycle or self.deleted_mark(rec) or not self._sends(member):
+        if rt is None or not rt.lifecycle or self.deleted_mark(rec) or not self._sends(member, prepared=prepared):
             return None
         sent = self._sent(member, rt, ref, rec)
         if sent is None:
@@ -107,8 +108,9 @@ class PullBackMixin:
         return {"from": sent["here"], "to": sent["from"], "to_label": self._stop_label(rt, sent["wf"], sent["from"]), "why": why}
 
     @staticmethod
-    def _sends(member: dict) -> bool:
-        return member.get("kind") == "person" and member.get("status") == "active" and not acting.is_model(member) and not acting.cause()
+    def _sends(member: dict, *, prepared: bool = False) -> bool:
+        """Whether ``member`` takes back what they sent: a person, themselves. ``prepared``: asked only to point their chat to the button."""
+        return member.get("kind") == "person" and member.get("status") == "active" and (prepared or not acting.is_model(member) and not acting.cause())
 
     @staticmethod
     def _status_at(rt, wf, state: str) -> str | None:
@@ -158,7 +160,7 @@ class PullBackMixin:
             rt = self.type_for(self._type(rtype), rec)
             sent = self._sent(member, rt, ref, rec) if rt.lifecycle else None
             if sent is None:
-                raise Invalid("There is nothing to take back: you did not send it where it is now, or nobody is waited for there.")
+                raise Invalid(NOTHING_TO_TAKE_BACK)
             now = str((rec.get("meta") or {}).get("versionId", ""))
             if expected_version is not None and str(expected_version) != now:
                 raise Conflict(f"This record was changed since you read it (it is now version {now}). Open it again, then take it back.")

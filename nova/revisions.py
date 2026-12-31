@@ -54,19 +54,20 @@ class DropRevisionMixin:
             seq, step = e["cause"], "action.ran"
         return run, seq if isinstance(seq, int) else left["seq"]
 
-    def drop_refusal(self, member: dict, ref: str) -> str | None:
-        """Why ``member`` may not drop the revision ``ref`` is now, in words, or None. ``drop_revision`` checks the same."""
+    def drop_refusal(self, member: dict, ref: str, *, prepared: bool = False) -> str | None:
+        """Why ``member`` may not drop the revision ``ref`` is now, in words, or None. ``drop_revision`` checks the same. ``prepared``: asked
+        only to point their chat to the button, which a person presses."""
         from .hub import HubError
         rec = self.records.read(*ref.split("/", 1))
         if rec is None:
             return "it is not there"
         try:
-            self._check_droppable(member, self.type_for(self._type(rec["resourceType"]), rec), rec)
+            self._check_droppable(member, self.type_for(self._type(rec["resourceType"]), rec), rec, prepared=prepared)
         except HubError as exc:
             return "; ".join(getattr(exc, "problems", None) or []) or str(exc)
         return None
 
-    def _check_droppable(self, member: dict, rt, rec: dict) -> tuple[dict, dict]:
+    def _check_droppable(self, member: dict, rt, rec: dict, *, prepared: bool = False) -> tuple[dict, dict]:
         """``(the record as it would be, the row of its version in use)``; refused in words, unless ``member`` may drop it now."""
         from .hub import Denied, Invalid
         self.refuse_deleted(rec)
@@ -74,7 +75,7 @@ class DropRevisionMixin:
         if row is None:
             raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(rt.state_of(rec)))} "
                           f"has no revision to drop" if rt.lifecycle else "it has no revision to drop")
-        if member.get("kind") != "person" or member.get("status") != "active" or acting.is_model(member) or acting.cause():
+        if member.get("kind") != "person" or member.get("status") != "active" or not prepared and (acting.is_model(member) or acting.cause()):
             raise Denied("only a person drops a revision, never an agent: it puts the version in force back")
         if not self.listed(member, "move", rec):
             raise Denied(self._who_words("move", self.lists_or_none(rt.id, rec), f"dropping a revision of {schema.with_article(schema.mid_sentence(rt.label))}"))

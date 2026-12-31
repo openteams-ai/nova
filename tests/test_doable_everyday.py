@@ -1,13 +1,11 @@
 """The everyday changes a person's chat makes through ``what_can_be_done``, ``do_it`` and ``remove_it`` (``nova/doable_more.py``,
 #790): each done once, refused once for who asks, and refused once by the page's own rule."""
-import json
-
 from conftest import M, private
-from nova import mcp
 from nova.live import live_of
 from tasks_yard import space, task
 from test_doable import call, offered, ok, refused, yard  # noqa: F401 - the fixture
 from test_mentions import AGENT, _let_read, _page, notes  # noqa: F401 - the fixture
+from test_rules import CHIT, _packet, _type
 
 
 def do(hub, who, action, of=None, tool="do_it", **given):
@@ -98,3 +96,57 @@ def test_a_suggested_edit_is_taken_or_turned_down(notes):
     for action in ("comment.accept", "comment.reject"):
         res = do(hub, "sam", action, ref, comment=again)
         assert res["isError"] and "Backups" not in res["content"][0]["text"], res
+
+
+# ------------------------------------------------------------------------------------------------- records
+def test_who_asked_is_changed_by_who_manages_members(hub):
+    amara = M(hub, "amara")
+    _type(hub, CHIT, "Chit")
+    chit = f"Chit/{hub.create_record(amara, 'Chit', {'amount': 10})['id']}"
+    assert "record.reporter" not in offered(hub, "liam", chit)
+    assert "manages members" in refused(do(hub, "liam", "record.reporter", chit, to="liam"), "denied")
+    hub.authz.write([("organization:main", "member_admin", "member:amara")])
+    assert "record.reporter" not in offered(hub, "amara", chit)   # their own, not by a group: not their chat's
+    hub.authz.write([("group:keepers", "member", "member:amara"), ("organization:main", "member_admin", "group:keepers#member")])
+    assert "record.reporter" in offered(hub, "amara", chit)
+    ok(do(hub, "amara", "record.reporter", chit, to=M(hub, "liam")["name"]))
+    assert hub.records.read(*chit.split("/"))["meta"]["reporter"] == "liam"
+    private(hub, chit, ["amara"])
+    assert do(hub, "liam", "record.reporter", chit, to="liam")["isError"]
+
+
+LINKS = 'id = "Chit"\nkey = "CHT"\nscheme = "workshop-service"\n[[field]]\nname = "amount"\ntype = "number"\n[links]\nrelates = ["Chit"]\n'
+
+
+def test_a_record_is_linked_and_the_link_taken_off_after_the_pages_question(hub):
+    amara = M(hub, "amara")
+    _type(hub, LINKS, "Chit")
+    one, two = (f"Chit/{hub.create_record(amara, 'Chit', {'amount': n})['id']}" for n in (1, 2))
+    assert "relates" in offered(hub, "amara", one)["record.link"]["needs"][0]["choices"]
+    ok(do(hub, "amara", "record.link", one, rel="relates", to=two))
+    assert hub.db.links.find_one({"from_ref": one, "rel": "relates", "to_ref": two})
+    assert "has no link" in refused(do(hub, "amara", "record.link", one, rel="blocks", to=two), "invalid")
+    asked, res = agreed(hub, "amara", "record.unlink", one, "remove_it", rel="relates", to=two)
+    assert asked["question"].startswith("Unlink ")
+    ok(res)
+    assert not hub.db.links.find_one({"from_ref": one, "rel": "relates"})
+    _, res = agreed(hub, "amara", "record.unlink", one, "remove_it", rel="relates", to=two)
+    assert "is not linked" in refused(res, "not_found")
+    ok(do(hub, "amara", "record.link", one, rel="relates", to=two))
+    private(hub, one, ["amara"])
+    for action, tool in (("record.link", "do_it"), ("record.unlink", "remove_it")):
+        assert do(hub, "liam", action, one, tool, rel="relates", to=two)["isError"]
+    private(hub, two, ["rana"])   # nor is it linked to what one may not open
+    assert do(hub, "amara", "record.link", one, rel="relates", to=two)["isError"]
+
+
+def test_a_pin_is_moved_to_the_newest_version(hub):
+    amara, chit, ref = _packet(hub)
+    assert "record.repin" not in offered(hub, "amara", ref)
+    hub.update_record(amara, chit, {"amount": 11})
+    assert offered(hub, "amara", ref)["record.repin"]["needs"][0]["choices"] == {"counted": "Counted"}
+    assert "no pinned reference" in refused(do(hub, "amara", "record.repin", ref, field="title"), "invalid")
+    private(hub, ref, ["amara"])
+    assert do(hub, "liam", "record.repin", ref, field="counted")["isError"]
+    ok(do(hub, "amara", "record.repin", ref, field="counted"))
+    assert hub.read_record(amara, ref)["counted"][0]["version"] == 2

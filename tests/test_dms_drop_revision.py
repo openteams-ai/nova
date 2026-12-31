@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import M, give_workflow_to, item_for, tree_org
+import test_doable_everyday as chat
+from conftest import M, give_workflow_to, item_for, private, tree_org
 from dmstree import decide, doc, folder, in_force, pdf, read, ref, space, status
 from nova import acting, clock, schema
 from nova.hub import Conflict, Denied, Invalid
@@ -325,3 +326,17 @@ def test_the_drop_revision_key_is_checked():
                       ({"from": ["draft"], "only_by": {"fields": ["text"]}}, "drop_revision: only_by"),
                       ({"from": ["draft"], "clear": ["text"]}, "'text' is not a field of it that is a note")):
         assert want in _problems(bad), (bad, _problems(bad))
+
+
+def test_a_revision_is_dropped_on_the_page(dms):
+    hub = dms
+    d = released(hub)
+    assert "has no revision" in chat.refused(chat.do(hub, "sam", "record.drop_revision", d, "remove_it"), "denied")
+    revised(hub, d)
+    assert "record.drop_revision" in chat.offered(hub, "sam", d)
+    out = chat.ok(chat.do(hub, "sam", "record.drop_revision", d, "remove_it"))
+    assert out["done"] is False and out["link"] == f"/records/{d}/drop-revision" and read(hub, d)["status"] == "draft"
+    with acting.acting_for(hub, M(hub, "sam"), "desk-model") as me, pytest.raises(Denied, match="only a person drops"):
+        hub.drop_revision(me, d, "x")
+    private(hub, d, ["sam"])
+    assert chat.do(hub, "liam", "record.drop_revision", d, "remove_it")["isError"]

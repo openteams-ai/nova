@@ -21,7 +21,7 @@ from nova.web.server import App
 from tasks_yard import a_yard, space, status, stored, task, work
 
 # what later steps of #790 still have to bring, by step: these may only go down
-LATER = {2: 13, 3: 17, 4: 13}
+LATER = {2: 13, 3: 10, 4: 13}
 NOVA = Path(doable.__file__).parent
 
 

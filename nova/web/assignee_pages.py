@@ -52,12 +52,14 @@ class AssigneePages:
         agents = [] if hub.draft_refusal(me, rt, rec) else hub.draft_agents(ref)
         if not agents:
             return ""
-        now, sent = hub.draft_agent(rec), sent or {}
+        written = None if sent else hub.prepared_ask(me, ref)
+        now, sent = hub.draft_agent(rec), sent or written or {}
+        note = '<p class="muted">Written in your chat, and not sent: check it, then press Ask for a draft.</p>' if written else ""
         pick = sent.get("agent") or (now or {}).get("id")
         # nobody's choice is made for them
         which = self.person_picker("agent", agents, pick, blank="" if len(agents) > 1 and not pick else None, required=True)
         off = (f'<button class="btn secondary" name="do" value="drop" formnovalidate>Take {e(now["name"])} off</button>' if now else "")
-        return (f'<form method="post" action="/records/{e(ref)}/assign/agent" class="card stack"><h3>An agent writes a draft</h3>'
+        return (f'<form method="post" action="/records/{e(ref)}/assign/agent" class="card stack"><h3>An agent writes a draft</h3>{note}'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +
                 f'<label>Agent{which}'
                 f'<small>It answers in the comments. Whoever has the record keeps it and finishes it.</small></label>'

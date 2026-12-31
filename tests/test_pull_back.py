@@ -3,9 +3,10 @@ import json
 
 import pytest
 
-from conftest import M
+import test_doable_everyday as chat
+from conftest import M, private
 from gates_yard import a_yard, job_flow, job_type
-from nova import mcp_moves, schema, workflows
+from nova import acting, mcp_moves, schema, workflows
 from nova.catalog import lifecycle_fit
 from nova.hub import Conflict, Denied, Invalid
 from nova.states import no_edge_leaves, status_at, terminal_states, ways
@@ -302,3 +303,17 @@ def test_its_workflow_may_listen_for_it_and_come_back_too(refit):
     hub.approve_workflow(finn, FOLLOWS["id"], hub.propose_workflow(una, json.dumps(FOLLOWS), "refits follow")["version"])
     hub.move_record(una, winch, "todo", comment=WHY)
     assert hub.records.read(*top.split("/"))["status"] == "open"
+
+
+def test_taking_back_is_pressed_on_the_page(yard):
+    hub, una = yard, M(yard, "una")
+    job = a_job(hub)
+    assert "nothing to take back" in chat.refused(chat.do(hub, "una", "record.take_back", job), "invalid")
+    hub.engine.complete(una, item(hub, job)["id"], {"note": "The hatch"}, assign={"yard-job/check": "bo"})
+    out = chat.ok(chat.do(hub, "una", "record.take_back", job))
+    assert out["done"] is False and out["link"] == f"/records/{job}/take-back" and stage(hub, job) == "checking"
+    assert "nothing to take back" in chat.refused(chat.do(hub, "bo", "record.take_back", job), "invalid")
+    with acting.acting_for(hub, una, "desk-model") as me, pytest.raises(Denied):
+        hub.take_back(me, job)
+    private(hub, job, ["bo"])
+    assert chat.do(hub, "una", "record.take_back", job)["isError"]
