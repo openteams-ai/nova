@@ -555,12 +555,15 @@ class Step:
     # the scheme the type its workflow is about was given for its own, and the schemes that one was copied from
     # (``Hub.own_scheme``): a step read by a hub that names one of those goes on reading that type's records
     _own: object = field(default=None, repr=False, compare=False)
+    # the classes that fields of its record have now, which the scheme it names held (``nova/field_schemes.py``)
+    _fields: object = field(default=None, repr=False, compare=False)
 
     def gives(self, scheme: str) -> set[str]:
         """The schemes whose records ``record:<scheme>`` in this step's context gives: that one, and the own one of the type
         its workflow is about when it is a copy of that one."""
         own, copied = self._own() if self._own is not None else ("", ())
-        return {scheme, own} if scheme in copied else {scheme}
+        fields = self._fields(scheme) if self._fields is not None else set()
+        return ({scheme, own} if scheme in copied else {scheme}) | fields
 
     @property
     def schemes(self) -> set[str]:

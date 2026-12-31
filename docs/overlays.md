@@ -460,9 +460,12 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   API or a tool, with everything given as it is made (its files, links, rows and owner): Edit lets nobody make one, and Create lets nobody
   change one (core 1.225). A scheme is declared as `{"id", "name", "description",
   "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
-  its scheme (`"scheme": "documents"` in its file), and a kind of it uses its parent's scheme unless it names its own; a field
-  may name a scheme too, and then only that scheme's View and Edit lists apply to the field. A step's `context` of
-  `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
+  its scheme (`"scheme": "documents"` in its file), and a kind of it uses its parent's scheme unless it names its own. Who reads
+  or changes one field apart from its record is said in a permission specification, on its type's line. A field whose text
+  still names a scheme of its own is read by that scheme's View and Edit lists until Nova moves it there: when it opens, each
+  specification with a line for the type is given the same groups, where nobody may then see or change more or less, the scheme
+  holds no records of a type, and only groups are on its lists. Standard's page says which fields stay, and why. A step's
+  `context` of `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
   leaves their lists to the overlay.
 - **Standard holds what the lists say of record types** (core 1.286). When the organization begins, Nova writes the permission specification
   Standard ([spaces.md](spaces.md)) with a line for each scheme's lists and the types that name it, and from then on the lines have lists of

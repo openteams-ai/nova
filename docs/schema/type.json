@@ -138,7 +138,10 @@
           "row_link": {},
           "same": {},
           "scale": {},
-          "scheme": {},
+          "scheme": {
+            "deprecated": true,
+            "description": "Read where a text still has it. Who may read or change a field is said in a permission specification."
+          },
           "search": {},
           "section": {},
           "self_change": {},

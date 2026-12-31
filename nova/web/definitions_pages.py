@@ -1822,9 +1822,10 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
         rest = {k: v for k, v in d.items() if k not in keys}
         if not rest:
             return ""
+        shown = {k: v for k, v in rest.items() if k != "scheme"}   # (who may do what is a permission specification's to say, #782)
         return (f'<input type="hidden" name="{name}" value="{e(json.dumps(rest, ensure_ascii=False, default=str))}">'
-                f'<p class="fb-more muted">Also in its text (change it under Text): '
-                + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
+                + (f'<p class="fb-more muted">Also in its text (change it under Text): '
+                   + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in shown.items()) + "</p>" if shown else ""))
 
     out = []
     if notice:
@@ -1871,7 +1872,9 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
                 + f'{at("b-abstract")}{" checked" if doc.get("abstract") else ""}> Only the '
                 'types under it have records</label>' + err("b-abstract") + '</div></div>')
     # ---- fields
-    form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">')
+    form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">'
+                f'<p class="muted">Who may read or change one field is said in a <a href="/records/PermissionSpecification">permission '
+                f'specification</a>.</p>')
     ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())
     movable = _movable(fields, parent)
     parent_state = ((parent.lifecycle or {}).get("field") if parent is not None else None)

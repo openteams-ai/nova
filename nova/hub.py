@@ -35,6 +35,7 @@ from . import clock
 from . import codes
 from . import space_starts
 from . import field_lines
+from . import field_schemes
 from . import filetext
 from . import frames
 from . import handover
@@ -13485,6 +13486,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``work_takers``), so a change to a list is read by the workflows already read."""
         for s in wf.steps:
             s._resolve, s._own = self.work_takers, partial(self.own_scheme, wf.record)
+            s._fields = partial(field_schemes.classes_of, self, rtype=wf.record)
             s._fetched = partial(self._reads_fetched, wf)
         return wf
 

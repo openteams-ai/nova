@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 
-from . import approved, flows, permission_lines, schema
+from . import approved, field_schemes, flows, permission_lines, schema
 from .authz import LIST_RELATIONS
 from .db import utcnow
 from .policy import OWN_ACCESS_GONE
@@ -352,6 +352,7 @@ class AccessEditMixin:
         self.keep_own_types(actor)
         self.sync_member_records(actor)
         permission_lines.keep(self, actor)
+        field_schemes.convert(self)
         self._close_own_access()
         self.sync_definition_records(actor)
         self.sync_module_records()
@@ -610,7 +611,8 @@ class AccessEditMixin:
         """These schemes and every one copied from them: a restriction that withholds the records of one goes on withholding those of
         a type that was given its own lists since."""
         named = set(schemes)
-        return named | {s for s in self._copied_from() if named & set(self._scheme_origins(s))}
+        out = named | {s for s in self._copied_from() if named & set(self._scheme_origins(s))}
+        return out | {c for s in out for c in field_schemes.classes_of(self, s)}   # (the fields that were in one, #782)
 
     def own_scheme(self, rtype: str | None) -> tuple[str, list[str]]:
         """The scheme of a record type and those it was copied from, for the steps of a workflow about it (``Step.gives``)."""

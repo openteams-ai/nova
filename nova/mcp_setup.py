@@ -580,6 +580,8 @@ def _read(hub, member: dict, a: dict) -> dict:
     did = str(a.get("id") or "")
     if not did:
         shape = schema_export.schemas().get(f"{kind}.json")
+        if kind == "type" and shape:   # who may read a field is a permission specification's to say (#782): not offered
+            shape["properties"]["field"]["items"]["properties"].pop("scheme", None)
         of = KINDS[kind]
         how = mcp_shapes.of_specification(hub, of.spec) if isinstance(of, SpecificationKind) else mcp_shapes.of(hub, kind)
         return {"kind": kind, **(how or {}), "shape": shape, "has_ops": of.ops,   # (the words before the schema: a long answer is cut at its end)

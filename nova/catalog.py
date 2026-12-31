@@ -33,7 +33,7 @@ from . import screens as screensmod
 from . import shown as shownmod
 from . import state_keys
 from . import approved, permission_lines, setup_flow, specification_join, specifications
-from . import state_moves, type_changes
+from . import field_schemes, state_moves, type_changes
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
 from .actions import key_of
@@ -890,7 +890,7 @@ class CatalogMixin:
             rt = self._with_workflow_moves(rt, row)
         if any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ()))):
             rt = self._with_provided_choices(rt)
-        return self._asking(rt)
+        return self._asking(field_schemes.as_used(self, rt))
 
     def draft_type(self, source: str) -> schema.RecordType:
         """The record type a text would be if it were in force, for a page that shows it (a proposed version, an unsaved

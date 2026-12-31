@@ -19,6 +19,7 @@ from .hub import NotFound
 TYPE = (
     ["A record type says its fields only. Its states are said by a workflow, which workflow its records follow by the workflow specification of a "
      "space, and who may do what with them by a permission specification.",
+     "Who may read or change one field is said by a permission specification, never by the type.",
      f"Each field: name, label, type (one of {', '.join(sorted(schema.FIELD_TYPES))}; left out: string), required, help, max_length.",
      "choice: choices [..]. reference: target [type ids]. table: column [fields]. Several values: list true. Written by a workflow alone: by \"workflow\". "
      "Shown only sometimes: show, a condition over record (show false: never).",

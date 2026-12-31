@@ -67,7 +67,9 @@ def _type() -> dict:
                                         "tones": {"type": "object"}}, closed=True)
     field = _table(k["field"], {"name": {"type": "string"}, "type": {"type": "string"},
                                 "choices": {"type": "array"}, "help": TEXT,
-                                "required": {"type": ["boolean", "string"]}}, closed=True)
+                                "required": {"type": ["boolean", "string"]},
+                                "scheme": {"deprecated": True, "description": "Read where a text still has it. Who may read or change a field "
+                                           "is said in a permission specification."}}, closed=True)
     tab = _table(k["tab"], {"fields": _list(_entry())}, closed=True)
     screen = _table(k["screen"], {"tab": _list(tab), "fields": _list(_entry()), "on": _list({"type": "string"})},
                     closed=True)

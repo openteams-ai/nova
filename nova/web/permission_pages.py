@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import actions, approved, closed_spaces, field_lines, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
+from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..setup_space import SETUP_REF
@@ -154,6 +154,8 @@ class PermissionPages:
             rows += entry(None, closed)
         table = f'<ul class="spec-lines permission-lines">{rows}</ul>' if rows else "<p>It names no type yet.</p>"
         said = f'<p class="muted">It holds {self._where_standard_holds()}.</p>' if standard else ""
+        if standard and hub.may(me, "edit", ref):   # (for whoever can say it there: the fields still in lists of their own, and why)
+            said += "".join(f'<p class="muted spec-field-kept">{e(x)}</p>' for x in field_schemes.in_words(hub, field_schemes.plan(hub)[2]))
         written = ""
         if records:
             written = f'<p>Written for the record specification {self.record_link(records)}.</p>'
