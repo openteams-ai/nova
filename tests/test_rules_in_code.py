@@ -44,7 +44,7 @@ KNOWN = {
     "specification_set.py:approve": (1, FLOW), "specification_set.py:judged": (2, FLOW),
     "moves.py:_signs_alone": (1, FLOW), "moves.py:_records_waiting": (1, FLOW),
     "hub.py:not_by_refusal": (2, "a gate of a workflow (not_by) says it"),
-    "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),
+    "chat_asks.py:_groups_refusal": (1, SELF), "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),
     "hub.py:request_switch_off": (1, SELF), "hub.py:approve_switch_off": (4, SELF), "hub.py:withdraw_switch_off": (1, SELF),
     "people.py:member_field_refusal": (2, SELF), "people.py:_check_member_write": (1, SELF),
     "hub.py:_check_writer": (1, "stays: an agent does not change what it may do itself"),

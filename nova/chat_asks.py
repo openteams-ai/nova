@@ -230,5 +230,3 @@ def answer(hub, viewer: dict, aid: str, yes: bool) -> str:
         subject = row["ref"] or member_ref(row["args"].get("member") or row["args"].get("id") or viewer["id"])
         hub.track.append(viewer, "access.asked_in_chat", subject, data={"by_chat_of": row["by"], "client": row["client"], "what": row["kind"]})
     return made if isinstance(made, str) and made.startswith("/") else row["about"]
-
-
