@@ -9,7 +9,7 @@ import pytest
 
 import specs
 from conftest import M, notices_told
-from nova import acting, config_ops, mcp, sandbox, specifications
+from nova import acting, chat_asks, config_ops, mcp, sandbox, specification_set, specifications
 from nova.hub import Denied
 from test_check_together import FLOW, LOAN, in_force, loans, with_field
 from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
@@ -1078,16 +1078,71 @@ def test_two_specifications_are_not_proposed_as_one(yard):
     assert "one at a time" in out["reason"]
 
 
-@pytest.mark.parametrize("kind, spec, names", [
-    ("permission-specification", "PermissionSpecification", ("record_specification",)),
-    ("space-specification", "SpaceSpecification", ("record_specification", "permission_specification")),
-])
-def test_who_may_do_what_is_written_in_person_so_a_chat_writes_none(yard, kind, spec, names):
-    before = yard.count_records(M(yard, "amara"), spec)
-    refs = {n: {"reference": f"{''.join(w.title() for w in n.split('_'))}/standard"} for n in names}
-    out = call(yard, SETUP, "rana", "propose_change", {"kind": kind, "id": "new", "text": json.dumps({"id": "new", "name": "Closed", **refs})})
+def test_who_may_do_what_is_written_in_person_so_a_chat_drafts_no_permission_specification(yard):
+    before = yard.count_records(M(yard, "amara"), "PermissionSpecification")
+    said = {"kind": "permission-specification", "id": "new",
+            "text": json.dumps({"id": "new", "name": "Closed", "record_specification": {"reference": "RecordSpecification/standard"}})}
+    out = call(yard, SETUP, "rana", "propose_change", said)
     assert "only a policy owner" in json.dumps(text_of(out)) and "in person" in json.dumps(text_of(out)), out
-    assert yard.count_records(M(yard, "amara"), spec) == before
+    assert yard.count_records(M(yard, "amara"), "PermissionSpecification") == before
+
+
+def a_set(records: str = "new:records"):
+    """A space specification and its four, naming each other by their local names."""
+    of = {"record_specification": {"reference": records}}
+    part = lambda kind, did, **says: {"kind": kind, "id": did, "text": json.dumps({"id": did, "name": f"Sales {kind}", **says})}   # noqa: E731
+    names = {"record_specification": {"reference": records}, "permission_specification": {"reference": "new:who"},
+             "workflow_specification": {"reference": "new:flows"}, "screen_specification": {"reference": "new:screens"}}
+    return {**part("space-specification", "new:space", **names), "note": "So that sales has its own",
+            "together_with": [part("record-specification", "new:records", offers="listed", types=specs.offers("Sketch")),
+                              part("permission-specification", "new:who", lines=[{"types": [t], "view": ["everyone"]} for t in ("Space", "Sketch")], **of),
+                              part("workflow-specification", "new:flows", **of), part("screen-specification", "new:screens", **of)]}
+
+
+SPECS_OF_A_SET = ("RecordSpecification", "PermissionSpecification", "SpaceSpecification")
+
+
+def counts(hub):
+    return [hub.count_records(M(hub, "amara"), t) for t in SPECS_OF_A_SET]
+
+
+def test_a_space_specification_and_its_parts_are_one_ask_and_a_yes_writes_and_sends_them(yard):
+    before = counts(yard)
+    args = a_set()
+    assert text_of(call(yard, SETUP, "rana", "check_change", {k: v for k, v in args.items() if k != "note"}))["ok"] is True
+    out = text_of(call(yard, SETUP, "rana", "propose_change", args))
+    assert out.get("status") == "asked" and out["link"].startswith("/asks/ask-"), out
+    assert counts(yard) == before   # nothing is written before the yes
+    shown = page(yard, out["link"], "rana")
+    for said in ("Sales space-specification", "Sales permission-specification", "Who may do what", "Workflows and screens",
+                 "The chat’s words, not Nova’s", "So that sales has its own", "new"):
+        assert said in shown, said
+    assert "/records/SpaceSpecification/" not in shown and counts(yard) == before   # no link to what is not there
+    with acting.at_a_page(M(yard, "rana")):
+        aid, = [r["_id"] for r in chat_asks.waiting(yard, M(yard, "rana"), out["link"])]
+        where = chat_asks.answer(yard, M(yard, "rana"), aid, True)
+    assert where.startswith("/specification-sets/") and counts(yard) == [n + 1 for n in before]
+    ref = f"SpaceSpecification/{where.rpartition('/')[2]}"
+    assert specifications.says(yard, ref) is None and specification_set.sent(yard, ref)["by"] == "rana"   # the yes is no approval
+    assert NOTE in page(yard, where, "amara")
+    with pytest.raises(Denied):
+        approve_set(yard, ref, "rana")
+    approve_set(yard, ref, "amara")
+    assert specifications.says(yard, ref)
+
+
+@pytest.mark.parametrize("who, args, said", [
+    ("liam", a_set(), "only a policy owner"),
+    ("rana", a_set("new:nothing"), "not one of the parts"),
+    ("rana", {**a_set(), "together_with": a_set()["together_with"][:1]}, "not one of the parts"),
+])
+def test_a_set_that_the_page_would_refuse_is_refused_in_words_and_nothing_is_kept_or_asked(yard, who, args, said):
+    if who == "liam":
+        yard.db.chat_asks.delete({})
+    before = counts(yard)
+    out = call(yard, SETUP, who, "propose_change", args)
+    assert said in json.dumps(text_of(out)), out
+    assert counts(yard) == before and not list(yard.db.chat_asks.find({}))
 
 
 def test_the_approval_of_a_set_says_which_part_a_chat_wrote(yard):
@@ -1165,3 +1220,24 @@ def test_a_new_work_step_that_nobody_may_take_is_said_before_it_is_proposed(yard
     monkeypatch.setattr(yard, "move_groups", lambda *a, **k: [])
     assert said in _ops(yard, *_step())["notes"]
     assert said in _ops(yard, *_step(), tool="propose_change")["notes"]
+
+
+def approve_set(hub, ref, who):
+    seen = {p: hub._record_digest(hub.records.read(*p.split("/"))) for p in specification_set.waiting(hub, ref)}
+    return specification_set.approve(hub, M(hub, who), ref, seen)
+
+
+def test_a_set_that_names_a_specification_the_chat_cannot_open_is_not_asked(yard, monkeypatch):
+    real = yard.read_record
+
+    def read(member, ref, *a, **k):
+        if ref == "RecordSpecification/standard" and acting.is_model(member):
+            raise Denied("you may not open it")
+        return real(member, ref, *a, **k)
+    monkeypatch.setattr(yard, "read_record", read)
+    args = a_set()
+    args["together_with"] = args["together_with"][1:]   # it names the standard record specification instead of a new one
+    args = json.loads(json.dumps(args).replace("new:records", "RecordSpecification/standard"))
+    with acting.acting_for(yard, M(yard, "rana"), "desk-model"):   # as a model holds them
+        assert "you may not open it" in json.dumps(text_of(call(yard, SETUP, "rana", "propose_change", args)))
+    assert not list(yard.db.chat_asks.find({}))

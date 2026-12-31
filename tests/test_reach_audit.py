@@ -177,6 +177,9 @@ FUNCTIONS = {
     ("nova/mcp_setup.py", "proposed"): "a specification's version and status only, asked for one the member was just shown",
     ("nova/mcp_setup.py", "tried"): "what the specification the member is writing would say, in a transaction that is undone",
     ("nova/mcp_setup.py", "propose"): "only the version of the specification the member has just written",
+    ("nova/chat_asks.py", "_versions"): "the version and state of the specifications an ask was worked out from, kept as a digest and never shown",
+    ("nova/web/ask_pages.py", "_new_or_copy"): "a specification as a tried and undone write of an ask's makes it, compared with those in force "
+                                             "that the reader may open (_record_closed)",
     ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
                                         "each chain that follows is served from it; nothing is returned",
     ("nova/defaults.py", "view"): "of which type the space is whose id a tab's id ends with; who may open that tab is asked of "

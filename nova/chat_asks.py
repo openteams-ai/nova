@@ -14,7 +14,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import acting, specifications
+from . import acting, approved, gates, specification_set, specifications
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound, member_ref
 
@@ -132,6 +132,62 @@ def _settings_refusal(hub, who, a):
     return None
 
 
+def _versions(hub, refs) -> list:
+    return [[r, ((hub.records.read(*r.split("/", 1)) or {}).get("meta") or {}).get("versionId"),
+             (hub.records.read(*r.split("/", 1)) or {}).get(approved.STATUS)] for r in refs]
+
+
+class Undone(Exception):
+    """What was only tried: raised so that its transaction is undone."""
+
+    def __init__(self, got) -> None:
+        self.got = got
+
+
+def tried(hub, who: dict, parts: list[dict], tell=None):
+    """``tell`` (a function of the space specification's reference) of a set as it would be if ``who`` wrote it; nothing is kept."""
+    def body():
+        ref = specification_set.write_new(hub, who, parts)
+        specification_set.send(hub, who, ref)
+        raise Undone(tell(ref) if tell else None)
+    try:
+        with gates.quietly(not_asked=True):
+            hub.db.atomic(body)
+    except Undone as done:
+        return done.got
+
+
+def _set_refusal(hub, who, a):
+    tried(hub, who, a["parts"])
+    return None
+
+
+def _set_state(hub, a):
+    """The specifications that are there which the parts name."""
+    def named(value):
+        if isinstance(value, dict):
+            if set(value) == {"reference"}:
+                yield str(value["reference"])
+            for v in value.values():
+                yield from named(v)
+        elif isinstance(value, list):
+            for v in value:
+                yield from named(v)
+    return _versions(hub, sorted({r for p in a["parts"] for r in named(p["data"]) if "/" in r}))
+
+
+def _set_apply(hub, who, a):
+    def body():
+        ref = specification_set.write_new(hub, who, a["parts"])
+        for p in specification_set.send(hub, who, ref):
+            hub.track.append(who, WRITTEN, p, data={"by_chat_of": a["chat_of"], "content": specification_set.content(hub, p)})
+        return ref
+    return f"/specification-sets/{hub.db.atomic(body).partition('/')[2]}"
+
+
+WRITTEN = "specification.written_in_chat"
+
+
 def _team(a) -> str:
     return f"/team/{a['member']}"
 
@@ -151,6 +207,8 @@ KINDS = {
     "settings": Kind("Organization settings", lambda a: ",".join(sorted(a["changes"])), lambda a: "/settings/organization",
                      _settings_refusal, lambda hub, a: {k: hub.organization.get(k) for k in a["changes"]},
                      lambda hub, who, a: hub.set_organization(who, a["changes"])),
+    "specset": Kind("A space specification and what it names", lambda a: ",".join(sorted(p["id"] + "=" + str(p["data"].get("name")) for p in a["parts"])),
+                    lambda a: "/asks/{ask}", _set_refusal, _set_state, _set_apply),
 }
 
 

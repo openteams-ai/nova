@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-from .. import approved, permission_lines, schema, specifications
+from .. import approved, chat_asks, permission_lines, schema, specification_set, specifications
 
 e = html.escape
 SPACES = 12   # as many are named at once
@@ -25,10 +25,17 @@ class SpecificationPages:
         """For a specification that waits and was sent from a chat: that a model wrote it, and for whom."""
         sent = rec.get(approved.STATUS) == approved.REVIEW and self.hub.db.events.find_one(
             {"subject": ref, "action": "record.transitioned"}, sort=[("seq", -1)])
-        if not sent or (sent.get("data") or {}).get("via") != "model":
+        if not sent:
+            return ""
+        asked = sent["actor"] if (sent.get("data") or {}).get("via") == "model" else None
+        if asked is None:   # written by a yes on a chat's ask, and said so while it says what was written then
+            ev = self.hub.db.events.find_one({"subject": ref, "action": chat_asks.WRITTEN}, sort=[("seq", -1)])
+            if ev and ev["data"]["content"] == specification_set.content(self.hub, ref):
+                asked = ev["data"]["by_chat_of"]
+        if asked is None:
             return ""
         return (f'<div class="flash warning from-chat" role="note"><p>Proposed from the Tapas chat: a model wrote this for '
-                f'{self.who(sent["actor"])}. Read it as you would anything a model wrote.</p></div>')
+                f'{self.who(asked)}. Read it as you would anything a model wrote.</p></div>')
 
     def _specification(self, me: dict, ref: str) -> str:
         """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it. "": it names

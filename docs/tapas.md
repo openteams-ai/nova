@@ -173,8 +173,10 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   definition: the answer links the workflow's Access tab, and a `role` or `group` named there is said back, not written.
 - **Specifications** (`record-specification`, `workflow-specification`, `screen-specification`) are records: a chat writes
   one (a new one has the id `new`) and sends it for review, and whoever may approve it does so on its page.
-  Who may do what (a permission or space specification) is written only in person, so a chat is refused. One at a time, each
-  after the ones it names.
+  Who may do what (a permission or space specification) is written only in person, so a chat drafts none. One at a time,
+  each after the ones it names, but for a new space specification with the new ones it names (ids like `new:records`): that
+  is one ask on a page of its own (`/asks/…`), which shows every part; a yes there writes them all as the person and sends
+  them for approval together, and another policy owner approves them.
 - **An agent** (`kind: agent`) is what it may do: its models, highest risk, skills, thinking, whether it settles its
   questions and changes records directly. It is proposed by itself, by a member admin or its sponsor, and waits for approval
   on the agent's page, also when it only takes something away. What it reads to answer a mention and its Frames are changed

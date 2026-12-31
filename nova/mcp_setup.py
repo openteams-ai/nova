@@ -17,7 +17,7 @@ import dataclasses
 import difflib
 import urllib.parse
 
-from . import acting, approved, blocks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
+from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specification_set, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
@@ -37,7 +37,7 @@ def _kind(a: dict) -> str:
 
 KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, a kind of specification such as space-specification (a record; a new one has the id new), skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
-ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
+ID_PROP = {"type": "string", "pattern": "^([A-Za-z0-9_.-]+|new:[A-Za-z0-9_-]+)$", "description": "the definition's id"}
 
 
 CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
@@ -64,7 +64,8 @@ SET_PROPS = {**CHANGE_PROPS,
              "together_with": {"type": "array", "items": mcp._obj(CHANGE_PROPS, ["kind", "id"]),
                                "description": f"up to {MORE} more definitions of the same change, each {{kind, id, ops or "
                                               f"text, based_on}} as above: checked, approved and in force all together, or "
-                                              f"none of them. A new record type and its workflow go together."}}
+                                              f"none of them. A new record type and its workflow go together, and a new space specification with the new "
+                                              f"specifications it names (ids like new:records, named so in {{reference}})."}}
 CHANGE_SCHEMA = mcp._obj(SET_PROPS, ["kind", "id"])
 
 
@@ -403,8 +404,8 @@ class SpecificationKind(Kind):
     """A kind of specification (``specifications.KINDS``): records that count once approved. A change is written and sent for review
     by the record's own moves, as the person as a model holds them (``acting``), so what is written only in person (who may do what) is
     refused here. Approving is theirs, on its page. To check one is to do the same and undo it."""
-    together = ("a specification is a record, approved on its own page: propose them one at a time, each after the ones it names "
-                "(leave {} out)")
+    together = ("specifications go together only as a new space specification with the new ones it names; else one at a time, "
+                "each after what it names (leave {} out)")
     builds = "a specification that waits is approved or sent back on its page before it is changed: leave based_on out"
 
     def __init__(self, spec) -> None:
@@ -787,7 +788,52 @@ def _new_agent(hub, member: dict, a: dict) -> dict | None:
             f"nothing exists yet: a person opens {out['link']} and presses Add"}
 
 
+def _set_asked(hub, member: dict, a: dict) -> dict | None:
+    """What a new space specification, with any of the new ones it names, comes to as the ask a person says yes to, or None
+    when the change is no such set. Nothing is written."""
+    items = [a, *(a.get("together_with") or [])]
+    kinds = [KINDS[_kind(x)] for x in items]
+    if not any(isinstance(k, SpecificationKind) and k.spec.type == specifications.SPACE for k in kinds) \
+            or not specification_set.is_new(str(a.get("id") or "")):
+        return None
+    parts = []
+    for x, kind in zip(items, kinds, strict=True):
+        did = str(x.get("id") or "")
+        if not isinstance(kind, SpecificationKind) or not specification_set.is_new(did):
+            raise Invalid(f"a set is one space specification and the new specifications it names: propose {did} apart")
+        if not x.get("text") or x.get("ops") or x.get("edits"):
+            raise Invalid(f"{did}: a new specification is given as its whole text")
+        try:
+            data = remarks.raw(str(x["text"]))
+        except remarks.TextError as exc:
+            raise Invalid(f"{did}: the text is not JSON: {exc}") from None
+        if data.pop("id", did) != did:
+            raise Invalid(f"{did}: the text's id is another")
+        data.pop("remark", None)
+        parts.append({"type": kind.spec.type, "id": did, "data": data})
+
+    def refs(value):   # the chat opens each that is there itself, before anything is asked with the person's standing
+        if isinstance(value, dict):
+            if set(value) == {"reference"} and "/" in str(value["reference"]):
+                hub.read_record(member, str(value["reference"]))
+            for v in value.values():
+                refs(v)
+        elif isinstance(value, list):
+            for v in value:
+                refs(v)
+    refs([p["data"] for p in parts])
+    return {"parts": parts, "chat_of": member["id"], "why": _note(a)[:300]}
+
+
 def _check(hub, member: dict, a: dict) -> dict:
+    if args := _set_asked(hub, member, a):
+        with acting.asking_for_themselves(hub, member) as who:
+            try:
+                chat_asks.tried(hub, who, args["parts"])
+                problems = []
+            except HubError as exc:
+                problems = [str(exc)]
+        return {"ok": not problems, "problems": problems, "_text": "no problems" if not problems else problems[0]}
     if got := _new_agent(hub, member, a):
         return got
     if a.get("together_with"):
@@ -833,6 +879,11 @@ def _extra(hub, member: dict, got: dict, seq: int | None) -> dict:
 
 
 def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
+    if args := _set_asked(hub, member, a):
+        with acting.acting_for(hub, member, _client(hub, member, seq)) as held:
+            where = chat_asks.make(hub, held, "specset", args)
+        return {"status": "asked", "link": where, "waits_for": "your yes on that page, which writes them and sends them for approval",
+                "_text": f"nothing is written yet: press Yes on {where}; they then wait for approval"}
     if got := _new_agent(hub, member, a):
         _refuse_problems(got["problems"], [])
         return got

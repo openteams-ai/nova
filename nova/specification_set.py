@@ -92,6 +92,53 @@ def send(hub, actor: dict, ref: str) -> list[str]:
     return all_
 
 
+LOCAL = "new"   # a part that is not made yet is given the id new, or new:<a name> that the others name it by
+
+
+def is_new(rid: str) -> bool:
+    return rid == LOCAL or rid.startswith(f"{LOCAL}:")
+
+
+def _named_locally(value, made: dict[str, str], missing: list[str]):
+    """``value`` with each reference by a local name made the record's own."""
+    if isinstance(value, dict):
+        if set(value) == {"reference"} and is_new(str(value["reference"])):
+            if value["reference"] not in made:
+                missing.append(str(value["reference"]))
+            return {"reference": made.get(value["reference"], value["reference"])}
+        return {k: _named_locally(v, made, missing) for k, v in value.items()}
+    return [_named_locally(v, made, missing) for v in value] if isinstance(value, list) else value
+
+
+def write_new(hub, actor: dict, parts_: list[dict]) -> str:
+    """Make a space specification and the new ones it names, as ``actor``, all or none; the space specification's reference.
+    ``parts_``: each ``{type, id, data}``, ``id`` a local name. To be called inside a transaction (``atomic``)."""
+    order = [*ORDER, specifications.SPACE]
+    if [p["type"] for p in parts_].count(specifications.SPACE) != 1:
+        raise Invalid("a set is one space specification and what it names that is new")
+    if len({p["id"] for p in parts_}) != len(parts_) or len({p["type"] for p in parts_}) != len(parts_):
+        raise Invalid("a set holds one specification of a kind, each with its own id")
+    made: dict[str, str] = {}
+    for p in sorted(parts_, key=lambda p: order.index(p["type"])):
+        label = schema.mid_sentence(specifications.KINDS[p["type"]].label)
+        known = {"name", "about", *(f["name"] for f in specifications.KINDS[p["type"]].fields)}
+        if other := sorted(set(p["data"]) - known):
+            raise Invalid(f"{schema.a_an(label)} says {', '.join(sorted(known))}, not {', '.join(other)}")
+        missing: list[str] = []
+        data = _named_locally(p["data"], made, missing)
+        if missing:
+            raise Invalid(f"the {label} names {missing[0]}, which is not one of the parts given before it is made")
+        try:
+            made[p["id"]] = f"{p['type']}/{hub.create_record(actor, p['type'], data)['id']}"
+        except Invalid as exc:
+            said = getattr(exc, "problems", None) or [str(exc)]
+            raise Invalid(f"the {label}: {'; '.join(map(str, said))}") from None
+    space = next(made[p["id"]] for p in parts_ if p["type"] == specifications.SPACE)
+    if loose := [r for r in made.values() if r not in parts(hub, space)]:
+        raise Invalid(f"the space specification does not name the new {schema.mid_sentence(specifications.KINDS[loose[0].partition('/')[0]].label)}")
+    return space
+
+
 def _called(hub, ref: str, member: dict) -> str:
     name = _read(hub, ref).get("name") if hub.may(member, "view", ref, reach=hub.reach(member)) else None
     what = schema.mid_sentence(specifications.KINDS[ref.partition("/")[0]].label)

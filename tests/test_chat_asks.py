@@ -133,7 +133,7 @@ def test_the_page_shows_what_waits_and_takes_the_press(yard):  # noqa: F811
     at = f"/records/{sign}"
     code, _, page = get(app, at, who)
     assert code == 200 and "asked in" in page and "Only us" in page and f"/asks/{aid}/yes" in page and "Who sees it, once saved" in page
-    assert "a model wrote it" in page
+    assert "a model wrote them" in page
     assert "Asked in your chat" in get(app, "/your-work", who)[2]
     with_token = app.handle("POST", f"/asks/{aid}/yes", {"authorization": f"Bearer {hub.issue_token(M(hub, who), who, 'test')}"}, b"")
     assert with_token[0] == 403 and hub.db.chat_asks.find_one({"_id": aid})
