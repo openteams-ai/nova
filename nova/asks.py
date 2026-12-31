@@ -133,6 +133,18 @@ class Asks:
             with self.hub.reading_as(who):
                 yield who
 
+    def sees_space(self, ref: str) -> bool:
+        """Whether ``ref`` is a space that is there for whoever set it going: before a new one takes its limits."""
+        type_id, _, rid = ref.partition("/")
+        rt = self.hub.record_type(type_id)
+        if rt is None or type_id not in self.hub.space_types():
+            return False
+        try:
+            with self._reader() as member:
+                return self._read(member, rt, rid) is not None
+        except Refused:
+            return False
+
     # ------------------------------------------------------------------------------------------------ what it may read
     def _type(self, name) -> tuple:
         """The record type it asks for by ``name``, with the fields its definition names: refused unless the definition and the step both do."""

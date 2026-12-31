@@ -54,6 +54,7 @@ WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes``
 MAX_CREATES = 20
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
 MAX_GROUPS = 10   # the groups whose people it may name
+MAX_LIMITS_FROM = 10   # the spaces whose limits a space it makes may take
 ORGANIZATION_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")   # ``<group>.<field>`` of a settings form
 TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
 BYTE_KINDS = {**TEXT_KINDS, "docx": office_write.DOCX, "xlsx": office_write.XLSX, "txt": "text/plain", "pdf": "application/pdf",   # and of one written as bytes
@@ -103,6 +104,7 @@ class Action:
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
+    limits_from: list[str] = field(default_factory=list)   # the spaces, ``Type/id``, whose limits a space it makes may take
     code: str = ""
     source: str = ""
 
@@ -275,8 +277,10 @@ def parse(source: str) -> Action:
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
-               groups=_names(doc.get("groups"), "groups", problems),
+               groups=_names(doc.get("groups"), "groups", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
                goes_on=doc.get("goes_on") is True, code=code, source=source)
+    if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
+        problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
     if len(a.groups) > MAX_GROUPS:
         problems.append(f"groups: at most {MAX_GROUPS}")
     if len(a.organization) > MAX_ORGANIZATION:
@@ -288,7 +292,8 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups)) if on and not takes_nova(a.code)]:
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups),
+                                     ("limits_from", a.limits_from)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
@@ -899,8 +904,8 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         raise ValueError(f"the action asked for {len(creates)} records to be made; at most {MAX_CREATES}")
     out_create, files = [], written
     for item in creates:
-        if not isinstance(item, dict) or set(item) - {"type", "data"} or not isinstance(item.get("data", {}), dict):
-            raise ValueError("create: each is {type, data}")
+        if not isinstance(item, dict) or set(item) - {"type", "data", "limits_from"} or not isinstance(item.get("data", {}), dict):
+            raise ValueError("create: each is {type, data}, and for a space limits_from")
         if item.get("type") not in a.create:
             raise ValueError(f"the action made {item.get('type')!r}, which it did not declare (it declares: "
                              f"{', '.join(a.create) or 'no type'})")
@@ -920,7 +925,15 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
                 raise ValueError(f"the action gave {name} for the {ct.label} it made, which it may not: {why}")
         if has_bytes(rest):
             raise ValueError(f"the action gave a file's bytes to a field of the {ct.label} it made that holds no file")
-        out_create.append({"type": item["type"], "data": data})
+        if (source := item.get("limits_from")) not in (None, ""):
+            owner = (data.get("owned_by") or {}) if isinstance(data.get("owned_by"), dict) else {}
+            if item["type"] not in hub.space_types():
+                raise ValueError(f"the action gave limits_from for {schema.a_an(ct.label)}, which is not a space")
+            if not isinstance(source, str) or source not in a.limits_from and source != owner.get("reference"):
+                raise ValueError("the action gave limits_from a space its definition does not name (limits_from) and that it does not make the new one in")
+        if item["type"] in hub.space_types():   # as a person's form would: the organization's specifications, where it names none
+            data = {**hub.space_defaults(item["type"]), **data}
+        out_create.append({"type": item["type"], "data": data, **({"limits_from": source} if source else {})})
     if why := too_much_written(files):
         raise ValueError(why)
     if has_bytes([answer.get("comment"), answer.get("notice"), answer.get("output")]):

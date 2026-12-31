@@ -4423,6 +4423,14 @@ class Engine:
                 raise actionsmod.KeptApart(f"the action would make {schema.a_an(hub.record_type(made['type']).label)} that people could see who may not see what "
                                  f"it read, which is limited to some people: what it makes must be kept under the same limits")
 
+    def _take_limits(self, ref: str, source: str, cause) -> None:
+        """A space an action made takes the limits ``source`` is under, as people set them, so it opens to nobody who cannot open that one: of
+        those on seeing what does not hold already by where it is kept, and the one on changing ``source`` itself. Where there are none, none."""
+        self.hub.limit_as(ref, [source], cause=cause)
+        row = self.hub.db.records.get(source) or {}
+        if change := (row.get("limits") or {}).get(limits.CHANGE):
+            self.hub.write_limit(limits.NOVA, ref, limits.CHANGE, change["people"], change["groups"], f"As on {source}", cause=cause)
+
     def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
         """What an own action answered: its writes are checked against what it declared (a refusal keeps nothing) and
         then applied inside the step's savepoint as the automation: the record's fields, the records it makes, the
@@ -4495,7 +4503,12 @@ class Engine:
                 for f in ct.fields:
                     if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
                         made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
+                source = made.get("limits_from")
+                if source and not (block.asks is not None and block.asks.sees_space(source)):
+                    raise ValueError(f"there is no space {source} for whoever set it going, so none can take its limits")
                 new_ref = as_run(act_record_create, made)["reference"]
+                if source:
+                    self._take_limits(new_ref, source, cause)
                 mark(new_ref)
                 made_refs.append(new_ref)
                 if unread:   # (a workflow that starts on it may have moved it already)

@@ -448,6 +448,7 @@ CORE_CONTRACT = "1.310"  # 1.1: a decimal field (exact text) and a table field (
 #        A place in ``fetches`` may be a form (``"send"``: the fields it is sent, fixed or ``{value}``), which Nova reads and posts; an answer that says
 #        to wait carries ``wait_until``.
 #        ``"groups": [...]`` in an action's definition lets ``nova.group(id)`` name the people and agents in those groups.
+#        A space an action makes may take the limits of the space it is made in, or of one in ``"limits_from"``: ``{"type", "data", "limits_from"}``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

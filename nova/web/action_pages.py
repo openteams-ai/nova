@@ -355,9 +355,10 @@ class ActionPages:
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         goes = f"<p>{e(actionsmod.GOES_ON[:1].upper() + actionsmod.GOES_ON[1:])}.</p>" if a.goes_on else ""
         who = f"<p>It may ask who is in {e(a.groups_in_words(self.hub))}: their names, and which of them are agents, those whoever set it going may see.</p>" if a.groups else ""
+        limited = f"<p>A space it makes may take the limits of: {e(', '.join(a.limits_from))}, or of the space it is made in.</p>" if a.limits_from else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
-                f'{asks}{who}{files}{given}{places}{goes}'
+                f'{asks}{who}{limited}{files}{given}{places}{goes}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'

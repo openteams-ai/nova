@@ -1273,6 +1273,7 @@ def run(input, nova):
 | `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
 | `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
 | `groups` | the groups whose people it may ask the names of |
+| `limits_from` | spaces, as `Type/id`, whose limits a space it makes may take |
 | `goes_on` | `true`: it may [go on later](#going-on-later) |
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
@@ -1294,6 +1295,12 @@ while it runs:
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
+
+#### A space it makes
+
+A space it creates gets the organization's record, workflow and screen specifications where its data names none, as the form does. An action never writes limits. A space it creates may take over those of the space it is made in, or of one its definition names in `limits_from`:
+`{"type": "Space", "data": {...}, "limits_from": "Space/9"}`. They are copied as a person set them there, when the space is made and never after,
+and only if whoever set the action going may see that space. If it has none, the new one has none.
 
 #### Going on later
 

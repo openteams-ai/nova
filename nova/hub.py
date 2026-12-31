@@ -13693,12 +13693,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and the files: {said}" if (said := d.files_in_words(self)) else "")
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and that {actionsmod.GOES_ON}" if d.goes_on else "")
+                    + (f"; and that a space it makes may take the limits of: {', '.join(d.limits_from)}" if d.limits_from else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
-                     **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {})})
+                     **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
+                  **({"limits_from": d.limits_from} if d.limits_from else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
         return meaning or f"{name}{''.join(f'; {x}' for x in checked)}{whole}", {"unread": unread} if unread else {}
@@ -14572,6 +14574,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if old is not None and old.fetches != new.fetches:
             notes.append(f"Where it may fetch from changes. Until now: {'; '.join(old.fetches_in_words()) or 'nowhere'}. A new address must also "
                          f"be approved on Settings, Where data goes.")
+        if old is not None and set(old.limits_from) != set(new.limits_from):
+            notes.append(f"Whose limits a space it makes may take changes. Until now: {', '.join(old.limits_from) or 'none named'}.")
         if old is not None and set(old.groups) != set(new.groups):
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
         if old is not None and old.goes_on != new.goes_on:

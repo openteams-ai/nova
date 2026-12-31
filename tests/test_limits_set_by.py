@@ -449,6 +449,8 @@ MAY_WRITE = {
     ("nova/limits.py", "LimitsMixin.limit_as"): "what a customer sends about a limited record starts with the same limit, before anybody here has read it",
     ("nova/limits.py", "LimitsMixin.limit_as_said"): "the record's type says that its own fields name who may see it, so whoever may write these says it, a workflow and an agent "
                                                      "as well: the limit is what they come to, and nobody sets another one there (OWN_FIELDS)",
+    ("nova/engine.py", "Engine._take_limits"): "a space an action makes takes the limits people set on the one it is made in or one its approved "
+                                                "definition names, so it opens to nobody who cannot open that one",
     ("nova/seed_owner.py", "_hand_limits"): "a seed is loaded, before anybody can sign in: its new owner takes the place of people who are switched off",
 }
 # what writes ``limits`` beside a record itself. Anything else goes through ``write_limit`` or ``lift_limit``
