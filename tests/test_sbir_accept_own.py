@@ -237,6 +237,19 @@ def test_what_refuses_the_module_s_accept_refuses_in_the_same_words(monkeypatch,
     assert ("allows 1 proposal(s)" if why == "cap" else "Two released templates are for Phase I") in words and words in said["own"]
 
 
+def test_more_topics_than_one_accept_makes_are_refused_and_nothing_is_made(navy, monkeypatch):
+    h = navy[0]
+    say_access(h, "sbir", {"view": ["everyone"]}, by="priya", approver=APPROVER)
+    own_in_force(h)
+    topics = [f"X{100 + i}" for i in range(60)]
+    sbir_gov(h, monkeypatch, site=FakeSite(topics_csv(*topics)), agencies=["DOE"], max_topics=60)
+    ref = kept(h)
+    assign_topics(h, ref, {n: "ethan" for n in topics})
+    decide(h, "priya", ref, "sbir-batch", "assign", "accept")
+    assert "one accept makes at most 59" in run_of(h, ref, "sbir-batch")["steps"]["assign"]["again"]
+    assert not submissions(h) and read(h, ref)["status"] != "released"
+
+
 @pytest.mark.parametrize("how", ["module", "own"])
 def test_a_large_batch_is_accepted(navy, how, monkeypatch):
     """Fifty-nine topics, each with its own submission: with the month's folder, the most records the action says it makes."""

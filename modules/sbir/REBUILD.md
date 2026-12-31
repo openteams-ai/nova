@@ -158,7 +158,7 @@ finished without them.
    - a template that was taken out of use and is being written again is taken as released, and the step is then refused.
    Accepting a batch is written too (`own/accept-batch`, `tests/test_sbir_accept_own.py`): one action, first on its way out, that
    reads the assignees from the Word table, refuses for every topic before it asks for anything, and makes every submission, writes
-   the rows and says so in one answer (up to 200 records, `writes.creates`). The module does not run it yet. It differs in this:
+   the rows and says so in one answer (up to 60 records, `writes.creates`). The module does not run it yet. It differs in this:
    - a refusal opens the lead's work again, as above, and accepting again reads the table anew;
    - the table is read by the words each drop-down shows (no call gives an action its value), so two experts of the same name
      cannot be told apart, and words typed over a choice are refused as a name that is nobody's;
@@ -166,7 +166,9 @@ finished without them.
    - what the batch's history says is a comment of whoever accepted and names the topics, not the submissions' keys, which are not
      known until the answer is written;
    - a topic that has a submission of this batch already gets no second one and its row names that one;
-   - a batch set to hold 200 topics, all new, in a month with no Submissions folder yet would be one record over the limit.
+   - more than 59 new topics are refused in words, where the module has no limit: all an answer makes is written in one transaction,
+     which the database ends after about a minute. 199 topics failed that way (the module made them in 61 s); 59 take about twice the
+     module's time.
    One search gives an action at most 200 records. Where the answer rests on them, each own action asks `whole=True`, narrowed by
    what it knows (the batch, the solicitation's number, the phase), and refuses in words where the list would still be cut. So it
    also differs in this: more than 200 submissions of one batch or solicitation, templates of one phase, solicitation profiles of one

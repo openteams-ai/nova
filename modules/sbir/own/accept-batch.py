@@ -2,6 +2,7 @@ import re
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
 ALL_CHOSEN = "Correct the choices in the Word document, then try again."
+MOST = 60   # the records one accept makes (the definition's writes.creates): all are written at once, and the database ends a longer write
 NONE_CHOSEN = ("No topic is assigned yet. In the table of topics in the batch's Word document, choose a person in Assignee for each topic to "
                "pursue, then accept the batch (or reject the whole batch).")
 NO_TABLE = ("This batch's Word document has no table of topics to choose in (it was made before the table was put there), so the batch cannot "
@@ -227,6 +228,9 @@ def answer(input, nova):
         row["submission"] = {"reference": f"${len(create)}"}
         create.append({"type": "SbirPackage", "data": {"title": title, "owned_by": {"reference": folder}, "parent": {"reference": folder},
                                                        "keeper": str(row["assignee"]), "every_field_required": True, "no_task": True, **data}})
+    if len(create) > MOST:
+        raise Refusal(f"{NOT_ACCEPTED} {len(new)} topics are assigned that have no submission yet, and one accept makes at most {MOST - 1}. "
+                      "Assign fewer topics; the rest wait for a later batch. Nothing was made.")
     made = ", ".join(words(r.get("topic_number")) for r in new)
     return {"set": {"topics": topics}, "create": create, "comment": f"Submissions made for the assigned topics: {made}." if new else None,
             "output": {"summary": f"Made {len(new)} submission(s)."}}
