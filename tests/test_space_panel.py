@@ -15,6 +15,7 @@ from specs import SCREENS, approve, change, draft, space
 STANDARD = (Entry(HEADING, text="Views", under=(Entry(VIEWS),)), Entry(HEADING, text="Contents", under=(Entry(OUTLINE), Entry(KINDS))))
 SHORT = {"id": "loan-short", "title": "Loan, short", "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]}
 BOARD = {"shows": VIEW, "view": "Board"}
+USUAL = f"{SCREENS}/standard"   # named where another is written for the same record specification
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ def test_each_kind_of_section_is_read_with_what_it_names(yard):
     by = approve(yard, draft(yard, SCREENS, panel=[
         BOARD, row(HEADING, text="Out now"), row(KIND, type="EquipmentLoan", view="Calendar"), row(KIND, type="Sketch"), row(HEADING, text="The rest"),
         row(OUTLINE), row(VIEWS), row(KINDS)]))
-    assert given(yard, space(yard, record_specification=by)) == (
+    assert given(yard, space(yard, screen_specification=by)) == (
         Entry(VIEW, view="Board"),
         Entry(HEADING, text="Out now", under=(Entry(KIND, "EquipmentLoan", "Calendar"), Entry(KIND, "Sketch"))),
         Entry(HEADING, text="The rest", under=(Entry(OUTLINE), Entry(VIEWS), Entry(KINDS))))
@@ -81,24 +82,25 @@ def test_a_view_is_named_by_whoever_may_open_it_and_one_in_a_closed_space_is_as_
 
 def test_what_it_says_is_read_in_the_words_of_its_form(yard):
     said = specifications.in_words(yard, SCREENS, {"panel": [row(HEADING, text="Loans"), row(KIND, type="EquipmentLoan", view="Board"), row(VIEWS)]})
-    assert said == ["Left panel: A heading: Loans; One type of record: Equipment loan, Board; Its views"]
+    assert said == ["Every type on its usual screens", "Left panel: A heading: Loans; One type of record: Equipment loan, Board; Its views"]
 
 
 # ------------------------------------------------------------------------------------------------ which one holds
 def test_a_space_has_what_standard_says_until_its_own_specification_says_something(yard):
     plain = approve(yard, draft(yard, SCREENS))
-    at = space(yard, record_specification=plain)
-    assert given(yard, at) == given(yard, space(yard, "Pier")) == STANDARD
+    at = space(yard, screen_specification=plain)
+    assert given(yard, at) == given(yard, space(yard, "Pier", screen_specification=USUAL)) == STANDARD
     change(yard, plain, panel=[row(VIEWS)])
     assert given(yard, at) == STANDARD   # not approved yet
     approve(yard, plain)
-    assert given(yard, at) == (Entry(VIEWS),) and given(yard, space(yard, "Slip")) == STANDARD
+    assert given(yard, at) == (Entry(VIEWS),) and given(yard, space(yard, "Slip", screen_specification=USUAL)) == STANDARD
 
 
 def test_a_change_of_standard_is_a_change_for_every_space_that_says_nothing_else(yard):
     own = approve(yard, draft(yard, SCREENS, panel=[row(OUTLINE)]))
-    quiet, loud, usual = space(yard, record_specification=approve(yard, draft(yard, SCREENS))), space(yard, "Pier", record_specification=own), space(yard, "Slip")
-    approve(yard, change(yard, f"{SCREENS}/standard", panel=[row(KINDS)]))
+    quiet = space(yard, screen_specification=approve(yard, draft(yard, SCREENS)))
+    loud, usual = space(yard, "Pier", screen_specification=own), space(yard, "Slip", screen_specification=USUAL)
+    approve(yard, change(yard, USUAL, panel=[row(KINDS)]))
     assert given(yard, quiet) == given(yard, usual) == (Entry(KINDS),) and given(yard, loud) == (Entry(OUTLINE),)
 
 
