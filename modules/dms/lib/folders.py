@@ -30,7 +30,7 @@ comment on what it was made in."""
 
 import json
 
-from nova import schema, visibility
+from nova import agent_writes, schema, visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.natural import natural_key
 from nova.store import DESC
@@ -251,7 +251,7 @@ def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, 
         nodes, versions = _read_folder(hub, reader, source, gaps, into)
         info = None
     if nodes:
-        _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info)
+        _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info, reader)
     if gaps and comment and reader.get("kind") in ("person", "agent"):
         try:
             from nova.live import live_of
@@ -261,7 +261,7 @@ def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, 
     return result
 
 
-def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info) -> None:
+def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, result, info, reader) -> None:
     gaps = result["gaps"]
     kids = _children(hub, nodes, source)
     mapped = {source: into}   # a source record's container, and where what is in it goes
@@ -294,9 +294,8 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                 else:
                     kind = _made_as(hub, ref.split("/", 1)[0], "DocumentFolder")   # a kind of folder is made again as that kind
                     try:
-                        made = hub.create_record(actor, kind, {
-                            "title": _title(data), **_in(here)},
-                            run_id=run_id, authors=wrote(ref), copied_from=ref)
+                        made = _copy(hub, actor, reader, ref, kind, {"title": _title(data), **_in(here)},
+                                     run_id=run_id, authors=wrote(ref))
                     except (Invalid, Denied, NotFound) as exc:
                         gaps.append(f"{not_made(ref, data, 'folder')}: {exc}")
                         continue
@@ -346,7 +345,10 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if keeper:
             body["keeper"] = keeper
         try:
-            made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref), copied_from=ref)
+            with hub.db:   # (a template made from a document nobody has read says so too, so a person releases it)
+                made = _copy(hub, actor, reader, ref, kind, body, run_id=run_id, authors=wrote(ref))
+                if mode == "from-folder" and hub.is_a(into.split("/", 1)[0], "Template"):
+                    agent_writes.copied(hub, reader, ref, into)
         except (Invalid, Denied, NotFound) as exc:
             gaps.append(f"{not_made(ref, data, 'document')}: {exc}")
             return
@@ -424,6 +426,15 @@ def _place_words(hub, where: str, source: str, what: str, rtype: str, member: di
     return f"The new {what} cannot be kept {'in ' + _name(hub, where) if places.reaches(where) else 'there'}. {why} Pick another location." if why else ""
 
 
+def _copy(hub, actor, reader: dict, source: str, rtype: str, data: dict, **how) -> dict:
+    """A record made as a copy of ``source``, with the marks of words an agent wrote that nobody has read (``agent_writes.copied``:
+    nothing is made where the copy would be in force with them)."""
+    with hub.db:
+        made = hub.create_record(actor, rtype, data, copied_from=source, **how)
+        agent_writes.copied(hub, reader, source, f"{made.get('resourceType') or rtype}/{made['id']}")
+    return made
+
+
 def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id, what: str, member: dict | None) -> tuple[str, bool]:
     """What this run made already in ``where`` as ``title`` from ``source`` (a retry of the run finds it), else a new one:
     ``(ref, made now)``. A record of that name that another run made is refused in words to ``member``, for whom it is made, never reused."""
@@ -432,7 +443,7 @@ def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, d
             return ref, False
     if taken := _taken_words(hub, rtype, where, title, source, what, member):
         raise ValueError(taken)
-    made = hub.create_record(actor, rtype, {"title": title, **_in(where), **data}, run_id=run_id, copied_from=source)
+    made = _copy(hub, actor, member or actor, source, rtype, {"title": title, **_in(where), **data}, run_id=run_id)
     return f"{rtype}/{made['id']}", True
 
 

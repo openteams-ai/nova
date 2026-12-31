@@ -33,13 +33,15 @@ def mark_of(rec) -> dict | None:
 SOMEONE, SOME_STEP = "an agent", "a step not named here"
 
 
-def _source_shown(hub, member: dict, found: dict, reach=None) -> bool:
-    """Whether the member may be told who wrote an unread mark and at which step: the run it names, if there is one here, and the step
-    are theirs to see. A mark that names no run of this organization is words, and says what it says."""
+def source_shown(hub, member: dict, found: dict, reach=None) -> bool:
+    """Whether the member may be told the step and run of an unread mark: the run it names, if there is one here, that run's record and
+    the step are theirs to see. A mark that names no run of this organization is words, and says what it says."""
     viewer = visibility.Viewer(hub, member, reach)
     run = viewer.run(str(found.get("run") or "")) if found.get("run") else None
     if run is None:
         return True
+    if run.get("record") and not _opens(hub, member, run["record"]):
+        return False
     if not visibility.may_see_run(hub, member, run, reach) or (wf := viewer.workflow_of_run(run["id"])) is None:
         return False
     steps = [s for s in wf.steps if found.get("step") in (s.title, s.id)]
@@ -60,7 +62,7 @@ def marks_told(hub, member: dict, rec: dict, reach=None) -> dict:
         shown = [n for n in fields if not whole and _sees(hub, member, hub.records.read(*ref.split("/", 1)), [n])]
         # (a field not named still counts: the mark then says that more than its fields was written)
         said = {**found, "fields": shown, "words": bool(found.get("words") or shown != fields)}
-        if whole or not _source_shown(hub, member, found, reach):
+        if whole or not source_shown(hub, member, found, reach):
             said.update(by=SOMEONE, step=SOME_STEP, run="")
         out["unread"] = said
     return out
@@ -97,6 +99,22 @@ def restore_marks(hub, ref: str, meta) -> None:
             **new, **(had or {}), "fields": sorted({*((had or {}).get("fields") or []), *fields}),
             "words": bool(said.get("words") or (had or {}).get("words") or fields != named or not fields),
             "n": max(new["n"], int((had or {}).get("n") or 0) + 1)})
+
+
+def copied(hub, reader: dict, source: str, ref: str) -> None:
+    """``ref`` has just been made of what ``source`` holds, so its marks go with it, as they do when an action copies words. Refused where
+    ``ref`` is then in force and nobody has read them: ``reader``, who asked for the copy, is told what to read first where they may
+    open it. Call it in the block that makes ``ref``, so a refusal leaves nothing behind."""
+    rec = hub.records.read(*source.split("/", 1))
+    found = mark_of(rec)
+    if not (found or ((rec or {}).get("meta") or {}).get("kept")):
+        return
+    restore_marks(hub, ref, {"kept": rec["meta"].get("kept"), "unread": found})
+    if found and unread_in_force(hub, ref):
+        from .hub import Invalid
+        what = f"“{hub.title(hub.face_of(reader, rec))}”" if _opens(hub, reader, source) else "what it is copied from"
+        raise Invalid(f"an agent wrote into {what} and nobody has read it yet, so it is not copied into one that is in force: it has to "
+                      f"be read first")
 
 
 def unread_in_force(hub, ref: str) -> str | None:
@@ -222,18 +240,18 @@ def leads_into_force(engine, run: dict, step) -> bool:
     return any(x and own.is_marked(x, "in_force") and not own.is_marked(own.state_of(rec), "in_force") for x in to)
 
 
-def warning(engine, run: dict, step) -> list[str]:
+def warning(engine, run: dict, step, member: dict) -> list[str]:
     """What whoever finishes work that puts an unread record into force is told first."""
     ref = str(run.get("record") or "")
     found = mark_of(engine.hub.records.read(*ref.split("/", 1))) if "/" in ref else None
     if not found or not leads_into_force(engine, run, step):
         return []
-    return [moving_words(found)]
+    return [moving_words(engine.hub, member, found)]
 
 
-def moving_words(found: dict) -> str:
-    return (f"Written by an agent, not read yet: {found['by']} wrote into it at “{found['step']}”. Putting it into force says you have "
-            f"read it.")
+def moving_words(hub, member: dict | None, found: dict) -> str:
+    at = f" at “{found['step']}”" if member is not None and source_shown(hub, member, found) else ""
+    return f"{SAID}: {found['by']} wrote into it{at}. Putting it into force says you have read it."
 
 
 def finished(engine, member: dict, item: dict, run: dict, step) -> None:

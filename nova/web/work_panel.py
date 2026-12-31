@@ -112,7 +112,7 @@ class WorkPanel:
         that time, in hours ("20 hours' notice"). Empty when the type says nothing."""
         text = t.get("confirm") or ""
         if (found := agent_writes.mark_of(rec)) and rt.is_marked(t["to"], "in_force"):   # told before the move is made
-            said = agent_writes.moving_words(found)
+            said = agent_writes.moving_words(self.hub, self.reader(), found)
             return f"{said} {self.move_confirm(rt, t, {**rec, 'meta': {}})}".strip() if text else said
         if not text:
             return ""

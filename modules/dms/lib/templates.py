@@ -17,7 +17,7 @@ import time
 import zipfile
 from html import unescape
 
-from nova import filetext, keylinks, notices, schema
+from nova import agent_writes, filetext, keylinks, notices, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -911,12 +911,17 @@ def act_fill(engine, run, step, params, actor):
         left = [t for t in tags if not str(values.get(t, "")).strip()]
         titles = {f["key"]: f["title"] for f in lib.package_fields.file_fields(flipped, "pptx" if slides else "docx") or []}   # noqa: F821
         still = f"still to be filled: {', '.join(titles.get(t, t) for t in left)}" if left else ""
-    new = hub.create_record(actor, doc["resourceType"], {
+    source = f"{doc['resourceType']}/{doc['id']}"
+    body = {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
-        "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),   # the exact release it was filled from (it is in force, so its last version is it)
+        "made_from_version": hub.record_version(source),   # the exact release it was filled from (it is in force, so its last version is it)
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
-    }, run_id=run["id"], copied_from=f"{doc['resourceType']}/{doc['id']}", comment=still[:1].upper() + still[1:] + "." if still else None)
-    ref = f"{doc['resourceType']}/{new['id']}"
+    }
+    with hub.db:   # (a template's words an agent wrote and nobody has read are the new document's too)
+        new = hub.create_record(actor, doc["resourceType"], body, run_id=run["id"], copied_from=source,
+                                comment=still[:1].upper() + still[1:] + "." if still else None)
+        ref = f"{doc['resourceType']}/{new['id']}"
+        agent_writes.copied(hub, lib.folders._starter(hub, run, actor), source, ref)   # noqa: F821 - lib/folders.py
     return {"reference": ref, "id": new["id"], "blob": att["blob"], **({"left": left} if later else {}),
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}" if figures else "")
                        + (f"; {still}" if still else "") + "."}

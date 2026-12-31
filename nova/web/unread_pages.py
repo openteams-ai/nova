@@ -25,8 +25,10 @@ class UnreadPages:
         if not agent_writes.read_refusal(self.hub, me, ref):
             button = (f'<form method="post" action="{e(self.record_href(ref))}/read" class="inline"><input type="hidden" name="n" '
                       f'value="{int(found["n"])}"><button class="secondary">I have read it</button></form>')
+        # (the step it was written at, only where the run, its record and the step are theirs to see)
+        step = f' at “{e(found["step"])}”' if agent_writes.source_shown(self.hub, me, found) else ""
         return (f'<div class="flash warning unread-note" role="note"><p><b>{agent_writes.SAID}</b></p>'
-                f'<p>{e(found["by"])} wrote this at “{e(found["step"])}”, {self._at(found["at"])}.</p>{button}</div>')
+                f'<p>{e(found["by"])} wrote this{step}, {self._at(found["at"])}.</p>{button}</div>')
 
     def unread_label(self, me: dict, ref: str, rec: dict | None = None) -> str:
         """The small label beside a record in a list (``rec``: it as the list has it)."""
