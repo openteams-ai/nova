@@ -226,7 +226,8 @@ class SpecificationLines:
                 f'{self._specification(me, ref) if (ref := schema.ref_of(rec.get(name))) else e(specifications.KINDS[k].usual)}</li>'
                 for k, name in specifications.NAMES.items())
             return (f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}'
-                    f'</h2><ul class="plain">{rows}</ul></section>' + self._permissions_waiting(me, lambda r: r["payload"]["to"] == this))
+                    f'</h2><ul class="plain">{rows}</ul></section>' + self.new_version_says(me, this, rec)
+                    + self._permissions_waiting(me, lambda r: r["payload"]["to"] == this))
         said = "".join(drawn[1](me, f, rec) for f in rt.fields if (drawn := self._drawn_as(rt, f)))
         return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""
 

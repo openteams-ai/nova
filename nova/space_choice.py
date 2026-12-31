@@ -43,8 +43,14 @@ class SpaceChoiceMixin:
         if not to.startswith(specifications.SPACE + "/"):
             return to
         rtype = ref.partition("/")[0]
-        return specifications.through(self, self.record_type(rtype), {"resourceType": rtype, "space_specification": {"reference": to}},
-                                      permission_lines.TYPE)
+        rt = self.record_type(rtype)
+        data = schema.put({"resourceType": rtype}, specifications.fields_of(rt)[specifications.SPACE]["path"], {"reference": to})
+        return specifications.through(self, rt, data, permission_lines.TYPE)
+
+    def named_by_choice(self, ref: str) -> dict[str, str]:
+        """What the space specification ``ref`` names now, by kind: a change that waits is of these, and of no others."""
+        said = specifications.says(self, ref) or {}
+        return {k: schema.ref_of(said.get(name)) or "" for k, name in specifications.NAMES.items()}
 
     def _space_to_change(self, ref: str) -> tuple:
         """The space, its type and the field that names its space or permission specification; Invalid for anything else."""
@@ -126,6 +132,8 @@ class SpaceChoiceMixin:
         if one and self.kept_from(actor, to):
             raise Invalid("choose a space specification that is in force")
         payload, others = {"to": to, "was": was}, {}
+        if one:
+            payload["named"] = [self.named_by_choice(to), self.named_by_choice(was)]
         if ref != ORGANIZATION:
             before, after = self.space_setup(ref, to, also)
             rt = self._space_to_change(ref)[0]
@@ -179,6 +187,8 @@ class SpaceChoiceMixin:
         if self.followed_choice(ref) != was:
             raise Invalid("another specification is followed since this was proposed: propose it again")
         one, old_lines = self.names_one(ref), self.permissions_followed(ref)
+        if one and row["payload"].get("named") != [self.named_by_choice(to), self.named_by_choice(was)]:
+            raise Invalid("it names other specifications since this was proposed: propose it again")
         if ref != ORGANIZATION:
             rt = self._space_to_change(ref)[0]
             held = self.records.read(*ref.split("/", 1))

@@ -90,3 +90,10 @@ def test_an_exported_organization_is_upgraded_when_it_is_imported(old, target, t
     there._request_forgets()
     after = specification_pick.table(there)
     assert specification_pick.differences(before, {k: v for k, v in after.items() if k in before}) == []
+
+
+def test_the_module_that_brings_the_field_has_nothing_to_ask_of_a_type_nova_changed(old):
+    assert specification_link.join(old)
+    plan = old.module_plan("spaces")
+    assert "type Space" in plan["same"] + plan["remarked"]
+    assert "type Space" not in plan["kept"] + plan["pending"]

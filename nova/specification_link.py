@@ -32,7 +32,7 @@ TOLD = ("A space names one space specification, which names its record, workflow
         "each set that spaces used. Nobody may do more, or less, than before.")
 FIELD = {"name": "space_specification", "label": specs.KINDS[specs.SPACE].label,
          "type": "reference", "target": [specs.SPACE], "required": True,
-         "help": "how the space is set up: its types, workflows, screens and who may do what"}
+         "help": "how the space is set up: the types it holds, their workflows and screens, and who may do what with them"}
 OLD = (specs.PERMISSIONS, specs.WORKFLOWS, specs.SCREENS)
 
 
@@ -229,5 +229,7 @@ def _point(hub, spaces, to: dict[str, str]) -> None:
 def _carry(hub, ref: str, row: dict, to: str, was: str) -> None:
     """A change that waits asks for the space specification ``to`` from now on: its writer, its note and what it says of records stay."""
     payload = {k: v for k, v in row["payload"].items() if k != "also"}
-    hub.db.policy_changes.update({"_id": row["_id"]}, {"$set": {"payload": {**payload, "to": to, "was": was}}})
+    hub._request_forgets()   # (the space specifications were just written)
+    named = [hub.named_by_choice(to), hub.named_by_choice(was)]
+    hub.db.policy_changes.update({"_id": row["_id"]}, {"$set": {"payload": {**payload, "to": to, "was": was, "named": named}}})
     hub.track.append(approved.HUB, "record.updated", ref, data={"changed": [], "waiting_change": to, "upgrade": True})

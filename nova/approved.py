@@ -132,7 +132,30 @@ def in_force(hub, ref: str) -> tuple[dict, int] | None:
     if row is None or row["data"][STATUS] != IN_FORCE:
         return None
     digest, named = hub._record_digest(row["data"]), hub.refs_of(ref)
-    for ev in hub.track.trusted({"subject": {"$in": named}, "$or": [{"action": "record.signed"}, {f"data.{PUT}": digest}]}, sort=[("seq", -1)]):
+    events = hub.track.trusted({"subject": {"$in": named}, "$or": [{"action": "record.signed"}, {f"data.{PUT}": digest}]}, sort=[("seq", -1)])
+    return _put_by(hub, row, named, digest, events)
+
+
+def in_force_all(hub, tid: str, ids: list[str]) -> dict[str, tuple[dict, int] | None]:
+    """:func:`in_force` of each of the records ``ids`` of the type ``tid``, by reference: two reads, however many they are."""
+    latest: dict = {}
+    for row in hub.db.record_versions.find({"type": tid, "id": {"$in": ids}, f"data.{STATUS}": {"$in": [IN_FORCE, RETIRED]}},
+                                           sort=[("version", -1)]):
+        latest.setdefault(row["id"], row)
+    named = {rid: hub.refs_of(f"{tid}/{rid}") for rid, row in latest.items() if row["data"][STATUS] == IN_FORCE}
+    digests = {rid: hub._record_digest(latest[rid]["data"]) for rid in named}
+    events = hub.track.trusted({"subject": {"$in": [n for names in named.values() for n in names]},
+                                "$or": [{"action": "record.signed"}, {f"data.{PUT}": {"$in": list(digests.values())}}]},
+                               sort=[("seq", -1)]) if named else []
+    out: dict = {f"{tid}/{rid}": None for rid in ids}
+    for rid, names in named.items():
+        out[f"{tid}/{rid}"] = _put_by(hub, latest[rid], names, digests[rid], [ev for ev in events if ev["subject"] in names])
+    return out
+
+
+def _put_by(hub, row: dict, named: list[str], digest: str, events: list) -> tuple[dict, int] | None:
+    """``row`` and the event of ``events`` (those of the record, the newest first) that put these very words into force, or None."""
+    for ev in events:
         said = ev["data"].get("signed") or {}
         if said.get("power") == POWER and said.get("record_sha256") == digest and said.get("record") in named and hub.track.verify_signature(ev):
             return row, ev["seq"]

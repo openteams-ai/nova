@@ -356,9 +356,23 @@ def through(hub, rt, space: dict, kind: str) -> str:
     ref = named(rt, space, SPACE)
     if kind == SPACE:
         return ref or closed(kind)
-    said = says(hub, ref) if ref and ref.partition("/")[0] == SPACE else None
+    if ref and ref.partition("/")[0] == SPACE:
+        _read_together(hub, ref)
+        said = says(hub, ref)
+    else:
+        said = None
     got = schema.ref_of((said or {}).get(NAMES[kind]))
     return got if got and got.partition("/")[0] == kind else closed(kind)
+
+
+def _read_together(hub, ref: str) -> None:
+    """A request that has read one space specification and asks for another reads all there are at once, and keeps what each says."""
+    rows = getattr(hub.__dict__.get("_once"), "rows", None)
+    if rows is None or ("specification", ref) in rows or not any(k[0] == "specification" and k[1].startswith(SPACE + "/") for k in rows):
+        return
+    ids = [r["_id"].partition("/")[2] for r in hub.db.records.find({"type": SPACE}, fields=["_id"])]
+    for each, got in approved.in_force_all(hub, SPACE, ids).items():
+        rows.setdefault(("specification", each), got[0]["data"] if got else None)
 
 
 def linking_types(hub) -> list[str]:
@@ -628,7 +642,7 @@ def for_code(hub, rt, data: dict) -> dict:
 def to_come(hub, ref: str) -> bool:
     """Whether ``ref`` is Nova's own first specification of a kind that every organization has, and it could not be made yet
     (``permission_lines.keep_in_step``). A space names it all the same and follows it once it is there, so spaces are made meanwhile."""
-    return ref in {default(hub, k.type) for k in KINDS.values() if k.kept} and hub.records.read(*ref.split("/", 1)) is None
+    return ref in {default(hub, k.type) for k in KINDS.values() if k.kept or k.type == SPACE} and hub.records.read(*ref.split("/", 1)) is None
 
 
 def names_what_is_to_come(hub, rt, data: dict) -> dict:

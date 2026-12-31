@@ -261,3 +261,75 @@ def test_a_space_that_is_there_is_given_another_by_one_policy_owner_and_approved
     yard.approve_policy(M(yard, "amara"), space_choice.KIND, at, version())
     yard._request_forgets()
     assert yard.followed_choice(at) == ref and specifications.followed(yard, PERMS, yard.records.read(*at.split("/"))) == narrow
+
+
+def test_a_change_that_waits_is_refused_once_the_one_it_asks_for_names_something_else(yard):
+    narrow = specification(yard, "Narrow", Space={"view": ["workshop-front-desk"]}, Sketch={"view": ["workshop-front-desk"]})
+    ref = made(yard)
+    at = space(yard, made(yard, name="Open"))
+    was = yard.followed_choice(at)
+    yard.propose_space_permissions(M(yard, "rana"), at, ref)
+    yard.move_record(M(yard, "rana"), ref, approved.DRAFT)
+    yard.update_record(M(yard, "rana"), ref, {"permission_specification": {"reference": narrow}})
+    yard.move_record(M(yard, "rana"), ref, approved.REVIEW)
+    yard.approve_record(M(yard, "amara"), ref, approved.IN_FORCE)
+    yard._request_forgets()
+    with pytest.raises(Invalid, match="names other specifications since this was proposed"):
+        yard.approve_policy(M(yard, "amara"), space_choice.KIND, at, yard.policy_pending(space_choice.KIND, at)["version"])
+    assert yard.followed_choice(at) == was
+
+
+def test_the_page_of_a_new_version_says_for_each_space_that_uses_it_who_gains_and_loses(yard):
+    narrow = specification(yard, "Narrow", Space={"view": ["workshop-front-desk"]}, Sketch={"view": ["workshop-front-desk"]})
+    flows = approve(yard, specs.draft(yard, WORKFLOWS))
+    ref = made(yard)
+    at = space(yard, ref)
+    yard.move_record(M(yard, "rana"), ref, approved.DRAFT)
+    yard.update_record(M(yard, "rana"), ref, {"permission_specification": {"reference": narrow},
+                                              "workflow_specification": {"reference": flows}})
+    yard.move_record(M(yard, "rana"), ref, approved.REVIEW)
+    page = _get(yard, "amara", f"/records/{ref}")
+    said = page[page.index("In the spaces that use it"):]
+    assert f"/records/{at}" in said and "no longer may" in said and "keep the workflow they have" in said
+
+
+def test_a_waiting_choice_of_a_space_shows_on_the_page_of_the_one_it_asks_for(yard):
+    ref = made(yard)
+    at = space(yard, made(yard, name="Open"))
+    before = _get(yard, "amara", f"/records/{ref}")
+    yard.propose_space_permissions(M(yard, "rana"), at, ref)
+    assert space_choice.KIND not in before and space_choice.KIND in _get(yard, "amara", f"/records/{ref}")
+
+
+def test_a_page_that_asks_for_many_reads_them_at_once_and_says_the_same(yard, monkeypatch):
+    spaces = [space(yard, made(yard, name=name), name=name) for name in ("One", "Two", "Three")]
+    rows = [yard.records.read(*at.split("/")) for at in spaces]
+    alone = [specifications.followed(yard, PERMS, r) for r in rows]
+    asked, real = [], approved.in_force
+    monkeypatch.setattr(approved, "in_force", lambda hub, ref: asked.append(ref) or real(hub, ref))
+    with yard.definitions_read_once():
+        assert [specifications.followed(yard, PERMS, r) for r in rows] == alone
+    assert len([a for a in asked if a.startswith(SPEC)]) == 1
+
+
+def test_read_at_once_each_says_what_it_says_alone(yard):
+    ref, gone = made(yard), made(yard, name="Gone")
+    yard.move_record(M(yard, "rana"), gone, approved.RETIRED)
+    ids = [r["id"] for r in yard.records.search(SPEC, limit=None)]
+    assert approved.in_force_all(yard, SPEC, ids) == {f"{SPEC}/{i}": approved.in_force(yard, f"{SPEC}/{i}") for i in ids}
+
+
+def test_a_space_is_made_while_the_standard_one_is_not_there_yet_and_nobody_may_do_anything_in_it(yard):
+    yard.db.records.delete_one({"_id": f"{SPEC}/standard"})
+    yard._request_forgets()
+    at = yard.create_record(M(yard, "rana"), "Space", {**yard.space_defaults("Space"), "name": "CRM"})
+    assert at[FIELD] == {"reference": f"{SPEC}/standard"}
+    assert specifications.followed(yard, PERMS, yard.records.read("Space", at["id"])) == specifications.closed(PERMS)
+
+
+def test_the_page_of_a_new_one_says_nothing_of_a_change(yard):
+    ref = made(yard)
+    yard.move_record(M(yard, "rana"), ref, approved.DRAFT)
+    assert "What this change does" not in _get(yard, "rana", f"/records/{ref}")
+    new = specs.draft(yard, SPEC, **{name: {"reference": FOUR[name]} for name in ("record_specification", "permission_specification")})
+    assert "What this change does" not in _get(yard, "rana", f"/records/{new}")

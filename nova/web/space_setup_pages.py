@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 
-from .. import permission_lines, schema, space_choice, specifications, state_moves, visibility
+from .. import approved, permission_lines, schema, space_choice, specifications, state_moves, visibility
 from .. import specification_effects as effects
 from ..hub import Invalid
 from .specification_screens import SLOTS
@@ -201,10 +201,44 @@ class SpaceSetupPages:
                                       lambda g: (g.type, g.key), lambda g: f"{g.type}|{g.key}", "") if groups else ""
         return f'<ul class="plain spec-steps">{told}{self._setup_steps(me, ref, was, now)}</ul>{records}'
 
+    def new_version_says(self, me: dict, ref: str, rec: dict) -> str:
+        """Of a new version of a space specification that waits, for who reads who may do what: in each space that uses it, who gains and
+        who loses, how much open work changes hands, and what else holds otherwise. Spaces the reader may not open are counted, not
+        named."""
+        hub, said = self.hub, specifications.says(self.hub, ref)
+        if said is None or rec.get(approved.STATUS) in (approved.IN_FORCE, approved.RETIRED) or not self._may_review_access(me):
+            return ""
+        of = lambda data: {k: schema.ref_of(data.get(name)) or specifications.closed(k) for k, name in specifications.NAMES.items()}   # noqa: E731
+        was, now = of(said), of(rec)
+        spaces = [s for s, rt, data in specifications.linked_spaces(hub) if specifications.named(rt, data, specifications.SPACE) == ref]
+        if was == now or not spaces:
+            return ""
+        before, after = ((specifications.says(hub, x[specifications.PERMISSIONS]) or {}).get("lines") or [] for x in (was, now))
+        gains = "".join(f"<li>{x}</li>" for x in self._compared(before, after))
+        gains = f'<ul class="plain">{gains}</ul>' if gains else "<p>Nobody may do more, or less.</p>"
+        keep = "<p>Records that are there keep the workflow they have; only new ones take the new one.</p>" \
+            if was[specifications.WORKFLOWS] != now[specifications.WORKFLOWS] else ""
+        seen, hidden = self.spaces_told(me, spaces)
+        out = ""
+        for s in seen:
+            steps = self._steps_between(me, s, was, now)
+            out += (f'<li><h3>{self.record_link(s)}</h3>{gains}{self._work_that_goes(hub.kept_there(s), before, after)}'
+                    f'{f"<ul class=plain>{steps}</ul>" if steps else ""}</li>')
+        if hidden:
+            under = [x for s in spaces if s not in seen for x in hub.kept_there(s)["scope"]["$in"]]
+            out += (f'<li><h3>{e(schema.counted(hidden, "space"))} you may not open</h3>{gains}'
+                    f'{self._work_that_goes({"scope": {"$in": under}}, before, after)}</li>')
+        return f'<h3>In the spaces that use it, once it is approved</h3>{keep}<ul class="plain new-version">{out}</ul>' if out else ""
+
     def _setup_steps(self, me: dict, ref: str, was: dict, now: dict) -> str:
         """What holds otherwise in the space, as sentences; nothing of a record specification the reader may not open."""
+        of = lambda data: {k: specifications.followed(self.hub, k, data) for k in specifications.NAMES}   # noqa: E731
+        return self._steps_between(me, ref, of(was), of(now))
+
+    def _steps_between(self, me: dict, ref: str, was: dict, now: dict) -> str:
+        """The same from the four specifications ``was``, by kind, to the four ``now``."""
         hub = self.hub
-        old, new = (specifications.followed(hub, specifications.RECORDS, x) for x in (was, now))
+        old, new = was[specifications.RECORDS], now[specifications.RECORDS]
         if self._record_closed(me, old) or self._record_closed(me, new):
             return ""
         offered = set(effects.offered(hub, specifications.says(hub, new)))
@@ -213,7 +247,7 @@ class SpaceSetupPages:
                  if what in ("in", "out")]
         steps = [(what, types) for what, types in steps if types]
         for kind in specifications.REPLACED:
-            said = (specifications.said_for(hub, kind, x) for x in (was, now))
+            said = (specifications.says(hub, x[kind]) or {} for x in (was, now))
             steps += [s for s in effects.steps(hub, kind, *said) if s[0] == "panel" or s[1] in offered and hub.may_read(me, s[1])]
         seen = [] if self._record_closed(me, ref) else [ref]
         return "".join(f"<li>{self._step_said(me, s, seen, s[0] == 'screen')}</li>" for s in steps)
