@@ -20,6 +20,7 @@ from .. import visibility
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
+from . import action_rows
 from .draft_pages import Says
 from .picker import picker
 from .records_pages import multipart
@@ -190,6 +191,20 @@ class ActionPages:
         hidden = {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
         return [f["name"] for f in rt.fields if f["name"] not in banned and f["name"] not in hidden] if self.hub.may_read(me, rt.id) else []
 
+    def _types_to_ask(self, me) -> list:
+        """The record types an action may ask for, of those the person may read."""
+        types = [rt for t, rt in self.hub.record_types().items()
+                 if not rt.abstract and t not in self.hub.types_not_automated() and self.hub.may_read(me, t)]
+        return self.types_to_choose(sorted(types, key=lambda t: t.label))
+
+    def _asked_fields(self, me, rt) -> list[list[str]]:
+        """``[name, label]`` of each field an action may ask for of ``rt``, of those the person may read."""
+        if not self.hub.may_read(me, rt.id):
+            return []
+        banned, hidden = actionsmod.unsettable(rt), {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
+        return [[f["name"], f.get("label") or f["name"]] for f in rt.fields
+                if f["name"] not in hidden and (f["name"] not in banned or f["type"] == "attachment")]
+
     def _type_for(self, me, name: str):
         rt = self.hub.record_type(name) if name else None
         if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_read(me, rt.id):
@@ -205,7 +220,7 @@ class ActionPages:
             return {"words": words(type("T", (), {"label": "the record"}), [], []), "fields": []}
         fields = self._readable_fields(me, rt)
         params = [p for p in q.get("params", "").split(",") if re.fullmatch(r"\w+", p)]
-        return {"words": words(rt, fields, params), "fields": fields}
+        return {"words": words(rt, fields, params), "fields": fields, "asked": self._asked_fields(me, rt)}
 
     def api_action_check(self, req):
         """Parse and check an action, as it would be proposed; nothing is run. ``marks`` are the lines the code's problems name."""
@@ -283,6 +298,8 @@ class ActionPages:
                 doc = None
             if not isinstance(doc, dict):
                 raise Invalid("the action has problems", ["The file's definition was lost: choose the files again"])
+            if other := [k for k in doc if k not in FILE_KEYS]:   # the form carries it: no more than a file may say
+                raise Invalid("the action has problems", [f"{', '.join(sorted(other))}: an action's definition has no place for that"])
             return doc
         for v in self.hub.action_versions(aid) if base else []:
             if str(v["version"]) == str(base):
@@ -470,13 +487,14 @@ class ActionPages:
                 f'<textarea name="move" rows="2" class="code" spellcheck="false">{e(v.get("move") or "{}")}</textarea></label>'
                 f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
                 f'{e(v.get("params", "[]"))}</textarea></label>'
-                f'<label>Outputs (JSON): what it returns as <code>output</code>, for later steps'
-                f'<textarea name="output" rows="3" class="code" spellcheck="false">{e(v.get("output", "[]"))}</textarea></label>'
-                f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
+                + action_rows.block("output", "Outputs", "What it gives back to the steps after it (the code returns them as <code>output</code>).",
+                                    "Add an output", v.get("output", "[]"))
+                + f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
                 f'<textarea name="settings" rows="2" class="code" spellcheck="false">{e(v.get("settings") or "[]")}</textarea></label>'
-                f'<label>Records it may ask Nova for while it runs (JSON): each type, with the fields it reads, as in <code>{{"Task": ["title", "due"]}}</code>. '
-                f'The code asks through <code>run(input, nova)</code><textarea name="asks" rows="2" class="code" spellcheck="false">{e(v.get("asks") or "{}")}</textarea></label>'
-                f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
+                + action_rows.block("asks", "Records it may ask Nova for while it runs",
+                                    "Each record type, and the fields it is given of it. The code asks through <code>run(input, nova)</code>.",
+                                    "Add a record type", v.get("asks") or "{}")
+                + f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
                 f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
                 f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
                 f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
@@ -488,7 +506,7 @@ class ActionPages:
                 f'<div class="filters"><button type="button" class="secondary" id="ac-check">Check</button></div>'
                 f'<div class="status" id="ac-status" role="status"></div>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
-                f'<button>Propose action</button>{self._keep_button("action")}</form>{self._editor_script()}')
+                f'<button>Propose action</button>{self._keep_button("action")}</form>{action_rows.script(self._types_to_ask(me))}{self._editor_script()}')
         title = f"New action: {aid}" if new else f"Edit action: {aid}"
         crumbs = [("/actions", "Actions")] + ([] if new else [(f"/actions/{aid}", aid)])
         return self.layout(req, title, body, crumbs=crumbs, scripts=("codemirror.js",))

@@ -1,0 +1,76 @@
+"""An action's outputs, and the records it may ask Nova for, set as rows on its form in headless Chrome: what a row has no control
+for is kept and said, each change has its Undo, and the text is still there to edit."""
+import json
+
+import pytest
+
+from nova import remarks
+from test_action_from_file_in_browser import choose, opened
+
+pytestmark = pytest.mark.integration   # a browser
+
+CODE = "def run(input, nova):\n    return {}\n"
+DOC = {"id": "add-up", "title": "Add up", "record": "Task", "asks": {"Task": ["what"]},
+       "output": [{"name": "total", "type": "number", "help": "Of what is open"}]}
+
+ROWS = "[data-rows=%s] .ac-rows-list>.ac-row"
+
+
+def text(page, name: str):
+    return json.loads(page.run(f"document.querySelector('[name={name}]').value"))
+
+
+def change(page, selector: str, js: str) -> None:
+    """The control ``selector`` given a value, as a person leaving it does."""
+    page.run(f"(() => {{ const n = document.querySelector({json.dumps(selector)}); {js}; n.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
+
+
+def click(page, selector: str) -> None:
+    page.run(f"document.querySelector({json.dumps(selector)}).click()")
+
+
+def test_outputs_and_what_it_may_ask_for_are_rows_with_an_undo_for_each_change(hub, tmp_path):
+    (tmp_path / "add-up.json").write_text(json.dumps(DOC))
+    (tmp_path / "add-up.py").write_text(CODE)
+    with opened(hub, "/actions/new", who="amara") as page:
+        choose(page, "#ac-from-file input[type=file]", [str(tmp_path / "add-up.json"), str(tmp_path / "add-up.py")])
+        out, asks = ROWS % "output", ROWS % "asks"
+        page.until(f"document.querySelectorAll('{out}').length === 1 && document.querySelectorAll('{asks}').length === 1")
+        assert "It also says help" in page.run(f"document.querySelector('{out} .ac-kept').textContent")
+        assert page.run("document.querySelector('[data-rows=output] textarea').hidden")
+        page.until(f"document.querySelector('{asks} select[multiple] option[value=what]')?.selected")
+
+        click(page, "[data-rows=output] [data-add]")
+        change(page, f"{out}:nth-child(2) input[type=text]", "n.value = 'how_many'")
+        assert [o["name"] for o in text(page, "output")] == ["total", "how_many"]
+        change(page, f"{out}:nth-child(1) input[type=checkbox]", "n.checked = true")
+        assert text(page, "output")[0] == {"name": "total", "type": "number", "help": "Of what is open", "required": True}
+        click(page, "[data-rows=output] [data-undo]")
+        page.until(f"!document.querySelector('{out} input[type=checkbox]').checked")
+        assert [o["name"] for o in text(page, "output")] == ["total", "how_many"]
+        click(page, f"{out}:nth-child(2) button")
+        assert [o["name"] for o in text(page, "output")] == ["total"]
+
+        change(page, f"{asks} select[multiple]", "[...n.options].forEach((o) => { if (o.value === 'priority') o.selected = true; })")
+        assert text(page, "asks") == {"Task": ["what", "priority"]}
+        click(page, "[data-rows=asks] [data-add]")
+        change(page, f"{asks}:nth-child(2) select:not([multiple])", "n.value = 'Customer'")
+        assert text(page, "asks") == {"Task": ["what", "priority"], "Customer": []}
+        click(page, "[data-rows=asks] [data-undo]")
+        page.until(f"document.querySelectorAll('{asks}').length === 1")
+        assert text(page, "asks") == {"Task": ["what", "priority"]}
+
+        click(page, "[data-rows=output] [data-text]")
+        assert not page.run("document.querySelector('[data-rows=output] textarea').hidden")
+        change(page, "[data-rows=output] textarea", "n.value = '{broken'")
+        click(page, "[data-rows=output] [data-text]")
+        assert "not valid JSON" in page.run("document.querySelector('[data-rows=output] .ac-rows-said').textContent")
+        click(page, "[data-rows=output] [data-undo]")
+        page.until(f"document.querySelectorAll('{out}').length === 1")
+
+        page.run("document.querySelector('#ac-form [name=note]').value = 'rows'")
+        page.press("#ac-form button:not([type])")
+        [v] = hub.action_versions("add-up")
+        kept = remarks.loads(v["source"])
+        assert kept["asks"] == {"Task": ["what", "priority"]}
+        assert kept["output"] == [{"name": "total", "type": "number", "help": "Of what is open"}]

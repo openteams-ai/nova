@@ -129,3 +129,10 @@ def test_the_approver_is_told_of_the_space_limit_on_what_it_changes(hub, app):
     post(app, hub, "amara", "/actions/propose", {**sent(page), "note": "n"})
     _, shown = get(app, hub, "rana", "/actions/add-up-open")
     assert "only records of the space the work is in" in shown
+
+
+def test_what_the_form_carries_says_no_more_than_a_file_may(hub, app):
+    filled = sent(choose(app, hub, [("a.json", DOC), ("a.py", CODE)])[1])
+    carried = {**json.loads(filled["from_file"]), "approved_by": "me"}
+    _, _, body = post(app, hub, "amara", "/actions/propose", {**filled, "from_file": json.dumps(carried), "note": "n"})
+    assert "approved_by" in problems(body.decode()) and hub.action_versions("add-up-open") == []

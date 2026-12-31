@@ -1247,6 +1247,10 @@ person proposes what they see there, and it is approved as any action is. A new 
 name (with `id`, `title`, `summary`, `gives`, `outside`, `code` and `remark`) is refused: who wrote and approved an action, and its
 version, are Nova's to record.
 
+**Outputs and what it may ask for** are rows on the form: an output has a name, a label, a kind and whether it is required; a record type it
+may ask Nova for has the fields it is given. What a row has no control for is kept and said on the row. Each change has its **Undo**, and
+**Edit as text** shows the JSON.
+
 ```json
 {
   "id": "add-up-hours",

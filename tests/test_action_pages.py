@@ -379,3 +379,14 @@ def test_a_retired_action_whose_text_can_no_longer_be_read_is_listed_and_opens(h
     assert code == 200 and "This action was retired" in page
     code, _, body = post(app, hub, "amara", "/actions/tidy-note/1/rollback", [])
     assert code == 422 and "not allowed any more" in body.decode()
+
+
+def test_the_record_types_and_fields_offered_to_ask_for_are_those_the_person_may_read(hub, app):
+    assert not hub.may_read(M(hub, "jo"), "Task")
+    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Customer")[1]
+    offered = page.split('<template id="ac-types">', 1)[1].split("</template>", 1)[0]
+    assert 'value="Customer"' in offered and 'value="Task"' not in offered
+    assert 'value="Task"' in get(app, hub, "amara", "/actions/new?id=ok&title=x&record=Customer")[1]
+    assert "asked" not in call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]
+    out = call_json(app, hub, "amara", "/api/actions/words?type=Task")[1]
+    assert ["what", "What to do"] in out["asked"] and "status" not in [n for n, _ in out["asked"]]
