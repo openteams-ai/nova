@@ -1,0 +1,25 @@
+{
+  "remark": "sbir.tell for a withdrawal, as an action of an organization's own (#770): a notice to the SBIR lead group and the managers. The module does not run it yet.",
+  "id": "sbir.tell",
+  "title": "Tell the lead and managers",
+  "summary": "Tells the SBIR lead and managers that the submission was withdrawn and why.",
+  "record": "SbirPackage",
+  "reads": ["title", "withdrawn_reason"],
+  "params": [
+    {
+      "name": "reason",
+      "type": "string"
+    }
+  ],
+  "writes": {
+    "tells": {
+      "groups": ["sbir-lead", "sbir-manager"]
+    }
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

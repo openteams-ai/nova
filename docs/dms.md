@@ -503,6 +503,12 @@ stopped by it.
   everybody who may open the package may open the template and what it holds; the person the run runs for has to be able to
   open the template too (a run nobody started reads it as the package's owner). `values` and facts fill as for a new package;
   `key_field` names a field that takes the package's own key, and `key_said` what the history calls that key.
+- **A new template as a copy** (version 134): `dms.use-template` with a `kind` that is a kind of Template makes a new draft
+  of it from the released version of the source, never a newer draft. It is read as the person whose move or start set the
+  run going, and refused where nobody did; that person also has to be able to make one in the place named. It is made only
+  where no more people may open it than may open the source and what it holds. Marks on words an agent wrote and nobody has
+  read go along, as does "Copied from". It is not released or offered until it is reviewed. With `into`, the action's
+  answer also has `headings`, the headings of the documents it made.
 - **Values known when it is made**: `dms.make-package` and `dms.use-template` take `values`, an object keyed by a field's tag
   (Word) or `fill_` name, with or without `fill_` (Excel). On a package just made, each field still unfilled that a value is
   given for is written (Word in the file's own XML, Excel through `xlsx_fill`), and each document's history says which: "Filled

@@ -33,6 +33,18 @@
     {
       "name": "problem",
       "type": "string"
+    },
+    {
+      "name": "strict",
+      "type": "boolean"
+    },
+    {
+      "name": "template",
+      "type": "reference"
+    },
+    {
+      "name": "headings",
+      "type": "list"
     }
   ],
   "groups": ["sbir-sme"],
@@ -40,7 +52,7 @@
     "Agency": ["name", "identifier", "part_of"],
     "SbirTemplate": ["title", "agency", "phase", "revision"],
     "SbirBatch": ["period"],
-    "SbirSolicitation": ["solicitation_number"]
+    "SbirSolicitation": ["solicitation_number", "sections"]
   },
   "writes": {
     "comment": true

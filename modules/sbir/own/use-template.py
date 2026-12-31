@@ -14,17 +14,70 @@ def asked_phase(said):
     return {"iii": "III", "3": "III", "ii": "II", "2": "II"}.get(m.group(1) if m else "", "I")
 
 
+PHASES = {"i": "I", "1": "I", "phase i": "I", "phase 1": "I", "ii": "II", "2": "II", "phase ii": "II", "phase 2": "II"}
+
+
+def phase_of(value):
+    """A profile row's phase (the module's ``solicitation.phase_of``)."""
+    return PHASES.get(words(value).lower())
+
+
+def norm(heading):
+    s = str(heading or "").lower()
+    s = re.sub(r"^\s*(?:(?:section|part)\s+)?(?:[ivxl]+|\d+(?:\.\d+)*|[a-z])[.)]\s+", "", s)   # "I. ", "3.1) ", "A. "
+    s = re.sub(r"^\s*\d+(?:\.\d+)*\s+", "", s)
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", s).split())
+
+
+def heading_problems(profile, phase, headings):
+    """The module's ``solicitation.heading_problems``, held to it by a test."""
+    have = [norm(h) for h in headings or []]
+
+    def at(wanted):
+        return next((i for i, h in enumerate(have) if wanted and h and (wanted in h or h in wanted)), None)
+    ph = asked_phase(phase)
+    rows = sorted((r for r in (profile or {}).get("sections") or [] if phase_of(r.get("phase")) == ph), key=lambda r: r.get("order") or 0)
+    problems, last, lastname = [], -1, ""
+    for r in rows:
+        name = r.get("heading") or ""
+        i = at(norm(name))
+        if i is None:
+            problems.append(f"The solicitation asks for the section “{name}”, which the template does not have.")
+        elif i < last:
+            problems.append(f"The section “{name}” comes before “{lastname}” in the template, but the solicitation asks for it after.")
+        else:
+            last, lastname = i, name
+    return problems
+
+
 def in_it(value):
     return value.get("reference") if isinstance(value, dict) else value
 
 
+class Refusal(Exception):
+    """What a person can put right: nothing is written, and these words say what."""
+
+
 def run(input, nova):
+    try:
+        return answer(input, nova)
+    except Refusal as why:
+        raise ValueError(str(why)) from None   # core 1.342: return {"refuse": str(why)}
+
+
+def answer(input, nova):
     fields = input["record"]["fields"]
     if input["params"].get("made"):
         number = words(fields.get("solicitation_number")).casefold()
-        in_force = number and any(words(p["fields"].get("solicitation_number")).casefold() == number and p["state"] == "in-force"
-                                  for p in nova.records.find("SbirSolicitation", limit=200))
-        said = [] if in_force else ["Nova: No solicitation record was in force for this topic's solicitation, so no limits or portal checklist apply."]
+        rows = [p for p in nova.records.find("SbirSolicitation", limit=200)
+                if number and words(p["fields"].get("solicitation_number")).casefold() == number and p["state"] == "in-force"]
+        said = []
+        if not rows:
+            said.append("Nova: No solicitation record was in force for this topic's solicitation, so no limits or portal checklist apply.")
+        else:
+            profile = max(rows, key=lambda r: r["ref"])["fields"]
+            if problems := heading_problems(profile, asked_phase(fields.get("phase")), input["params"].get("headings")):
+                said.append("Nova: The template does not match the solicitation's sections. " + " ".join(problems))
         if problem := words(input["params"].get("problem")):
             said.append(f"Nova: {problem}")
         return {"comment": "\n\n".join(said) or None}
@@ -38,19 +91,22 @@ def run(input, nova):
     agency = agency_named(fields.get("branch")) or agency_named(fields.get("agency"))
     phase = asked_phase(fields.get("phase"))
     who = words(agencies[agency].get("name")) if agency else words(fields.get("agency")) or "its agency"
-    template, up, seen = None, agency, []
-    every = nova.records.find("SbirTemplate", limit=200) if agency else []
-    while up and up not in seen and template is None:
+    template, up, seen = in_it(input["params"].get("template")), agency, []
+    every = nova.records.find("SbirTemplate", limit=200) if agency and not template else []
+    while up and up not in seen and not template:
         seen.append(up)
         found = [t for t in every if in_it(t["fields"].get("agency")) == up and t["fields"].get("phase") == phase
                  and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
         if len(found) > 1:
             names = " and ".join(f"{t['key']} ({words(t['fields'].get('title'))})" for t in found)
-            raise ValueError(f"Not accepted, the batch is still open. Two released templates are for Phase {phase} of "
+            raise Refusal(f"Not accepted, the batch is still open. Two released templates are for Phase {phase} of "
                              f"{words(agencies[up].get('name'))}: {names}. Withdraw one, then accept the batch.")
         template = found[0]["ref"] if found else None
         up = in_it(agencies.get(up, {}).get("part_of"))
-    if template is None:
+    if not template:
+        if input["params"].get("strict"):
+            raise Refusal(f"No released Phase {phase} template for {who}. Release an SBIR template for its agency and phase, then check "
+                             "again, or choose a released template.")
         return {"comment": f"Nova: No released Phase {phase} template for {who}. The submission waits in Template missing until one is released "
                            "in the SBIR Templates space, or its lead chooses a released template.",
                 "output": {"found": False, "template": ""}}

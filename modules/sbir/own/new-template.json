@@ -1,0 +1,75 @@
+{
+  "remark": [
+    "The new-template way out of Template missing (sbir.new-template) as an action of an organization's own (#770): it checks what may be refused and",
+    "says what the new template is; the workflow makes it (dms.use-template, or record.create with nothing to copy). Run again after (made), it says",
+    "on the submission what was made. The module does not run it yet."
+  ],
+  "id": "sbir.new-template",
+  "title": "Prepare a new template",
+  "summary": "Checks that a new SBIR template may be made for the submission's agency and phase, and says what it starts from.",
+  "record": "SbirPackage",
+  "reads": [
+    "title",
+    "topic_number",
+    "agency",
+    "branch",
+    "phase",
+    "agency_record",
+    "lead",
+    "keeper"
+  ],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    },
+    {
+      "name": "made",
+      "type": "boolean"
+    },
+    {
+      "name": "start_from",
+      "type": "reference"
+    },
+    {
+      "name": "template",
+      "type": "reference"
+    }
+  ],
+  "organization": ["sbir.name", "sbir.templates_space"],
+  "asks": {
+    "Agency": ["name", "identifier", "part_of"],
+    "SbirTemplate": ["title", "agency", "phase"],
+    "Template": ["title", "revision"],
+    "Space": ["name"]
+  },
+  "writes": {
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "start",
+      "type": "string"
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "space",
+      "type": "string"
+    },
+    {
+      "name": "lead",
+      "type": "string"
+    },
+    {
+      "name": "agency",
+      "type": "string"
+    },
+    {
+      "name": "phase",
+      "type": "string"
+    }
+  ]
+}

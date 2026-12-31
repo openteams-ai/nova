@@ -140,18 +140,23 @@ finished without them.
 2. **Views** (`screen.py`): the panel and page of what is still open. The card (`own/still-open`) and the page's list of documents (`own/open-documents`) are written; the page's six facts are not. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
-   Where it stands: setting a submission up is written as an organization's own (`own/use-template` chooses the template, then
-   document control's `dms.use-template` makes the documents `into` the submission; `tests/test_sbir_setup_own.py` compares it with
-   the module). The module does not run it yet. It differs in this:
-   - `asked_phase` is written twice (the action and `solicitation.py`), held together by a table test;
+   Where it stands: setting a submission up, with the lead's ways out of Template missing, is written as an organization's own
+   (`own/use-template` chooses the template and then says what bears on the submission, document control's `dms.use-template` makes
+   the documents `into` the submission, `own/new-template` with `dms.use-template` or `record.create` makes a new template,
+   `own/tell` tells the lead and managers of a withdrawal; `tests/test_sbir_setup_own.py` compares it with the module). The module
+   does not run it yet. It differs in this:
+   - `asked_phase` (three times) and `heading_problems` (twice) are written again in the actions, held together by table tests;
    - the approval is refused unless everybody who reads documents may read the SBIR agencies and solicitation profiles (their
      scheme's View list);
    - the documents are made only where everybody who may open the submission may open the template (the module asks only that the
-     SME may);
+     SME may), and a new template is made only where the lead may make one in the templates space (the module makes it as the
+     workflow's own automation);
    - its comments are written as the lead's, where the module's are Nova's when it waits in Template missing;
-   - the sections the solicitation asks for are not compared with the template's headings (no action reads a heading);
-   - a template that was taken out of use and is being written again is taken as released, and the step is then refused;
-   - the lead's ways out of Template missing (check again, choose, make a new one) are not written.
+   - an own action cannot refuse the answer (it runs after the answer is taken): where the module refuses the click, the step
+     fails a moment later, the submission stays where it was, the lead has no work open, and a policy owner runs the step again
+     with "Try again". So the lead cannot choose another way out until then;
+   - `own/tell` tells every lead and manager, where the module tells the one lead the settings name, when they name one;
+   - a template that was taken out of use and is being written again is taken as released, and the step is then refused.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.

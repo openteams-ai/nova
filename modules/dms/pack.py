@@ -1361,7 +1361,7 @@ ACTION_PARAMS = {
         {"name": "keeper", "label": "Owner", "type": "member",
          "help": "the member who holds the package; none: the one who started the run"},
         {"name": "kind", "label": "Kind of package", "type": "string",
-         "help": "the type the package is made as: a kind of Document package the organization defines; none: a document package"},
+         "help": "the type the package is made as: a kind of Document package the organization defines; none: a document package. A kind of Template makes a new draft template as a copy, with nothing filled in it"},
         {"name": "values", "label": "Values the record already knows", "type": "object",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), written into each document of the new package where that field is still unfilled"},
         {"name": "values_from", "label": "Where the values came from", "type": "string",

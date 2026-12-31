@@ -10,7 +10,7 @@ from builders.sbir_own import APPROVER
 from conftest import say_access
 from test_dms_templates import document_xml, dotx, para, sdt
 from nova import remarks, schema
-from test_sbir import firm, firm_of, read  # noqa: F401
+from test_sbir import decide, firm, firm_of, read, refused, released_submission_template, run_of  # noqa: F401
 from test_sbir_agency_templates import A, B, agency_template, batch_of, navy  # noqa: F401
 from test_sbir_submission import comments_on, package_docs, stage
 from test_sbir_template_missing import NASA, NAVY, accept_only, mine
@@ -28,36 +28,78 @@ def volume_with_facts():
     return ("Technical volume.dotx", dotx(para("Objectives: ", sdt(2, "objectives", "Technical objectives")), *parts))
 
 
-def own_in_force(h):
-    """The organization's own version of the submission's workflow, as far as its setup goes."""
+def own_action(h, name):
     boss = h.member(APPROVER)
-    doc = remarks.raw((OWN / "use-template.json").read_text(encoding="utf-8"))
-    doc.update(id="use-template", code=(OWN / "use-template.py").read_text(encoding="utf-8"))
+    doc = remarks.raw((OWN / f"{name}.json").read_text(encoding="utf-8"))
+    doc.update(id=name, code=(OWN / f"{name}.py").read_text(encoding="utf-8"))
     try:
         got = h.propose_action(boss, remarks.dumps(doc))
     except Exception as exc:
-        raise AssertionError(getattr(exc, "problems", exc)) from None
-    h.approve_action(boss, "use-template", got["version"], alone=ALONE)
+        raise AssertionError((name, getattr(exc, "problems", exc))) from None
+    h.approve_action(boss, name, got["version"], alone=ALONE)
+
+
+def own_workflow():
+    """The module's submission workflow as far as its setup goes, with each of its actions replaced by the organization's own."""
+    theirs = json.loads((OWN.parent / "workflows" / "sbir-submission.json").read_text(encoding="utf-8"))
     reads = ["Agency", "SbirTemplate", "SbirBatch", "SbirSolicitation"]
-    make = {"into": "{{run.record}}", "template": "{{find.template}}", "values": "{{find.values}}", "values_from": "{{find.batch_key}}",
-            "key_field": "proposal_key",
-            "key_said": "the submission's own key"}
-    wf = {"id": "sbir-submission", "title": "Take an SBIR submission to the agency's answer", "record": "SbirPackage", "start": {
-        "to": "filling", "label": "Submission made", "do": [
-            {"id": "find", "title": "Find the released template of its agency and phase", "action": "own.use-template", "reads": reads, "params": {"by": "{{record.lead}}"}},
-            {"id": "no-template", "title": "Wait for a template", "to": "template-missing", "when": "find.found == false"},
-            {"id": "make", "title": "Make the documents from the template", "action": "dms.use-template", "when": "find.found == true", "params": make},
-            {"id": "say", "title": "Say what bears on the submission", "action": "own.use-template", "reads": reads, "when": "find.found == true",
-             "params": {"made": True, "by": "{{record.lead}}", "problem": "{{make.problem}}"}}]},
-        "state": [{"id": "template-missing", "label": "Template missing", "work": [{"id": "pick", "title": "Choose a template", "kind": "task",
-                                                                                   "assign_to": "{{record.lead}}",
-                                                                                   "gates": [{"gate": "a-person"}]}]},
-                  {"id": "filling", "label": "Being filled", "terminal": True}],
-        "edge": [{"id": "chosen", "label": "Go on", "from": "template-missing", "to": "filling"}]}
+    by = {"by": "{{record.lead}}"}
+
+    def find(sid, **params):
+        return {"id": sid, "title": "Find the released template of its agency and phase", "action": "own.use-template", "reads": reads,
+                "refuses": True, "params": {**by, **params}}
+
+    def make(sid, found, when=None):
+        steps = [{"id": sid, "title": "Make the documents from the template", "action": "dms.use-template", "refuses": True,
+                  "params": {"into": "{{run.record}}", "template": "{{%s.template}}" % found, "values": "{{%s.values}}" % found,
+                             "values_from": "{{%s.batch_key}}" % found, "key_field": "proposal_key", "key_said": "the submission's own key"}},
+                 {"id": f"{sid}-said", "title": "Say what bears on the submission", "action": "own.use-template", "reads": reads,
+                  "params": {**by, "made": True, "problem": "{{%s.problem}}" % sid, "headings": "{{%s.headings}}" % sid}}]
+        return [{**s, "when": when} for s in steps] if when else steps
+
+    prepare = {"by": "{{record.lead}}", "start_from": "{{pick.start_from}}"}
+    types = ["Agency", "SbirTemplate", "Template", "Space"]
+    drafted = "{{prepare.agency}}"
+    new = [{"id": "prepare", "title": "See that a new template may be made", "action": "own.new-template", "reads": types, "refuses": True,
+            "params": prepare},
+           {"id": "copy", "title": "Make a draft template as a copy", "action": "dms.use-template", "refuses": True, "when": "prepare.start != ''",
+            "params": {"template": "{{prepare.start}}", "where": "{{prepare.space}}", "title": "{{prepare.title}}", "keeper": "{{prepare.lead}}",
+                       "kind": "SbirTemplate", "fields": {"agency": {"reference": drafted}, "phase": "{{prepare.phase}}"}}},
+           {"id": "empty", "title": "Make an empty draft template", "action": "record.create", "when": "prepare.start == ''",
+            "params": {"type": "SbirTemplate", "data": {"title": "{{prepare.title}}", "owned_by": {"reference": "{{prepare.space}}"},
+                                                        "keeper": "{{prepare.lead}}", "agency": {"reference": drafted}, "phase": "{{prepare.phase}}"}}}]
+    for which, when in (("copy", "prepare.start != ''"), ("empty", "prepare.start == ''")):
+        new += [{"id": f"link-{which}", "title": "Keep the new template on the submission", "action": "record.update", "when": when,
+                 "params": {"ref": "{{run.record}}", "set": {"new_template": {"reference": "{{%s.reference}}" % which}}}},
+                {"id": f"say-{which}", "title": "Say what was made", "action": "own.new-template", "reads": types, "when": when,
+                 "params": {**prepare, "made": True, "start_from": "{{prepare.start}}", "template": "{{%s.reference}}" % which}}]
+    do = {"check-again": [find("recheck", strict=True), *make("make-again", "recheck")],
+          "use-this": [find("chosen", template="{{pick.template}}"), *make("make-chosen", "chosen")],
+          "template-released": [find("use-new", strict=True), *make("make-new", "use-new")],
+          "new-template": new, "another-way": [],
+          "withdraw-missing": [s if s["action"] != "sbir.tell" else
+                               {"id": s["id"], "title": s["title"], "action": "own.tell", "params": {"reason": "{{pick.reason}}"}}
+                               for e in theirs["edge"] if e["id"] == "withdraw-missing" for s in e["do"]]}
+    def plain(steps):   # an own action cannot refuse the answer: one that fails holds the record where it is
+        return [{k: v for k, v in x.items() if k != "refuses"} for x in steps]
+    edges = [{**e, "to": "filling" if e["to"] == "researching" else e["to"], "do": plain(do[e["id"]])} for e in theirs["edge"] if e["id"] in do]
+    states = [s for s in theirs["state"] if s["id"] in ("template-missing", "template-coming", "withdrawn")]
+    return {"id": "sbir-submission", "title": theirs["title"], "record": "SbirPackage",
+            "start": {"to": "filling", "label": "Submission made", "do": [
+                {k: v for k, v in find("find").items() if k != "refuses"}, {"id": "no-template", "title": "Wait for a template", "to": "template-missing", "when": "find.found == false"},
+                *[{k: v for k, v in x.items() if k != "refuses"} for x in make("make", "find", when="find.found == true")]]},
+            "state": [*states, {"id": "filling", "label": "Being filled", "terminal": True}], "edge": edges}
+
+
+def own_in_force(h):
+    """The organization's own version of the submission's workflow, as far as its setup goes."""
+    boss = h.member(APPROVER)
+    for name in ("use-template", "new-template", "tell"):
+        own_action(h, name)
     try:
-        got = h.propose_workflow(boss, json.dumps(wf))
+        got = h.propose_workflow(boss, json.dumps(own_workflow()))
     except Exception as exc:
-        raise AssertionError(getattr(exc, "problems", exc)) from None
+        raise AssertionError(chr(10).join(x[:400] for x in getattr(exc, "problems", [str(exc)]))) from None
     h.approve_workflow(boss, "sbir-submission", got["version"], alone=ALONE)
 
 
@@ -126,5 +168,124 @@ def test_the_own_way_leaves_what_the_module_leaves(monkeypatch):
 def test_the_own_action_reads_a_phase_as_the_module_does(firm, phase):
     own = {}
     exec((OWN / "use-template.py").read_text(encoding="utf-8"), own)   # noqa: S102 - the module's own file
+    module = next(m.module for m in firm.pack.modules if m.id == "sbir").lib.solicitation
+    assert own["asked_phase"](phase) == module.asked_phase(phase)
+
+
+def waiting(navy, how):
+    """A batch with a NASA topic, for which there is no template: its submission waits in Template missing."""
+    h, tpl = set_up(navy, how, {A: NASA})
+    sub = f"SbirPackage/{mine(h, A)['id']}"
+    assert stage(h, sub) == "template-missing"
+    return h, sub
+
+
+def nasa(h):
+    return next(f"Agency/{a['id']}" for a in h.records.search("Agency", limit=None) if a.get("identifier") == "NASA")
+
+
+def pick(h, sub, outcome, **answer):
+    decide(h, "priya", sub, "sbir-submission", "pick" if stage(h, sub) == "template-missing" else "await-template", outcome, **answer)
+
+
+def notices(h, ref):
+    return sorted({(i["assignee"], i["title"]) for i in h.db.items.find({"kind": "notice"}) if ref in (i.get("about"), i.get("link"))
+                   or h.key_of(ref) in str(i.get("title"))})
+
+
+def templates(h):
+    return sorted((t["title"], t["status"], t["keeper"], t.get("phase"), schema.ref_of(t["made_from"]) is not None if t.get("made_from") else False)
+                  for t in h.records.search("SbirTemplate", limit=None))
+
+
+def why_not(how, h, sub, outcome):
+    """The words of a way out that does not go through."""
+    if how == "module":
+        return " ".join(refused(lambda: pick(h, sub, outcome)))
+    pick(h, sub, outcome)
+    return " ".join(str(s.get("error")) for s in run_of(h, sub, "sbir-submission")["steps"].values() if s.get("error"))
+
+
+def both(monkeypatch, act):
+    got = {how: act(how, navy.__wrapped__(firm_of(monkeypatch))) for how in ("module", "own")}
+    assert got["own"] == got["module"]
+    return got["own"]
+
+
+def test_check_again_is_refused_while_missing_and_goes_on_once_released(monkeypatch):
+    def act(how, firm):
+        h, sub = waiting(firm, how)
+        # the module refuses the click; an own action runs after the answer is taken, so its words stand on the step, the submission stays
+        # where it is, and once the template is there a policy owner runs the step again
+        assert "Release an SBIR template for its agency and phase" in why_not(how, h, sub, "check-again") and stage(h, sub) == "template-missing"
+        agency_template(h, nasa(h), "I", "NASA Phase I", file=volume_with_facts())
+        if how == "module":
+            pick(h, sub, "check-again")
+        else:
+            run = run_of(h, sub, "sbir-submission")
+            assert run["steps"]["recheck"]["state"] == "failed" and not h.db.items.find_one({"run_id": run["id"], "step_id": "pick", "status": "open"})
+            h.engine.retry(h.member(APPROVER), run["id"], "recheck")
+        left = left_behind(h, sub)
+        return left["made_from"], left["status"], left["documents"]
+    assert both(monkeypatch, act)[0] == "NASA Phase I"
+
+
+def test_a_chosen_template_makes_the_documents(monkeypatch):
+    def act(how, firm):
+        h, sub = waiting(firm, how)
+        chosen = next(f"SbirTemplate/{t['id']}" for t in h.records.search("SbirTemplate", limit=None))
+        pick(h, sub, "use-this", template=chosen)
+        left = left_behind(h, sub)
+        return left["made_from"], left["documents"]
+    assert both(monkeypatch, act)[0] == "Navy Phase I"
+
+
+def test_a_new_template_is_made_as_a_copy_and_used_once_released(monkeypatch):
+    def act(how, firm):
+        h, sub = waiting(firm, how)
+        general = released_submission_template(h, file=volume_with_facts())
+        pick(h, sub, "new-template")
+        assert stage(h, sub) == "template-coming"
+        made = next(t for t in h.records.search("SbirTemplate", limit=None) if t.get("phase") == "I" and t["status"] == "draft")
+        new = f"SbirTemplate/{made['id']}"
+        assert schema.ref_of(read(h, sub)["new_template"]) == new and schema.ref_of(made["made_from"]) == general
+        comments = [c.replace(h.key_of(new), "NEW").replace(h.key_of(general), "GEN") for c in said(h, sub)]
+        docs = sorted((t, read(h, d)["file"]["name"], read(h, d)["status"]) for t, d in package_docs(h, new).items())
+        again = templates(h)
+        pick(h, sub, "another-way")
+        why = why_not(how, h, sub, "new-template").replace(h.key_of(new), "NEW")
+        assert "is already a draft template for Phase I" in why
+        return comments, docs, again, stage(h, sub)
+    assert both(monkeypatch, act)[3] == "template-missing"
+
+
+def test_a_withdrawn_one_says_why_and_tells_the_lead_and_managers(monkeypatch):
+    def act(how, firm):
+        h, sub = waiting(firm, how)
+        pick(h, sub, "withdraw-missing", reason="no longer wanted (invented)")
+        rec = read(h, sub)
+        told = sorted({(h.member(i["assignee"])["name"], i["title"]) for i in h.db.items.find({"kind": "notice"}) if "withdrawn" in str(i.get("says") or i.get("title"))})
+        return rec.get("status"), rec.get("withdrawn_reason"), told
+    both(monkeypatch, act)
+
+
+HEADINGS = [[], ["Technical objectives"], ["1. Technical Objectives", "Work plan"], ["Work plan", "Technical objectives"], ["Approach"]]
+
+
+@pytest.mark.parametrize("headings", HEADINGS)
+@pytest.mark.parametrize("phase", ["Phase I", "II", "BOTH"])
+def test_the_own_action_compares_headings_as_the_module_does(firm, headings, phase):
+    own = {}
+    exec((OWN / "use-template.py").read_text(encoding="utf-8"), own)   # noqa: S102 - the module's own file
+    module = next(m.module for m in firm.pack.modules if m.id == "sbir").lib.solicitation
+    profile = {"sections": [{"phase": "I", "order": 2, "heading": "Work plan"}, {"phase": "I", "order": 1, "heading": "Technical objectives"},
+                            {"phase": "II", "order": 1, "heading": "III. Commercialisation"}]}
+    assert own["heading_problems"](profile, phase, headings) == module.heading_problems(profile, phase, headings)
+
+
+@pytest.mark.parametrize("phase", ["Phase I", "PHASE II", "3", "BOTH", "", None, "iv"])
+def test_the_new_template_action_reads_a_phase_as_the_module_does(firm, phase):
+    own = {}
+    exec((OWN / "new-template.py").read_text(encoding="utf-8"), own)   # noqa: S102
     module = next(m.module for m in firm.pack.modules if m.id == "sbir").lib.solicitation
     assert own["asked_phase"](phase) == module.asked_phase(phase)

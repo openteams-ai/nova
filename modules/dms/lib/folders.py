@@ -455,11 +455,11 @@ def _starter(hub, run: dict, actor: dict) -> dict:
         return actor
 
 
-def _package_kind(hub, kind) -> str:
+def _package_kind(hub, kind, templates: bool = False) -> str:
     """The type a new package is made as: ``kind`` when it is a kind of DocumentPackage (an organization's own, with moves
     only its workflow makes, for instance), else the document package itself. Raises ValueError, in words."""
     kind = str(kind or "").strip() or "DocumentPackage"
-    if kind != "DocumentPackage" and (hub.record_type(kind) is None or not hub.is_a(kind, "DocumentPackage")):
+    if kind != "DocumentPackage" and (hub.record_type(kind) is None or not (hub.is_a(kind, "DocumentPackage") or templates and hub.is_a(kind, "Template"))):
         raise ValueError(f"{kind} is not a kind of document package, so no package is made as one.")
     return kind
 
@@ -508,6 +508,24 @@ def _fill_reader(hub, run: dict, pkg: dict) -> tuple[dict | None, bool]:
         if m and m.get("status") == "active":
             return hub.member(m["id"]), theirs
     return None, False
+
+
+def _mover(hub, run: dict, step) -> dict | None:
+    """The person the run runs for: whose move the step follows, else who started it. None where no active person did."""
+    names = [(run.get("steps") or {}).get(s, {}).get("by") for s in reversed(getattr(step, "needs", None) or [])]
+    for who in [*names, run.get("started_by")]:
+        m = hub.db.members.get(who) if isinstance(who, str) else None
+        if m and m.get("kind") == "person" and m.get("status") == "active":
+            return hub.member(m["id"])
+    return None
+
+
+def _no_wider(hub, new: str, source: str, reader: dict) -> None:
+    """Refuse a template made as a copy that more may open than may open what it was copied from."""
+    nodes, _, _ = _read_use(hub, reader, source, [], None, new)
+    if not _open_to_all(hub, new, [source, *(nodes or ())]):
+        raise ValueError("No template was made: more people may open where it would be kept than may open the template it is copied from, or "
+                         "what that holds. Choose another place, or limit who may see this one.")
 
 
 def _open_to_all(hub, package: str, sources) -> bool:
@@ -561,11 +579,16 @@ def _use_into(hub, run, params, actor) -> dict:
             filled += lib.package_fields.fill_package(hub, actor, package, {tag: key}, run_id=run.get("id"),   # noqa: F821
                                                       said=f"Filled from {own} ({key})", source=own)["filled"]
         facts = lib.facts.fill_package(hub, actor, package, reader, run.get("id"))   # noqa: F821 - last: it takes no filled field's place
+    headings = []
+    for _, doc in lib.package_fields.shared_documents(hub, package):   # noqa: F821 - those of its Word files, in document order
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        if att and att.get("blob") and _ext(att.get("name") or "") == "docx" and (got := hub.db.get_file(att["blob"])):
+            headings += [h for h, _ in lib.package_fields.section_words(got[0]).values()]   # noqa: F821
     said = f"Made the documents of {hub.key_of(package) or 'the package'} from {result['from']}" + (
         f" revision {result['revision']}" if result["revision"] is not None else "")
     return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"], "gaps": result["gaps"],
             "folders": result["folders"], "documents": result["documents"], "found": result["found"], "revision": result["revision"],
-            "filled": filled, "facts": facts["filled"],
+            "filled": filled, "facts": facts["filled"], "headings": headings,
             "summary": said + "." + (f" Filled {facts['filled']} field(s) from {facts['from']}." if facts["filled"] else "")
             + (f" {facts['problem']}" if facts["problem"] else ""), "problem": facts["problem"]}
 
@@ -593,27 +616,35 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         raise ValueError("Give the new package a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new package is kept: a space or a folder.")
-    kind = _package_kind(hub, params.get("kind"))
-    if (why := _place_words(hub, where, tpl, "package", kind, _starter(hub, run, actor))):
+    kind = _package_kind(hub, params.get("kind"), templates=True)
+    drafted = hub.is_a(kind, "Template")   # a new draft template, a copy of the released one: nothing is filled in it
+    reader = _mover(hub, run, step) if drafted else _starter(hub, run, actor)
+    if reader is None:
+        raise ValueError("No template was made: a template is copied for a person, and nobody's move or start set this going.")
+    if (why := _place_words(hub, where, tpl, "package", kind, reader)):
         raise ValueError(why)
-    reader = _starter(hub, run, actor)
     if not may_read_record(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
         raise ValueError(NOT_READ)
     info = released or released_revision(hub, reader, tpl)[0]
-    package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {
-        "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
-        **({"every_field_required": True} if params.get("every_field_required") is True else {}),
-        **({"no_task": True} if params.get("no_task") is True else {}),
-        **({"limits": limits} if (limits := lib.package_fields.check_limits(params.get("limits"))) else {}),   # noqa: F821
-        **_own_fields(hub, kind, params.get("fields"))},
-        run["id"], "package", reader)
-    result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
-                       released=info)
+    if drafted and info is None:
+        raise ValueError(released_revision(hub, reader, tpl)[1])
+    with hub.db:   # a copy of a template that is refused leaves nothing behind
+        package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {
+            "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None and not drafted else {}),
+            **({"every_field_required": True} if params.get("every_field_required") is True else {}),
+            **({"no_task": True} if params.get("no_task") is True else {}),
+            **({"limits": limits} if (limits := lib.package_fields.check_limits(params.get("limits"))) else {}),   # noqa: F821
+            **_own_fields(hub, kind, params.get("fields"))},
+            run["id"], "package", reader)
+        result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
+                           released=info)
+        if drafted:
+            _no_wider(hub, package, tpl, reader)
     if result["gaps"]:
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
-    filled = _known_values(hub, actor, package, made_now, params, run["id"])
-    facts = lib.facts.fill_package(hub, actor, package, reader, run["id"]) if made_now else {"filled": 0, "from": "", "problem": ""}   # noqa: F821
+    filled = _known_values(hub, actor, package, made_now and not drafted, params, run["id"])
+    facts = lib.facts.fill_package(hub, actor, package, reader, run["id"]) if made_now and not drafted else {"filled": 0, "from": "", "problem": ""}   # noqa: F821
     at = str(run.get("record") or "")   # whose history says it
     said = f"{called(hub, package, at, 'A package')} made from {called(hub, tpl, at, 'a template')}" + (
         f" revision {result['revision']}" if result["revision"] is not None else "")
