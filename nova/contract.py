@@ -96,7 +96,11 @@ from . import decimals
 #        says which and why. A specification that was never in force says it too. Where one says nothing, or otherwise, of a field that
 #        Standard or its version in force limits, its page, its approval and its words say so. No page or chat tool offers a list for a
 #        field; a text that names one is read.
-CORE_CONTRACT = "1.354"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.355: ``<workflow>/<state>`` names that workflow's state also where records are known by the state's id (#768, ``state_keys.by_id``): in a
+#        view's conditions and columns, queries and filters. A state no workflow has is refused by the view check, queries and filter saves, in
+#        words that list the states; a view in force says so to whoever may change it. ``||`` and ``&&`` are answered with the word to write.
+#        Also: a step inside the state a record is in does not move the record, when an agent's work leads to it.
+CORE_CONTRACT = "1.355"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
