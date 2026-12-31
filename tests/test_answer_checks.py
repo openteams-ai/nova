@@ -111,6 +111,15 @@ def refused(fn, *args, **kw):
     return pytest.raises(Invalid, fn, *args, **kw).value
 
 
+def agent_read(hub, item):
+    """What Nova keeps of an agent's reading in the visit of the step the item is at."""
+    row = hub.db.items.get(item)
+    hub.db.items.update({"_id": item}, {"$set": {"internet_seen": {
+        "since": row["step_started_at"], "step": row["step_id"], "calls": 1, "chars": 1, "seq": 1,
+        "urls": ["https://paint.example/a", "https://paint.example/b"],
+        "opened": [{"url": "https://paint.example/a", "final": "", "title": "Paint", "seq": 1}]}}})
+
+
 # ------------------------------------------------------------------------------------------------ an answer's check
 
 def test_an_answer_not_ok_is_refused_with_the_marked_words_and_may_be_tried_again(hub, runs):
@@ -126,6 +135,7 @@ def test_an_answer_not_ok_is_refused_with_the_marked_words_and_may_be_tried_agai
 
 def test_a_persons_answer_is_checked_and_given_none_of_what_an_agent_read(hub, runs):
     ref, item = working(hub)
+    agent_read(hub, item)   # what an agent that held it read is not the person's
     assert "No job takes more" in str(refused(answer, hub, item, "bo", hours=20).problems)
     assert runs[-1]["me"]["kind"] == "person" and runs[-1]["read"] == [] and runs[-1]["documents"] == []
 
@@ -166,11 +176,7 @@ def test_an_action_that_writes_is_not_run_as_a_check(hub, runs, monkeypatch):
 
 def test_an_agent_is_given_what_it_read_in_this_visit(hub, runs):
     _, item = working(hub)
-    row = hub.db.items.get(item)
-    hub.db.items.update({"_id": item}, {"$set": {"internet_seen": {
-        "since": row["step_started_at"], "step": row["step_id"], "calls": 1, "chars": 1, "seq": 1,
-        "urls": ["https://paint.example/a", "https://paint.example/b"],
-        "opened": [{"url": "https://paint.example/a", "final": "", "title": "Paint", "seq": 1}]}}})
+    agent_read(hub, item)
     answer(hub, item)
     assert runs[-1]["read"] == [{"url": "https://paint.example/a", "final": "", "title": "Paint"}]
     assert runs[-1]["named"] == ["https://paint.example/a", "https://paint.example/b"]
@@ -256,6 +262,16 @@ def test_an_agent_reads_the_words_marked_and_the_clock_is_told_none(hub, runs):
     said = hub.start_refusal(wf, {"id": "type:Job", "kind": "automation"}, ref, None, {})
     assert said == "Look over a job cannot be started: its check “Ready to look at” does not let it."
     assert runs[-1]["left_out"] == ["rate"] and "397" not in json.dumps(runs[-1])
+
+
+def test_a_record_the_person_does_not_reach_is_not_given(hub, runs, monkeypatch):
+    ref = a_job(hub)
+
+    def not_theirs(*_a, **_k):
+        raise Invalid("not yours")
+    monkeypatch.setattr(hub, "reached_record", not_theirs)
+    hub.start_refusal(hub.workflow("yard-look")[0], M(hub, "bo"), ref, None, {})
+    assert runs[-1]["record"] is None and "Antifoul" not in json.dumps(runs[-1])
 
 
 def test_a_note_is_said_above_the_form_and_refuses_nothing(hub):

@@ -63,6 +63,9 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/gates.py", "_start_asked"): "the record a start's check is given: a person or an agent gets only one they reach (``reached_record``), and "
+                                       "``_record_given`` redacts it for them; a start nobody makes reads the record the workflow is about, without "
+                                       "its classed fields, and what the check says of it is told to nobody",
     ("nova/state_moves.py", "_rows"): "which records a change of a workflow finds, to move them and to count them: a page is told only how many of those "
                                       "its reader may open (``counts``) and that there are others",
     ("nova/state_moves.py", "_write"): "writes each record that the change coming into force moves; nothing read of one is told to anybody",
