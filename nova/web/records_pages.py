@@ -1525,7 +1525,7 @@ class RecordPages:
         for t in self.hub.concrete(f["target"]):
             if t in members:
                 continue
-            elif t in specifications.KINDS and specifications.KINDS[t].kept and not self._may_read(me, t):
+            elif t in specifications.KINDS and (specifications.KINDS[t].kept or specifications.KINDS[t].powers) and not self._may_read(me, t):
                 options += [(r, specifications.choice(self.hub, me, r)) for r in specifications.in_force_of(self.hub, t)]   # by name: they may not open one
             elif t != "*" and self.hub.record_type(t) and self._may_read(me, t):
                 tt = self.hub.record_type(t)
@@ -2923,7 +2923,8 @@ class RecordPages:
         files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
         limit = self.limit_at_start(me, rt, (kept or {}).get("_limit"))
         enc = ' enctype="multipart/form-data"' if files else ""
-        if rt.space and specifications.through_permissions(specifications.fields_of(rt)) and self.hub.screen_for(rt, "create", None) is None:
+        if rt.space and (specifications.SPACE in specifications.fields_of(rt) or specifications.through_permissions(specifications.fields_of(rt))) \
+                and self.hub.screen_for(rt, "create", None) is None:
             inputs, limit = self._space_inputs(me, rt, seed, skip, files + limit, error is not None), ""
         else:
             inputs = self._inputs(rt, seed, me, "create", skip=skip, files=files, place=place)
@@ -4674,6 +4675,8 @@ class RecordPages:
 
         if editing and not is_page:  # the form, where the page stood
             skip = hub.member_fields_kept(me, ref, rt, rec) if someone else (rt.part_of["field"],) if rt.part_of else ()
+            if rt.id == specifications.SPACE and (other := req["query"].get("record_specification")) in self._record_choices(me):
+                shown = {**shown, "record_specification": {"reference": other}}   # the form, started over for another
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=skip), error)
             cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}{self.reached_by_editing(me, rt, ref)}<form method="post" action="{url}/edit" class="card stack editing" id="edit" data-leave-guard>'

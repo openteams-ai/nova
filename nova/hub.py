@@ -4434,7 +4434,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(connector.id)
             if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
-            was_unjoined, was_one = specifications.unjoined(self), specifications.picks_one(self)
+            was_unjoined, was_one, was_linked = specifications.unjoined(self), specifications.picks_one(self), specifications.linked(self)
             had = set(self.record_types_for_reading())
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
@@ -4476,6 +4476,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not was_one and specifications.picks_one(self):   # (nova/specification_pick.py)
                 raise Invalid("this version takes the record specification out of spaces, and the permission specifications they follow "
                               "do not name it yet: the track says why, and Nova sees to it when it next opens and can")
+            if not was_linked and specifications.linked(self) and self._every_space():   # what they name one by one would be left behind
+                raise Invalid("this version has spaces name a space specification, and there is none yet for what the spaces here "
+                              "follow: Nova writes them when it next opens and can")
             self._scopes_ready()
             self._modules_changed()
             if given:

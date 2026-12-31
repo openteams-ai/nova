@@ -1,14 +1,17 @@
 """A space specification names a record, a workflow, a screen and a permission specification (#791), and a space that names one follows what
 it says in force. Rana and Amara are policy owners; Sam and Jo are not (all invented)."""
+import re
+import urllib.parse
+
 import pytest
 
 import specs
 from conftest import M
-from nova import approved, remarks, schema, specifications
+from nova import approved, mcp, schema, specifications
 from nova.hub import Denied, HubError, Invalid
 from specs import RECORDS, SCREENS, WORKFLOWS, approve
 from test_by_space import NOVA, specification
-from test_check_together import in_force
+from test_module_added_pages import _get
 
 SPEC = specifications.SPACE
 PERMS = specifications.PERMISSIONS
@@ -18,12 +21,8 @@ FOUR = {name: f"{kind}/standard" for kind, name in specifications.NAMES.items()}
 
 @pytest.fixture
 def yard(hub):
-    """Loans and sketches are kept in spaces, whose type may name a space specification."""
-    specs.lending(hub)
-    doc = remarks.raw(hub._active_row("type", "Space")["source"])
-    doc["field"] += [{"name": FIELD, "label": "Space specification", "type": "reference", "target": [SPEC]}]
-    in_force(hub, ("type", doc))
-    return hub
+    """Loans and sketches are kept in spaces."""
+    return specs.lending(hub)
 
 
 def refs(**names) -> dict:
@@ -159,3 +158,66 @@ def test_one_a_space_names_is_not_retired(yard):
     with pytest.raises(Invalid) as no:
         yard.move_record(M(yard, "rana"), ref, approved.RETIRED)
     assert "1 space uses it" in "; ".join(no.value.problems)
+
+
+# ------------------------------------------------------------------------------------------------ making a space
+def test_the_form_of_a_new_space_asks_a_name_and_one_pick(yard):
+    ref = made(yard)
+    form = specs.browser_form(yard, "rana", "/records/Space/new?kind=Space")
+    assert form[FIELD] == [f"{SPEC}/standard"] and "permission_specification" not in form
+    page = _get(yard, "rana", "/records/Space/new?kind=Space")
+    pick = page[page.find("space-pick"):page.find("It brings the types")]
+    assert ref in pick and "Standard" in pick and pick.count('<p class="muted">Pictures') == 2   # under each, the types she reads
+    at = specs.send(yard, "rana", "/records/Space", {**form, "name": "CRM", FIELD: [ref]})
+    assert schema.ref_of(yard.records.read(*at.removeprefix("/records/").split("/"))[FIELD]) == ref
+
+
+def test_a_space_s_page_says_the_five(yard):
+    at = space(yard, made(yard))
+    page = _get(yard, "rana", f"/records/{at}")
+    five = page[page.find("space-five"):page.find("</ul>", page.find("space-five"))]
+    assert re.findall(r'data-kind="(\w+)"', five) == [SPEC, *specifications.NAMES]
+
+
+def test_the_page_of_one_says_the_four_and_the_spaces_that_use_it(yard):
+    ref = made(yard)
+    space(yard, ref)
+    page = _get(yard, "rana", f"/records/{ref}")
+    for kind in specifications.NAMES:
+        assert f"/records/{kind}/standard" in page
+    assert "It sets up 1 space." in page
+
+
+def test_its_form_offers_only_what_is_written_for_the_record_specification(yard):
+    records = approve(yard, specs.draft(yard, RECORDS, types=[{"type": "Sketch"}], name="Sketching"))
+    flows = approve(yard, specs.draft(yard, WORKFLOWS, record_specification={"reference": records}))
+    form = specs.browser_form(yard, "rana", f"/records/{SPEC}/new?record_specification={urllib.parse.quote(records, safe='')}")
+    assert form["record_specification"] == [records] and form["workflow_specification"] == [flows]   # the one there is
+    assert form["screen_specification"] == [""] and form["permission_specification"] == [""]
+    standard = specs.browser_form(yard, "rana", f"/records/{SPEC}/new")
+    assert {name: standard[name] for name in FOUR} == {name: [ref] for name, ref in FOUR.items()}
+
+
+@pytest.mark.parametrize("named, got", [
+    ({"permission_specification": "narrow"}, "Sales"),
+    ({"permission_specification": f"{PERMS}/standard"}, "standard"),
+    ({"record_specification": f"{RECORDS}/standard"}, None),   # two name it
+])
+def test_code_that_names_one_of_the_three_is_given_the_one_space_specification_that_names_it(yard, named, got):
+    narrow = specification(yard, "Narrow", Space={"view": ["everyone"], "create": ["everyone"]})
+    ref = made(yard, permission_specification=narrow)
+    data = {name: {"reference": narrow if value == "narrow" else value} for name, value in named.items()}
+    data = {**yard.space_defaults("Space", data), **data, "name": "CRM"}
+    if got is None:
+        with pytest.raises(Invalid, match="Several in force name all that is named here"):
+            yard.create_record(M(yard, "rana"), "Space", data)
+        return
+    at = yard.create_record(M(yard, "rana"), "Space", data)
+    assert at[FIELD] == {"reference": ref if got == "Sales" else f"{SPEC}/standard"}
+
+
+def test_an_older_chat_that_names_a_permission_specification_is_taken_the_same_way(yard):
+    out = mcp.call_tool(yard, "spaces", yard.member("rana"), "create_space", {"name": "CRM", "permission_specification": f"{PERMS}/standard"})
+    assert not out.get("isError"), out
+    made_, = [r for r in yard.records.search("Space", limit=None) if r["name"] == "CRM"]
+    assert made_[FIELD] == {"reference": f"{SPEC}/standard"}

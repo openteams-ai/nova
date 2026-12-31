@@ -17,16 +17,19 @@ class SpaceSetupPages:
     def space_section(self, me: dict, rt, ref: str, rec: dict) -> str:
         """The section of a space's page. Empty for a record that is set up by no specification."""
         fields = specifications.fields_of(rt)
-        chain = specifications.through_permissions(fields)
+        one = specifications.SPACE in fields   # which names the four: the page shows the five
+        chain = one or specifications.through_permissions(fields)
         said = [(kind, f["label"]) for kind, f in fields.items() if kind not in specifications.replaced(self.hub)]
-        if chain and self.hub.record_type(specifications.RECORDS) is not None:   # which the permission specification names; the three are written for it
+        if one:
+            said += [(k, rt_.label) for k in specifications.NAMES if (rt_ := self.hub.record_type(k)) is not None]
+        elif chain and self.hub.record_type(specifications.RECORDS) is not None:   # which the permission specification names; the three are written for it
             said.insert(0, (specifications.RECORDS, self.hub.record_type(specifications.RECORDS).label))
         rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(label)}:</b> {self._in_the_space(me, kind, specifications.followed(self.hub, kind, rec))}'
-                       f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS else ""}</li>'
+                       f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS and not one else ""}</li>'
                        for kind, label in said)
         return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'
-                f'<ul class="plain">{rows}</ul>{self._starts_here(me, ref)}{self._chain(me, rec) if chain else ""}{self._no_line_yet(me, rec) if chain else ""}'
-                f'{self._shown_to_nobody(me, ref) if specifications.PERMISSIONS in fields else ""}'
+                f'<ul class="{"plain space-five" if one else "plain"}">{rows}</ul>{self._starts_here(me, ref)}{self._chain(me, rec) if chain else ""}{self._no_line_yet(me, rec) if chain else ""}'
+                f'{self._shown_to_nobody(me, ref) if specifications.set_up_by(fields) else ""}'
                 f'{self._permissions_waiting(me, lambda r: r["key"] == ref)}</section>') if rows else ""
 
     def _chain(self, me: dict, rec: dict) -> str:
@@ -58,6 +61,8 @@ class SpaceSetupPages:
             return "None: every type is on its usual workflow"
         if not ref and kind == specifications.SCREENS:
             return "None: every type is on its usual screens, with the usual left panel"
+        if not ref or ref == specifications.closed(kind):
+            return "None in force: nobody may do anything here"
         return self._specification(me, ref)
 
     def _no_line_yet(self, me: dict, rec: dict) -> str:
@@ -115,6 +120,9 @@ class SpaceSetupPages:
         """The one pick of the form that makes a space: the permission specifications in force, Standard first, each with the types that
         come with it. "" for any other field, for a space that is there, and where a space also names a record specification."""
         hub, fields = self.hub, specifications.fields_of(rt)
+        if (s := fields.get(specifications.SPACE)) and f["path"] == s["path"]:
+            return "" if (rec or {}).get("id") or f.get("_preview") or not visibility.may_field(hub, me, rt, f, write=True) \
+                else self._one_pick(me, f, rec)
         if (rec or {}).get("id") or f.get("_preview") or not specifications.through_permissions(fields) \
                 or f["path"] != fields[specifications.PERMISSIONS]["path"] or not visibility.may_field(hub, me, rt, f, write=True):
             return ""
@@ -133,12 +141,35 @@ class SpaceSetupPages:
         return (f'<fieldset class="choices options space-pick"><legend>{e(f["label"])}</legend>{rows}'
                 '<p class="muted">It says who may do what, and brings the types, their workflows and screens.</p></fieldset>')
 
+    def _one_pick(self, me: dict, f: dict, rec: dict | None) -> str:
+        """The space specifications in force that the reader is not kept from, Standard first, each with the types that come with it."""
+        hub = self.hub
+        standard = f"{specifications.SPACE}/{specifications.STANDARD}"
+        offered = sorted((r for r in specifications.in_force_of(hub, specifications.SPACE) if not hub.kept_from(me, r)), key=lambda r: r != standard)
+        chosen = schema.ref_of(schema.first(rec or {}, f["path"]))
+        chosen = chosen if chosen in offered else offered[0] if offered else ""
+        names = {r: str(specifications.says(hub, r).get("name")) for r in offered}
+        for r, name in list(names.items()):   # two of one name are told apart by the end of their address
+            if list(names.values()).count(name) > 1:
+                names[r] = f"{name} · {r[-6:]}"
+        rows = "".join(
+            f'<div class="space-pick-one"><label class="radio multi"><input type="radio" class="opt-input" name="{e(f["path"])}" value="{e(r)}" '
+            f'required{" checked" if r == chosen else ""}> {e(names[r])}</label>'
+            f'{self._types_with(me, schema.ref_of(specifications.says(hub, r).get(specifications.NAMES[specifications.RECORDS])))}</div>'
+            for r in offered)
+        return (f'<fieldset class="choices options space-pick"><legend>{e(f["label"])}</legend>{rows}'
+                '<p class="muted">It brings the types, their workflows and screens, and says who may do what.</p></fieldset>')
+
     def _comes_with(self, me: dict, ref: str) -> str:
         """The types that come with a permission specification, those the reader may open; none for who may not open the record
         specification that lists them."""
+        named = permission_lines.linked(specifications.says(self.hub, ref)) or specifications.default(self.hub, specifications.RECORDS)
+        return self._types_with(me, named)
+
+    def _types_with(self, me: dict, named: str) -> str:
+        """The types of the record specification ``named``, those the reader may open."""
         hub = self.hub
-        named = permission_lines.linked(specifications.says(hub, ref)) or specifications.default(hub, specifications.RECORDS)
-        if self._record_closed(me, named):
+        if not named or self._record_closed(me, named):
             return ""
         records = specifications.says(hub, named)
         if records is None:

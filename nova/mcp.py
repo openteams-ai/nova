@@ -676,6 +676,9 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                     props[f] = {**props[f], "description": " ".join(x for x in (props[f].get("description"), note) if x)}
             if rt.space and specifications.through_permissions(specifications.fields_of(rt)):   # asked of nobody: what an older chat says
                 props[specifications.OLD_FIELD] = {"type": "string", "description": "leave out: the permission specification says it"}
+            if rt.space and specifications.SPACE in specifications.fields_of(rt):   # what an older chat says
+                for name in specifications.NAMES.values():
+                    props[name] = {"type": "string", "description": "leave out: the space specification says it"}
             add({"name": f"create_{n}", "title": f"New {lab.lower()}",
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
@@ -1300,7 +1303,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
                 "_text": hub.title(rec) + (f" ({gone['note'].lower()})" if gone else "")}
     if what == "create":
         rt = hub.record_type(target)
-        old = {specifications.OLD_FIELD: a[specifications.OLD_FIELD]} if rt.space and a.get(specifications.OLD_FIELD) else {}
+        old = {n: a[n] for n in specifications.NAMES.values() if a.get(n) and rt.field(n) is None} if rt.space else {}
         # as the page's form starts: who may do what is Nova's standard one; which workflow and screen specification is asked where there are several
         first = {} if old or not rt.space else {n: v for n, v in specifications.standards(hub, rt).items() if not a.get(n)}
         rec = hub.create_record(member, target, {**_values(rt, a), **first, **old}, cause=seq)

@@ -396,7 +396,8 @@ def settled(hub, rt, f: dict, rec: dict | None) -> str:
 def choice(hub, member: dict, ref: str) -> str:
     """A specification of a kind that the member may not open, as a form that offers it, or a space that follows it, says it: one they may
     choose by its name."""
-    return (says(hub, ref) or {}).get("name") if offered(hub, ref) else schema.sentence(called(hub, ref, member))
+    limited = KINDS[ref.partition("/")[0]].powers and hub.kept_from(member, ref)   # a space specification kept to some people
+    return (says(hub, ref) or {}).get("name") if offered(hub, ref) and not limited else schema.sentence(called(hub, ref, member))
 
 
 def offered(hub, ref: str) -> bool:
@@ -469,6 +470,8 @@ def picked(hub, rt, data: dict, space: dict | None = None) -> dict:
     specification in force that is written for that record specification."""
     from .hub import Invalid
     fields = fields_of(rt)
+    if SPACE in fields:
+        return _picked_one(hub, rt, data, fields[SPACE], space)
     if OLD_FIELD not in data or rt.field(OLD_FIELD) is not None or not through_permissions(fields):
         return data
     data = dict(data)
@@ -492,6 +495,44 @@ def picked(hub, rt, data: dict, space: dict | None = None) -> dict:
             raise Invalid(said + f"Name the permission specification: {how} written for that record specification")
         data = schema.put(data, f["path"], {"reference": fits[0]})
     return data
+
+
+def old_names(rt, data: dict) -> dict[str, str]:
+    """The fields of ``data`` in which a space named its specifications one by one, by kind: those ``rt`` no longer has."""
+    return {k: name for k, name in NAMES.items() if name in data and rt.field(name) is None}
+
+
+def _picked_one(hub, rt, data: dict, f: dict, space: dict | None) -> dict:
+    """:func:`picked` where a space names a space specification: what is named one by one is taken where exactly one in force names all
+    of it, else refused in words."""
+    from .hub import Invalid
+    old = old_names(rt, data)
+    if not old:
+        return data
+    data = dict(data)
+    asked = {k: ref for k, name in old.items() if (ref := schema.ref_of(data.pop(name)))}
+    if not asked:
+        return data
+    said = f"{rt.label}: a space names a space specification, which names its record, workflow, screen and permission specification. "
+    if space is not None:
+        if any(followed(hub, k, space) != ref for k, ref in asked.items()):
+            raise Invalid(said + "This space follows another: a policy owner proposes another space specification for it")
+        return data
+    fits_ = [s for s in in_force_of(hub, SPACE) if all(schema.ref_of(says(hub, s).get(NAMES[k])) == ref for k, ref in asked.items())]
+    named_ = schema.ref_of(schema.first(data, f["path"]))
+    if named_:
+        if named_ not in fits_:
+            raise Invalid(said + "The one named here does not name all that is named beside it: name one that does, and that alone")
+        return data
+    if len(fits_) != 1:
+        how = "None in force names" if not fits_ else "Several in force name"
+        raise Invalid(said + f"{how} all that is named here: name the space specification")
+    return schema.put(data, f["path"], {"reference": fits_[0]})
+
+
+def linked(hub) -> bool:
+    """Whether no type of spaces here names a permission specification of its own: each names a space specification, or neither."""
+    return not any(PERMISSIONS in (fields := fields_of(hub.record_type(t))) and SPACE not in fields for t in hub.space_types())
 
 
 def unjoined(hub) -> bool:
@@ -561,6 +602,8 @@ def for_code(hub, rt, data: dict) -> dict:
     (:func:`filled`), and refused where there are several."""
     out = standards(hub, rt)
     fields = fields_of(rt)
+    if SPACE in fields and old_names(rt, data):   # which say what the space is to follow: :func:`picked` finds the one that names them
+        out.pop(fields[SPACE]["name"], None)
     if PERMISSIONS not in fields or not split(hub):
         return out
     said = dict(data)
@@ -731,6 +774,8 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
             continue
         elif approved.in_force(hub, ref) is None:
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
+        elif k == SPACE and member is not None and member.get("kind") == "person" and hub.kept_from(member, ref):
+            out.append(f"{f['label']}: it is not one you may choose")
         elif (k == PERMISSIONS and not permission_lines.opens(hub, ref, rt)
               or k == SPACE and not permission_lines.opens(hub, through(hub, rt, rec, PERMISSIONS), rt)):
             out.append(f"{f['label']}: it lets nobody view {schema.a_an(schema.mid_sentence(rt.label))}, so nobody could open this one")

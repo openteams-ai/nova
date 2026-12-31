@@ -333,6 +333,7 @@ FUNCTIONS = {
     ("nova/specification_pick.py", "_new"): "Nova's own, at its start: a permission specification made for spaces, which whoever may read the one it is made from reads",
     ("nova/specification_pick.py", "name_of"): "Nova's own, at its start: the name of a specification for the name of the one made from it",
     ("nova/specifications.py", "spaces_using"): "which spaces follow a specification, as references: whoever is told of them is told through ``spaces_told``, which counts those they may not open",
+    ("nova/specifications.py", "linked_spaces"): "what each space says it follows, read to work out who may do what there; nobody is told of a space by it",
     ("nova/specification_join.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is "
                                               "told how many of which type, never which (``without_refs``)",
     ("nova/specification_join.py", "_spaces"): "Nova's own, at its start: every space, to compare what each follows before and after; nobody is shown one",

@@ -6,11 +6,10 @@
     "space: true is what tells the core that a record of this type is a space (Hub.space_types): its page is the outline of what it holds.",
     "Nothing here says who may see a private one: it is a space with a limit on seeing (nova/limits.py), as any record may have one, and the",
     "limit holds for everything kept in it, at any depth. Whoever edits a space sets one on its page, or in its form as they make it.",
-    "A space names three specifications (nova/specifications.py), each written for one record specification, which says which types the space",
-    "holds: the permission specification (who may do what with each type there), the workflow specification (which workflow each follows) and the",
-    "screen specification (its screens, and what the left panel lists). Each is a record of its own that spaces share, and the core finds them by",
-    "what the field points at. A space is not made without the first; the two others are filled in where exactly one is written for the same",
-    "record specification, and where there is none the space is on the usual workflows and screens. Nobody changes the choice by editing the space."
+    "A space names one space specification (nova/specifications.py), which names a record specification (which types the space holds), a",
+    "permission specification (who may do what with each), and may name a workflow and a screen specification, all written for that record",
+    "specification. It is a record in Setup that spaces share, and the core finds the field by what it points at. A space is not made without",
+    "one, and nobody changes the choice by editing the space."
   ],
   "id": "Space",
   "extends": "Record",
@@ -37,26 +36,12 @@
       "help": "what the space holds, and who it is for"
     },
     {
-      "name": "permission_specification",
-      "label": "Permission specification",
+      "name": "space_specification",
+      "label": "Space specification",
       "type": "reference",
-      "target": ["PermissionSpecification"],
+      "target": ["SpaceSpecification"],
       "required": true,
-      "help": "who may do what with each type of record in the space; it brings the types"
-    },
-    {
-      "name": "workflow_specification",
-      "label": "Workflow specification",
-      "type": "reference",
-      "target": ["WorkflowSpecification"],
-      "help": "which workflow each type follows in the space; none: every type on its usual workflow"
-    },
-    {
-      "name": "screen_specification",
-      "label": "Screen specification",
-      "type": "reference",
-      "target": ["ScreenSpecification"],
-      "help": "which screens each type is shown on in the space, and its left panel; none: the usual ones"
+      "help": "how the space is set up: the types it holds, their workflows and screens, and who may do what with them"
     }
   ]
 }

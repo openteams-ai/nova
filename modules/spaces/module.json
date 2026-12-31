@@ -10,10 +10,10 @@
     "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.335",
+    "requires_core": "1.339",
     "id": "spaces",
     "name": "Spaces",
-    "version": "13",
+    "version": "14",
     "starts_with": {
       "lines": [
         {
@@ -26,6 +26,7 @@
       ]
     },
     "changes": [
+      "14: a space names one space specification, which names its record, workflow, screen and permission specification (#791). The fields for the permission, workflow and screen specification are gone. A new space takes a name and one pick. Needs core 1.339.",
       "13: what its groups start with is said as suggested lines, in the words of a permission specification, which whoever installs it takes, changes or leaves out (#782). No stored data changes. Needs core 1.335.",
       "12: a space names its workflow specification and its screen specification beside its permission specification, all three written for one record specification (#785). The two are not required: a space that names none has every type on its usual workflow and screens. Needs core 1.323.",
       "11: a space names one specification, its permission specification, which is written for a record specification (#785). The field for the record specification is gone. Nobody may do more, or less, than before, and each space keeps its types, workflows, screens and left panel: where its permission specification did not name its record specification, Nova writes one that does when it opens. Needs core 1.309.",

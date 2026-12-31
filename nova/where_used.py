@@ -162,5 +162,6 @@ class WhereUsedMixin:
     def spaces_set_up(self) -> dict[str, dict[str, str]]:
         """Every space with the specification of each kind it follows: ``{space: {kind: specification}}``, by reference."""
         kinds = {st: set(specifications.fields_of(self.record_type(st))) for st in self.space_types()}
-        kinds = {st: k | {specifications.RECORDS} if specifications.PERMISSIONS in k else k for st, k in kinds.items()}
+        kinds = {st: k | set(specifications.NAMES) if specifications.SPACE in k else k | {specifications.RECORDS} if specifications.PERMISSIONS in k else k
+                 for st, k in kinds.items()}
         return {s: {k: ref for k, ref in self._set_up_by(rec).items() if k in kinds[rec["resourceType"]]} for s, rec in self._every_space().items()}

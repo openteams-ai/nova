@@ -63,11 +63,15 @@ class SpecificationLines:
 
     def drawn_here(self, rt) -> list[dict]:
         """The fields of a specification that its page says in lines, so that no table repeats them."""
+        if rt.id == specifications.SPACE:   # said as the four, each with a line of what it says
+            return [f for f in rt.fields if f["name"] in specifications.NAMES.values()]
         return [f for f in rt.fields if rt.id in specifications.KINDS and (self._drawn_as(rt, f) or f["name"] == "offers")]
 
     def specification_input(self, rt, f: dict, rec: dict | None, me: dict) -> str:
         """The control of a field of a specification's form, where it has one of its own; "" for any other field, and in a type's preview,
         which draws each field as the form every record has and names no record."""
+        if rt.id == specifications.SPACE and f["name"] in specifications.NAMES.values() and not f.get("_preview"):
+            return self._named_input(me, rt, f, rec or {})
         if rt.id in specifications.REPLACED and f["name"] == written_for.LINK and not f.get("_preview") and specifications.split(self.hub):
             return self._link_input(me, rt, f, rec or {})
         drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS and not f.get("_preview") else None
@@ -142,10 +146,41 @@ class SpecificationLines:
         return (f'<div class="spec-link" data-wide><p>{label} {name(ref)}</p><input type="hidden" name="{e(f["path"])}" value="{e(ref)}">'
                 f'<p class="muted">The types it has a line for. It does not change once it has been approved.</p>{others}{copies}</div>')
 
+    def _named_input(self, me: dict, rt, f: dict, rec: dict) -> str:
+        """One of the four in the form of a space specification. The record specification is told, with the way to start over for another;
+        the three others offer what is written for it, and the one there is where there is just one."""
+        hub = self.hub
+        kind = next(k for k, name in specifications.NAMES.items() if name == f["name"])
+        records = written_for.linked(rec)
+        choices = self._record_choices(me)
+        name = lambda r: str(specifications.says(hub, r).get("name")) if specifications.says(hub, r) else r   # noqa: E731
+        if kind == specifications.RECORDS:
+            if records not in choices:
+                return ""   # (the form every record has)
+            base = f"/records/{rt.id}/{urllib.parse.quote(str(rec['id']), safe='')}/edit" if rec.get("id") else f"/records/{rt.id}/new"
+            others = "".join(f'<li><a href="{e(base)}?{e(urllib.parse.urlencode({written_for.LINK: r}))}" data-modal>{e(name(r))}</a></li>'
+                             for r in choices if r != records)
+            others = f'<details><summary>For another</summary><ul class="plain">{others}</ul></details>' if others else ""
+            return (f'<div class="spec-link" data-wide><p><b>{e(f["label"])}:</b> {e(name(records))}</p>'
+                    f'<input type="hidden" name="{e(f["path"])}" value="{e(records)}">'
+                    f'<p class="muted">The types a space holds. The three below are those written for it.</p>{others}</div>')
+        if not records:
+            return ""
+        offered = [r for r in written_for.written_against(hub, kind, records) if not hub.kept_from(me, r)]
+        picked = schema.ref_of(rec.get(f["name"]))
+        if picked not in offered:
+            picked = offered[0] if len(offered) == 1 else ""
+        usual = specifications.KINDS[kind].usual if kind in specifications.REPLACED else "Choose…"
+        options = f'<option value="">{e(usual)}</option>' + "".join(
+            f'<option value="{e(r)}"{" selected" if r == picked else ""}>{e(name(r))}</option>' for r in offered)
+        required = " required" if kind in specifications.NEEDED else ""
+        none = "" if offered else '<small class="muted">None in force is written for it.</small>'
+        return f'<label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>{none}</label>'
+
     def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else
         the first there is; and the lines copied from another (``?copy=``)."""
-        if rt.id not in specifications.REPLACED or not specifications.split(self.hub):
+        if rt.id not in (*specifications.REPLACED, specifications.SPACE) or not specifications.split(self.hub):
             return seed
         seed = dict(seed or {})
         if not written_for.linked(seed):
@@ -153,7 +188,7 @@ class SpecificationLines:
             ref = next((r for r in (q.get(written_for.LINK), written_for.STANDARD_RECORDS, *choices) if r in choices), None)
             if ref:
                 seed[written_for.LINK] = {"reference": ref}
-        like = q.get("copy")
+        like = q.get("copy") if rt.id != specifications.SPACE else None
         if kept is None and like in specifications.in_force_of(self.hub, rt.id) and not self._record_closed(me, like):
             seed.update(written_for.copied(self.hub, rt.id, like, written_for.linked(seed)))
         return {"resourceType": rt.id, **seed} if seed else None
@@ -170,6 +205,13 @@ class SpecificationLines:
 
     def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
         """What one says, on its page. ``draft``: it is a change of the one in force."""
+        if rt.id == specifications.SPACE:
+            rows = "".join(
+                f'<li><b>{e(specifications.KINDS[k].label)}:</b> '
+                f'{self._specification(me, ref) if (ref := schema.ref_of(rec.get(name))) else e(specifications.KINDS[k].usual)}</li>'
+                for k, name in specifications.NAMES.items())
+            return (f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}'
+                    f'</h2><ul class="plain">{rows}</ul></section>')
         said = "".join(drawn[1](me, f, rec) for f in rt.fields if (drawn := self._drawn_as(rt, f)))
         return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""
 
