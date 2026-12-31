@@ -69,7 +69,7 @@ def test_what_is_pinned_stands_at_the_top_in_the_order_it_was_pinned(hub, y):
     pin(hub, "una", y["Office manual"], y["Due"], y["Empty shelf"])
     assert pinned(hub, "una") == ["Office manual+", "Due this month", "Empty shelf+"]
     html = whole(hub, "una")
-    assert html.index(">Pinned<") < html.index(">Office manual<") < html.index(">Due this month<") < html.index(">Empty shelf<") < html.index(">Spaces<")
+    assert html.index(">Pinned<") < html.index(">Office manual<") < html.index(">Due this month<") < html.index(">Empty shelf<") < html.index('class="ot-sum"><a href="/records/Space"')   # the heading of the spaces
     pin(hub, "una", y["Office manual"])   # once more: it stays where it is, once
     assert pinned(hub, "una") == ["Office manual+", "Due this month", "Empty shelf+"]
 
