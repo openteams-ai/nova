@@ -26,8 +26,11 @@ class OpError(ValueError):
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")          # a field's name
 IDENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,50}$")      # a state's, an edge's or a state value's id
 KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,40}$")
+WORK = ("title", "instructions", "assign_to", "due")   # what a work step is given, as the workflow takes it
+# who does a state's work is no key of a definition; a model that names a group is told where it is said, and the change is made
+ACCESS = ("role", "group")
 # what an operation may carry beside its name: the model writes them flat, the rest goes in ``set``
-FLAT = ("label", "tone", "type", "required", "help", "choices", "from", "to", "title", "instructions", "role", "final",
+FLAT = ("label", "tone", "type", "required", "help", "choices", "from", "to", "title", "instructions", "final",
         "terminal", "value")
 OP_NAMES = ("add_field", "remove_field", "set_field", "add_choice", "remove_choice", "add_state", "remove_state",
             "set_state", "add_work", "add_edge", "remove_edge", "set_edge", "add_move", "set_key")
@@ -53,7 +56,7 @@ TAKES = {   # the arguments each takes (besides op); a stray one is told
     "add_state:workflow": ("id", "label", "tone", "terminal", "work"),
     "remove_state": ("id",),
     "set_state": ("id", "label", "tone", "terminal", "set"),
-    "add_work": ("id", "title", "role", "instructions"),
+    "add_work": ("id", *WORK, *ACCESS),
     "add_edge": ("id", "label", "from", "to", "set"),
     "remove_edge": ("id",),
     "set_edge": ("id", "label", "from", "to", "set"),
@@ -154,7 +157,7 @@ def _extras(op: dict, i: int, name: str, skip=()) -> dict:
     """The flat keys and ``set`` of an operation, cleaned: key -> value (None takes a key away)."""
     out = {}
     for k in FLAT:
-        if k in op and k not in skip and k not in ("from", "to", "value", "final", "work", "title", "role", "instructions"):
+        if k in op and k not in skip and k not in ("from", "to", "value", "final", "work", "title", "instructions"):
             out[k] = op[k]
     s = op.get("set")
     if s is not None:
@@ -238,6 +241,12 @@ def apply_ops(kind: str, text: str, ops: list, notes: list | None = None) -> str
             else:
                 op = {**op, "_merge": True}
         _DO[name](kind, doc, op, i, name)
+        work = op.get("work") if name == "add_state" else op if name == "add_work" else None
+        if kind == "workflow" and isinstance(work, dict):
+            group = next((work[k] for k in ACCESS if work.get(k)), None)
+            wid = doc.get("id")
+            notes.append(f"op {i} ({name}): who does this work is set on the workflow's Access tab (/workflows/{wid}/access)"
+                         + (f": give {group} a way out of the state there" if group else ": give a group a way out of the state there"))
         if name == "add_state":
             made.add(op.get("id"))
         try:
@@ -389,17 +398,13 @@ def _states(doc) -> list[str]:
 
 def _work(sid: str, op: dict, doc, i, name, default_title: str) -> dict:
     title = op.get("title") or default_title
-    role = op.get("role")
-    if not role:
-        role = next((w.get("role") for s in _own(doc.get("state")) for w in _own(s.get("work")) if w.get("role")), None)
-    if not role:
-        raise OpError(f"op {i} ({name}): say which group does the work (role: the id of a group other steps use)")
     wid = f"{sid}-work"
     if any(w.get("id") == wid for s in _own(doc.get("state")) for w in _own(s.get("work"))):
         wid += "-2"
-    work = {"id": wid, "title": clean(title, f"op {i} ({name}): title"), "kind": "task", "role": role}
+    work = {"id": wid, "title": clean(title, f"op {i} ({name}): title"), "kind": "task"}
     if op.get("instructions"):
         work["instructions"] = clean(op["instructions"], f"op {i} ({name}): instructions")
+    work.update({k: op[k] for k in ("assign_to", "due") if op.get(k) is not None})
     # a task has to ask for something: a note, as the work of the other states does
     work["fields"] = [{"name": "note", "label": "Note", "type": "text"}]
     return work
@@ -418,10 +423,10 @@ def _add_state_workflow(kind, doc, op, i, name):
     work = op.get("work")
     if work is not None:
         if not isinstance(work, dict):
-            raise OpError(f"op {i} ({name}): work is an object: {{title, role, instructions}}")
-        extra = [k for k in work if k not in ("title", "role", "instructions")]
+            raise OpError(f"op {i} ({name}): work is an object: {{{', '.join(WORK)}}}")
+        extra = [k for k in work if k not in (*WORK, *ACCESS)]
         if extra:
-            raise OpError(f"op {i} ({name}): work takes title, role and instructions, not {', '.join(extra)}")
+            raise OpError(f"op {i} ({name}): work takes {', '.join(WORK)}, not {', '.join(extra)}")
         state["work"] = [_work(sid, work, doc, i, name, label)]
     _append(doc, "state", state)
 

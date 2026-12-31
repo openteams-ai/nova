@@ -169,6 +169,8 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   `space` names the space, and the person must be one who may edit it.
 - **Blocks and own actions** may hold code. A chat only proposes it: it is read for faults and never run before it is
   approved, on its page, which says a model wrote it.
+- **A work step made with ops** takes `title`, `instructions`, `assign_to` and `due`. Who does it is no part of the
+  definition: the answer links the workflow's Access tab, and a `role` or `group` named there is said back, not written.
 - **Specifications** (`record-specification`, `workflow-specification`, `screen-specification`) are records: a chat writes
   one (a new one has the id `new`) and sends it for review, and whoever may approve it does so on its page.
   Who may do what (a permission or space specification) is written only in person, so a chat is refused. One at a time, each

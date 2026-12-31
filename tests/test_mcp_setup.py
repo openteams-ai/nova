@@ -9,7 +9,7 @@ import pytest
 
 import specs
 from conftest import M, notices_told
-from nova import acting, mcp, sandbox, specifications
+from nova import acting, config_ops, mcp, sandbox, specifications
 from nova.hub import Denied
 from test_check_together import FLOW, LOAN, in_force, loans, with_field
 from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
@@ -1102,3 +1102,58 @@ def test_the_approval_of_a_set_says_which_part_a_chat_wrote(yard):
     made = yard.create_record(M(yard, "rana"), specifications.SPACE, {"name": "Yard", **{k: {"reference": v} for k, v in parts.items()}})
     assert NOTE in page(yard, f"/specification-sets/{made['id']}", "rana")
 
+
+
+# ------------------------------------------------------------------ a work step made with ops is taken (#249)
+def _ops(hub, *ops, tool="check_change"):
+    return text_of(call(hub, SETUP, "liam", tool, {"kind": "workflow", "id": "equipment-loan", "ops": list(ops)}))
+
+
+def _step(**work):
+    return [{"op": "add_state", "id": "looked-at", "label": "Looked at", "work": {"title": "Look at it", **work}},
+            {"op": "add_edge", "id": "to-look", "label": "Look", "from": "asked", "to": "looked-at"},
+            {"op": "add_edge", "id": "looked", "label": "Looked", "from": "looked-at", "to": "asked"}]
+
+
+@pytest.mark.parametrize("work", [{}, {"role": "warden"}, {"group": "warden"}])
+def test_a_new_work_step_is_taken_and_the_answer_says_where_who_does_it_is_set(yard, work):
+    out = _ops(yard, *_step(**work), tool="propose_change")
+    assert out.get("status") == "proposed", out
+    said = " ".join(out["notes"])
+    assert "/workflows/equipment-loan/access" in said and ("warden" in said) == bool(work)
+    text = text_of(call(yard, SETUP, "liam", "read_definition", {"kind": "workflow", "id": "equipment-loan", "version": out["version"]}))["text"]
+    assert '"Look at it"' in text and '"role"' not in text and '"group"' not in text
+
+
+def test_due_and_assign_to_are_in_the_work_and_a_made_up_key_is_refused(yard):
+    bad = _ops(yard, *_step(due="soon-ish"))
+    assert any("due" in p for p in bad["problems"]), bad
+    bad = _ops(yard, *_step(owner="liam"))
+    assert "work takes title, instructions, assign_to, due, not owner" in json.dumps(bad), bad
+    ok = _ops(yard, *_step(due="3d"))
+    assert not ok["problems"] and '"due": "3d"' in ok["diff"]
+
+
+def test_every_operation_with_the_arguments_said_of_it_passes_the_check_of_its_kind(yard):
+    """The tools and what a definition takes do not drift apart."""
+    field = {"name": "colour", "type": "string", "label": "Colour", "required": False, "help": "Of the case", "choices": ["red", "blue"]}
+    asked = {
+        ("type", "EquipmentLoan"): [
+            {"op": "add_field", **field}, {"op": "set_field", "name": "colour", "label": "Color"},
+            {"op": "add_choice", "name": "colour", "value": "green"}, {"op": "remove_choice", "name": "colour", "value": "green"},
+            {"op": "remove_field", "name": "colour"}, {"op": "add_state", "id": "parked", "label": "Parked", "tone": "waiting"},
+            {"op": "add_move", "from": ["*"], "to": "parked", "label": "Park"}, {"op": "add_move", "from": ["parked"], "to": "asked", "label": "Unpark"}, {"op": "set_key", "set": {"label": "Loan"}}],
+        ("workflow", "equipment-loan"): [
+            *_step(instructions="Look it over", assign_to="liam", due="3d"),
+            {"op": "set_state", "id": "looked-at", "label": "Seen", "tone": "waiting"},
+            {"op": "set_edge", "id": "looked", "label": "Back"}, {"op": "add_state", "id": "kept", "label": "Kept", "terminal": True},
+            {"op": "add_edge", "id": "keep", "label": "Keep", "from": "asked", "to": "kept"}, {"op": "remove_edge", "id": "keep"},
+            {"op": "remove_state", "id": "kept"}, {"op": "add_state", "id": "bare", "label": "Bare"},
+            {"op": "add_work", "id": "bare", "title": "Check"}, {"op": "add_edge", "id": "to-bare", "label": "Bare", "from": "asked", "to": "bare"},
+            {"op": "add_edge", "id": "from-bare", "label": "Done", "from": "bare", "to": "asked"},
+            {"op": "set_key", "set": {"title": "Lend"}}],
+    }
+    assert {o["op"] for ops in asked.values() for o in ops} == set(config_ops.OP_NAMES)
+    for (kind, did), ops in asked.items():
+        out = text_of(call(yard, SETUP, "liam", "check_change", {"kind": kind, "id": did, "ops": ops}))
+        assert out.get("problems") == [], (kind, out)

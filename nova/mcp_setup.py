@@ -42,9 +42,12 @@ ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the
 
 CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                 "ops": {"type": "array", "items": {"type": "object"},
-                        "description": "structural operations, each {op, ...} (see config_ops: add_field, "
-                                       "remove_field, set_field, add_choice, remove_choice, add_state, set_state, "
-                                       "add_work, add_edge, set_edge, remove_edge, add_move, set_key). "
+                        "description": "structural operations, each {op, ...}: add_field|set_field {name, type, label, required, "
+                                       "help, choices}, remove_field {name}, add_choice|remove_choice {name, value}, add_state "
+                                       "{id, label, tone, work: {title, instructions, assign_to, due}}, set_state {id, label, "
+                                       "tone}, remove_state {id}, add_work {id, title, instructions, assign_to, due}, "
+                                       "add_edge|set_edge {id, label, from, to}, remove_edge {id}, add_move {from, to, label}, "
+                                       "set_key {set}. "
                                        "A state in which the work on a record is finished says terminal: true. Of Setup's workflow: "
                                        "add_state {label, after}, rename_state {state, label}, move_state {state, after}, remove_state {state}, "
                                        "add_move {from, to, label}, remove_move {from, to}, set_move {from, to, label, groups, comment, sign, gates}, "
@@ -823,7 +826,7 @@ def _proposed(hub, member: dict, got: dict, version: int) -> dict:
     kind, did = got["kind"], got["id"]
     return {"kind": kind, "id": did, "version": version, "status": "proposed", "link": link(kind, did, version),
             "waits_for": "a second policy owner, not the person who proposed it, who approves it on its page",
-            **_said(hub, member, got, ("diff", "impact")),
+            **_said(hub, member, got, ("diff", "impact")), **({"notes": got["notes"]} if got.get("notes") else {}),
             "_text": f"proposed version {version} of {_called({'kind': kind, 'id': did})}: it waits for a second policy owner "
                      f"({link(kind, did, version)})"}
 
@@ -840,7 +843,7 @@ def _propose_together(hub, member: dict, a: dict, seq: int | None) -> dict:
     return {"together": out["together"], "status": "proposed", "link": where,
             "waits_for": "a second policy owner, not the person who proposed them, who approves them all at once on "
                          "their page",
-            "definitions": [{**_said(hub, member, g, ("kind", "id", "diff", "impact")), "version": version[g["kind"], g["id"]]} for g in got],
+            "definitions": [{**_said(hub, member, g, ("kind", "id", "diff", "impact", "notes")), "version": version[g["kind"], g["id"]]} for g in got],
             "_text": f"proposed {_and([_called(g) for g in got])} together: they wait for a second policy owner ({where})"}
 
 
