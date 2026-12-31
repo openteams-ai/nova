@@ -31,8 +31,7 @@ from . import shown as shownmod
 from . import approved, permission_lines, setup_flow, specification_join, specifications
 from . import state_moves, type_changes
 from . import views as viewmod
-from . import views_history, views_query, views_rows, web_access, who_changes
-from . import views_history, views_query, who_changes
+from . import views_history, views_query, views_rows, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .setup_flow import RULES

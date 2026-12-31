@@ -15,8 +15,7 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
-from . import actions, agent_writes, blocks, gates, remarks, schema
-from . import actions, blocks, gates, remarks, schema, settings_forms, web_access
+from . import actions, agent_writes, blocks, gates, remarks, schema, settings_forms
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .definition_records import type_of
