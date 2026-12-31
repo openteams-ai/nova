@@ -91,12 +91,12 @@ def test_an_unknown_definition_is_not_found(hub):
 
 
 @pytest.mark.parametrize("kind", ["block", "skill", "action", "agent", "settings", "script"])
-def test_anything_but_the_three_kinds_is_refused_in_words(hub, kind):
+def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     on(hub)
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows and views" in text_of(out)["reason"]
+        assert "record types, workflows, views and screens" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -784,4 +784,56 @@ def test_the_tools_ask_for_a_new_type_and_its_workflow_in_one_call(hub):
     for name in ("check_change", "propose_change"):
         s = ts[name]["inputSchema"]
         assert s["required"] == ["kind", "id"]  # a call without it is as it was
-        assert set(s["properties"]["together_with"]["items"]["properties"]) == {"kind", "id", "ops", "text", "based_on"}
+        assert set(s["properties"]["together_with"]["items"]["properties"]) == {"kind", "id", "ops", "edits", "text", "based_on"}
+
+
+# ------------------------------------------------------------------ screens
+VISIT_SCREEN = json.dumps({"id": "visit-front", "title": "Front desk", "for": "Visit", "tab": [{"label": "Main", "fields": ["subject"]}]}, indent=2)
+
+
+def screen_change(**more):
+    return {"kind": "screen", "id": "visit-front", **more}
+
+
+def test_a_screen_is_proposed_read_and_changed_by_replacing_a_passage_of_it(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", screen_change(text=VISIT_SCREEN)))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/define/screens/visit-front#v{out['version']}"
+    hub.approve(M(hub, "amara"), "screen", "visit-front", out["version"])
+    assert "visit-front" in {d["id"] for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "screen"}))["definitions"]}
+    assert '"Front desk"' in text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "screen", "id": "visit-front"}))["text"]
+    changed = text_of(call(hub, SETUP, "jo", "check_change", screen_change(edits=[{"old": "Front desk", "new": "Counter"}])))
+    assert changed["problems"] == [] and '+  "title": "Counter",' in changed["diff"]
+
+
+@pytest.mark.parametrize("edits, said", [
+    ([{"old": "nowhere in it", "new": "x"}], "edit 1: its old passage is in the text 0 times"),
+    ([{"old": '"', "new": "x"}], "not once"),
+])
+def test_a_passage_that_is_not_in_the_text_once_is_said(hub, edits, said):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", screen_change(text=VISIT_SCREEN)))
+    hub.approve(M(hub, "amara"), "screen", "visit-front", out["version"])
+    got = text_of(call(hub, SETUP, "jo", "check_change", screen_change(edits=edits)))
+    assert said in got["problems"][0] and got["diff"] == ""
+
+
+def test_an_edit_says_both_texts(hub):
+    on(hub)
+    got = call(hub, SETUP, "jo", "check_change", screen_change(edits=[{"old": "Front desk"}]))
+    assert got["isError"] and "edits: item 1: new: is required" in text_of(got)["problems"]
+
+
+def test_a_screen_has_no_ops(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", screen_change(text=VISIT_SCREEN)))
+    hub.approve(M(hub, "amara"), "screen", "visit-front", out["version"])
+    got = text_of(call(hub, SETUP, "jo", "check_change", screen_change(ops=[{"op": "set_key", "key": "title", "value": "x"}])))
+    assert got["problems"] == ["a screen has no ops: give edits or text"]
+
+
+def test_read_definition_without_an_id_gives_the_keys_of_the_kind(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "screen"}))
+    assert out["has_ops"] is False and {"id", "title", "tab", "for"} <= set(out["shape"]["properties"])

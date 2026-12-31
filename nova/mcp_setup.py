@@ -1,8 +1,8 @@
-"""The ``setup`` MCP server: read, check and propose changes to record types and workflows, and to views, from a chat.
+"""The ``setup`` MCP server: read, check and propose changes to definitions from a chat.
 
 Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
 check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
-own few operations or as text, and proposed by itself. Blocks, skills, agent profiles, actions, scripts and settings are refused by
+own few operations or as text, and proposed by itself. A screen is changed as text. Blocks, skills, agent profiles, actions, scripts and settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). A view is a record that nobody approves (#554): the
 change of one is saved, by the person whose chat it is and as that person may (``Hub.save_view``). Definitions that need each other (a new
@@ -17,12 +17,12 @@ from __future__ import annotations
 import dataclasses
 import difflib
 
-from . import acting, config_ops, mcp, mcp_names, remarks, schema, setup_flow, specifications
+from . import acting, config_ops, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows and views, and Setup's workflow; blocks, skills, actions, agent "
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views and screens, and Setup's workflow; blocks, skills, actions, agent "
                 "profiles, scripts and settings are changed in Nova")
 
 
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -49,7 +49,9 @@ CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                                        "add_state {label, after}, rename_state {state, label}, move_state {state, after}, remove_state {state}, "
                                        "add_move {from, to, label}, remove_move {from, to}, set_move {from, to, label, groups, comment, sign, gates}, "
                                        "and nothing else"},
-                "text": {"type": "string", "description": "the whole definition as JSON, instead of ops"},
+                "edits": {"type": "array", "items": mcp._obj({"old": {"type": "string"}, "new": {"type": "string"}}, ["old", "new"]),
+                          "description": "instead of ops: passages of its text to replace, in order, each old written there once"},
+                "text": {"type": "string", "description": "the whole definition as JSON, instead of ops or edits"},
                 "based_on": {"type": "integer", "minimum": 1,
                              "description": "a version still waiting for approval, to build on instead of the one in force"}}
 MORE = 5  # the definitions ``together_with`` may add to the one given: what one approver can read as one change
@@ -67,22 +69,22 @@ def tools(hub, member: dict) -> list[dict]:
     """The tools this member sees on ``setup``."""
     return [
         {"name": "list_definitions", "title": "List definitions",
-         "description": "The record types, workflows or views of this organization in force: each one's id, label, "
+         "description": "The record types, workflows, views or screens of this organization in force: each one's id, label, "
                         "the version in force, and any version waiting for approval.",
          "inputSchema": mcp._obj({"kind": KIND_PROP}, ["kind"]),
          "annotations": {**mcp.READ, "title": "List definitions"}, "_call": ("setup_list", None)},
         {"name": "read_definition", "title": "Read a definition",
          "description": "One definition as its JSON text (remarks included): the version in force, or the version you "
-                        "name (a waiting one, an earlier one).",
+                        "name (a waiting one, an earlier one). Without an id: the keys a definition of the kind takes (its JSON schema).",
          "inputSchema": mcp._obj({"kind": KIND_PROP, "id": ID_PROP,
                                   "version": {"type": "integer", "minimum": 1,
                                               "description": "a version (left out: the one in force)"}},
-                                 ["kind", "id"]),
+                                 ["kind"]),
          "annotations": {**mcp.READ, "title": "Read a definition"}, "_call": ("setup_read", None)},
         {"name": "check_change", "title": "Check a change",
-         "description": "Check a change to a record type, workflow or view before proposing it, and see what it "
+         "description": "Check a change to a definition before proposing it, and see what it "
                         "would do. Give ops (a list of structural operations: add_field, add_choice, add_state, "
-                        "add_edge, set_key...) or text (the whole JSON definition, for a new one), and optionally "
+                        "add_edge, set_key...), edits (passages of its text to replace) or text (the whole JSON definition, for a new one), and optionally "
                         "based_on (a waiting version to build on). Nothing is stored. Gives problems, diff (against "
                         "what is in force), impact (what approving it changes) and refused_at_approval (workflows "
                         "it would break). Check definitions that need each other in one call, the others in "
@@ -92,10 +94,10 @@ def tools(hub, member: dict) -> list[dict]:
          "inputSchema": CHANGE_SCHEMA, "annotations": {**mcp.READ, "title": "Check a change"},
          "_call": ("setup_check", None)},
         {"name": "propose_change", "title": "Propose a change",
-         "description": "Propose a change to a record type, workflow or view, made as check_change checks it. Call "
+         "description": "Propose a change to a definition, made as check_change checks it. Call "
                         "check_change first, so the person sees the diff before this runs. Nothing changes in Nova "
                         "until a second policy owner, not the person who proposed it, approves it on its page; the "
-                        "answer gives the link to that page. Give ops or text, and optionally based_on and a short "
+                        "answer gives the link to that page. Give ops, edits or text, and optionally based_on and a short "
                         "note. A view needs no approval: this saves it, and it is in force at once, so show the person the diff and ask "
                         "them first. A new view of one space (a project's tab) takes its space. Propose a new record type and its workflow together, in one call: one of them as the "
                         "change, the other in together_with, the type's workflow naming the "
@@ -106,10 +108,10 @@ def tools(hub, member: dict) -> list[dict]:
                                  ["kind", "id"]),
          "annotations": {**mcp.WRITE, "title": "Propose a change"}, "_call": ("setup_propose", None)},
         {"name": "list_my_proposals", "title": "My proposals",
-         "description": "The changes you proposed (record types, workflows, views): each one's status, waiting for "
+         "description": "The changes you proposed: each one's status, waiting for "
                         "approval, approved or declined, and the link to its page. Those proposed together are one entry, "
                         "with its definitions and one link.",
-         "inputSchema": mcp._obj({"kind": {"type": "string", "description": "only this kind (type, workflow or view)"}}),
+         "inputSchema": mcp._obj({"kind": {"type": "string", "description": "only this kind"}}),
          "annotations": {**mcp.READ, "title": "My proposals"}, "_call": ("setup_mine", None)},
     ]
 
@@ -119,8 +121,8 @@ class Kind:
     it is called and on which page it is approved. This one is a kind of the catalog (``Hub.KINDS``)."""
     together = ""  # why it is not proposed with others ("" when it is)
 
-    def __init__(self, id: str, words: str, page: str) -> None:
-        self.id, self.words, self.page = id, words, page
+    def __init__(self, id: str, words: str, page: str, *, ops: bool = True) -> None:
+        self.id, self.words, self.page, self.ops = id, words, page, ops
 
     def table(self, hub) -> tuple:
         return hub.KINDS[self.id]
@@ -150,6 +152,8 @@ class Kind:
         return out
 
     def apply_ops(self, source: str, ops: list, notes: list[str]) -> str:
+        if not self.ops:
+            raise config_ops.OpError(f"{schema.a_an(self.words)} has no ops: give edits or text")
         return config_ops.apply_ops(self.id, source, ops, notes)
 
     def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
@@ -263,6 +267,7 @@ class ViewKind(Kind):
 
 KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
                            ViewKind("view", "view", "/define/views/{}#v{}"),
+                           Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
 VIEW_PAGE = "/views/{}"
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
@@ -296,6 +301,10 @@ def _list(hub, member: dict, a: dict) -> dict:
 def _read(hub, member: dict, a: dict) -> dict:
     kind = _kind(a)
     did = str(a.get("id") or "")
+    if not did:
+        shape = schema_export.schemas().get(f"{kind}.json")
+        return {"kind": kind, "shape": shape, "has_ops": KINDS[kind].ops,
+                "_text": f"the keys {schema.a_an(KINDS[kind].words)} takes" if shape else f"{KINDS[kind].words} is changed by its ops"}
     row = KINDS[kind].row(hub, member, did, None if a.get("version") is None else int(a["version"]))
     if not row:
         raise NotFound(f"there is no {KINDS[kind].words} {did!r}" + (f" version {a['version']}" if a.get("version") else
@@ -324,9 +333,10 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
     versions in force and built on."""
     kind = _kind(a)
     did = str(a.get("id") or "")
-    ops, text, based_on = a.get("ops"), a.get("text"), a.get("based_on")
-    if (ops is None) == (text is None):
-        raise Invalid("give ops (structural operations on what is in force) or text (the whole definition), one of them")
+    ops, edits, text, based_on = a.get("ops"), a.get("edits"), a.get("text"), a.get("based_on")
+    if sum(x is not None for x in (ops, edits, text)) != 1:
+        raise Invalid("give ops (structural operations on what is in force), edits (passages of its text to replace) or text "
+                      "(the whole definition), one of them")
     active, under = KINDS[kind].row(hub, member, did), None
     space = _space(hub, member, kind, a.get("space"), active)
     if based_on is not None:
@@ -340,14 +350,19 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
     notes: list[str] = []
     problems: list[str] = []
     written = None
+    if text is None and base is None:
+        raise NotFound(f"there is no {KINDS[kind].words} {did!r} in force to change: give its whole text instead")
+    if edits is not None:
+        try:
+            text = _edited(base["source"], edits)
+        except config_ops.OpError as exc:
+            problems.append(str(exc))
     if ops is not None:
-        if base is None:
-            raise NotFound(f"there is no {KINDS[kind].words} {did!r} in force to change: give its whole text instead")
         try:
             written = KINDS[kind].apply_ops(base["source"], ops, notes)
         except (config_ops.OpError, setup_flow.NotDone) as exc:
             problems.append(str(exc))
-    else:
+    elif text is not None:
         try:
             said = remarks.raw(str(text)).get("id")
             written = _normal(str(text))
@@ -357,6 +372,17 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
             problems.append(f"the text is not a JSON definition: {exc}")
     return {"kind": kind, "id": did, "text": written, "problems": problems, "impact": [], "refused_at_approval": [],
             "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under, "space": space}
+
+
+def _edited(source: str, edits: list) -> str:
+    """The text with each passage replaced, in order; each must be written there once."""
+    if not isinstance(edits, list) or not edits or not all(isinstance(x, dict) and isinstance(x.get("old"), str) and isinstance(x.get("new"), str) for x in edits):
+        raise config_ops.OpError("edits is a list of {old, new}, each a text")
+    for i, x in enumerate(edits, 1):
+        if (n := source.count(x["old"]) if x["old"] else 0) != 1:
+            raise config_ops.OpError(f"edit {i}: its old passage is in the text {n} times, not once: give more of what is around it")
+        source = source.replace(x["old"], x["new"])
+    return source
 
 
 def _space(hub, member: dict, kind: str, said, active: dict | None) -> str | None:

@@ -155,10 +155,11 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 `/mcp/all` its tools are `setup__<tool>`, and Tapas shows them as `nova__setup__<tool>`.
 
 **The tools.**
-- `list_definitions` and `read_definition` list and read record types, workflows and views (the JSON text, with its
-  remarks).
-- `check_change` takes `kind`, `id`, and either `ops` (structural operations, such as add a field or a state) or `text`
-  (a whole definition), and optionally `based_on` (a version still waiting). It stores nothing and answers with the
+- `list_definitions` and `read_definition` list and read record types, workflows, views and screens (the JSON text, with
+  its remarks). `read_definition` without an `id` gives the keys a definition of that kind takes, as its JSON schema.
+- `check_change` takes `kind`, `id`, and one of `ops` (structural operations, such as add a field or a state, where the
+  kind has them), `edits` (`{"old", "new"}`: a passage of the text to replace, written there once) or `text` (a whole
+  definition), and optionally `based_on` (a version still waiting). It stores nothing and answers with the
   problems, a diff against what is in force, what approving it changes (new required fields, removed fields, what agents
   may now do) and the workflows approval would refuse.
 - `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
@@ -168,7 +169,7 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   `space` names the space, and the person must be one who may edit it.
 - **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
   type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
-  `together_with`: up to five more, each with its own `kind`, `id`, `ops` or `text`, and `based_on`. More than five, or a
+  `together_with`: up to five more, each with its own `kind`, `id`, `ops`, `edits` or `text`, and `based_on`. More than five, or a
   block, skill, action or view among them, is refused: a view is saved by itself, once the record types it shows are in force. For an equipment loan:
 
   ```json
