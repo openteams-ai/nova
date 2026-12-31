@@ -51,10 +51,18 @@ def test_a_type_kept_in_one_kind_of_space_reads_as_a_space_and_stays_as_written(
 def test_a_new_type_is_named_by_its_first_text_field():
     doc = {"label": "Deal", "field": FIELDS}
     kept.name_new(doc, None)
-    assert doc["title"] == "{customer}"
+    assert doc["title"] == "{customer}" and doc["key"] == "DEAL"
     under = {"label": "Deal", "extends": "Page", "field": FIELDS}
     kept.name_new(under, None)
     assert "title" not in under
+
+
+@pytest.mark.parametrize("label, more, taken, key", [
+    ("Deal", {}, (), "DEAL"), ("Engagement", {}, (), None), ("Site note", {}, (), None), ("Deal", {"key": "SALE"}, (), "SALE"), ("Deal", {}, ("DEAL",), None)])
+def test_a_new_type_with_a_short_name_is_keyed_by_the_whole_of_it(label, more, taken, key):
+    doc = {"label": label, "field": FIELDS, **more}
+    definitions_kept.name_new(doc, None, taken)
+    assert doc.get("key") == key
 
 
 def _post(server, who, form, op):

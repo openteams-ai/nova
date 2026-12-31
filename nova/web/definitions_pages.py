@@ -1182,7 +1182,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             if apply_op(doc, verb, arg, parent):
                 return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg, parent))
             if not did and req["type_fresh"]:
-                definitions_kept.name_new(doc, parent)
+                definitions_kept.name_new(doc, parent, {rt.key for rt in self.hub.record_types().values()})
             source = json_dumps(doc)
         if verb == "preview":
             return self._type_draft(req, did, source, note)
@@ -1865,10 +1865,10 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
                               "client is coded WEB). Change it in the type&#39;s JSON.")
                    if from_record else
                    text("b-key", "t.key", "Key", doc.get("key", ""),
-                        extra=f' placeholder="{e(schema.default_key(str(doc.get("label") or "")))}" maxlength="8" '
+                        extra=f' placeholder="{e((schema.default_key if did else schema.new_key)(str(doc.get("label") or "")))}" maxlength="8" '
                               'pattern="[A-Za-z][A-Za-z0-9]{0,7}" autocapitalize="characters"',
                         help_="Starts each of its records&#39; keys, as ENG starts ENG-12: one to eight letters and "
-                              "digits. Left blank, it is taken from the name. Once records have it, it stays."))
+                              "digits. Left blank, it is taken from the name: Deal is DEAL, Engagement is ENG. Once records have it, it stays."))
                 + idf + '</div>')
     if not did and tid and tid == made_id(str(doc.get("label") or ""), lambda t: t in types):
         form.append(f'<input type="hidden" name="t.made" value="{e(tid)}">')

@@ -1133,9 +1133,9 @@ its `email` field is narrowed here: write only what changes):
 
 A record type is its fields, and the form asks for no more (core contract 1.289):
 
-- **Basics**: the **Name** (what one record is called), **Several of them**, the **Key** that starts each record's key, the **Id**
-  (left blank, it is made from the name: Site note is `SiteNote`), a **Summary**, **Based on** and **Only the types under it have
-  records**.
+- **Basics**: the **Name** (what one record is called), **Several of them**, the **Key** that starts each record's key
+  (left blank, a new type with a short name has the whole of it: Deal is DEAL; Engagement is ENG), the **Id** (left blank, it is
+  made from the name: Site note is `SiteNote`), a **Summary**, **Based on** and **Only the types under it have records**.
 - **Fields**, a row each that opens to its settings: name, label, kind, choices, what it may point at, **Required**, **No two
   records may have the same**, help, and what its kind asks (decimal places, unit, a table's columns, what a new record starts
   with). A choice with no `choices` is one problem ("a choice needs choices").

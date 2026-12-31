@@ -513,6 +513,13 @@ def default_key(label: str) -> str:
     return key or "REC"
 
 
+def new_key(label: str) -> str:
+    """The key a new type is offered: a name of one word of two to four letters whole (Deal: DEAL), any other as ``default_key`` has it.
+    A type that is there and sets none keeps ``default_key``: its records are counted under that."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", label or "") if not unicodedata.combining(c)).strip()
+    return plain.upper() if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{1,3}", plain) else default_key(label)
+
+
 # A ``[number]`` pattern: {seq} once, {year} and {month} of the record's date, and between them these characters only.
 NUMBER_TOKEN = re.compile(r"\{(year|month|seq(?::0([1-9]))?)\}")
 NUMBER_TEXT = re.compile(r"[A-Za-z0-9\-/._]*")

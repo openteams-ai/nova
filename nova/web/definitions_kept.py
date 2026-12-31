@@ -67,8 +67,13 @@ def first_text(doc: dict) -> str | None:
                  and x.get("name") != schema.OWNER_FIELD and str(x.get("type") or "string") == "string" and not x.get("list")), None)
 
 
-def name_new(doc: dict, parent) -> None:
-    """A new type that names no field and takes no title from above is named by its first text field."""
+def name_new(doc: dict, parent, keys=()) -> None:
+    """A new type that names no field and takes no title from above is named by its first text field; and one left without a key gets
+    its short name whole (``schema.new_key``), where no type has that among ``keys``."""
+    label = str(doc.get("label") or "")
+    if not doc.get("key") and not (parent is not None and parent.key_from) and (key := schema.new_key(label)) != schema.default_key(label) \
+            and key not in keys:
+        doc["key"] = key
     if "title" not in doc and not _title_above(doc, parent) and (first := first_text(doc)):
         doc["title"] = "{" + first + "}"
 
