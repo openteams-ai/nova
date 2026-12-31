@@ -141,6 +141,19 @@ def test_who_edits_a_state_is_picked_by_name_and_nothing_picked_says_nothing(hub
             assert (len(said["roles"]) == 1 and set(said) == {"roles"}) if ticked else said is None
 
 
+def test_a_way_nova_takes_when_work_is_cancelled_is_picked_in_its_popup(hub):
+    box = "dialog.sp [data-k=on] select"
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(pick("edge:rejected"))
+        page.until(f"document.querySelector('{box}')")
+        page.run(f"(()=>{{const s=document.querySelector('{box}');s.value='cancelled';s.dispatchEvent(new Event('change',{{bubbles:true}}));}})()")
+        page.until("!document.querySelector('dialog.sp [data-k=help]')")   # asked nothing more
+        page.click(PRIMARY)
+        shut(page)
+        assert next(x for x in model(page)["edge"] if x["id"] == "rejected")["on"] == "cancelled"
+
+
 # every part the diagram has and the workflow's own settings, each with what opens one level in: opened, its name written again as it
 # is (so Done takes what the popup holds, not the copy from before), and closed with Done
 ALL = """(() => {

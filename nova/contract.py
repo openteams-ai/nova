@@ -527,6 +527,7 @@ CORE_CONTRACT = "1.335"  # 1.1: a decimal field (exact text) and a table field (
 #        Also under 1.319: ``nova.limited(ref)``; in ``create``, ``{"reference": "$0"}`` names a record the same answer made before;
 #        ``limits_from`` may name a space as ``Space/<name or key>``; an own action may be a start's ``makes``;
 #        ``{{run.started_by_kind}}``. An action that uses one says ``requires_core`` "1.319".
+# 1.333: a workflow's edge may say ``on``: "cancelled": Nova takes it when the record's work is cancelled, as a type's ``lifecycle.abandoned`` does (which it goes before). Such an edge takes no gate, condition or automation. A state's ``edit_by`` or ``comment_by`` naming a field, group or step that is not there is refused when the workflow is proposed. A module whose workflows say ``on`` says ``requires_core`` "1.333".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

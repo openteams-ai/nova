@@ -14070,6 +14070,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
+        if not (approving or legacy):   # (of a text proposed now: one in force runs on as it is read)
+            problems += [p for p in self._state_rule_problems(wf) if p not in problems]
         problems += [f"trigger.{key}: {p}" for key, use, named in (("start_check", "start", wf.start_check),
                                                                     ("start_note_check", "note", wf.start_note_check))
                      if named for p in self.check_problems(named, use, wf.record)]
@@ -14087,6 +14089,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if problems:
             raise wfmod.DefinitionError(problems)
         return wf
+
+    def _state_rule_problems(self, wf) -> list[str]:
+        """What a state's ``edit_by`` or ``comment_by`` names that is not there: a field of the record that holds a person, a
+        group, a step of this workflow. Naming only what is not there would leave the state to nobody."""
+        rt = self.record_type(wf.record) if wf.record else None
+        if rt is None:
+            return []
+        steps, out = {s.id for s in wf.steps}, []
+        for s in (wf.shape or {}).get("states") or []:
+            for key in ("edit_by", "comment_by"):
+                if not (by := s.get(key)):
+                    continue
+                where = f"state {s.get('label') or s['id']}: {key}"
+                out += [why for n in by["fields"] if (why := schema._one_field(rt, n, "a member field of one value", ("member",), where)[1])]
+                out += [f"{where}: there is no group {g!r}" for g in by["roles"] if not self._role_known(g)]
+                out += [f"{where}: work: this workflow has no step {w!r}" for w in by["work"] if w not in steps]
+        return out
 
     def _action_checks(self, wf: wfmod.Workflow, member: dict, source: str) -> list[str]:
         """What a step's action would refuse it for when it runs, where its part can tell now (``ACTION_CHECKS``, core 1.317).

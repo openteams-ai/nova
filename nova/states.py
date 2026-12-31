@@ -305,7 +305,9 @@ KEYS = {
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation"}
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation", "on"}
+# what an edge with ``on`` is taken by: Nova, when this happens to the record's work. Its words where it has no label of its own.
+ON = {"cancelled": "When its work is cancelled"}
 TAKEN = "{edge}--taken"         # what the steps of an edge taken by hand hang from; done only by the move itself (``Engine.take_hand``)
 # a key no longer read, with what says it now: refused in those words, not as a typo
 REMOVED_KEY = {
@@ -875,7 +877,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         if set(e) - EDGE_KEYS:
             problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
                             f"hold), screen (the name of the record's screen whoever takes it fills in), help, main (the way on drawn as the main "
-                            f"button) and do (its automations), not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+                            f"button) and do (its automations), by_automation and on, not {', '.join(sorted(set(e) - EDGE_KEYS))}")
         asks = e.get("gates")
         wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
         problems += wrong
@@ -886,7 +888,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             twice = next((x for x in edges if x.get("main") and x["from"] == frm and not x["when"]), None)
             if twice:
                 problems.append(f"{where}: main is said of one way out of a state, and {twice['id']!r} has it already")
-        edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
+        on = e.get("on")
+        if "on" in e and (not isinstance(on, str) or on not in ON):
+            problems.append(f"{where}: on is what makes Nova take it: " + " or ".join(f'"{k}" ({v.lower()})' for k, v in ON.items()))
+            on = None
+        edges.append({"id": eid, "label": str(e.get("label") or ON.get(on) or eid.replace("-", " ").capitalize()), **({"on": on} if on else {}),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
                       **({"main": True} if main is True else {}),
                       **({"screen": asked} if (asked := screen_name(e, where, problems)) else {}),
@@ -924,12 +930,31 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append(Problem(f"edge {e['id']}: it leads out of a final state, and nothing changes a record there", ("edge", edge_at[i])))
     # an edge only an automation takes (``by_automation``) is no outcome of work and nobody's move: it says where Nova may take the record
     by_nova = []
+    taken_on: set = set()   # (what Nova takes it on, the state it leaves): one edge each
+    marked = {str(s.get("id", "")): [k for k in ("put_aside", "final") if s.get(k) is True] for s in raw_states}
     for i, e in enumerate(edges):
-        if not e.pop("by_automation", False):
+        only = e.pop("by_automation", False)
+        if not only and not e.get("on"):
             continue
         since = len(problems)
+        if on := e.get("on"):
+            said = f"edge {e['id']}: Nova takes it (on: {on})"
+            if only:
+                problems.append(f"{said}, so it says no by_automation")
+            for k in ("when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign"):
+                if e.get(k):
+                    problems.append(f"{said}, so it takes no {k}")
+            if e["from"] == e["to"]:
+                problems.append(f"{said}: a record that stays where it is needs no edge")
+            if e["from"] in known and marked.get(e["from"]):
+                problems.append(f"{said}: nothing moves a record out of a state marked {' and '.join(marked[e['from']])}")
+            if (on, e["from"]) in taken_on:
+                problems.append(f"{said}: one edge at most leaves a state that way")
+            taken_on.add((on, e["from"]))
+            e["when"] = None
+            e.pop("gates", None)
         for k in ("do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign"):
-            if e.get(k):
+            if e.get(k) and not e.get("on"):
                 problems.append(f"edge {e['id']}: only an automation takes it (by_automation), so it takes no {k}")
         placed(problems, since, "edge", edge_at[i])
         e.update(do=[], steps=[], lands=[e["to"]], ends_pass=[], by_automation=True)

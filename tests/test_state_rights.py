@@ -17,7 +17,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 PEOPLE = ("rana", "sam", "amara", "jo", "noor", "billing-agent")
 # every rule a state can say, one of them nobody can pass
 RULES = [{"fields": ["handler"]}, {"roles": ["document-controller"]}, {"authors": True}, {"work": ["follow-lead"]},
-         {"roles": ["nobody-is-in-this"]}, {"fields": ["handler"], "roles": ["document-author"], "authors": True}]
+         {"fields": ["handler"], "roles": ["document-author"], "authors": True}]
 
 
 def deals(hub, spaces, workflow: dict) -> list[str]:
@@ -147,3 +147,12 @@ def test_what_a_state_cannot_say():
         assert any(why in str(p) for p in problems), (state, problems)
     assert who_changes.while_in("Review", True, [], ["whoever it was given to"]) == \
         "While Review: nobody edits; only whoever it was given to comments in its file."
+
+
+def test_a_state_that_names_what_is_not_there_is_refused_when_proposed(yard):
+    hub, _ = yard
+    for rule, why in (({"fields": ["nobody"]}, "there is no field 'nobody'"), ({"fields": ["customer"]}, "a member field of one value"),
+                      ({"roles": ["no-such-group"]}, "there is no group 'no-such-group'"), ({"work": ["no-such-step"]}, "has no step 'no-such-step'")):
+        with pytest.raises(Exception) as refused:
+            hub.propose_workflow(M(hub, "rana"), json.dumps(with_rule(rule)))
+        assert why in "; ".join(str(p) for p in refused.value.problems), (rule, refused.value.problems)

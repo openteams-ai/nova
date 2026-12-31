@@ -204,7 +204,8 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
             continue
         by = [t["by"] for t in rows if schema.leaves(lc, t, st) and t["to"] != st]
         by += ["workflow" for f, to in made if f == st and to in lc["states"]]
-        if by and all(x == "workflow" for x in by) and st not in lc["abandoned"]:
+        if by and all(x == "workflow" for x in by) and st not in lc["abandoned"] \
+                and not any(e.get("on") == "cancelled" and e["from"] == st for e in shape.get("automation_edges") or []):
             problems.append(f"lifecycle.abandoned: only the {wf.id} workflow moves a record out of {st!r}; say where "
                             f"it goes if that work is cancelled (\"{st}\" itself if it stays)")
     return problems
@@ -1325,14 +1326,22 @@ class CatalogMixin:
                 moves.append(row)
         for e in wf.shape.get("automation_edges") or []:   # Nova's alone: offered to nobody
             frm = outer(e["from"])
-            if frm in states and e["to"] in states and frm != e["to"] and uncovered([frm], e["to"]):
+            if not e.get("on") and frm in states and e["to"] in states and frm != e["to"] and uncovered([frm], e["to"]):
                 row = schema.move_row([frm], e["to"], by="workflow", label=e["label"], edge=e["id"], by_automation=True,
                                       **{"when": e["when"]} if e.get("when") else {})
                 moves.append(row)
+        # where cancelled work leaves a record: the workflow's edge says it (``on``), else the type
+        cancelled = {outer(e["from"]): e["to"] for e in wf.shape.get("automation_edges") or []
+                     if e.get("on") == "cancelled" and outer(e["from"]) in states and e["to"] in states and not schema.sealed(rt, outer(e["from"]))}
         for t in written:
-            frm = uncovered(t["from"], t["to"]) if t.get("abandon") else []
+            frm = [f for f in uncovered(t["from"], t["to"]) if f not in cancelled] if t.get("abandon") else []
             if frm:  # named by its target's words, as its workflow has them
                 moves.append({**t, "from": frm, "label": labels.get(t["to"]) or t["label"]})
+        for frm, to in cancelled.items():
+            if uncovered([frm], to):
+                moves.append(schema.move_row([frm], to, by="workflow", label=labels.get(to) or schema.state_words(to), abandon=True))
+        if cancelled:
+            lc["abandoned"] = {**(lc.get("abandoned") or {}), **cancelled}
         edge_moves(wf.shape["start"])
         moves = screensmod.on_ways(moves, wf)
         # a kind's workflow may name a state of its family's in its own words (a proposal's Management review is a

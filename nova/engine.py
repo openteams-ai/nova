@@ -4357,8 +4357,8 @@ class Engine:
 
     def _abandon(self, run: dict, cause: int, *, stranded_only: bool = False, who: dict | None = None) -> None:
         """A run about a record was cancelled: move the record where its lifecycle says abandoned work goes
-        (``abandoned``, a move of its own that needs no transition written for it; a state named as its own target
-        stays where it is), unless other work on it is still open. ``stranded_only``: the run finished, on a way that
+        (its workflow's edge with ``on`` cancelled, else the type's ``abandoned``: a move of its own that needs no
+        transition written for it; a state with neither, or named as its own target, stays where it is), unless other work on it is still open. ``stranded_only``: the run finished, on a way that
         never moved its record on (a request an assistant dealt with by phone): only a state that workflows alone leave is
         closed so. ``who`` cancelled it: where a way out with gates leads there too, they are asked of them (``move_gates``), so
         cancelling is no way round them."""
@@ -4367,8 +4367,7 @@ class Engine:
             return
         hub = self.hub
         rt = hub.record_type(ref.split("/", 1)[0])
-        lc = rt.lifecycle if rt else None
-        if not lc or not lc.get("abandoned"):
+        if not rt:
             return
         if any(r["id"] != run["id"] for r in self.runs(record=ref, status="running")):
             return
@@ -4376,8 +4375,10 @@ class Engine:
         rec = hub.records.read(*ref.split("/", 1))
         if rec is None:
             return
-        rt = hub.type_for(rt, rec)
+        rt = hub.type_for(rt, rec)   # (the workflow it follows says its states and where this goes, else its type)
         lc = rt.lifecycle
+        if not lc or not lc.get("abandoned"):
+            return
         if stranded_only and self._walked_again(run, rt, rec):
             return  # not stranded: its own workflow walks the next pass (``_re_enter``)
         st = schema.first(rec, lc["path"])

@@ -305,6 +305,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **Final** (`"final": true`) says that nothing changes a record there any more: not a person, an automation, an action or an
   upgrade step. It is finished and locked, no way leads out of it, and a new version that takes the mark, or the state, away
   while records are there is refused.
+- **When the work is cancelled.** An edge with `"on": "cancelled"` (`{"id": "drop-review", "from": "review", "to": "draft", "on": "cancelled"}`) is Nova's: it takes it when the record's work is cancelled and no other work on the record is open, unless a gate of another way to the same state does not let whoever cancels. No person is offered it, and it takes no gate, condition, screen or automation. A state with no such edge keeps its record. Where the record type says `abandoned` too, the workflow's edge counts.
 - **Who edits and comments there** (`"edit_by"`, `"comment_by"`) takes away from what the permission specification gives, and
   never adds. A person passes the specification, limits and the record's own permissions first; then the state may refuse.
   `"edit_by": {"fields": ["keeper"], "roles": ["editor"], "authors": true, "work": ["revise"]}`: while a record is there only

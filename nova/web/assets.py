@@ -4544,6 +4544,16 @@ function editor(root, boot) {
     const entry = sel, from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
     const when = () => text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
       help: auto ? "The record leaves this way when it holds; the last way may go without." : "Without one it is always offered." });
+    const onSaid = () => select("Nova takes it", e, "on", [["cancelled", "when its work is cancelled"]], { blank: "no: a person or its work takes it",
+      rebuild: true, after: () => { if (e.on) for (const k of ["when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation"]) delete e[k]; },
+      help: "People get no button for it. It is asked nothing, and no gate or automation is on it." });
+    if (e.on) {
+      put(hint("When the work on a record here is cancelled, Nova moves it along this way. A state with no such way keeps its record."),
+        el("div", { class: "sp-route" }, select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }), setIcon("to"),
+          select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) })),
+        onSaid(), F.more(false, text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
+      return { title: "Way out when its work is cancelled", where: el("span", {}, "Way out"), remove: { label: "Remove way out", run: () => removeIn(entry) } };
+    }
     const asked = auto || back ? null : screenAsked(e);
     put(back ? hint("Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
         + "Leave this out where a record must never come back.") : null,
@@ -4556,6 +4566,7 @@ function editor(root, boot) {
       asked ? asked.main : null,
       F.more((!!e.when) || !!e.by_automation || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
         back ? null : F.switchRow("Nova makes this move", e, "by_automation", { icon: "bolt", help: "People get no button for it: an automation moves the record this way." }),
+        back ? null : onSaid(),
         text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
     return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
       remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };
