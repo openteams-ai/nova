@@ -252,8 +252,8 @@ def test_the_yard_s_own_views_and_filters_show_the_same_tasks_in_the_same_groups
 
 
 def test_after_the_upgrade_work_under_way_still_moves_between_the_two_workflows_and_not_to_a_new_state(tmp_path, monkeypatch):
-    """The states the type listed are still shared, so a move goes by them (``state_keys.known_by_id``); a workflow with a state the
-    type never listed shares none."""
+    """The states the type listed are still shared, so a move goes by them with nothing to say (``state_keys.known_by_id``); a workflow
+    with a state the type never listed shares none, and whoever moves says where the work goes."""
     hub = the_yard(tmp_path, monkeypatch, old=True)
     upgrade(hub, tmp_path)
     text = (NOW / "workflows" / "tasks-review.json").read_text()
@@ -262,11 +262,13 @@ def test_after_the_upgrade_work_under_way_still_moves_between_the_two_workflows_
     hub.approve_workflow(M(hub, "una"), "tasks-checked", version)
     sign = task(hub, space(hub), "Paint the sign")
     go(hub, "bo", sign, "begin")
-    with pytest.raises(Invalid, match="has other states: finish it where it is"):
+    with pytest.raises(MoveAsks) as asks:
         hub.place(M(hub, "mel"), sign, reviewed(hub, "Barn", workflow="tasks-checked"))
+    assert [x["key"] for x in asks.value.ask["states"]] == ["Task|tasks-simple|in-progress"]
     slip = reviewed(hub, "Slip")
     with pytest.raises(MoveAsks) as asks:
         hub.place(M(hub, "mel"), sign, slip)
+    assert not asks.value.ask["states"]
     hub.place(M(hub, "mel"), sign, slip, agreed=asks.value.ask["mark"])
     go(hub, "bo", sign, "send")
     assert stored_states(hub, [sign]) == {sign: "in-review"}

@@ -5489,7 +5489,7 @@ class RecordPages:
                     raise Conflict(found["said"])
                 if changes:
                     hub.update_record(me, ref, changes, expected_version=(found.get("now") or f.get("_version")) or None,
-                                      agreed=f.get("agreed") or None, keep_listed=bool(f.get("keep_listed")))
+                                      agreed=f.get("agreed") or None, keep_listed=bool(f.get("keep_listed")), states=self._states_of(f))
             except Invalid as exc:  # the form again, saying why, with everything typed kept
                 from .server import Rendered
                 typed = self._typed(rt, f, op="edit", before=before)
@@ -5596,7 +5596,7 @@ class RecordPages:
         if not hub.record_type(rtype):
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
-        agreed = {"agreed": f.get("agreed") or None, "keep_listed": bool(f.get("keep_listed"))}
+        agreed = {"agreed": f.get("agreed") or None, "keep_listed": bool(f.get("keep_listed")), "states": self._states_of(f)}
         if "to" in f:   # not a place in a list's order: where the record is kept, and its place among those there (``Hub.place``)
             return self._post_move_to_place(me, ref, str(f.get("to") or ""), after=f.get("after") or None, before=f.get("before") or None,
                                             lock_out=bool(f.get("lock_out")), **agreed)
@@ -5608,7 +5608,7 @@ class RecordPages:
                              list_of=(f.get("view"), int(f.get("widget") or 0), f.get("of") or "")
                              if f.get("view") else None, **agreed)
         except MoveAsks as exc:   # into a section that is another space
-            sent = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in f.items() if k not in ("agreed", "keep_listed"))
+            sent = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in f.items() if k not in ("agreed", "keep_listed") and not k.startswith("to:"))
             body = (f'<div data-modal-body><form method="post" action="/records/{e(ref)}/place" class="stack">{sent}{self._move_asked(exc.ask)}'
                     f'<div class="filters"><button class="primary">Move</button><a class="btn secondary" '
                     f'href="{e(back or self.record_href(ref))}" data-modal-close>Cancel</a></div></form></div>')
@@ -5624,16 +5624,30 @@ class RecordPages:
         raise self._redirect(back or self.record_href(ref))
 
     @staticmethod
+    def _states_of(f: dict) -> dict | None:
+        """The states a form says for what moves to another space (``to:<key>``, ``_move_asked``)."""
+        return {k[3:]: v for k, v in f.items() if k.startswith("to:") and v} or None
+
+    @staticmethod
     def _move_asked(ask: dict) -> str:
         """The question before a record goes to another space (``hub.MoveAsks``), inside the form that is sent again to agree: what it
-        does, the mark that answers it, and whether the space it leaves goes on listing it."""
+        does, the state each group of records goes to where one is said, the mark that answers it, and whether the space it leaves goes on
+        listing it."""
         keep = (f'<label class="check"><input type="checkbox" name="keep_listed" value="1"> “{e(ask["keep"])}” goes on listing it</label>'
                 if ask["keep"] else "")
-        return (f'<ul class="move-asks">{"".join(f"<li>{e(s)}</li>" for s in ask["says"])}</ul>{keep}'
+        rows = []
+        for x in ask.get("states") or []:
+            opts = '<option value="">Choose…</option>' + "".join(
+                f'<option value="{e(c["id"])}"{" selected" if c["id"] == x["chosen"] else ""}>{e(c["label"])}</option>' for c in x["choices"])
+            rows.append(f'<li class="mv-row"><span class="mv-from"><b>{e(x["from"])}</b><small>{e(x["of"])}</small></span>'
+                        f'<span class="mv-n">{e(x["count"])}</span><label class="mv-to"><span>Goes to, in {e(x["in"])}<span class="visually-hidden">, '
+                        f'from {e(x["from"])}</span></span><select name="to:{e(x["key"])}" required>{opts}</select></label></li>')
+        states = f'<ul class="mv-rows">{"".join(rows)}</ul>' if rows else ""
+        return (f'<ul class="move-asks">{"".join(f"<li>{e(s)}</li>" for s in ask["says"])}</ul>{states}{keep}'
                 f'<input type="hidden" name="agreed" value="{e(ask["mark"])}">')
 
     def _post_move_to_place(self, me, ref: str, to: str, *, after: str | None = None, before: str | None = None, agreed: str | None = None,
-                            keep_listed: bool = False, lock_out: bool = False):
+                            keep_listed: bool = False, lock_out: bool = False, states: dict | None = None):
         """A record moved to another place, or put in order where it is, between ``after`` and ``before`` (``Hub.place``): no new
         version, and nothing of what it says changes. Answers in JSON: the place it is in now (its path, as the member reads it),
         or why it was refused, in words; or, before it goes to another space, the question (``ask``, a 409): sent again with its mark as
@@ -5647,9 +5661,9 @@ class RecordPages:
             held = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
             was = kept_at(rt0, held) if rt0 else None   # as the move notes it, so Undo goes back there
             if lock_out and agreed:
-                hub.start_move_locked_out(me, ref, to, agreed=agreed, keep_listed=keep_listed)
+                hub.start_move_locked_out(me, ref, to, agreed=agreed, keep_listed=keep_listed, states=states)
                 raise Rendered(200, _json({"ok": True, "ref": ref, "locked": True}).decode(), headers=head)
-            rec = hub.place(me, ref, to, after=after, before=before, agreed=agreed, keep_listed=keep_listed)
+            rec = hub.place(me, ref, to, after=after, before=before, agreed=agreed, keep_listed=keep_listed, states=states)
         except (Denied, Invalid, NotFound) as exc:
             code = 409 if isinstance(exc, (Conflict, MoveAsks)) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
             raise Rendered(code, _json({"ok": False, "error": str(exc), "problems": list(getattr(exc, "problems", None) or []),

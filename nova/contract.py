@@ -39,7 +39,7 @@ from . import decimals
 #        for its record specification, and none where there is none. What record specifications said is written out into specifications of
 #        those two kinds when Nova opens (``nova/specification_split.py``). Code that writes ``workflows``, ``screens``, ``moves`` or ``panel``
 #        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
-CORE_CONTRACT = "1.323"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.326"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -501,6 +501,7 @@ CORE_CONTRACT = "1.323"  # 1.1: a decimal field (exact text) and a table field (
 #        work) while a record is there (#768), in place of the lifecycle's keys of those names. It only narrows what the permission
 #        specification gives. A type as read has both as ``{state: [rule]}``, and a record passes every rule. A module whose workflows say
 #        either says ``requires_core`` "1.320".
+# 1.326: a record moved to another space whose workflow doesn't take it up as it is, is taken up in the state whoever moves it says (#768): ``Hub.place(states=)``, the question's ``states`` (key, choices, the one of the same id and name), ``states`` of the tool ``move_to_place``, ``_states`` of an API write. Without it such a move is refused. Everyone's view of record specifications is not closed.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

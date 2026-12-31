@@ -287,13 +287,16 @@ def _stop(hub, actor, refs, going, cause) -> None:
             hub.engine.stop(actor, run["id"], f"the workflow of this {schema.mid_sentence(g.was.label)} changed", cause)
 
 
-def _write(hub, actor, refs, going, change, cause) -> None:
+def _write(hub, actor, refs, going, change, cause, comment: str = "") -> None:
+    """A version of each with its state and workflow, and the events of it. ``change``: the change that moves them, or None with a
+    ``comment`` of its own, for one whose state is said as it moves to another space (``nova/move_space.py``)."""
     rows = hub.db.records.find({"_id": {"$in": refs}})
     at, written, versions, events = utcnow(), [], [], []
     # (no title is written: the history says who and what in words for whoever reads it, ``StateMovePages.moved_words``)
-    of = str(change.get("specification") or "").partition("/")[0]
-    what = schema.mid_sentence(specifications.KINDS[of].label) if of else "workflow"
-    comment = f"Moved as a {what} changed (version {change['version']})"
+    if change is not None:
+        of = str(change.get("specification") or "").partition("/")[0]
+        what = schema.mid_sentence(specifications.KINDS[of].label) if of else "workflow"
+        comment = f"Moved as a {what} changed (version {change['version']})"
 
     for row in rows:
         g, to = going[row["_id"]]
@@ -306,9 +309,10 @@ def _write(hub, actor, refs, going, change, cause) -> None:
         rtype, rid = row["type"], data["id"]
         versions.append({"_id": f"{row['_id']}@{n}", "type": rtype, "id": rid, "version": n, "data": data,
                          "refs": _refs(data), "actor": actor["id"], "run_id": None, "at": at, "comment": comment})
-        events.append(("record.workflow_changed", row["_id"], {
-            "change": change, "from_workflow": g.wid, "from_state": g.state, "to_workflow": g.new, "to_state": to,
-            "approved_by": actor["id"]}))
+        if change is not None:
+            events.append(("record.workflow_changed", row["_id"], {
+                "change": change, "from_workflow": g.wid, "from_state": g.state, "to_workflow": g.new, "to_state": to,
+                "approved_by": actor["id"]}))
         # each version has the event of its write, and a change of state the event of its move: the history reads both
         events.append(("record.updated", row["_id"], {"changed": [g.path.split(".")[0]] if to != g.state else []}))
         if to != g.state:

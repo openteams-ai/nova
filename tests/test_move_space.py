@@ -33,9 +33,20 @@ def asked(hub, who, ref, to, **how) -> dict:
     return asks.value.ask
 
 
-def over(hub, who, ref, to, **how) -> dict:
-    """The record moved, by someone who read the question and said yes."""
-    return hub.place(M(hub, who), ref, to, agreed=asked(hub, who, ref, to)["mark"], **how)
+def chosen(ask: dict) -> dict:
+    """The states as the page shows them chosen beforehand (the one of the same name), for whoever presses Move."""
+    return {x["key"]: x["chosen"] for x in ask["states"] if x["chosen"]}
+
+
+def over(hub, who, ref, to, states=None, **how) -> dict:
+    """The record moved, by someone who read the question and said yes: with what was chosen beforehand, and ``states`` said."""
+    ask = asked(hub, who, ref, to)
+    return hub.place(M(hub, who), ref, to, agreed=ask["mark"], states={**chosen(ask), **(states or {})} or None, **how)
+
+
+def options(ask: dict) -> dict:
+    """``{key: (the state chosen beforehand, the choices)}``."""
+    return {x["key"]: (x["chosen"], [c["id"] for c in x["choices"]]) for x in ask["states"]}
 
 
 def said(ask: dict) -> str:
@@ -192,11 +203,17 @@ def test_one_whose_state_the_new_workflow_has_not_is_named_and_nothing_moves(hub
     post = task(hub, sign, "Dig the post in")
     go(hub, "bo", post, "begin", "send")
     before = hub.db.events.count({}), stored(hub, sign), stored(hub, post)
-    with pytest.raises(Invalid) as no:
+    named = ("WEB-2, “Dig the post in”, is “In review”: say which state of “Task” it goes to, “To do”, “In progress”, “Done” or "
+             "“Won't do”.")
+    with pytest.raises(MoveAsks) as no:
         hub.place(M(hub, "mel"), sign, other)
-    assert not isinstance(no.value, MoveAsks) and str(no.value) == (
-        "WEB-2, “Dig the post in”, is “In review”, and “Task”, which tasks follow there, has no such state: move it to “To do” or "
-        "“In progress” first, or finish it where it is. Nothing was moved.")
+    assert named in str(no.value) and "Nothing has moved yet." in str(no.value)
+    # no state has that name there, so none is chosen for it; agreeing without saying one moves nothing
+    ask = no.value.ask
+    assert options(ask)["Task|tasks-review|in-review"] == ("", ["to-do", "in-progress", "done", "wont-do"])
+    with pytest.raises(Invalid) as no:
+        hub.place(M(hub, "mel"), sign, other, agreed=ask["mark"], states=chosen(ask))
+    assert not isinstance(no.value, MoveAsks) and str(no.value) == f"{named} Nothing was moved."
     assert (hub.db.events.count({}), stored(hub, sign), stored(hub, post)) == before and work(hub, post)["kind"] == "gate"
     go(hub, "mel", post, "send-back", comment="The hole is too shallow")
     over(hub, "mel", sign, other)
@@ -210,13 +227,42 @@ def test_a_state_that_asks_somebody_on_the_way_is_not_gone_on_from(hub):
     home, other = space(hub, "Website"), reviewed(hub, "Winter storage", workflow="yard-agreed")
     sign = task(hub, home, "Paint the sign")
     go(hub, "bo", sign, "begin")
-    with pytest.raises(Invalid) as no:
-        hub.place(M(hub, "mel"), sign, other)
-    assert str(no.value) == ("WEB-1, “Paint the sign”, is “In progress”, and “Agreed to first”, which tasks follow there, asks somebody before a "
-                             "record gets there: move it to “To do” first, or finish it where it is. Nothing was moved.")
+    ask = asked(hub, "bo", sign, other)
+    assert options(ask) == {"Task|tasks-simple|in-progress": ("", ["to-do"])}   # "In progress" is not offered
+    for said_ in (None, {"Task|tasks-simple|in-progress": "in-progress"}):
+        with pytest.raises(Invalid) as no:
+            hub.place(M(hub, "bo"), sign, other, agreed=ask["mark"], states=said_)
+        assert str(no.value).startswith("WEB-1, “Paint the sign”") and hub.key_of(sign) == "WEB-1" and status(hub, sign) == "in-progress"
     go(hub, "bo", sign, "put-back")
     over(hub, "mel", sign, other)
     assert flow(hub, sign) == ("yard-agreed", None, ["yard-agreed"]) and work(hub, sign)["kind"] == "gate"
+
+
+def test_records_that_need_a_state_move_all_together_or_not_at_all_and_their_history_says_it(hub):
+    home, other = reviewed(hub, "Website"), space(hub, "Winter storage")
+    sign = task(hub, home, "Paint the sign")
+    post, hole = task(hub, sign, "Dig the post in"), task(hub, sign, "Mark the hole")
+    for r in (post, hole):
+        go(hub, "bo", r, "begin", "send")
+    go(hub, "bo", sign, "begin")
+    ask = asked(hub, "mel", sign, other)
+    (mine, theirs) = ask["states"]
+    assert (mine["key"], mine["chosen"], theirs["key"], theirs["chosen"], theirs["count"]) == \
+        ("Task|tasks-review|in-progress", "in-progress", "Task|tasks-review|in-review", "", "2 tasks")
+    said_ = "Under it, 2 tasks follow “Task” there, not “Task with review”: 2 go to the state said for them."
+    assert said_ in ask["says"]
+    before = hub.db.events.count({}), [stored(hub, r) for r in (sign, post, hole)]
+    with pytest.raises(Invalid, match="and 1 more like it is “In review”"):
+        hub.place(M(hub, "mel"), sign, other, agreed=ask["mark"], states={mine["key"]: "to-do"})
+    assert (hub.db.events.count({}), [stored(hub, r) for r in (sign, post, hole)]) == before
+    over(hub, "mel", sign, other, states={theirs["key"]: "done"})
+    assert [status(hub, r) for r in (sign, post, hole)] == ["in-progress", "done", "done"]
+    assert flow(hub, sign) == ("tasks-simple", None, ["tasks-simple"]) and flow(hub, post) == ("tasks-simple", None, [])
+    (went,) = hub.db.events.find({"action": "record.transitioned", "subject": post, "data.to": "done"})
+    assert (went["actor"], went["data"]) == ("mel", {"from": "in-review", "to": "done"})
+    (handed,) = hub.db.events.find({"action": "record.handed_over", "subject": post})
+    assert (handed["data"]["from_state"], handed["data"]["to_state"]) == ("in-review", "done")
+    assert hub.track.verify()["ok"]
 
 
 def test_a_place_in_another_space_is_given_by_whoever_may_make_one_there(tmp_path_factory, monkeypatch):

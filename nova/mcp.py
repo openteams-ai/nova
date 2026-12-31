@@ -701,6 +701,9 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                                       "after": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right after (Type/id)"},
                                       "before": {"type": "string", "pattern": REF_PATTERN, "description": "the record there to put it right before (Type/id)"},
                                       "confirm": CONFIRM_PROP,
+                                      "states": {"type": "object", "additionalProperties": {"type": "string"},
+                                                 "description": "to another space: the state each group of records goes to there, by the key the "
+                                                                "question gives it (its states, each with the choices); only what the person says"},
                                       "keep_listed": {"type": "boolean", "description": "the space it leaves goes on listing it (only if they ask for that)"}},
                                      ["ref", "to"]),
                  "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
@@ -1091,7 +1094,12 @@ def _answer(hub, sid: str, member: dict, tool: dict, args: dict, seq: int, how: 
             exc.more = {"confirm": ask["mark"]}
             raise
         keep = [f"With keep_listed, “{ask['keep']}” goes on listing it."] if ask["keep"] and what == "move_to_place" else []
+        choose = [{k: x[k] for k in ("key", "needs", "choices", "chosen")} for x in ask["states"]]
+        if choose:
+            then = (f"{' '.join(x['needs'] for x in choose)} Give each in states, as " +
+                    ", ".join(f"{x['key']!r}: one of {', '.join(c['id'] for c in x['choices'])}" for x in choose) + f". {then}")
         return {"ref": ask["ref"], "moved": False, "question": ask["title"], "says": ask["says"], "confirm": ask["mark"],
+                **({"states": choose} if choose else {}),
                 **({"may_go_on_listing": ask["keep"]} if keep else {}),
                 "_text": " ".join([ask["title"], *ask["says"], *keep, then])}
 
@@ -1295,7 +1303,7 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         for name in beside.values():
             if acting.is_model(member) and not acting.may_see_ref(hub, member, hub.resolve_ref(name) or name):
                 raise NotFound(f"there is no {name}")
-        rec = hub.place(member, ref, a["to"], **beside, agreed=a.get("confirm"), keep_listed=bool(a.get("keep_listed")))
+        rec = hub.place(member, ref, a["to"], **beside, agreed=a.get("confirm"), keep_listed=bool(a.get("keep_listed")), states=a.get("states"))
         rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
         return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
     if what == "delete":

@@ -12,7 +12,7 @@ import pytest
 from chrome_helper import chrome_tab
 from conftest import M
 from nova.web.server import App, make_handler
-from tasks_yard import a_yard, space, task
+from tasks_yard import a_yard, go, reviewed, space, stored, task
 from test_change_in_place_in_browser import sideways
 from test_workflow_editor_in_browser import Driven
 
@@ -90,6 +90,41 @@ def test_a_task_is_sent_to_another_space_once_the_question_is_agreed_to(tmp_path
             send(d, yes, beside)
             assert d.run(f"{says}.map((x) => x.includes('Winter storage')).join()") == "true,true"
             assert d.run("[...document.querySelectorAll('#under .key')].map((n) => n.textContent.trim()).join()") == "WS-2"   # what is under it too
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_where_the_other_workflow_has_not_the_state_the_dialog_asks_for_it_and_move_waits_for_it(tmp_path_factory, monkeypatch):
+    hub = a_yard(tmp_path_factory, monkeypatch)
+    home, other = reviewed(hub, "Website"), space(hub, "Winter storage")
+    sign = task(hub, home, "Paint the sign")
+    go(hub, "bo", sign, "begin", "send")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    row = f"document.querySelector('main .otree a.ot-name[data-move=\"{sign}\"]')"
+    pick = "document.querySelector('dialog.ot-confirm label.ot-state select')"
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/records/Space", cookie=("nova_as", "mel"), window=(390, 844)) as (chrome, tab, _):
+            d = Driven(chrome, tab)
+            d.until(row)
+            if d.run("document.documentElement.classList.contains('nav-hidden')"):
+                d.click(".pane-toggle[data-col=nav]")
+            d.run(f"for (let n = {row}.closest('details'); n; n = n.parentElement.closest('details')) n.open = true; {row}.focus()")
+            d.run(f"{row}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'm', bubbles: true, cancelable: true }}))")
+            d.until(f"document.querySelector('dialog.ot-picker[open] option[value={json.dumps(other)}]')")
+            d.run(f"(() => {{ const s = document.querySelector('dialog.ot-picker select'); s.value = {json.dumps(other)}; "
+                  f"document.querySelector('dialog.ot-picker .ot-ok').click(); }})()")
+            d.until(pick)
+            d.settle()
+            assert d.run(f"[...{pick}.options].map((o) => o.text).join()") == "Choose…,To do,In progress,Done,Won't do"
+            assert d.run(f"{pick}.value") == "" and d.run(FITS) == "true,true,true,true" and sideways(d) <= 0
+            d.click("dialog.ot-confirm .ot-ok")   # nothing is chosen: it stays open
+            assert d.run(f"!!{ASKED}") and hub.key_of(sign) == "WEB-1"
+            d.run(f"{pick}.value = 'in-progress'")
+            d.click("dialog.ot-confirm .ot-ok")
+            d.until("document.querySelector('.ot-note .ot-undo')")
+            assert hub.key_of(sign) == "WS-1" and stored(hub, sign)["status"] == "in-progress"
     finally:
         httpd.shutdown()
         httpd.server_close()

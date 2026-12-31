@@ -144,7 +144,7 @@ background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 6
 .ot-note a,.ot-note button{color:var(--link,var(--brand));background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
 dialog.ot-confirm{border:0;border-radius:var(--radius-md);padding:16px 18px;max-width:min(520px,calc(100vw - 32px));max-height:85vh;overflow:auto;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
 dialog.ot-confirm::backdrop{background:rgba(0,0,0,.35)}
-dialog.ot-confirm h2{font-size:1.05rem;margin:0 0 8px}dialog.ot-confirm ul{margin:0 0 12px;padding-left:18px}dialog.ot-confirm li{margin:4px 0;overflow-wrap:anywhere}dialog.ot-confirm label.check{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
+dialog.ot-confirm h2{font-size:1.05rem;margin:0 0 8px}dialog.ot-confirm ul{margin:0 0 12px;padding-left:18px}dialog.ot-confirm li{margin:4px 0;overflow-wrap:anywhere}dialog.ot-confirm label.check{margin:0 0 12px}dialog.ot-confirm label.ot-state{display:block;margin:0 0 12px;overflow-wrap:anywhere}dialog.ot-confirm label.ot-state select{display:block;width:100%;margin:4px 0 0}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
 /* "Move to…" and the box that selects a row to move with others (beside the row, as the "+" is); the bar says what is selected */
 .otree .ot-tools{position:absolute;top:0;right:34px;height:30px;display:flex;align-items:center;gap:6px;opacity:0}
 .ot-node:has(>details>summary.ot-row:hover)>.ot-tools,.ot-node:has(>details>summary.ot-row:focus-within)>.ot-tools,
@@ -451,13 +451,22 @@ OUTLINE_JS = r"""
     document.body.appendChild(note);
     noteTimer = setTimeout(() => { if (note && !note.querySelector(".ot-undo")) { note.remove(); note = null; } }, error ? 12000 : 20000);
   }
-  function confirmMove(asks) {   // the server's questions in one dialog, Move or Cancel: {keep: whether the space it leaves goes on listing it}, or null
+  function confirmMove(asks) {   // the server's questions in one dialog, Move or Cancel: {keep: whether the space it leaves goes on listing it,
+    // states: for each question, the state said for each of its keys}, or null
     return new Promise((resolve) => {
       const d = document.createElement("dialog"); d.className = "ot-confirm";
       d.setAttribute("aria-label", asks.length === 1 ? asks[0].title : "Move " + asks.length + " items?");
+      const picks = [];
       asks.forEach((a) => {
         const h = document.createElement("h2"), ul = document.createElement("ul"); h.textContent = a.title; d.append(h, ul);
         a.says.forEach((s) => { const li = document.createElement("li"); li.textContent = s; ul.appendChild(li); });
+        (a.states || []).forEach((x) => {
+          const l = document.createElement("label"), said = document.createElement("span"), sel = document.createElement("select");
+          l.className = "ot-state"; said.textContent = x.count + " in “" + x.from + "” (" + x.of + ") goes to, in " + x.in;
+          sel.appendChild(new Option("Choose…", ""));
+          x.choices.forEach((c) => sel.appendChild(new Option(c.label, c.id, false, c.id === x.chosen)));
+          sel.required = true; l.append(said, sel); d.appendChild(l); picks.push([a, x.key, sel]);
+        });
       });
       const may = asks.filter((a) => a.keep), keep = document.createElement("input");
       if (may.length) {
@@ -469,7 +478,14 @@ OUTLINE_JS = r"""
       const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn ot-ok"; ok.textContent = "Move";
       let done = false;
       const end = (v) => { if (done) return; done = true; try { d.close(); } catch (_) { /* gone */ } d.remove(); resolve(v); };
-      no.addEventListener("click", () => end(null)); ok.addEventListener("click", () => end({ keep: keep.checked }));
+      no.addEventListener("click", () => end(null));
+      ok.addEventListener("click", () => {
+        const open = picks.find(([, , sel]) => !sel.value);
+        if (open) { open[2].focus(); open[2].reportValidity(); return; }
+        const states = new Map();
+        picks.forEach(([a, key, sel]) => states.set(a, { ...states.get(a), ["to:" + key]: sel.value }));
+        end({ keep: keep.checked, states });
+      });
       d.addEventListener("cancel", () => end(null));
       row.appendChild(no); row.appendChild(ok); d.appendChild(row);
       document.body.appendChild(d);
@@ -481,7 +497,7 @@ OUTLINE_JS = r"""
   const nodesIn = (ul) => Array.from(ul.children).filter((x) => x.matches("li.ot-node"));
   const linkIn = (li) => li.querySelector("a.ot-name");   // its own: the first in it
   const above = (li) => li.parentElement.closest("li.ot-node");   // what a row is under
-  const agreedTo = (ask, yes) => ({ agreed: ask.mark, ...(yes.keep && ask.keep ? { keep_listed: "1" } : {}), ...(ask.lock_out ? { lock_out: "1" } : {}) });
+  const agreedTo = (ask, yes) => ({ agreed: ask.mark, ...yes.states.get(ask), ...(yes.keep && ask.keep ? { keep_listed: "1" } : {}), ...(ask.lock_out ? { lock_out: "1" } : {}) });
   async function sendAsked(ref, to, at, agreed) {   // the same; where the server asks first, the person is asked. null: they said no
     const got = await send(ref, to, at, agreed);
     if (!got.ask) return got;

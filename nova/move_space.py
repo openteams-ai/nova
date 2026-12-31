@@ -18,18 +18,20 @@ What a move does, in one transaction:
 
 - **Keys.** Each record keyed by its owner's code gets the next number there, or the key it had there before. The key it had finds it for
   good (``Hub.find_key`` reads the event that names both).
-- **Workflows.** Only where the new space gives the type another one than the space it leaves. A record that has not begun begins at the
-  new one's first state. One under way is taken up in the state of the same id, when the new workflow has it and a record gets there with
-  nobody asked (``begins_at.free_states``); else nothing moves, and the words name the record and what to do first. One that is
-  finished, in force, locked or signed, or that a package holds, keeps its state, its signatures and its workflow, and follows the new
-  one from its next change on (``meta.then_workflow``).
+- **Workflows.** Only where the new space gives the type another one than the space it leaves. Where the two share a record's state
+  (``state_keys``) and a record gets there with nobody asked (``begins_at.free_states``), it begins or goes on there. For any other state
+  whoever moves it says where it goes (``states``; the question offers the choices, the one of the same id and name chosen beforehand),
+  and without that nothing moves. One that is in force, locked or signed, or that a package holds, keeps its state, its signatures and
+  its workflow, and follows the new one from its next change on (``meta.then_workflow``); so does one that is finished, unless the
+  finished state of the same name is one it may be given.
 - **Work.** The run of the old workflow ends, as moved; the new one gives the work to whoever had it, if they may have it. Work in the
   hands of someone who cannot open the record any more goes back, and so does the record: to whoever has what is above it. Work of
   someone who may open it there, and is on no list there for that work, goes back to the groups that are
   (``Hub.work_goes_back``, ``nova/limited_work.py``).
 - **People** are told once each, in one notice, whatever number of records it is about.
 
-No record gets a new version, and nothing that was signed changes: where a record is kept is no part of what it says.
+No record gets a new version for being moved, and nothing that was signed changes: where a record is kept is no part of what it says.
+One whose state is said, and is another than the one it had, gets a version that says so, with the event of a change of state.
 
 More records than one transaction holds (``upgrades.ONE_STEP``) are moved with everyone locked out (``nova/lockout.py``), which a policy
 owner starts from the same question.
@@ -42,10 +44,11 @@ import json
 import threading
 from dataclasses import dataclass
 
-from . import begins_at, move_words, notices, permission_lines, schema, specifications, state_keys
+from . import agent_writes, begins_at, move_words, notices, permission_lines, schema, specifications, state_keys, state_moves
 from .limited_work import Said
 from .natural import natural_key
 from .owners import MAX_OWNER_DEPTH
+from .states import status_at
 from .store import RUNS_NEWEST
 
 KEYED_BY = ("record.converted", "record.rekeyed", "record.moved")   # the events that name the key a record had (``Hub.find_key``)
@@ -53,6 +56,8 @@ LOCKS_OUT = ("Too much goes with it to be moved while people work. A policy owne
              "out of Nova while it runs.")
 NAMES = 8   # as many people, or records, as are named one by one
 THEN, BEGINS, GOES_ON = "then", "begins", "goes on"   # how a record comes to the workflow of its new space
+CHOOSE = "choose"   # it comes to it in a state that whoever moves it has yet to say
+UNDER_WAY = (BEGINS, GOES_ON, CHOOSE)   # the work on it ends, and begins again there
 
 
 @dataclass(eq=False)
@@ -72,6 +77,10 @@ class Going:
     how: str = ""               # how it comes to it ("": it follows it already)
     at: str | None = None       # the state it is taken up in
     gets: str | None = None     # who has it there, when whoever has it cannot open it any more
+    there: object = None        # its type, with the workflow the new space gives it
+    where: str | None = None    # where it stands now, when its state there is one that is said
+    choose: tuple | None = None   # then: (the key it is said by, the states it may go to, the one of the same id and name or "")
+    by_name: bool = False       # kept as it is, and taken up at its next change by the name of its state
 
     @property
     def was_key(self) -> str | None:
@@ -91,6 +100,7 @@ class Moving:
     who: list[dict]              # the people and the agents here
     opened: dict[str, set[str]]  # who may open it, and one of each kind and limit under it: {ref: member ids}
     section: str = ""            # the section it leaves, by title
+    states: dict | None = None   # what whoever moves it said: {"<type>|<workflow>|<state>": the state there}
 
     @property
     def top(self) -> Going:
@@ -232,6 +242,8 @@ class MoveSpaceMixin:
                 g.flow = flows[at]
                 if g.flow != g.follows and (why := self._comes_to(member, g, was)):
                     (refused if g.seen else hidden).append((g, why))
+        for into, more in zip((refused, hidden), self._chosen(member, mv)):
+            into.extend(more)
         if refused or hidden:
             words = [why for _, why in refused[:10]]
             if hidden:
@@ -254,33 +266,102 @@ class MoveSpaceMixin:
         return f"{code}-{self.db.next_seq(f'key:{code}')}"
 
     def _comes_to(self, member: dict, g: Going, was: dict) -> str | None:
-        """How the record, which was ``was``, comes to the workflow ``g.flow`` (``g.how``, ``g.at``); in words, why it cannot, or None."""
-        if g.settled or self._governed(g.base, g.rec) or any(s["valid"] and s["current"] for s in self._signatures_of(g.ref, was)):
-            g.how = THEN
-            return None
+        """How the record, which was ``was``, comes to the workflow ``g.flow``; in words, why it cannot, or None. Where the two
+        workflows share its state and a record gets there with nobody asked, that is where it goes (``g.how``, ``g.at``). Else whoever
+        moves it says which state (``g.choose``): one a record gets to with nobody asked, or where one begins (#768). Nothing is taken
+        for the same state by its name unless a person says so."""
         wf, old = self._active_workflow(g.flow), self._active_workflow(g.follows)
-        there = self._as_followed(g.base, {**g.rec, "meta": {**(g.rec.get("meta") or {}), "workflow": g.flow}})
-        # a state of one workflow is no state of another's, unless both still share the ones the type listed (``state_keys``)
-        if not all(state_keys.known_by_id(self, g.base, own) for own in (there, g.rt)):
-            return (f"{self._called(member, g)} is “{self._state_said(g.rt, old, g.stop or g.rt.state_of(g.rec))}”, and “{wf.title}”, which "
-                    f"{schema.mid_sentence(g.base.plural)} follow there, has other states: finish it where it is.")
-        where, revised = g.stop or g.rt.state_of(g.rec), self._was_in_force(g)
-        begins = set() if revised else self._first_states(g, old)
-        if where in begins:
-            g.how = BEGINS
+        g.there = there = self._as_followed(g.base, {**g.rec, "meta": {**(g.rec.get("meta") or {}), "workflow": g.flow}})
+        shared = all(state_keys.known_by_id(self, g.base, own) for own in (there, g.rt))
+        stands = g.rt.state_of(g.rec)
+        if g.aside or shared and g.settled or self._kept_state(g.rt, stands) or self._governed(g.base, g.rec) \
+                or any(s["valid"] and s["current"] for s in self._signatures_of(g.ref, was)):
+            g.how, g.by_name = THEN, not shared
             return None
+        where, revised = g.stop or stands, self._was_in_force(g)
+        begins = set() if revised else self._first_states(g, old)
         have = {s["id"] for s in (wf.shape or {}).get("states", [])}
         free = begins_at.free_states(self, there, wf) & have
-        if where in free:
+        if shared and where in begins:
+            g.how = BEGINS
+            return None
+        if shared and where in free:
             g.how, g.at = GOES_ON, where
             return None
-        label = lambda s: f"“{self._state_said(g.rt, old, s)}”"   # noqa: E731
-        ways = [s["id"] for s in ((old.shape if old else None) or {}).get("states", [])
-                if s["id"] in free | begins and not g.rt.is_terminal(s["id"])]
-        first = f"move it to {' or '.join(label(s) for s in ways[:3])} first, or " if ways else ""
-        why = "asks somebody before a record gets there" if where in have else "has no such state"
-        return (f"{self._called(member, g)} is {label(where)}, and “{wf.title}”, which {schema.mid_sentence(g.base.plural)} follow there, {why}: "
-                f"{first}finish it where it is.")
+        start = ((wf.shape or {}).get("start") or {}).get("to")
+        choices = [s["id"] for s in (wf.shape or {}).get("states", []) if s["id"] in free or s["id"] == start]
+        same = where if where in choices and self._state_said(g.rt, old, where) == self._state_said(there, wf, where) else ""
+        if g.settled:   # finished: to a finished state, where the one of its name is one it may be given
+            if not (same and there.is_terminal(same)):
+                g.how, g.by_name = THEN, True
+                return None
+            choices = [s for s in choices if there.is_terminal(s)]
+        if not choices:
+            why = "asks somebody before a record gets there" if where in have else "has no such state"
+            return (f"{self._called(member, g)} is “{self._state_said(g.rt, old, where)}”, and “{wf.title}”, which "
+                    f"{schema.mid_sentence(g.base.plural)} follow there, {why}: finish it where it is.")
+        g.where, g.choose = where, (f"{g.base.id}|{g.follows}|{where}", choices, same)
+        return None
+
+    def _chosen(self, member: dict, mv: Moving) -> tuple[list, list]:
+        """The state each record goes to whose state is said: what was said, else (for the question, which shows it chosen, and for
+        records that are not the mover's to open) the state of the same id and name. ``(refused, hidden)``."""
+        refused, hidden = [], []
+        seen = {g.choose[0] for g in mv.going if g.choose and g.seen}
+        for g in mv.going:
+            if not g.choose:
+                continue
+            key, choices, same = g.choose
+            to = (mv.states or {}).get(key) if key in seen else None
+            if to is not None and to not in choices:
+                refused.append((g, f"{self._called(member, g)} cannot be taken up in {to!r} there: {self._or(g, choices)}."))
+                continue
+            to = to or same
+            if not to:
+                if key not in seen:
+                    hidden.append((g, ""))
+                g.how = CHOOSE
+                continue
+            if to != g.where and g.there.is_marked(to, "in_force") and agent_writes.mark_of(g.rec):
+                (refused if g.seen else hidden).append((g, f"{self._called(member, g)} would be put into force with what an agent wrote "
+                                                           f"into it that nobody has read."))
+                continue
+            start = ((self._active_workflow(g.flow).shape or {}).get("start") or {}).get("to")
+            g.how, g.at = (BEGINS, None) if to == start else (GOES_ON, to)
+        return refused, hidden
+
+    def _state_there(self, g: Going) -> str:
+        """The state a record that begins or goes on there is in then."""
+        return g.at or ((self._active_workflow(g.flow).shape or {}).get("start") or {}).get("to") or ""
+
+    def _or(self, g: Going, choices: list[str]) -> str:
+        wf = self._active_workflow(g.flow)
+        *first, last = [f"“{self._state_said(g.there, wf, s)}”" for s in choices]
+        return f"{', '.join(first)} or {last}" if first else last
+
+    def _states_said(self, member: dict, mv: Moving) -> list[dict]:
+        """For each group of records whose state there is said (by type, workflow and state): what the question offers. Only records
+        the mover may open make a group, and are counted; where there are others it says so, with no number."""
+        groups: dict[str, list[Going]] = {}
+        for g in mv.going:
+            if g.choose:
+                groups.setdefault(g.choose[0], []).append(g)
+        out = []
+        for key, gs in groups.items():
+            mine = [g for g in gs if g.seen]
+            if not mine:
+                continue
+            g, wf = mine[0], self._active_workflow(mine[0].flow)
+            count = schema.counted(len(mine), schema.mid_sentence(g.base.label), schema.mid_sentence(g.base.plural))
+            given = (mv.states or {}).get(key)
+            old = self._state_said(g.rt, self._active_workflow(g.follows), g.where)
+            out.append({"key": key, "from": old, "of": self._flow_said(g.follows).strip("“”"), "in": wf.title,
+                        "count": count + (", and some you may not open" if len(mine) < len(gs) else ""),
+                        "choices": [{"id": s, "label": self._state_said(g.there, wf, s)} for s in g.choose[1]],
+                        "chosen": given or g.choose[2], "said": given is not None,
+                        "needs": f"{self._called(member, g)}{f' and {len(mine) - 1} more like it' if len(mine) > 1 else ''} is “{old}”: "
+                                 f"say which state of “{wf.title}” it goes to, {self._or(g, g.choose[1])}."})
+        return out
 
     def _first_states(self, g: Going, wf) -> set[str]:
         """Where a record of the workflow is that has not begun."""
@@ -314,11 +395,12 @@ class MoveSpaceMixin:
     # ------------------------------------------------------------------ the question
     def _too_many(self, mv: Moving) -> bool:
         """Whether the move writes more than one transaction holds: each record, and the work that ends and begins on it."""
-        return len(mv.going) + 2 * sum(1 for g in mv.going if g.how in (BEGINS, GOES_ON)) > self.ONE_STEP
+        return len(mv.going) + 2 * sum(1 for g in mv.going if g.how in UNDER_WAY) > self.ONE_STEP
 
     def _move_question(self, member: dict, mv: Moving, target: str) -> dict:
         """What is asked before the move: ``{"title", "says": [sentences], "keep": the space that may go on listing it, by title, or "",
-        "lock_out": whether everyone is locked out meanwhile, "mark": what stands for this very question, "ref", "to"}``."""
+        "lock_out": whether everyone is locked out meanwhile, "mark": what stands for this very question, "ref", "to", "states": the groups
+        of records whose state there is said (``_states_said``)}``."""
         top, names = mv.top, {m["id"]: m["name"] for m in mv.who}
         under = [g for g in mv.going[1:] if g.seen and not g.aside]
         hidden = any(not g.seen and not g.aside for g in mv.going[1:])
@@ -339,8 +421,9 @@ class MoveSpaceMixin:
                         f"runs, you included.")
         # what is agreed to: all of it but the numbers of the keys, which another record may be given first
         agreed = [top.ref, target, sorted(self._who_opens(mv.who, top.ref)), own,
-                  [[g.ref, (g.key or "").rsplit("-", 1)[0], g.flow, g.how, g.at, g.gets] for g in mv.going]]
-        return {"ref": top.ref, "to": target, "title": f"Move “{self._title_to(member, top.rec)}” to {place}?", "says": [*says, *own], "keep": keep,
+                  [[g.ref, (g.key or "").rsplit("-", 1)[0], g.flow, *((g.choose,) if g.choose else (g.how, g.at)), g.gets]
+                   for g in mv.going]]   # (what is said of a state is no part of the question: what may be said is)
+        return {"states": self._states_said(member, mv), "ref": top.ref, "to": target, "title": f"Move “{self._title_to(member, top.rec)}” to {place}?", "says": [*says, *own], "keep": keep,
                 "lock_out": lock_out, "mark": hashlib.sha256(json.dumps(agreed).encode()).hexdigest()[:24]}
 
     @staticmethod
@@ -368,25 +451,34 @@ class MoveSpaceMixin:
             new, old, state = self._flow_said(top.flow), self._flow_said(top.follows), top.rt.state_label(top.rt.state_of(top.rec))
             if top.how == THEN:
                 out.append(f"It stays “{state}”, with what was signed, and follows {new} from its next change on.")
+            elif top.how == CHOOSE:
+                out.append(f"It follows {new} there, not {old}, from the state you say.")
             else:
                 wf = self._active_workflow(top.flow)
                 at = top.at or ((wf.shape or {}).get("start") or {}).get("to") or ""
                 said = self._state_said(top.rt, wf, at)
-                out.append(f"It follows {new} there, not {old}, and {'begins at' if top.how == BEGINS else 'goes on from'} “{said}”.")
+                way = "begins at" if top.how == BEGINS else "goes on from" if at == (top.stop or top.rt.state_of(top.rec)) else "goes to"
+                out.append(f"It follows {new} there, not {old}, and {way} “{said}”.")
         groups: dict[tuple, list[Going]] = {}
         for g in under:
             if g.how:
                 groups.setdefault((g.base.id, g.follows, g.flow), []).append(g)
         for (_, old, new), gs in groups.items():
             rt, n = gs[0].base, {how: sum(1 for g in gs if g.how == how) for how in (BEGINS, GOES_ON, THEN)}
+            moved = sum(1 for g in gs if g.how == GOES_ON and g.at != (g.stop or g.rt.state_of(g.rec)))
+            chosen = moved + sum(1 for g in gs if g.how == CHOOSE)
+            n[GOES_ON] -= moved
             what = schema.counted(len(gs), schema.mid_sentence(rt.label), schema.mid_sentence(rt.plural))
             ways = [f"{n[BEGINS]} begin{'s' if n[BEGINS] == 1 else ''} it" if n[BEGINS] else "",
                     f"{n[GOES_ON]} go{'es' if n[GOES_ON] == 1 else ''} on from the state {'it is' if n[GOES_ON] == 1 else 'they are'} in"
                     if n[GOES_ON] else "",
+                    f"{chosen} go{'es' if chosen == 1 else ''} to the state said for {'it' if chosen == 1 else 'them'}" if chosen else "",
                     f"{n[THEN]} {'is' if n[THEN] == 1 else 'are'} finished, signed or in force, and follow{'s' if n[THEN] == 1 else ''} it from "
                     f"{'its' if n[THEN] == 1 else 'their'} next change on" if n[THEN] else ""]
             out.append(f"Under it, {what} follow{'s' if len(gs) == 1 else ''} {self._flow_said(new)} there, not {self._flow_said(old)}: "
                        f"{_and([w for w in ways if w])}.")
+        if any(g.by_name for g in (top, *under)):
+            out.append("What is finished or signed is taken up there, at its next change, in the state of the same name.")
         return out
 
     def _people_said(self, mv: Moving, names: dict[str, str]) -> list[str]:
@@ -450,13 +542,17 @@ class MoveSpaceMixin:
         if self._too_many(mv) and not locked_out and not (member.get("kind") == "person" and self.is_policy_owner(member)):
             raise Invalid(LOCKS_OUT)
         ask = self._move_question(member, mv, target)
+        unsaid = [x["needs"] for x in ask["states"] if not x["said"]]
         if agreed is not True and agreed != ask["mark"] or ask["lock_out"] and not locked_out:
             raise MoveAsks(ask)
+        if unsaid:
+            raise Invalid(" ".join([*unsaid, "Nothing was moved."]), unsaid)
         top, refs = mv.top, [g.ref for g in mv.going]
         spaces = {"spaces": {"from": mv.was and _ref(mv.was), "to": mv.now and _ref(mv.now)}} if mv.over else {}
         seq = self.track.append(member, "record.moved", top.ref, data={
             **data, **spaces, **({"from_key": top.was_key, "key": top.key} if top.key else {}),
-            **({"workflow": {"from": top.follows, "to": top.flow, "how": top.how, **({"state": top.at} if top.at else {})}} if top.how else {}),
+            **({"workflow": {"from": top.follows, "to": top.flow, "how": top.how, **({"state": top.at} if top.at else {}),
+                             **({"from_state": top.where} if top.choose else {})}} if top.how else {}),
         })
         for g in mv.going:
             if g.key or g.flow:
@@ -503,17 +599,32 @@ class MoveSpaceMixin:
         space = f"“{self.title(mv.now)}”" if mv.now else "another place"
         why = f"moved to {space}, where {schema.mid_sentence(g.base.plural)} follow {self._flow_said(g.flow)}"
         if g is not mv.top:
-            cause = self.track.append(member, "record.handed_over", g.ref, cause=cause, data={"from": g.follows, "to": g.flow})
+            cause = self.track.append(member, "record.handed_over", g.ref, cause=cause, data={
+                "from": g.follows, "to": g.flow, **({"from_state": g.where, "to_state": self._state_there(g)} if g.choose else {})})
         hands = self._hands([g.ref]).get(g.ref, {})
         holder = None
         for r in self.db.runs.find({"workflow_id": g.follows, "record": g.ref, "status": "running"}, fields=["id", "item"]):
             holder = hands.get(r.get("item")) or holder
             self.engine.stop(member, r["id"], why, cause)
+        if g.choose:
+            self._put_in(member, g, cause)
         try:
             self._starts_handed(member, g.base, g.ref, g.follows, g.flow, g.at, cause, holder)
         except HubError as exc:
             name = self._called(member, g) if g.seen else "Something under it that you cannot open"
             raise Invalid(f"{name} cannot begin {self._flow_said(g.flow)} there{f': {exc}' if g.seen else '.'} Nothing was moved.") from exc
+
+    def _put_in(self, member: dict, g: Going, cause: int) -> None:
+        """The state that was said for the record, written where it is another than the one it has: a version of its own, with the event
+        of a change of state, so its history says from which to which, and who."""
+        rec, path = self.records.read(*g.ref.split("/", 1)), g.there.lifecycle["path"]
+        stored, at = g.rt.state_of(rec), self._state_there(g)
+        to = status_at(self._active_workflow(g.flow).shape, at, g.there.states(), at)
+        if to == stored:
+            return
+        group = state_moves.Group(g.base.id, g.follows, stored, g.flow, g.rt, g.there, path)
+        state_moves._write(self, member, [g.ref], {g.ref: (group, to)}, None, cause, "Moved to another space")
+        self._power_follows(member, g.there, g.ref, (stored, to), self.records.read(*g.ref.split("/", 1)), cause)
 
     def _starts_handed(self, member: dict, base, ref: str, old: str, new: str, at: str | None, cause: int | None,
                        holder: str | None = None) -> None:
@@ -634,9 +745,12 @@ class MoveSpaceMixin:
         if wf is None or not rt.lifecycle or run_id and self.db.runs.exists({"_id": run_id, "workflow_id": old, "status": "running"}):
             return None
         there = self._as_followed(rt.as_named or rt, {**after, "meta": {**(before.get("meta") or {}), "workflow": then}})
-        st = there.state_of(after)
-        if (not all(state_keys.known_by_id(self, rt, own) for own in (there, self.type_for(rt, before)))
-                or st not in {s["id"] for s in (wf.shape or {}).get("states", [])}):
+        st, own = there.state_of(after), self.type_for(rt, before)
+        if st not in {s["id"] for s in (wf.shape or {}).get("states", [])}:
+            return None
+        # a state of one workflow is no state of another's, unless both share the type's or it has the same name there, which whoever
+        # moved it was told and agreed to (``_workflows_said``)
+        if not all(state_keys.known_by_id(self, rt, x) for x in (there, own)) and own.state_label(st) != there.state_label(st):
             return None
         return (old, then) if self._rests(there, st) or st in begins_at.free_states(self, there, wf) else None
 
@@ -645,7 +759,7 @@ class MoveSpaceMixin:
         return rt.is_terminal(st) or self._kept_state(rt, st)
 
     # ------------------------------------------------------------------ more than one transaction holds
-    def move_locked_out(self, member: dict, ref: str, to: str, *, agreed: str, keep_listed: bool = False,
+    def move_locked_out(self, member: dict, ref: str, to: str, *, agreed: str, keep_listed: bool = False, states: dict | None = None,
                         begun: threading.Event | None = None) -> dict:
         """``Hub.place`` of a record with more under it than one transaction holds, once a policy owner agreed to its question: made
         beside the database with everyone locked out, whole or not at all (``nova/lockout.py``)."""
@@ -658,11 +772,12 @@ class MoveSpaceMixin:
         with LockOut(self.db, self.engine.now().strftime("%H:%M"), begun, doing="Records are being moved to another space") as side:
             beside = type(self)(self.state_dir, database=side, authorizer=None if isinstance(self.authz, LocalAuthorizer) else self.authz)
             beside.alone_via = self.alone_via
-            out = beside.place(member, ref, to, agreed=agreed, keep_listed=keep_listed, locked_out=True)
+            out = beside.place(member, ref, to, agreed=agreed, keep_listed=keep_listed, states=states, locked_out=True)
         self.sync_modules()
         return out
 
-    def start_move_locked_out(self, member: dict, ref: str, to: str, *, agreed: str, keep_listed: bool = False) -> threading.Thread:
+    def start_move_locked_out(self, member: dict, ref: str, to: str, *, agreed: str, keep_listed: bool = False,
+                              states: dict | None = None) -> threading.Thread:
         """The same in a thread of its own, for a page: gives back once nobody comes in any more, and raises what kept it from beginning.
         Whoever started it is told where it fails after that."""
         from .lockout import outlasted
@@ -670,7 +785,7 @@ class MoveSpaceMixin:
 
         def run():
             try:
-                self.move_locked_out(member, ref, to, agreed=agreed, keep_listed=keep_listed, begun=begun)
+                self.move_locked_out(member, ref, to, agreed=agreed, keep_listed=keep_listed, states=states, begun=begun)
             except Exception as exc:  # noqa: BLE001 - said to whoever started it
                 if not begun.is_set():
                     return failed.append(exc)

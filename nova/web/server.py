@@ -1142,15 +1142,19 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def api_update_record(self, req, rtype, rid):
         """Change a record. The ``If-Match`` header (or ``_version`` in the body) names the version the caller read;
         it is required, so one client never overwrites another's change unseen. ``_comment``: why, kept with the version. One that
-        keeps the record in another space is asked first: a 409 with the question (``ask``), whose ``mark`` agrees to it as ``_agreed``."""
+        keeps the record in another space is asked first: a 409 with the question (``ask``), whose ``mark`` agrees to it as ``_agreed``;
+        where it says states to choose (``ask.states``), ``_states`` gives the state for each key."""
         b = self.body_json(req)
         ver = (req.get("headers") or {}).get("if-match") or b.pop("_version", None)
         if not ver:
             raise Invalid("say which version you changed: the If-Match header, or _version in the body")
         comment, agreed, listed = b.pop("_comment", None), b.pop("_agreed", None), b.pop("_keep_listed", None)
+        states = b.pop("_states", None)
+        if states is not None and not (isinstance(states, dict) and all(isinstance(v, str) for v in states.values())):
+            raise Invalid("_states names the state for each key of the question")
         return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'),
                                       comment=str(comment) if comment else None, agreed=str(agreed) if agreed else None,
-                                      keep_listed=listed is True)
+                                      keep_listed=listed is True, states=states)
 
     def api_delete_record(self, req, rtype, rid):
         """Delete a record (``Hub.delete_record``: put aside, never erased): ``{"reason": why}``, and the version the caller read

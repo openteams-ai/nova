@@ -11,7 +11,7 @@ from nova import acting, importer, mcp
 from nova import store as st
 from nova.hub import Denied, Hub, Invalid, MoveAsks
 from nova.web.server import App
-from tasks_yard import a_yard, space, stored, task
+from tasks_yard import a_yard, go, reviewed, space, stored, task
 from test_module_added_pages import _at, _fields, _get, _post
 from test_move_space import in_force
 
@@ -112,6 +112,20 @@ def test_a_chat_is_answered_with_the_question_and_moves_it_when_the_person_agree
     assert again["moved"] is False and again["confirm"] != said["confirm"]
     res = chat(hub, "tasks__move_to_place", {**move, "confirm": again["confirm"]})
     assert not res["isError"] and res["structuredContent"]["key"] == "WS-1" and hub.direct_owner(stored(hub, sign)) == other
+
+
+def test_a_chat_is_given_the_choices_and_says_the_states(yard):
+    hub, home, _ = yard
+    sign = task(hub, reviewed(hub, "Slip"), "Paint the sign")
+    go(hub, "bo", sign, "begin", "send")
+    move = {"ref": "Paint the sign", "to": "Website"}
+    got = chat(hub, "tasks__move_to_place", move)["structuredContent"]
+    (one,) = got["states"]
+    assert one["key"] == "Task|tasks-review|in-review" and one["chosen"] == "" and not got["moved"]
+    res = chat(hub, "tasks__move_to_place", {**move, "confirm": got["confirm"]})
+    assert res["isError"] and "say which state" in res["content"][0]["text"] and hub.direct_owner(stored(hub, sign)) != home
+    res = chat(hub, "tasks__move_to_place", {**move, "confirm": got["confirm"], "states": {one["key"]: "in-progress"}})
+    assert not res["isError"] and hub.direct_owner(stored(hub, sign)) == home and stored(hub, sign)["status"] == "in-progress"
 
 
 def test_a_move_among_several_changes_is_asked_about_before_any_is_saved(yard):

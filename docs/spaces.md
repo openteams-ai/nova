@@ -332,10 +332,15 @@ API and an import do the same. It goes with everything under it, and Nova asks f
   number it had there. The old key goes on finding it, and History shows both.
 - **The workflow** each kind of record follows there, where the new space gives it another one than the space it leaves:
   - What has not begun begins at that workflow's first state.
-  - What is under way goes on from the state it is in, if the new workflow has that state and a record gets there without anybody being
-    asked for a signature, an approval or a gate. If not, nothing moves, and the words name the record and what to do first.
-  - What is finished, in force, locked or signed, or held by a package, stays as it is, with its signatures. It follows the new workflow
-    from its next change on.
+  - What is under way goes on from the state it is in, where the two workflows share it (both use the states their type once listed)
+    and a record gets there without anybody being asked for a signature, an approval or a gate.
+  - For any other state, whoever moves it says where it goes, once for each kind of record in each state: to a state a record gets to
+    with nobody asked, or to where one begins. The state of the same name is chosen beforehand on the page, and pressing *Move* confirms
+    it. A chat, an import and code give it (`states`); without it nothing moves, and the words name what may be chosen. A record that
+    goes to another state gets a version that says so, and its history says from which to which, and who.
+  - What is finished goes to the finished state of the same name, where it may; else it stays as it is, as what is in force, locked or
+    signed, or held by a package, does, with its signatures. Such a record follows the new workflow from its next change on, if it is
+    then in a state the new workflow has under the same name.
 - **Who may open it afterwards**, and who no longer may. What somebody has and cannot open there goes to whoever has what it is under.
 - **What stays behind:** its section, and its line in the old space's list. That space goes on listing it only if you ask for that
   ([below](#in-the-list-of-another-space-too)).
@@ -352,7 +357,8 @@ that they may edit those. The space must offer every type that goes, and take it
 out of your reach at either end, and more than 16 levels are refused as for any move. A move of more than about 300 records is made with
 everyone locked out of Nova, as [a large upgrade](overlays.md) is. Only a policy owner starts one, in the tree.
 
-From code: `hub.place(member, ref, to)` raises `MoveAsks`, whose `ask` has the question and its `mark`; `agreed=mark` moves it. An API
+From code: `hub.place(member, ref, to)` raises `MoveAsks`, whose `ask` has the question and its `mark`; `agreed=mark` moves it, with `states` for the states the
+`ask` says to choose. An API
 write of a Location there answers 409 with the same `ask`, and takes the mark as `_agreed`; `nova import` takes it as `--confirm`. A type
 that has more to say of such a move answers in `nova/move_words.py`.
 

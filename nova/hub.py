@@ -231,7 +231,8 @@ class MoveAsks(Invalid):
     kind = "asks"
 
     def __init__(self, ask: dict):
-        super().__init__(f"{ask['title']} Nothing has moved yet.", ask["says"])
+        unsaid = [x["needs"] for x in ask.get("states") or [] if not x["said"]]
+        super().__init__(" ".join([ask["title"], *unsaid, "Nothing has moved yet."]), [*ask["says"], *unsaid])
         self.ask = ask
 
 
@@ -11429,8 +11430,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
                       _reply: bool = False, comment_links: list[dict] | None = None,
                       wrote: dict | None = None, tell: bool = True, _along: tuple | None = None,
-                      _screen: tuple | None = None, agreed: str | None = None, keep_listed: bool = False, copied_from: str | None = None) -> dict:
-        """``agreed``, ``keep_listed``: for a change that keeps the record in another space, as ``place`` has them.
+                      _screen: tuple | None = None, agreed: str | None = None, keep_listed: bool = False, copied_from: str | None = None,
+                      states: dict | None = None) -> dict:
+        """``agreed``, ``keep_listed``, ``states``: for a change that keeps the record in another space, as ``place`` has them.
 
         ``copied_from``: the record whose contents this write brings into one that is there already, as ``create_record`` has it.
 
@@ -11541,7 +11543,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                f"started from version {expected_version}). Nothing was saved: open it again, then make "
                                f"your change.", who=who)
             if not self._by_workflow(member, run_id):   # to another space: asked first, and moved as any move is; the rest is written there
-                before, data, went = self._moved_first(member, rt, ref, before, data, agreed=agreed, keep_listed=keep_listed,
+                before, data, went = self._moved_first(member, rt, ref, before, data, agreed=agreed, keep_listed=keep_listed, states=states,
                                                        more={"import": imported} if imported else None)
                 rt = self.type_for(rt.as_named or rt, before) if went else rt
                 if went and all(before.get(k) == v for k, v in data.items() if k not in ("resourceType", "id", "meta")):
@@ -11798,7 +11800,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
     def place(self, member: dict, ref: str, to: str, *, after: str | None = None, before: str | None = None, agreed: str | bool | None = None,
-              keep_listed: bool = False, locked_out: bool = False) -> dict:
+              keep_listed: bool = False, locked_out: bool = False, states: dict | None = None) -> dict:
         """Move a record to another place it may be kept in (a space, a folder, or another record it may sit under, as its type says:
         ``places.moves_by_place``): ``to``, a reference ("Type/id"). Where a record is kept is not part of what it says, so a move
         changes only the record's place links, both of them: its owner is the place, and so is its parent, or none where the place
@@ -11811,7 +11813,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         To another space it goes with everything under it, and gets the key and the workflow of that space (``nova/move_space.py``). That
         is asked first: ``MoveAsks`` has the question, and nothing has moved. ``agreed``: the mark of the question that the person
         said yes to (True: from Nova's own code, which asks nobody). ``keep_listed``: the space it leaves goes on listing it.
-        ``locked_out``: everyone is, meanwhile (``move_locked_out``), so it may be more than one transaction holds.
+        ``locked_out``: everyone is, meanwhile (``move_locked_out``), so it may be more than one transaction holds. ``states``: where the
+        new space's workflow does not take a record up as it is, the state each such group goes to, by the key the question gives it
+        (``ask["states"]``); without it the move is refused.
 
         Its place among the records there (``nova/order.py``) is part of where it is kept: ``after`` (the record it is put under)
         and ``before`` (the one it is put above), either or both, put it between them, there or where it already is; whoever may
@@ -11840,11 +11844,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return self._put_in_order(member, rt, ref, before, target, above, below)
             if fixed:
                 raise Invalid(fixed)
-            self._place_at(member, rt, ref, before, target, above=above, below=below, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out)
+            self._place_at(member, rt, ref, before, target, above=above, below=below, agreed=agreed, keep_listed=keep_listed, locked_out=locked_out,
+                           states=states)
             return self.face_of(member, self.records.read(rtype, rid))
 
     def _place_at(self, member: dict, rt, ref: str, before: dict, target: str, *, above: str | None = None, below: str | None = None,
-                  agreed: str | bool | None = None, keep_listed: bool = False, locked_out: bool = False, more: dict | None = None) -> None:
+                  agreed: str | bool | None = None, keep_listed: bool = False, locked_out: bool = False, more: dict | None = None,
+                  states: dict | None = None) -> None:
         """``place``, in its transaction, once the record is read and may be written: ``target``, the place by reference. ``more``: what the
         event says beside the move (the import it came with)."""
         rtype, rid = ref.split("/", 1)
@@ -11867,6 +11873,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_package_lock(rt, before, after, member, None)
         self._check_record(rt, after, before, member)
         going = self._leaving(member, rt, ref, before, after)   # what goes to another space with it, as it is before it goes
+        if going is not None:
+            going.states = states
         rank = self._rank_between(member, ref, target, above, below)[0] if above or below else self.last_under(rt, after)
         rec = self.records.place(rtype, rid, after, rank=rank)
         self._relink(rt, rec)
@@ -11926,7 +11934,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def place_record(self, member: dict, ref: str, *, after: str | None = None, before: str | None = None,
                      rank: str | None = None, sections: str | None = None, section: str | None = None,
                      expected_version: str | None = None, list_of: tuple[str, int, str] | None = None, agreed: str | None = None,
-                     keep_listed: bool = False) -> dict:
+                     keep_listed: bool = False, states: dict | None = None) -> dict:
         """Put a record in a place in its type's manual order: between the records it was dropped between, ``after``
         (the one above it) and ``before`` (the one below it), each a record's id (or ``Type/id`` of its family), either
         None at an end of the list. It is given a rank halfway between theirs (``nova/ranks.py``), so it alone changes.
@@ -11938,7 +11946,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         record it points at, "" for none): the row was dropped in another section, and the field is set in the same
         write. ``expected_version`` is asked only of a write of content: a drag puts nobody's edit away. ``list_of``: the list it was dropped on, ``(view id, the widget's place in it from 1, the record the
         view is of or "")``; a list whose ``sections`` say ``where`` offers only the records that hold it, and a row
-        is not moved into another. ``agreed``, ``keep_listed``: as ``place`` has them, for a list whose sections are the places its
+        is not moved into another. ``agreed``, ``keep_listed``, ``states``: as ``place`` has them, for a list whose sections are the places its
         records are kept in. Refused, in words, to someone who may not edit the record, for a type with no
         field that keeps an order, for a ``sections`` field that is not a reference, for a section the list does not
         offer, and for neighbours that do not hold an order."""
@@ -11968,7 +11976,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"a section is a record ({'/'.join(sf['target'][:1] or ['Type'])}/id), not {to!r}")
         with self.db:
             return self._place_listed(member, rt, ref, rf, sf, to, after, before, expected_version, list_of, agreed=agreed,
-                                      keep_listed=keep_listed)
+                                      keep_listed=keep_listed, states=states)
 
     def _place_listed(self, member: dict, rt, ref: str, rf: dict, sf: dict | None, to: str | None, after: str | None, before: str | None,
                       expected_version: str | None, list_of: tuple[str, int, str] | None, **moved) -> dict:
