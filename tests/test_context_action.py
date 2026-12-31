@@ -10,12 +10,13 @@ from builders import agent_writes as world
 from builders.agent_writes import AGENT, SKILL, drafting, item
 from conftest import M, off_the_list, set_access
 from nova import actions, context_actions, flows, gates, keep, visibility, web_access
-from nova.hub import Invalid, ProviderMissing
+from nova.hub import Denied, Invalid, ProviderMissing
+from nova.live import live_of
 from nova.web.server import App, make_handler
 from test_own_actions import a_problem, approved, in_force
 from test_reach_core import _world
 from test_web import call, token
-from test_workflow_editor_in_browser import READY, card, editing, go, pick
+from test_workflow_editor_in_browser import READY, card, editing, go, model, pick
 
 pytestmark = pytest.mark.usefixtures("field_lists_of_old")
 
@@ -357,11 +358,19 @@ def slip(made):
     return hub, refs
 
 
+def taken(hub, run, person_after=False):
+    """The agent has the work: it is the one who may answer it."""
+    exits = {"finish": M(hub, AGENT)["roles"], **({"checked": M(hub, "amara")["roles"]} if person_after else {})}
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits=exits)
+    hub.engine.claim(M(hub, AGENT), item(hub, run, "look")["_id"])
+    return run
+
+
 def test_an_agent_is_given_what_the_workflow_reads_and_the_step_names(slip, monkeypatch):
     hub, refs = slip
     shut(monkeypatch, hub)
     a_problem(refused(hub, as_workflow([])), "may not read the wage of slips")
-    run = started(hub, refs, as_workflow(["Slip.wage"]))
+    run = taken(hub, started(hub, refs, as_workflow(["Slip.wage"])))
     assert shown(hub, run, AGENT)["sections"][0]["text"] == "Fix the gate / Thirty"
     assert shown(hub, run, "amara")["sections"][0]["text"] == "Fix the gate / Thirty"
 
@@ -374,7 +383,7 @@ def test_without_the_key_the_field_stays_closed(slip, monkeypatch):
 
 def test_a_field_closed_after_the_approval_is_not_given(slip, monkeypatch):
     hub, refs = slip
-    run = started(hub, refs, as_workflow([]))
+    run = taken(hub, started(hub, refs, as_workflow([])))
     assert shown(hub, run, AGENT)["sections"][0]["text"] == "Fix the gate / Thirty"
     shut(monkeypatch, hub)
     with pytest.raises(ProviderMissing, match="wage of slips.*tells_agent"):
@@ -389,7 +398,7 @@ def test_a_name_that_is_nothing_the_actions_read_is_refused(slip):
     a_problem(refused(hub, looking(context=[], **{"as": "workflow"})), "or on a task whose context names one")
 
 
-def test_the_approver_reads_what_the_agent_is_given_and_that_it_has_the_internet(slip, monkeypatch):
+def test_the_approver_reads_what_the_agent_is_given(slip, monkeypatch):
     hub, refs = slip
     shut(monkeypatch, hub)
     started(hub, refs, as_workflow(["Slip.wage"]))
@@ -397,14 +406,13 @@ def test_the_approver_reads_what_the_agent_is_given_and_that_it_has_the_internet
     said = " ".join(hub.checked_by_words("workflow", wf))
     assert "the agent is given the wage of slips, which" in said and "may not open itself" in said and "internet" not in said
     assert "the workflow may, for an agent" in said
-    monkeypatch.setattr(hub, "is_web_agent", lambda member: True)
-    assert "it has internet access" in " ".join(hub.checked_by_words("workflow", wf))
+    assert "with internet access" not in said
 
 
 def test_a_limit_on_a_record_is_not_lifted_by_working_as_the_workflow(made):
     """The action finds audits that a limit keeps from the agent: naming the type does not open them."""
     hub, refs = made
-    run = started(hub, refs, as_workflow(["Audit", "Audit.title"]))
+    run = taken(hub, started(hub, refs, as_workflow(["Audit", "Audit.title"])))
     with pytest.raises(ProviderMissing, match="a limit keeps from"):
         view(hub, run, AGENT)
 
@@ -422,7 +430,7 @@ def test_the_answer_does_not_go_where_more_people_read_than_may_what_it_was_give
     doc = json.loads(as_workflow(["Slip.wage"], then_a_person=True))
     doc["edge"][0]["do"] = [{"id": "copy", "title": "Copy it", "action": "own.note-it", "params": {"body": "{{look.ok}}"}}]
     run = started(hub, refs, json.dumps(doc))
-    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"], "checked": M(hub, "amara")["roles"]})
+    shown(hub, taken(hub, run, person_after=True), AGENT)
     hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "Thirty"})
     step = hub.engine.run(run["id"])["steps"]["copy"]
     assert step["state"] == "failed" and "which others may see" in step["error"]
@@ -450,7 +458,111 @@ def test_what_the_agent_was_given_counts_as_read_by_the_step(slip, monkeypatch):
     hub, refs = slip
     shut(monkeypatch, hub)
     run = started(hub, refs, as_workflow(["Slip.wage"]))
-    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"]})
+    shown(hub, taken(hub, run), AGENT)
     hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "yes"})
     held = hub.engine.run(run["id"])["ctx"]["run"]
     assert held["read_by"]["look"] == held["read_for"]["look"] == {refs["slip"]: ["note", "wage"]}
+
+
+def holding(hub, refs, monkeypatch, tells=("Slip.wage",), **over):
+    """The agent has taken the work and been given the wage, which it may not open itself."""
+    shut(monkeypatch, hub)
+    run = started(hub, refs, as_workflow(list(tells), **over))
+    taken(hub, run)
+    shown(hub, run, AGENT)
+    return run
+
+
+def test_holding_those_words_the_agent_writes_nothing_but_its_answer(slip, monkeypatch):
+    hub, refs = slip
+    run = holding(hub, refs, monkeypatch)
+    with pytest.raises(Denied, match="as the workflow: put it in your answer"):
+        live_of(hub).comment(M(hub, AGENT), refs["slip"], "Thirty")
+    hub.note_view(M(hub, AGENT), refs["slip"], how="opened")   # reading stays
+    live_of(hub).comment(M(hub, "amara"), refs["slip"], "a person's comment is not held")
+    hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "yes"})
+    live_of(hub).comment(M(hub, AGENT), refs["slip"], "done with that work")
+
+
+def test_given_back_nothing_the_agent_wrote_about_it_is_kept(slip, monkeypatch):
+    hub, refs = slip
+    run = holding(hub, refs, monkeypatch)
+    iid = item(hub, run, "look")["_id"]
+    hub.engine.think(M(hub, AGENT), iid, 1, "it pays Thirty", end="answered")
+    hub.engine.release(M(hub, AGENT), iid, "Thirty is too little", escalate=True, draft={"ok": "Thirty"})
+    kept = hub.db.items.get(iid)
+    assert "Thirty" not in json.dumps([kept.get("note"), kept.get("agent_draft"), [t["text"] for t in hub.db.thoughts.find({"item": iid})]])
+    assert kept["note"] == context_actions.GIVEN_BACK
+
+
+def test_it_is_given_once_the_agent_has_taken_the_work(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    run = started(hub, refs, as_workflow(["Slip.wage"]))
+    assert "once it has taken the work" in shown(hub, run, AGENT)["not_shown"]
+    live_of(hub).comment(M(hub, AGENT), refs["slip"], "holds nothing")
+
+
+@pytest.mark.parametrize("over", [{"scratch": {}}, {"in_parts": {"over": "action:own.show.parts", "key": "ref", "notes": ["what"]}}])
+def test_such_a_step_keeps_no_notes_between_turns(slip, over):
+    hub, _ = slip
+    found = refused(hub, as_workflow([], **over))
+    a_problem(found, "keeps no scratchpad and is not worked in parts")
+
+
+def test_an_agent_with_internet_access_is_given_it_only_where_the_step_says(slip, monkeypatch):
+    hub, refs = slip
+    run = holding(hub, refs, monkeypatch)
+    monkeypatch.setattr(hub, "is_web_agent", lambda member: bool(member) and member.get("id") == AGENT)   # given access after the approval
+    with pytest.raises(ProviderMissing, match="internet access may be given it"):
+        view(hub, run, AGENT)
+    a_problem(refused(hub, as_workflow(["Slip.wage"])), 'add "internet access"')
+    lines = context_actions.gives(hub, AGENT, [SKILL])
+    assert lines == ["the step “Look” of the workflow Looking gives it the wage of slips, which it may not open itself; with internet "
+                     "access it is given none of it, since the step does not say that may be"]
+    in_force(hub, as_workflow(["Slip.wage", "internet access"]))
+    wf = hub.workflow("look")[0]
+    assert "may go to an agent with internet access" in " ".join(hub.checked_by_words("workflow", wf))
+    assert context_actions.gives(hub, AGENT, [SKILL])[0].endswith("it has internet access, which the step allows")
+    assert context_actions.gives(hub, AGENT, []) == []
+
+
+def test_the_editor_says_such_a_step_and_keeps_its_keys_when_it_saves(slip):
+    hub, refs = slip
+    started(hub, refs, as_workflow(["Slip.wage", "internet access"]))
+    with editing(hub, "/workflows/look/edit") as page:
+        page.until(READY)
+        page.click(card("s:looking"))
+        go(page, pick("work:looking:look"))
+        said = page.run("document.querySelector('dialog.sp').innerText")
+        page.run("(() => { const t = [...document.querySelectorAll('dialog.sp input')].find((x) => x.value === 'Look'); t.value = 'Look closely';"
+                 " t.dispatchEvent(new Event('input', { bubbles: true })); })()")
+        page.settle()
+        saved = model(page)["state"][0]["work"][0]   # what the form proposes
+    assert "as the workflow reads it" in said and "Slip.wage, internet access" in said
+    assert (saved["title"], saved["as"], saved["tells_agent"]) == ("Look closely", "workflow", ["Slip.wage", "internet access"])
+
+
+def test_whoever_approves_what_an_agent_may_do_reads_what_the_steps_would_give_it(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    started(hub, refs, as_workflow(["Slip.wage"]))
+    words = hub.policy_words({"kind": "internet", "key": f"agent:{AGENT}", "payload": {"agent": AGENT, "tools": ["fetch"], "comments": None}})
+    assert any("gives it the wage of slips" in x and "given none of it" in x for x in words["lines"]), words["lines"]
+
+
+def test_the_agent_s_page_says_it_when_a_skill_would_give_it_such_a_step(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    started(hub, refs, as_workflow(["Slip.wage"]))
+    profile = M(hub, AGENT)["profile"]
+    hub.db.members.set(AGENT, {"profile": {**profile, "skills": [x for x in profile["skills"] if x != SKILL]}})
+    hub.propose_agent_profile(M(hub, M(hub, AGENT)["sponsor"]), AGENT, {"skills": profile["skills"]}, "the slips too")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/team/{AGENT}", token(hub, "rana"))[1]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert "Given what it may not open" in page and "gives it the wage of slips" in page

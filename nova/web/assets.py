@@ -4936,7 +4936,9 @@ function editor(root, boot) {
     if (kind === "task" || kind === "gate") {
       const ctxOpts = mayRead(s, kind);
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        readsBox(s, ctxOpts, kind === "task" && !blk)));
+        readsBox(s, ctxOpts, kind === "task" && !blk),
+        kind === "task" && s.as === "workflow" ? el("small", { class: "muted", "data-k": "as" }, "An agent is given this as the workflow reads it, "
+          + `including what it may not open itself: ${(s.tells_agent || []).join(", ") || "nothing is named"}. Changed in the JSON.`) : null));
       single = csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
         set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
         { placeholder: "e.g. edit.reference_codes" });

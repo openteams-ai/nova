@@ -70,7 +70,7 @@ def own_solicitation(doc: dict, context: bool = True, supersede: bool = True) ->
         for work in state.get("work", []):
             if work.get("context") == ["provider:sbir-solicitation"]:
                 work.update(context=["action:own.solicitation-text"], **{"as": "workflow"},
-                            tells_agent=["SbirSolicitation", "SbirSolicitation.solicitation_number", "SbirSolicitation.file"])
+                            tells_agent=["SbirSolicitation", "SbirSolicitation.solicitation_number", "SbirSolicitation.file", "internet access"])
     for edge in doc["edge"]:
         for step in list(edge.get("do", [])):
             if step["action"] in ("sbir.write-profile", "own.write-profile"):

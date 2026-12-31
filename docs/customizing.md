@@ -1368,11 +1368,19 @@ reads is written by an action that fetches from the internet, or made of what on
 
 **For an agent, as the workflow.** A task may say `"as": "workflow"` beside such a context, and name in `tells_agent` each type
 and field that reaches the agent beyond what it may open itself: `"tells_agent": ["Order", "Order.note"]` (a type it may not
-read at all, and each field asked of it). An agent doing the step is then given what the action reads as the workflow reads it;
-a person is given what they may read, as before. The workflow is not approved while a field its agents may not read is not
-named, and a field closed later is not given until a new version names it. A limit a person set on a record is never lifted,
-and what not everybody who reads the work may read is still not given. The approver reads what the agent is given that it may
-not open itself, and whether it has internet access. What the agent answers counts as worked out from all it was given: an
+read at all, and each field asked of it). An agent doing the step is then given what the action reads as the workflow reads it,
+once it has taken the work; a person is given what they may read, as before. The workflow is not approved while a field its
+agents may not read is not named, and a field closed later is not given until a new version names it. An agent with internet
+access is given what it may not open itself only where the list also says `"internet access"`: without it, one that is given
+internet access or the skill after the approval gets nothing of the step's action. A limit a person set on a record is never
+lifted, and what not everybody who reads the work may read is still not given. The approver of the workflow reads what the
+agent is given that it may not open itself; whoever approves an agent's skills or its internet access reads which steps would
+give it such words.
+
+While an agent holds work that gave it such words, it may read, and it may answer that work. Everything else it would write is
+refused: a comment, a record, a draft, a notice, a message, whether from that work or from a chat of its own. A step like this
+keeps no scratchpad and is not worked in parts, the model's thinking about it is not kept, and if the agent gives the work back
+neither its note nor its half-written answer is kept. What the agent answers counts as worked out from all it was given: an
 action of your own that would write it where more people may read is refused, a later agent's step that reads it is given only
 to an agent that may read those records, and of Nova's own automations only a change of the run's record or a comment on it may
 copy it.

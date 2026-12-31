@@ -455,7 +455,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
         self.db.before_commit.append(self._definitions_written)  # the records of what it wrote, in the same transaction (nova/definition_records.py)
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
-        self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
+        self.track.barred = self.event_barred  # the bottom of the isolation of agents (with internet access; holding words given as the workflow)
         self.track.with_key = self.done_with_key  # what was done with the organization's key says so (nova/org_key.py)
         self.authz: Authorizer = authorizer or LocalAuthorizer(self.db)
         self.records: RecordStore = records or LocalRecordStore(self.db)
@@ -5879,6 +5879,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         ack = self.WEB_ACK_ROUTE.fullmatch(path)  # putting aside its own mention notice, which it can no longer read
         return bool(ack and self.engine.web_mention_ok(ack.group(1), member))
+
+    def event_barred(self, actor: dict, action: str, subject: str = "", run_id: str | None = None) -> None:
+        """Called by ``Track.append`` before any event, so whatever route reached a write is asked: ``web_barred``, and that an agent holding
+        words a step gave it as the workflow writes only that step's answer (``context_actions.barred``)."""
+        self.web_barred(actor, action, subject, run_id)
+        context_actions.barred(self, actor, action, subject)
 
     def web_barred(self, actor: dict, action: str, subject: str = "", run_id: str | None = None) -> None:
         """The bottom of the isolation, called by ``Track.append`` before any event: whatever route reached a write

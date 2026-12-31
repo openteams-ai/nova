@@ -7313,6 +7313,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                                      for x in xs) or "none"
                 rows.append(("Skills", skills(prof["skills"], new.get("skills", [])),
                              skills(new.get("skills", []), prof["skills"])))
+                if given := context_actions.gives(hub, mid, new.get("skills", [])):
+                    before = context_actions.gives(hub, mid, prof["skills"])
+                    rows.append(("Given what it may not open", "<br>".join(e(x) for x in before) or "none", "<br>".join(e(x) for x in given)))
             texts, read = "", ""
             if (new.get("frames") or []) != (prof.get("frames") or []):
                 rows.append(("Frames of its own", e(self.frames_words(prof.get("frames") or [])),

@@ -6809,6 +6809,8 @@ class Engine:
         role, assignee = item["role"], item["assignee"]
         if persons_only and member["kind"] == "agent":
             role, assignee = self._to_people(item)
+        if member["kind"] == "agent" and item.get("read_as_workflow"):   # its words are read by whoever takes over, who may not open
+            note, draft = context_actions.GIVEN_BACK, None              # what it was given: only that it gave the work back is kept
         change = {"status": "open", "claimed_by": None, "persons_only": persons_only, "note": note,
                   "role": role, "assignee": assignee, "updated_at": utcnow()}
         if escalate and member["kind"] == "agent" and isinstance(draft, dict) and draft:
@@ -6917,6 +6919,8 @@ class Engine:
             raise Invalid(f"end is one of {', '.join(self.THOUGHT_ENDS)}")
         if model is not None and (not isinstance(model, str) or len(model) > 200):
             raise Invalid("model names the model, in at most 200 characters")
+        if item.get("read_as_workflow"):   # read on the work's page by those who may not open what it was given: none of it is kept
+            text = ""
         text, cut = kept(text)
         # a runner counts its attempts from 1 each time it takes the item, and an item may be taken again (passed up to
         # people, then asked again): this take's attempts follow the ones already kept, beside them, not over them
@@ -8589,7 +8593,7 @@ class Engine:
         from .hub import Invalid
         out = dict(output or {})
         try:
-            with self._picking(item_id, str(out.get("outcome") or ""), assign, assign_required, member):
+            with self._picking(item_id, str(out.get("outcome") or ""), assign, assign_required, member), context_actions.answering(item_id):
                 return self._complete(member, item_id, out, cause, version, at)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc)

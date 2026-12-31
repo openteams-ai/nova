@@ -20,6 +20,8 @@ to say so when what it reads is written by an action that fetches from the inter
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import re
 from functools import partial
@@ -220,12 +222,12 @@ def said_to_approver(hub, wf) -> list[str]:
     for s in wf.steps:
         if as_workflow(s):
             _, closed = _closed_to_agents(hub, wf, s)
-            for name in sorted({*closed, *s.tells_agent}):
+            for name in sorted({*closed, *s.tells_agent} - {ONLINE}):
                 who = closed.get(name)
-                online = bool(who) and any(hub.is_web_agent(x) for x in who)
                 out.append(f"the step “{s.title}” reads as the workflow: the agent is given {_words(hub, [name])}"
-                           + (f", which {', '.join(x['name'] for x in who[:3])} may not open itself" if who else ", should it be one it may not open itself")
-                           + ("; it has internet access" if online else ""))
+                           + (f", which {', '.join(x['name'] for x in who[:3])} may not open itself" if who else ", should it be one it may not open itself"))
+            if ONLINE in s.tells_agent:
+                out.append(f"the step “{s.title}” reads as the workflow: what it gives so may go to an agent with internet access")
         for c in entries(s):
             if not (got := in_force(hub, key_in(c))):
                 continue
@@ -346,6 +348,46 @@ def as_workflow(step) -> bool:
     return step.kind == "task" and bool(getattr(step, "as_workflow", False))
 
 
+# the entry of ``tells_agent`` that says an agent with internet access may be given what it may not open itself
+ONLINE = "internet access"
+# what an agent holding words given to it as the workflow may still do: read, and the work of the step that gave them (never a scratchpad or
+# parts, which keep words between turns)
+_HELD_READS = web_access.ALLOWED_ACTIONS
+_HELD_WORK = web_access.WORK_ACTIONS - {"agent.scratch", "agent.parts"}
+GIVEN_BACK = "the agent gave this back; what it wrote about it is not kept, since the step had given it words as the workflow"
+_ANSWERING: contextvars.ContextVar = contextvars.ContextVar("nova_answering_as_workflow", default=None)
+
+
+@contextlib.contextmanager
+def answering(item_id: str):
+    """While the item ``item_id`` is being answered: what the answer does is the step's, checked at approval (:func:`flow_problems`)."""
+    token = _ANSWERING.set(item_id)
+    try:
+        yield
+    finally:
+        _ANSWERING.reset(token)
+
+
+def barred(hub, actor: dict, action: str, subject: str = "") -> None:
+    """Asked before every event (``Hub.step_barred``, the one place no write goes round): an agent working on a step that gave it words as
+    the workflow writes nothing but that step's answer. What it may not open itself goes nowhere else: no comment, record, draft, notice or
+    message, from that work or any other call it makes meanwhile."""
+    if actor.get("kind") != "agent" or action in _HELD_READS:
+        return
+    held = {row["_id"]: row["read_as_workflow"] for row in
+            hub.db.items.find({"claimed_by": actor.get("id"), "status": "claimed"}, fields=["read_as_workflow"])
+            if row.get("read_as_workflow")}
+    if not held or _ANSWERING.get() in held:
+        return
+    if action in _HELD_WORK and subject.startswith("item:") and (subject[5:] in held or action == "item.claimed"):
+        return
+    from .hub import Denied
+    words = _words(hub, {ref.partition("/")[0] for rows in held.values() for ref, _ in rows})
+    hub.db.surviving(lambda: hub.track.append(actor, "access.denied", f"member:{actor['id']}", data={
+        "relation": "read_as_workflow", "what": action, "why": "a step gave this agent words as the workflow"}))
+    raise Denied(f"this step gave you {words} as the workflow: put it in your answer")
+
+
 def _covered(hub, name: str, tells) -> bool:
     """Whether ``tells`` names ``name`` (``Type`` or ``Type.field``), by its own type or one above it."""
     tid, _, field = name.partition(".")
@@ -378,7 +420,13 @@ def flow_problems(hub, wf, step) -> list[str]:
     where, out = f"step {step.id}", []
     every, closed = _closed_to_agents(hub, wf, step)
     out += [f"{where}: tells_agent: {x!r} is nothing its actions read" for x in step.tells_agent
-            if not any(_covered(hub, n, [x]) for n in every)]
+            if x != ONLINE and not any(_covered(hub, n, [x]) for n in every)]
+    if step.scratch is not None or step.in_parts:
+        out.append(f"{where}: a step that reads as the workflow keeps no scratchpad and is not worked in parts: what the agent is given "
+                   f"goes into its answer alone")
+    if ONLINE not in step.tells_agent and (who := next((a for x in closed.values() for a in x if hub.is_web_agent(a)), None)):
+        out.append(f"{where}: {who['name']} has internet access and is given what it may not open itself: to allow that, add "
+                   f"\"{ONLINE}\" to the step's tells_agent")
     for name, who in sorted(closed.items()):
         if not _covered(hub, name, step.tells_agent):
             out.append(f"{where}: {who[0]['name']} may not read {_words(hub, [name])}, which its action reads: name it in the step's "
@@ -408,6 +456,11 @@ def _limited(hub, member: dict, given: dict) -> str | None:
 
 def _not_told(hub, step, member: dict, given: dict) -> list[str]:
     """What of ``given`` (``{ref: fields}``) the agent may not read and ``tells_agent`` does not name."""
+    return [n for n in _beyond(hub, member, given) if not _covered(hub, n, step.tells_agent)]
+
+
+def _beyond(hub, member: dict, given: dict) -> list[str]:
+    """What of ``given`` the agent may not read itself."""
     needed: set[str] = set()
     for ref, names in given.items():
         tid = ref.partition("/")[0]
@@ -415,7 +468,37 @@ def _not_told(hub, step, member: dict, given: dict) -> list[str]:
             needed.update(agent_writes._closed(hub, member, ref, names))
         else:
             needed |= {tid, *(f"{tid}.{n}" for n in names if not agent_writes._may(hub, member, tid, n))}
-    return sorted(n for n in needed if not _covered(hub, n, step.tells_agent))
+    return sorted(needed)
+
+
+def gives(hub, agent: str, skills, web: bool | None = None) -> list[str]:
+    """What the workflows in force give the agent ``agent``, with these ``skills``, that it may not open itself: a line a step, for whoever
+    approves what the agent may do. An agent with internet access is given such words only where the step says so. ``web``: whether it would
+    have internet access, when that is what is being approved."""
+    member = {"id": agent, "kind": "agent", **(hub.db.members.get(agent) or {})}
+    out = []
+    for row in hub.db.workflow_versions.find({"status": "active"}, fields=["workflow_id"]):
+        try:
+            wf = hub.workflow(row["workflow_id"])[0]
+        except Exception:  # noqa: BLE001 - one that no longer reads gives nothing
+            continue
+        for s in wf.steps:
+            if not as_workflow(s) or s.skill not in skills:
+                continue
+            names = set()
+            for c in entries(s):
+                if got := in_force(hub, key_in(c)):
+                    for t, n in agent_writes._sources(hub, got[0], SimpleNamespace(reads=list(got[0].asks)), wf.record):
+                        if not agent_writes._may(hub, member, t, n):
+                            names.add(agent_writes._name(t, n))
+            if not (names := {n for n in names if _covered(hub, n, s.tells_agent)}):
+                continue
+            line = f"the step “{s.title}” of the workflow {wf.title} gives it {_words(hub, names)}, which it may not open itself"
+            if hub.is_web_agent(member) if web is None else web:
+                line += ("; it has internet access, which the step allows" if ONLINE in s.tells_agent else
+                         "; with internet access it is given none of it, since the step does not say that may be")
+            out.append(line)
+    return sorted(out)
 
 
 def _keep_read(engine, item: dict, given: dict) -> None:
@@ -477,6 +560,8 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         a, version = got
         ref = str(run.get("record") or "")
         flows = as_workflow(step) and member.get("kind") == "agent" and item is not None
+        if flows and not (item.get("status") == "claimed" and item.get("claimed_by") == member["id"]):
+            return _without(f"“{a.title}” is given to the agent once it has taken the work.")
         if flows:   # only as the workflow reads it, and only what the step names beyond what the agent may read
             answer, answers, record, block = worked_out(
                 engine, a, version, ref, engine.automation_actor(run), partial(asksmod.Shows, doer=member,
@@ -501,6 +586,9 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         if left := _not_told(hub, step, member, given):
             raise ProviderMissing(f"“{a.title}” reads {_words(hub, left)}, which {member['name']} may not read and the step does not name "
                                   f"(tells_agent), so this step is shown without it.")
+        if ONLINE not in step.tells_agent and hub.is_web_agent(member) and _beyond(hub, member, given):
+            raise ProviderMissing(f"“{a.title}” reads what {member['name']} may not open itself, and the step does not say an agent with "
+                                  f"internet access may be given it (tells_agent), so this step is shown without it.")
         _keep_read(engine, item, given)
     for read in [*([ref] if record else []), *block.given]:
         hub.note_view(member, read, how="shown on a work item")

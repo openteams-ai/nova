@@ -24,6 +24,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
 
+from . import context_actions
 from . import fetches, field_lines
 from . import permission_lines
 from .credentials import CODE
@@ -265,6 +266,8 @@ class PolicyMixin:
                              if p["tools"] else f"{who} has no internet access.")
                 if p["tools"]:
                     lines.append("It writes nothing in Nova but the draft of a step a person then decides.")
+                    skills = ((self.db.members.get(p["agent"]) or {}).get("profile") or {}).get("skills", [])
+                    lines += [f"As things stand, {x}." for x in context_actions.gives(self, p["agent"], skills, web=True)]
                 lines += [f"This also approves {self._asked_said(x)}" for x in p.get("along") or ()]
             if p.get("comments") is not None:
                 lines.append(f"{who} may answer a person's mention of it with a comment in that thread."
