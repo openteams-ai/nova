@@ -144,3 +144,20 @@ def test_the_parser_is_the_modules(sol):
     for case in cases:
         raw = case if isinstance(case, str) else json.dumps(case)
         assert code["parse"](raw) == lib(h).parse(raw), raw[:80]
+
+
+def test_the_check_answers_as_the_modules_guard_does(sol):
+    """``own/check-profile``, asked as a skill's ``check: check-profile`` asks it: it takes what the module's guard takes, and
+    refuses the rest in the guard's words."""
+    h = sol
+    own_action(h, "check-profile")
+    by = {"id": h.member(AGENT)["id"], "kind": "agent"}
+    bad = [b for b, _ in theirs.test_guard_refuses_in_words.pytestmark[0].args[1]]
+    for case in [theirs.GOOD, theirs.PROFILE, "", "[1]", *bad]:
+        raw = case if isinstance(case, str) else json.dumps(case)
+        for values in ({"profile": raw, "gaps": ""}, {"profile": raw, "gaps": "g" * 10000}):
+            want = lib(h).guard(values, None)
+            refused = h.answer_refusal("check-profile", by=by, answer=values, inputs={})
+            assert (refused is None) == (not want), (raw[:80], refused, want)
+            assert refused is None or "; ".join(want)[:300] in refused
+    assert h.answer_refusal("check-profile", by=by, answer={"outcome": "approve"}, inputs={}) is None
