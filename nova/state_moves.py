@@ -2,7 +2,7 @@
 and moving them by a mapping of states.
 
 The mapping belongs to the change. Two changes carry one: a new version of a workflow (``moves`` on its proposed row, by state id of
-the version before it), and a line of a workflow specification that chooses another workflow for a type (rows of its ``moves`` field, from
+the version before it), and a line of a specification that chooses another workflow for a type (rows of its ``moves`` field, from
 ``<workflow>/<state>``). Whoever makes the change says what becomes of the records: move them by the mapping, or leave them on what they
 follow. A change that says nothing leaves them. They move when the change comes into force, in its transaction: all of them or none."""
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .db import utcnow
 from .store import DESC
 
 LEAVE = "leave"   # the ``from`` of the one row of a specification's ``moves`` that says to leave them
-MOVES = "moves"   # the field of a workflow specification, and the key of a proposed workflow version
+MOVES = "moves"   # the field of a specification, and the key of a proposed workflow version
 CHUNK = 1000
 # How many records may have work started where they go: the change is one transaction, which the database ends after 60 seconds, and
 # starting a record's work is the slow part of it (as many as an upgrade takes in one step, ``Hub.ONE_STEP``).
@@ -259,7 +259,9 @@ def _write(hub, actor, refs, going, change, cause) -> None:
     rows = hub.db.records.find({"_id": {"$in": refs}})
     at, written, versions, events = utcnow(), [], [], []
     # (no title is written: the history says who and what in words for whoever reads it, ``StateMovePages.moved_words``)
-    comment = f"Moved as a workflow{' specification' if 'specification' in change else ''} changed (version {change['version']})"
+    of = str(change.get("specification") or "").partition("/")[0]
+    what = schema.mid_sentence(specifications.KINDS[of].label) if of else "workflow"
+    comment = f"Moved as a {what} changed (version {change['version']})"
 
     for row in rows:
         g, to = going[row["_id"]]

@@ -727,14 +727,14 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   are the type's. See "What the type says, and what its workflow says" below.
 - **Which states a record has** is said by the workflow it follows (`catalog.takes_states`). For the workflow its type
   names, and for another one that uses only states the type lists, they are the type's, as above and below. For
-  another workflow with a state the type does not list (a space's workflow specification gives it), they are that
+  another workflow with a state the type does not list (a space's record specification gives it), they are that
   workflow's, all of them and only them: its labels, tones, marks, edges, gates and start. Nothing the type says of
   a state applies (moves by hand, locked, final, gone, in use, abandoned, who edits or comments), a state in force
   with the work finished is locked, and a state the workflow has not is refused. A signature the type gives only
   while its record is in use is given where the workflow marks `in_force`. A package keeps
   to its own states. A record moved to a space whose workflow has other states is finished where it is.
 - **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new
-  version of a workflow with states of its own, and a line of a workflow specification that chooses another workflow
+  version of a workflow with states of its own, and a line of a record specification that chooses another workflow
   for a type (for the spaces that use it). Where records are there, whoever makes the change says what happens to
   them: *move them*, with a state of the new workflow for each state they are in, or *leave them on what they follow*
   (a state a new version dropped is then kept, with what was said of it, and another line reaches only new records).

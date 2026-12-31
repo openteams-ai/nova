@@ -12,7 +12,7 @@ from dmstree import decide, doc, pdf, read, ref
 from nova import pack as packmod
 from nova import views as viewmod
 from nova.hub import Invalid
-from specs import RECORDS, SCREENS, WORKFLOWS, approve, draft, follows, offers
+from specs import RECORDS, approve, draft, follows, offers
 from test_carried_workflow import carried
 from test_check_together import in_force
 from test_screens import put
@@ -30,10 +30,8 @@ def two(hub):
     next(s for s in own["state"] if s["id"] == "review")["work"][0]["title"] = CHECK
     in_force(hub, ("workflow", own))
     put(hub, "screen", {"id": "form-page", "title": "A form's page", "shows": True, "tab": [{"fields": ["number", "keeper"]}]})
-    says = {"record_specification": approve(hub, draft(hub, RECORDS, name="Forms", types=offers("Document"))),
-            "workflow_specification": approve(hub, draft(hub, WORKFLOWS, name="Forms", workflows=follows(Document=FORMS))),
-            "screen_specification": approve(hub, draft(hub, SCREENS, name="Forms", screens=[
-                {"type": "Document", "action": "view", "screen": "form-page"}]))}
+    says = {"record_specification": approve(hub, draft(hub, RECORDS, name="Forms", types=offers("Document"), workflows=follows(Document=FORMS),
+                                                    screens=[{"type": "Document", "action": "view", "screen": "form-page"}]))}
     return hub, specs.space(hub, "Policies"), specs.space(hub, "Forms", **says)
 
 

@@ -366,7 +366,7 @@ def test_a_screen_made_for_a_space_is_picked_there_once_it_is_approved_and_not_b
     assert "once approved it is put there" in _get(hub, "amara", waiting)
     hub.approve(M(hub, "amara"), "screen", sid, 1)
     assert held(hub, ref)["status"] == "review" and held(hub, ref)["screens"] == [row("EquipmentLoan", "create", sid)]
-    rec = {"resourceType": "EquipmentLoan", "owned_by": {"reference": space(hub, "Shed", screen_specification=ref)}}
+    rec = {"resourceType": "EquipmentLoan", "owned_by": {"reference": space(hub, "Shed", record_specification=ref)}}
     assert hub.screen_for(hub.record_type("EquipmentLoan"), "create", rec) is None   # its change still waits
     hub.approve_record(M(hub, "amara"), ref, "in-force")
     assert hub.screen_for(hub.record_type("EquipmentLoan"), "create", rec).id == sid
@@ -406,7 +406,7 @@ def test_a_screen_written_in_a_type_made_one_of_its_own_draws_the_same_form(lend
     assert in_force(hub, "type", "Berth") == before
     home = space(hub, "Home")
     ref = approve(hub, draft(hub, SCREENS, screens=[row("Berth", "create", "berth-create")]))
-    shed = space(hub, "Shed", screen_specification=ref)
+    shed = space(hub, "Shed", record_specification=ref)
     drawn = [re.search(r'<form method="post" action="/records/Berth".*?</form>', _get(hub, "amara", f"/records/Berth/new?owned_by={s}"), re.S).group(0)
              for s in (home, shed)]
     # (but for the list of spaces to choose from, which says which one the form was opened in, and the ids it numbers)
@@ -422,7 +422,7 @@ def test_a_type_s_page_says_which_screens_each_specification_shows_it_on(lending
     ref = approve(hub, draft(hub, SCREENS, name="Shed", screens=[row("EquipmentLoan", "create", "lent")]))
     page = _get(hub, "rana", "/define/types/EquipmentLoan")
     assert f'href="/records/{ref}"' not in page   # no space follows it yet
-    space(hub, "Shed", screen_specification=ref)
+    space(hub, "Shed", record_specification=ref)
     page = _get(hub, "rana", "/define/types/EquipmentLoan")
     assert f'href="/records/{ref}"' in page and '<a href="/define/screens/lent">What is lent</a>' in page
     assert f'href="/records/{SCREENS}/standard"' in page

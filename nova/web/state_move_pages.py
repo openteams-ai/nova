@@ -22,7 +22,7 @@ class StateMovePages:
 
     def records_there_routes(self, R) -> None:
         R("POST", r"/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/records", self.post_version_records)
-        R("POST", r"/records/(?P<tid>WorkflowSpecification)/(?P<rid>[\w-]+)/records-there", self.post_line_records)
+        R("POST", r"/records/(?P<tid>WorkflowSpecification|RecordSpecification)/(?P<rid>[\w-]+)/records-there", self.post_line_records)
 
     # ------------------------------------------------------------------ a new version of a workflow
     def _version_groups(self, row: dict) -> list:
@@ -66,7 +66,7 @@ class StateMovePages:
             return f"{said}, in {flow(wid)}"
         ref = change.get("specification")
         of = flow(change.get("workflow")) if not ref else \
-            "a workflow specification" if self._record_closed(me, ref) else self.record_link(ref)
+            specifications.called(hub, ref) if self._record_closed(me, ref) else self.record_link(ref)
         lines = [("Change", f"version {e(str(change.get('version')))} of {of}"),
                  ("From", at(data.get("from_workflow"), data.get("from_state"))),
                  ("To", at(data.get("to_workflow"), data.get("to_state"))), ("Approved by", self.who(data.get("approved_by")))]
@@ -96,7 +96,7 @@ class StateMovePages:
 
     # ------------------------------------------------------------------ a line of a specification
     def line_records(self, me: dict, ref: str, rec: dict) -> str:
-        """Of a workflow specification that is not in force as it stands: "" where no record is there."""
+        """Of a specification of workflows that is not in force as it stands: "" where no record is there."""
         groups = state_moves.of_specification(self.hub, ref, rec)
         if not groups:
             return ""

@@ -36,7 +36,7 @@ Whoever makes a task has it, until someone gives it to someone else (**Change**,
 | **Task** (`tasks-simple`), the usual one | To do, In progress, Done |
 | **Task with review** (`tasks-review`) | To do, In progress, In review, Done |
 
-Both have Won't do. A space chooses for its own tasks with its **workflow specification** ([spaces](spaces.md)): make one that gives
+Both have Won't do. A space chooses for its own tasks with its **record specification** ([spaces](spaces.md)): make one that gives
 `Task` the workflow **Task with review**, have it approved, and name it on the space. Tasks that are there keep the workflow they
 were made with.
 

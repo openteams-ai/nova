@@ -297,7 +297,7 @@ def test_two_spaces_show_one_type_on_two_screens_each_made_on_the_canvas_from_it
     homes = {}
     for name in ("Yard", "Shed"):
         ref = approve(hub, draft(hub, SCREENS, name=name))
-        homes[name] = (ref, space(hub, name, screen_specification=ref))
+        homes[name] = (ref, space(hub, name, record_specification=ref))
     link = 'a[href*="for=EquipmentLoan&use=create"]'
     for name, (ref, _) in homes.items():
         with opened(hub) as tab:

@@ -45,7 +45,7 @@ def yard(hub):
     set_access(hub, "yard-flow", exits={"send": ["document-author"], "approve": ["document-controller"],
                                         "return": ["document-controller"]})
     spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Document="yard-flow")))
-    return hub, space(hub, "Yard", workflow_specification=spec), space(hub, "Office")
+    return hub, space(hub, "Yard", record_specification=spec), space(hub, "Office")
 
 
 def made(hub, where, title="Gate rota"):
@@ -179,7 +179,7 @@ def test_two_states_of_one_name_in_two_workflows_are_two_states(yard):
                                                   OWN["state"][2]]}
     in_force(hub, ("workflow", other))
     spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Document="dock-flow")))
-    dock = space(hub, "Dock", workflow_specification=spec)
+    dock = space(hub, "Dock", record_specification=spec)
     set_access(hub, "dock-flow", exits={"send": ["document-author"], "approve": ["document-controller"], "return": ["document-controller"]})
     mine, theirs = made(hub, there), made(hub, dock, "Dock rota")
     for wid, one in (("yard-flow", mine), ("dock-flow", theirs)):
@@ -226,7 +226,7 @@ def test_made_by_a_person_written_by_an_agent_signed_and_closed_by_an_automation
     set_access(hub, "filed-flow", exits={"send": ["document-author"], "approve": ["document-controller"],
                                          "return": ["document-controller"]})
     spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Document="filed-flow")))
-    where = space(hub, "Filing", workflow_specification=spec)
+    where = space(hub, "Filing", record_specification=spec)
     agent(hub)
     one = made(hub, where)
     hub.engine.complete(M(hub, "quill"), item_for(hub, open_run(hub, "filed-flow", one), "write"), {"said": "written"})

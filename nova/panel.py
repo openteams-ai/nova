@@ -181,8 +181,9 @@ class PanelMixin:
     def _panel_setup_kinds(self, member: dict) -> list[str]:
         """The types of what Setup holds that the member may read, by name: those no space holds among them."""
         views = self.view_type()   # (the views of the whole organization are how it works too)
+        old = specifications.replaced(self)
         return self.topmost_readable(member, [t for t, rt in {**self.types_found_in_setup(), **({views: self.record_type(views)} if views else {})}.items()
-                                              if not rt.abstract and t != type_of(setup_flow.KIND)])   # (its own workflow is one, linked on its page)
+                                              if not rt.abstract and t != type_of(setup_flow.KIND) and t not in old])   # (its own workflow is one, linked on its page)
 
     def topmost_readable(self, member: dict, types) -> list[str]:
         """Those of ``types`` that the member may read, but for one that stands under another of them, by the name of their records."""

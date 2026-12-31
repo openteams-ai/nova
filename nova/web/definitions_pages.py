@@ -328,8 +328,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         out = []
         if not rt.lifecycle and not remarks.raw(schema.own_text(source)).get("workflow") \
                 and not any(x["type"] in (rt.id, *rt.ancestors) for x in specifications.workflows_given(hub)):
+            kind = specifications.kind_of(hub, specifications.WORKFLOWS)
             out.append('Its records have no states until a workflow is applied to them: give it one of the <a href="/workflows">workflows</a> '
-                       'in a <a href="/records/WorkflowSpecification">workflow specification</a>.')
+                       f'in a <a href="/records/{kind}">{schema.mid_sentence(specifications.KINDS[kind].label)}</a>.')
         if not in_force or not any(hub.scheme_viewers(x.partition(":")[2]) for x in hub.lists_anywhere(rt.id)):
             where = '<a href="/records/PermissionSpecification">permission specification</a>'
             tab = f': say who on its <a href="/define/types/{e(urllib.parse.quote(rt.id))}/access">Access tab</a>' if in_force else ""
@@ -652,7 +653,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         sc = self.hub.screen(did)
         used = "".join(f'<li><a href="/define/types/{e(rt.id)}">{e(rt.label)}</a>: {e(", ".join(names))}</li>'
                        for rt, names in self.hub.shown_as(did))
-        kind = specifications.KINDS[specifications.SCREENS]
+        kind = specifications.KINDS[specifications.kind_of(self.hub, specifications.SCREENS)]
         used += "".join(f'<li>{e(kind.label)}: {self.record_link(by)}</li>' for by in self.hub.given_as(did))
         def laid(t, n):
             words = "placed" if n in t.get("at", {}) else f'{t["widths"][n]} of 12 columns' if n in t.get("widths", {}) else ""
@@ -667,7 +668,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             g["by"] == pick["spec"] and g["screen"] == did for g in specifications.screens_given(self.hub)) else ""
         return (f'<div class="section"><h2>In force: v{e(str(version))}</h2>' + (f"<p>{e(sc.summary)}</p>" if sc.summary else "") + is_for + waits
                 + f'{tabs}<h2>Where it is used</h2>' + (f"<ul>{used}</ul>" if used else '<p class="muted">No record type uses it yet: '
-                  'one does once a screen specification picks it.</p>') + "</div>")
+                  f'one does once {schema.a_an(schema.mid_sentence(kind.label))} picks it.</p>') + "</div>")
 
     @staticmethod
     def _field_kind(f: dict) -> str:
@@ -1607,7 +1608,7 @@ def more_hidden(name: str, d: dict, keys) -> str:
 
 # Where each thing the form does not ask is said from now on: the words, and the page where it is done (none: in the text).
 SAID_IN = {"workflow": ("the workflow", "/workflows"), "gate": ("a gate of the workflow", "/define/gates"),
-           "flow": ("a workflow specification", "/records/WorkflowSpecification"),
+           "flow": ("a record specification", "/records/RecordSpecification"),
            "permission": ("a permission specification", "/records/PermissionSpecification"),
            "space": ("a specification of the space", "/records/RecordSpecification"),
            "screen": ("a screen", "/define/screens"), "text": ("", None)}

@@ -156,7 +156,7 @@ def test_a_power_s_approval_is_waited_for_in_its_own_workflow_s_states_only(yard
         raise AssertionError(ex.problems)
     set_access(hub, "notice-yard", exits={"file": ["document-controller"]})
     spec = approve(hub, draft(hub, WORKFLOWS, workflows=follows(Notice="notice-yard")))
-    there = space(hub, "Dock", workflow_specification=spec)
+    there = space(hub, "Dock", record_specification=spec)
     for where, title in ((there, "Yard notice"), (office, "Office notice")):
         hub.create_record(M(hub, "sam"), "Notice", {"title": title, "owned_by": {"reference": where}})
     mine = next(r for r in hub.search_records(M(hub, "sam"), "Notice", limit=None) if hub.title(r) == "Office notice")

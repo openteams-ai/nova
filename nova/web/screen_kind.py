@@ -526,7 +526,7 @@ class ScreenPages:
         return sorted((rt for rt in self.hub.record_types().values() if not rt.abstract), key=lambda rt: (rt.label.casefold(), rt.id))
 
     def _screen_users(self, sid: str) -> list:
-        """The record types that use a screen: those that name it, and those a screen specification gives it."""
+        """The record types that use a screen: those that name it, and those a specification gives it."""
         types = self.hub.record_types()
         named = [rt.id for rt, _ in self.hub.shown_as(sid)]
         given = [g["type"] for g in specifications.screens_given(self.hub) if g["screen"] == sid]
@@ -656,7 +656,7 @@ class ScreenPages:
             return again(self.told(exc.problems or [str(exc)]))
         except DefinitionError as exc:
             return again(self.told(exc.problems))
-        if spec and use and spec.partition("/")[0] == specifications.SCREENS and not self._record_closed(me, spec):
+        if spec and use and spec.partition("/")[0] == specifications.kind_of(self.hub, specifications.SCREENS) and not self._record_closed(me, spec):
             self.hub.screen_to_pick(out["screen_id"], out["version"], spec, tid, use)
         raise self._redirect(f"{ADDRESS}/{out['screen_id']}#v{out['version']}")
 

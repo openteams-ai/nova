@@ -37,11 +37,12 @@ class SpecificationScreens:
         return sc.title if sc is not None else f"{sid}, which is not in force"
 
     def _type_screens(self, me: dict, rt) -> str:
-        """On a record type's page: for each screen specification that a space follows, which screens its records are shown on there."""
+        """On a record type's page: for each specification of screens that a space follows, which screens its records are shown on there."""
         hub, out = self.hub, []
-        if rt.id in hub.kept_in_spaces() and hub.record_type(specifications.SCREENS):
-            default = specifications.default(hub, specifications.SCREENS)
-            refs = [f"{specifications.SCREENS}/{r['id']}" for r in hub.records.search(specifications.SCREENS, limit=None, aside=True)]
+        kind = specifications.kind_of(hub, specifications.SCREENS)
+        if rt.id in hub.kept_in_spaces() and hub.record_type(kind):
+            default = specifications.default(hub, kind)
+            refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)]
             for ref in sorted(refs, key=lambda ref: ref != default):
                 said = specifications.says(hub, ref)
                 if said is None or ref != default and not specifications.spaces_using(hub, ref) or self._record_closed(me, ref):
@@ -66,8 +67,8 @@ class SpecificationScreens:
         return said if self._shut_definition(me, "screen", sid) else f'<a href="/define/screens/{e(sid)}">{said}</a>'
 
     def _screens_changed_in(self, me: dict, rec: dict) -> str | None:
-        """The screen specification a new screen may be made for from its page: one that is kept, and that the reader may change."""
-        return f"{specifications.SCREENS}/{rec['id']}" if rec.get("id") and self.hub.may(me, "edit", rec, reach=self.reach_of(me)) else None
+        """The specification a new screen may be made for from its page: one that is kept, and that the reader may change."""
+        return f"{specifications.kind_of(self.hub, specifications.SCREENS)}/{rec['id']}" if rec.get("id") and self.hub.may(me, "edit", rec, reach=self.reach_of(me)) else None
 
     def _screen_acts(self, me: dict, rt, name: str, held: str | None, ref: str | None) -> str:
         """Beside the screen a specification picks for a type: change it on the canvas, or, where ``ref`` says which specification it is
@@ -91,23 +92,32 @@ class SpecificationScreens:
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
         return list(dict.fromkeys([*(effects.names(rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
 
-    def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
-        given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec)
-        standard = effects.comes_to(self.hub, specifications.SCREENS, specifications.says(self.hub, specifications.default(self.hub, specifications.SCREENS))) \
+    def _screen_places(self, me: dict, f: dict, rec: dict):
+        """The choices of each type's screens, by type. The rows the record has keep their places."""
+        given = effects.rows(rec, f["name"])
+        kind = specifications.kind_of(self.hub, specifications.SCREENS)
+        unlike = self._unlike(me, kind, rec, specifications.SCREENS)
+        standard = effects.comes_to(self.hub, specifications.SCREENS, specifications.says(self.hub, specifications.default(self.hub, kind))) \
             if unlike is not None else None
-        at, held, out = len(given), {(r["type"], r.get("action")): (i, r.get("screen")) for i, r in enumerate(given)}, []
-        ref = self._screens_changed_in(me, rec)
-        for t in self._screen_types(given):
+        held = {(r["type"], r.get("action")): (i, r.get("screen")) for i, r in enumerate(given)}
+        ref, free = self._screens_changed_in(me, rec), [len(given)]
+
+        def place(t):
             rt, slots = self.hub.record_type(t), []
             for name in self._screen_slots(rt, t, given):
-                i, sid = held.get((t, name), (at, None))
-                at += i == at
+                i, sid = held.get((t, name), (free[0], None))
+                free[0] += i == free[0]
                 slots.append(self._screen_slot(name, self._screen_choice(me, f"{f['path']}.{i}", t, rt, name, sid, standard)
                                                + self._screen_acts(me, rt, name, sid, ref)))
-            out.append(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">{"".join(slots)}</div></li>')
+            return f'<div class="spec-slots">{"".join(slots)}</div>'
+        return place
+
+    def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
+        place = self._screen_places(me, f, rec)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{place(t)}</li>' for t in self._screen_types(effects.rows(rec, f["name"])))
         return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
                 '<p class="muted">The screens each type of record is shown on in a space. One left as it is follows the type.</p>'
-                f'<ul class="spec-lines">{"".join(out)}</ul></fieldset>')
+                f'<ul class="spec-lines">{lines}</ul></fieldset>')
 
     @staticmethod
     def _screen_slot(name: str, said: str) -> str:
@@ -138,8 +148,11 @@ class SpecificationScreens:
                 f'<select name="{e(at)}.screen" aria-label="The screen of {e(what)}">{opts}</select>'
                 f'{self._unlike_mark(standard is not None and now[1] != was, may=standard is not None)}')
 
-    def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
-        given, unlike = effects.rows(rec, f["name"]), self._unlike(me, specifications.SCREENS, rec) or ()
+    def _screen_said(self, me: dict, f: dict, rec: dict):
+        """The screens of each type, by type, as a page says them."""
+        given = effects.rows(rec, f["name"])
+        kind = specifications.kind_of(self.hub, specifications.SCREENS)
+        unlike = self._unlike(me, kind, rec, specifications.SCREENS) or ()
         held = {(r["type"], r.get("action")): r.get("screen") for r in given}
         ref = self._screens_changed_in(me, rec)
 
@@ -147,9 +160,15 @@ class SpecificationScreens:
             sid = held.get((t, name))
             said = f"<b>{e(self._screen_called(me, sid))}</b>" if sid else f'<span class="spec-usual">Not set: {e(self._usual_screen(me, rt, name))}</span>'
             return self._screen_slot(name, said + self._unlike_mark((t, name) in unlike, may=False) + self._screen_acts(me, rt, name, sid, ref))
-        lines = "".join(f'<li class="spec-line">{self._type_what(t)}<div class="spec-slots">'
-                        f'{"".join(slot(t, rt, name) for rt in [self.hub.record_type(t)] for name in self._screen_slots(rt, t, given))}</div></li>'
-                        for t in self._screen_types(given))
+
+        def said(t):
+            rt = self.hub.record_type(t)
+            return f'<div class="spec-slots">{"".join(slot(t, rt, name) for name in self._screen_slots(rt, t, given))}</div>'
+        return said
+
+    def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
+        said = self._screen_said(me, f, rec)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{said(t)}</li>' for t in self._screen_types(effects.rows(rec, f["name"])))
         return f'<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'
 
     # ------------------------------------------------------------------------------------------ the left panel
@@ -186,7 +205,8 @@ class SpecificationScreens:
                 f'<template>{usual}</template></fieldset>')
 
     def _panel_said(self, me: dict, f: dict, rec: dict) -> str:
-        rows, unlike = space_panel.rows_of(rec), self._unlike(me, specifications.SCREENS, rec) or ()
+        kind = specifications.kind_of(self.hub, specifications.SCREENS)
+        rows, unlike = space_panel.rows_of(rec), self._unlike(me, kind, rec, specifications.SCREENS) or ()
         note = "" if rows else '<p class="muted">Nothing is said of it here, so it is as Standard has it:</p>'
         return (f'<h3>{e(f["label"])} {self._unlike_mark(effects.PANEL in unlike, may=False)}</h3>{note}'
                 f'<ul class="spec-panel">{"".join(self._panel_entry(me, x) for x in space_panel.entries(rows or effects.panel_usual(self.hub)))}</ul>')

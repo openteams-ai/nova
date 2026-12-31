@@ -231,7 +231,7 @@ def test_a_screen_a_space_s_specification_gives_is_laid_out_there(hub):
         {"field": "due", "at": at(6, 0)}, {"field": "item", "at": at(0, 0)}]}]})
     ref = specs.approve(hub, specs.draft(hub, specs.SCREENS, screens=[
         {"type": "EquipmentLoan", "action": "create", "screen": "loan-intake"}, {"type": "EquipmentLoan", "action": "view", "screen": "loan-face"}]))
-    shed = specs.space(hub, "Shed", screen_specification=ref)
+    shed = specs.space(hub, "Shed", record_specification=ref)
     form = _get(hub, "amara", f"/records/EquipmentLoan/new?owned_by={shed}")
     assert re.findall(r'class="scr-cell" style="([^"]*)"', form) [:2] == ["grid-column:span 4", "grid-column:span 8"]
     assert form.index('name="due"') < form.index('name="item"')

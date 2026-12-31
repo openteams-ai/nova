@@ -23,7 +23,7 @@ def yard(hub):
     the shed."""
     hub = specs.lending(hub)
     by_post = approve(hub, draft(hub, WORKFLOWS, name="By post", workflows=follows(EquipmentLoan=POST)))
-    hub.home, hub.shed = space(hub), space(hub, "Shed", workflow_specification=by_post)
+    hub.home, hub.shed = space(hub), space(hub, "Shed", record_specification=by_post)
     hub.by_post, hub.loans = by_post, [lend(hub, hub.home, w) for w in ("ladder", "saw", "drill")] + [lend(hub, hub.shed, "kayak")]
     hub.create_record(M(hub, "amara"), "LoanNote", {"words": "Oiled.", "owned_by": hub.loans[0]})
     return hub
@@ -52,7 +52,7 @@ def test_the_spaces_and_the_records_a_definition_reaches_are_those_it_holds_for(
 def test_a_space_is_reached_by_what_a_new_record_would_follow(yard):
     pier = space(yard, "Pier")   # nothing in it yet
     assert pier in reach(yard, ("workflow", HAND))[0] and pier not in reach(yard, ("workflow", POST))[0]
-    mail = space(yard, "Mail", workflow_specification=yard.by_post)   # what the space is set up by comes before what the type says
+    mail = space(yard, "Mail", record_specification=yard.by_post)   # what the space is set up by comes before what the type says
     assert mail in reach(yard, ("workflow", POST))[0] and mail not in reach(yard, ("workflow", HAND))[0]
     only = approve(yard, draft(yard, RECORDS, name="Sketches", types=offers("Sketch")))
     quay = space(yard, "Quay", record_specification=only)
@@ -90,7 +90,7 @@ def test_a_shared_screen_reaches_the_records_whose_pages_show_it(yard):
     put(yard, "screen", *({"id": i, "title": t, "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]} for i, t in (("loan-usual", "Usual"), ("loan-short", "Short"))))
     put(yard, "type", but({**BY_HAND, **HOME}, screens={"view": "loan-usual"}))
     short = approve(yard, draft(yard, SCREENS, name="Short", screens=[{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]))
-    pier = space(yard, "Pier", screen_specification=short)
+    pier = space(yard, "Pier", record_specification=short)
     rt, at_pier = yard.record_type("EquipmentLoan"), lend(yard, pier, "rope")
     of = {r: yard.shared_screen_of(rt, "view", yard.records.read(*r.split("/")))[0] for r in [*yard.loans, at_pier]}   # as its page asks
     assert of == {**dict.fromkeys(yard.loans, "loan-usual"), at_pier: "loan-short"}

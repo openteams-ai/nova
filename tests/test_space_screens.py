@@ -38,7 +38,7 @@ def two(yard):
     """(the hub, Yard: every type on its usual screens; Shed: a new loan is asked what is lent alone, and its page shows when it is due)."""
     ref = approve(yard, draft(yard, SCREENS, name="Short", screens=shown(
         ("EquipmentLoan", "create", "loan-short"), ("EquipmentLoan", "edit", "loan-short"), ("EquipmentLoan", "view", "loan-seen"))))
-    return yard, space(yard, "Yard"), space(yard, "Shed", screen_specification=ref)
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=ref)
 
 
 def new_form(hub, home: str) -> str:
@@ -85,7 +85,7 @@ def test_what_is_kept_deeper_in_the_space_and_what_is_in_no_space(two):
     """A loan's note follows the space the loan is in; a record in no space, and a type asked about with no record, have the usual one."""
     hub, home, shed = two
     put(hub, "screen", {"id": "words", "title": "Words", "tab": [{"label": "Said", "fields": ["words"]}]})
-    ref = schema.ref_of(hub.records.read(*shed.split("/"))["screen_specification"])
+    ref = schema.ref_of(hub.records.read(*shed.split("/"))["record_specification"])
     rows = hub.records.read(*ref.split("/"))["screens"]
     change(hub, ref, screens=[*rows, *shown(("LoanNote", "edit", "words"))])
     approve(hub, ref)

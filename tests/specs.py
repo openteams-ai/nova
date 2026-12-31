@@ -12,7 +12,8 @@ from test_check_together import FLOW, in_force
 from test_module_added_pages import _at
 from test_type_form_roundtrip import _Posted
 
-RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
+RECORDS = "RecordSpecification"
+WORKFLOWS = SCREENS = RECORDS   # a record specification says each type's workflow and screens (#785)
 HOME = {"owner": ["Space"]}
 NOTE = {"id": "LoanNote", "label": "Loan note", "plural": "Loan notes", "scheme": "workshop-service", "title": "{words}", "owner": ["EquipmentLoan"],
         "field": [{"name": "words", "label": "Words", "required": True}]}
@@ -29,7 +30,8 @@ def lending(hub):
 
 
 def draft(hub, kind: str, who: str = "liam", **says) -> str:
-    return f"{kind}/{hub.create_record(M(hub, who), kind, {'name': 'Yard', **({'offers': 'listed'} if kind == RECORDS else {}), **says})['id']}"
+    offers = {"offers": "listed" if "types" in says else "every"} if kind == RECORDS else {}
+    return f"{kind}/{hub.create_record(M(hub, who), kind, {'name': 'Yard', **offers, **says})['id']}"
 
 
 def approve(hub, ref: str, who: str = "amara", by: str = "liam") -> str:

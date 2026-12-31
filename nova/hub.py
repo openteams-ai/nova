@@ -11047,7 +11047,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ a record's workflow chosen by its scope record
     def _chosen_workflow(self, rt, rec: dict) -> str | None:
-        """The workflow a new record of ``rt`` is given, and carries from then on: the one its space's workflow specification gives the
+        """The workflow a new record of ``rt`` is given, and carries from then on: the one its space's record specification gives the
         type (``specifications.workflow_of``), else the one its type names, or, where a scope record chooses (``workflow.from``), the
         one that record's choice field holds, else the type's default, when the record names no scope, the scope has no choice or holds
         one it no longer lists. None for a type that names none, and in a store of another kind, which keeps none (its records follow

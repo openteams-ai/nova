@@ -1,4 +1,4 @@
-"""What the left panel lists inside a space, and in which order (#754): the structure a space's screen specification prescribes, for every
+"""What the left panel lists inside a space, and in which order (#754): the structure a space's record specification prescribes, for every
 space that uses it. A list of sections, top to bottom, each a row of the specification's field ``panel`` that says what it ``shows``:
 
 * ``views``: the space's views, but for those that have a line of their own.
@@ -15,7 +15,7 @@ space that uses it. A list of sections, top to bottom, each a row of the specifi
 
 What a reader may not open is in no section, and nothing says that something was left out: that is for whoever draws it (``nova/panel.py``).
 
-**Where a structure comes from** (:func:`structure`): the approved version of the space's screen specification. One that says nothing of the
+**Where a structure comes from** (:func:`structure`): the approved version of the space's record specification. One that says nothing of the
 panel leaves it as Standard has it, and :data:`STANDARD` is what Nova's own Standard says: so a space from before there was a structure has
 that one, with no step for anybody. **Setup** follows no specification: its structure is :data:`SETUP`, which Nova gives and nobody edits. It
 is written in the same rows, may name a ``page`` or the ``records``, and a ``type`` there may be one of the core's bases, for the type the organization has
@@ -115,7 +115,7 @@ def structure(hub, space: dict) -> tuple[Entry, ...]:
 
 # ------------------------------------------------------------------------------------------------ what one may say
 def problems(hub, rec: dict, member: dict | None = None) -> list[str]:
-    """What is wrong with the structure of a screen specification as it would be written, in words that say what to do. ``member``: who
+    """What is wrong with the structure of a specification as it would be written, in words that say what to do. ``member``: who
     writes it; a view is named by whoever may open it, so one in a space closed to them is as none. None: whoever may open it."""
     rows, out = rows_of(rec), []
     kept = hub.kept_in_spaces()

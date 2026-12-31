@@ -18,7 +18,7 @@ import html
 import re
 from dataclasses import dataclass
 
-from .. import permission_lines, query, schema, setup_flow, space_panel
+from .. import permission_lines, query, schema, setup_flow, space_panel, specifications
 from ..definition_records import type_of
 from ..groups import GROUP_TYPE
 from ..module_records import CONNECTOR_TYPE, module_types
@@ -166,7 +166,8 @@ class SetupMake:
         hub, pages, out = self.hub, self.setup_pages(me), []
         apart = hub.types_in_no_space() & hub.types_found_in_setup().keys()
         named = {t for x in space_panel.every(space_panel.entries(space_panel.SETUP)) if x.shows == space_panel.KIND for t in self._types_named(x.type)}
-        rest = sorted((t for t, rt in hub.types_found_in_setup().items() if t not in named and t not in apart and not rt.abstract and hub.definition_types().get(t) != setup_flow.KIND),
+        old = specifications.replaced(hub)
+        rest = sorted((t for t, rt in hub.types_found_in_setup().items() if t not in named and t not in apart and t not in old and not rt.abstract and hub.definition_types().get(t) != setup_flow.KIND),
                       key=lambda t: hub.record_type(t).plural.lower())   # (Setup's own workflow is how it works, not one of a kind)
         for heading in space_panel.entries(space_panel.SETUP):
             lines: list[Line] = []
@@ -188,7 +189,7 @@ class SetupMake:
         """The types a row of Setup's structure names: a type here, or those under a base of the core. None for one the organization hasn't, or has as its own."""
         hub = self.hub
         kept = {*hub.types_found_in_setup(), *([hub.view_type()] if hub.view_type() else [])}
-        return [t for t in hub.concrete([named]) if t in kept]
+        return [t for t in hub.concrete([named]) if t in kept and t not in specifications.replaced(hub)]
 
     # ------------------------------------------------------------------------------------------ the frame
     def of_setup(self, me, path: str) -> bool:

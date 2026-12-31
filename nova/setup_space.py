@@ -144,7 +144,9 @@ class SetupSpaceMixin:
 
     def setup_counts(self, member: dict) -> list[tuple[schema.RecordType, dict[str, int]]]:
         """The definitions Setup holds, for the member: each type they may read, with how many of its records are in each state. One read for all."""
-        types = [rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE and rt.lifecycle and not rt.abstract and self.may_read(member, t)]
+        from . import specifications
+        types = [rt for t, rt in self.types_ruled_by_setup().items() if t != SETUP_TYPE and rt.lifecycle and not rt.abstract
+                 and t not in specifications.replaced(self) and self.may_read(member, t)]
         types.sort(key=lambda rt: rt.plural.lower())
         found: dict[str, dict[str, int]] = {rt.id: {} for rt in types}
         for f in {rt.lifecycle["field"] for rt in types}:

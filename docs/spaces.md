@@ -13,11 +13,11 @@ What else is kept in a space has schemes of its own.
 
 ## How a space is put together
 
-![Record types, workflows, screens and groups go into four specifications, and a space uses the four to hold its records](pictures/space-model.svg)
+![Record types, workflows, screens and groups go into a record specification and a permission specification, and a space uses the two to hold its records](pictures/space-model.svg)
 
 A record gets its fields from its type, its states and moves from the workflow it follows, the way it is shown from its screens, and who
 may do what with it from the permissions. The last three are the space's to say, in its specifications, so the same type can work differently in two spaces.
-Several spaces can use the same four.
+Several spaces can use the same two.
 
 ## Private spaces
 
@@ -74,9 +74,7 @@ share one, and two spaces can share one and differ in another:
 
 | Specification | It says |
 |---|---|
-| **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order: every type a space may hold, or only those listed |
-| **Workflow specification** (`WorkflowSpecification`) | which workflow each type of record follows in the space; a type it does not list follows its usual workflow |
-| **Screen specification** (`ScreenSpecification`) | which screen each type of record is shown on in the space, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks); what it does not list is shown on the type's usual screen. And what the left panel lists inside the space ([below](#what-the-left-panel-lists-inside-a-space)) |
+| **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order (every type a space may hold, or only those listed); for each type, the workflow it follows there (a type with none named follows its usual one) and the screens it is shown on, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks; what is not named is shown on the type's usual screen); and what the left panel lists inside the space ([below](#what-the-left-panel-lists-inside-a-space)) |
 | **Permission specification** (`PermissionSpecification`) | which groups may view, create, edit, move, comment on, delete and limit each type of record in the space; a type it does not name is closed to everybody there |
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
@@ -142,14 +140,14 @@ What follows from them:
     tab of the type whose scheme it is.
   - **Going back to the Nova before** shows access as it was on the day of the upgrade: the schemes' own lists are left as they were, and
     what was changed in Standard since is lost there.
-- **To make one**, open **Record specifications**, **Workflow specifications** or **Screen specifications** in Setup, and choose **New**. Types,
-  workflows and shared screens (`docs/overlays.md`) are picked from what the organization has. A **record specification** is a list of types: **Add a
-  type** searches those there are, the arrows put them in order, and the cross takes one out. A **workflow specification** has a line for each type
-  already, with the workflow it follows and that workflow's states; a click on it offers the others about that type, and says of each that can't be
-  chosen why not. A type left alone follows its usual workflow, also when that changes later. A **screen specification** has a line for each type with
-  its screens side by side: for a new one, its page and a change; one that isn't set says which is used instead. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in
-  records of another type (a comment on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only
-  fields the type has, and one for a new record asks for every field it needs.
+- **To make one**, open **Record specifications** in Setup, and choose **New**. Types, workflows and shared screens (`docs/overlays.md`) are picked
+  from what the organization has. The form is a list of types: **Add a type** searches those there are, the arrows put them in order, and the cross
+  takes one out. Each type's row opens to its **Workflow** (the one it follows, with that workflow's states; a click on it offers the others about
+  that type, and says of each that can't be chosen why not) and its **Screens** side by side: for a new one, its page and a change; one that isn't
+  set says which is used instead. A type left alone follows its usual workflow and screens, also when those change later. The left panel is below the
+  list. It is checked each time it is saved: a type is one a space may hold and is listed once; a type kept only in records of another type (a comment
+  on a boat) is listed with one that holds it; a workflow is in force, about that type, and fits its states; a screen names only fields the type has,
+  and one for a new record asks for every field it needs; and a workflow or a screen is named only for a type the specification offers.
 - **A new space like one there is**: **New space like this one**, in the "…" menu of a space's page, opens the form with the specifications that
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
@@ -188,7 +186,7 @@ What follows from them:
   open is not named. Fields the organization added to a specification are shown below, as on any record.
 - **What a change does is said before it is sent for approval**, on the draft's own page under the spaces that use it, and to whoever approves it: which types
   nobody can make there any more and which are new, that the records there stay, which workflow a new record follows instead of which, while those there
-  keep the one they began with (unless the change moves them: a workflow specification with records there asks, before it is sent for review,
+  keep the one they began with (unless the change moves them: a record specification with records there asks, before it is sent for review,
   whether to move them by a mapping of states or leave them; see *The records that are there when a workflow is changed* in `workflows.md`), which screens are others, and what the left panel no longer lists or lists anew. It is said by what then holds, so
   one written in another way that comes to the same changes nothing. Records are counted as far as the reader may open them. One that was never in
   force is compared with Standard. Its form names the spaces it reaches before the first field.
@@ -202,19 +200,25 @@ What follows from them:
 Code that makes a space (an action, an upgrade, a script) gives it the standard ones: `hub.create_record(actor, "Space",
 {**hub.space_defaults("Space"), "name": "Harbour"})`.
 
+A workflow specification and a screen specification said the workflows, the screens and the left panel before (core contract 1.303). When
+Nova opens an organization that has them, or loads an export of one, it puts what they said into record specifications: one for each combination
+of the three that a space used, named after what they were, the three Standards as the one Standard. Every space then answers as it did, with no
+approval, since nothing that holds changes; if one answer would differ, nothing is changed, the track says which, and the two are read as before
+until a start at which it can be done. The old records stay, retired, with their history.
+
 ### What the left panel lists inside a space
 
 The left panel has **Your work** at the top, then the spaces: Setup and the others by name (the first 25, and the way to all of them).
 A record that no space holds is in Setup: under **Records** there, each such type has a line. A line opens where it stands, the panel is open to what the page shows and marks it, and a page
 about something in a space has no second column beside it. Inside a space:
 
-* the sections its screen specification says, in that order;
+* the sections its record specification says, in that order;
 * **Your saved filters**, last: the lists of what is in this space that the reader filtered and saved. One saved on the list of everything is on that list.
 
 A view of the whole organization is of no space: Setup lists those, and whoever wants one at hand pins it. Board, All work and Schedule cross
 all spaces: they are the tabs of Your work. A space lists the first 50 of what is kept in one place, and then says that there is more.
 
-A screen specification has **Left panel**: a line for each section, from top to bottom (core contract 1.256). Its page shows them as the panel does. In its
+A record specification has **Left panel**: a line for each section, from top to bottom (core contract 1.256). Its page shows them as the panel does. In its
 form, **Start with what Standard lists** fills in Standard's lines to go on from, **Add a line** adds one, and the arrows put them in order.
 
 | Shows | In the panel |

@@ -176,7 +176,7 @@ def test_a_line_of_a_specification_is_said_and_approved_on_its_pages(yard):
     one = made(hub, office, "Office rota")
     at_work = open_run(hub, "dms-document", one)
     spec = approve(hub, draft(hub, WORKFLOWS, name="Office", workflows=[]))
-    hub.update_record(M(hub, "rana"), office, {"workflow_specification": {"reference": spec}})
+    hub.update_record(M(hub, "rana"), office, {"record_specification": {"reference": spec}})
     change(hub, spec, workflows=follows(Document="yard-flow"))
     with pytest.raises(Invalid, match="say first"):
         hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
@@ -203,7 +203,7 @@ def test_a_record_that_came_into_an_unmapped_state_stops_the_approval(yard):
     hub, _, office = yard
     one = made(hub, office, "Office rota")
     spec = approve(hub, draft(hub, WORKFLOWS, name="Office", workflows=[]))
-    hub.update_record(M(hub, "rana"), office, {"workflow_specification": {"reference": spec}})
+    hub.update_record(M(hub, "rana"), office, {"record_specification": {"reference": spec}})
     change(hub, spec, workflows=follows(Document="yard-flow"),
            moves=[{"type": "Document", "from": "dms-document/draft", "to": "being-done"}])
     hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
@@ -235,7 +235,7 @@ def test_whoever_said_it_on_a_specification_s_draft_does_not_approve_it(yard):
     hub, _, office = yard
     made(hub, office, "Office rota")
     spec = approve(hub, draft(hub, WORKFLOWS, name="Office", workflows=[]))
-    hub.update_record(M(hub, "rana"), office, {"workflow_specification": {"reference": spec}})
+    hub.update_record(M(hub, "rana"), office, {"record_specification": {"reference": spec}})
     change(hub, spec, workflows=follows(Document="yard-flow"))
     post(hub, "amara", f"/records/{spec}/records-there", records="leave")
     hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
@@ -292,7 +292,7 @@ def test_an_edit_of_a_specification_keeps_what_it_says_of_the_records(yard):
     hub, _, office = yard
     made(hub, office, "Office rota")
     spec = approve(hub, draft(hub, WORKFLOWS, name="Office", workflows=[]))
-    hub.update_record(M(hub, "rana"), office, {"workflow_specification": {"reference": spec}})
+    hub.update_record(M(hub, "rana"), office, {"record_specification": {"reference": spec}})
     change(hub, spec, workflows=follows(Document="yard-flow"))
     post(hub, "amara", f"/records/{spec}/records-there", records="leave")
     said = hub.read_record(M(hub, "amara"), spec)["moves"]

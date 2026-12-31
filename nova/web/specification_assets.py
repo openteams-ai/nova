@@ -44,6 +44,10 @@ ol.spec-ticks{margin:0;padding:0;list-style:none;border-top:1px solid var(--bord
 .spec-ticks>li{display:flex;gap:8px;align-items:center;margin:0;padding:6px 0;border-bottom:1px solid var(--border)}.spec-ticks>li[hidden]{display:none}
 form .spec-tick{display:flex;flex:1 1 auto;gap:8px;align-items:flex-start;min-width:0;margin:0;font-weight:400;cursor:pointer}.spec-tick>input{flex:none;margin:2px 0 0}
 .spec-ordered .spec-tick{cursor:default}.spec-ordered .spec-tick>input{display:none}
+.spec-of{flex:0 0 100%;order:3;min-width:0}details.spec-of>summary{cursor:pointer;color:var(--link);font-size:13px;line-height:20px;padding:2px 0 2px 24px}
+details.spec-of>:not(summary){margin-left:24px}.spec-of h4{margin:8px 0 4px;font-size:13px;line-height:20px}.spec-offered>.spec-line>.spec-of{grid-column:1/-1;display:grid;gap:8px;padding-left:30px}
+.spec-ticks>li:has(>.spec-of){flex-wrap:wrap}.spec-ticks>li:not(:has(>.spec-tick>input:checked))>.spec-acts{display:none}
+form:has(input[name=offers][value=listed]:checked) .spec-ticks>li:not(:has(>.spec-tick>input:checked))>.spec-of{display:none}
 .spec-acts{display:flex;flex:none;gap:2px}.spec-acts button{width:32px;height:32px;min-height:0;padding:0;font-size:16px;line-height:1}
 .spec-acts button:disabled{background:none;opacity:.35}.spec-none{margin:0;padding:10px 0;color:var(--subtle)}
 form label.spec-add{display:block;max-width:480px;margin:12px 0 0}
@@ -70,7 +74,7 @@ ul.spec-steps{display:grid;gap:8px;margin:0 0 8px;padding:0;max-width:80ch}.spec
 @media (max-width:640px){
 .spec-line{grid-template-columns:minmax(0,1fr);gap:6px}.spec-line>.spec-follow{padding-left:30px}
 .spec-line>.spec-slots{grid-template-columns:minmax(0,1fr);padding-left:30px}.spec-panel-rows label,.spec-panel-rows label.p-shows{flex:1 1 100%}.spec-slot select,.spec-panel-rows :is(input,select){min-height:44px}
-.spec-pick>summary{min-height:44px}.spec-acts button{width:44px;height:44px}.spec-now,.spec-said{flex-basis:180px}
+.spec-pick>summary,details.spec-of>summary{min-height:44px}details.spec-of>summary{display:list-item;align-content:center;padding-left:0}details.spec-of>:not(summary),.spec-offered>.spec-line>.spec-of{margin-left:0;padding-left:0}.spec-acts button{width:44px;height:44px}.spec-now,.spec-said{flex-basis:180px}
 }
 """
 
@@ -118,13 +122,16 @@ SPECIFICATION_JS = r"""
     const box = (li) => li.querySelector("input[type=checkbox]"), title = (li) => li.dataset.name;
     const say = el("p", { class: "visually-hidden", role: "status" }), none = el("p", { class: "spec-none" }, "No type is chosen yet.");
     const on = () => [...list.children].filter((li) => box(li).checked);
+    // where every type is offered and a row has more to say, the others stand there too, after those chosen
+    const form = set.closest("form"), all = () => rows.some((li) => li.querySelector(".spec-of"))
+      && !form.querySelector("input[name=offers][value=listed]:checked");
     const more = el("select", { "data-picker": "" }, el("option", { value: "" }, "Search types of record"),
       ...rows.map((li) => el("option", { value: box(li).value, "data-line": li.dataset.about || null }, title(li))));
     const order = ordered({ now: on, title, take: (li) => { box(li).checked = false; }, changed, after: () => more });
     function draw() {
       const now = on(), off = [...list.children].filter((li) => !box(li).checked);
       now.forEach((li) => { li.hidden = false; });
-      off.forEach((li) => { li.hidden = true; });
+      off.forEach((li) => { li.hidden = !all(); });
       [...now, ...off].forEach((li, i) => { box(li).name = name + "." + i + ".type"; });
       rows.forEach((li, i) => {   // one that is in already says so, and is not chosen again
         const o = more.options[i + 1];
@@ -150,6 +157,7 @@ SPECIFICATION_JS = r"""
       if (li) add(li);
     });
     set.append(none, el("label", { class: "spec-add" }, "Add a type", more), say);
+    form.addEventListener("change", (ev) => { if (ev.target.name === "offers") draw(); });
     draw();
   }
 

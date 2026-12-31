@@ -195,7 +195,7 @@ def test_a_type_that_names_no_scheme_says_on_its_page_what_is_still_to_be_said(h
     p = hub.propose("type", M(hub, "rana"), remarks.dumps(NOTE), "")
     for who in (rana, amara):
         page = call(server, "GET", "/define/types/SiteNote", who)[1]
-        assert "no states until a workflow is applied" in page and 'href="/records/WorkflowSpecification"' in page
+        assert "no states until a workflow is applied" in page and 'href="/records/RecordSpecification"' in page
         assert "until a <a href=\"/records/PermissionSpecification\">permission specification</a> says who." in page
     hub.approve(M(hub, "amara"), "type", "SiteNote", p["version"])
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]

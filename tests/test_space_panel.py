@@ -42,7 +42,7 @@ def test_each_kind_of_section_is_read_with_what_it_names(yard):
     by = approve(yard, draft(yard, SCREENS, panel=[
         BOARD, row(HEADING, text="Out now"), row(KIND, type="EquipmentLoan", view="Calendar"), row(KIND, type="Sketch"), row(HEADING, text="The rest"),
         row(OUTLINE), row(VIEWS), row(KINDS)]))
-    assert given(yard, space(yard, screen_specification=by)) == (
+    assert given(yard, space(yard, record_specification=by)) == (
         Entry(VIEW, view="Board"),
         Entry(HEADING, text="Out now", under=(Entry(KIND, "EquipmentLoan", "Calendar"), Entry(KIND, "Sketch"))),
         Entry(HEADING, text="The rest", under=(Entry(OUTLINE), Entry(VIEWS), Entry(KINDS))))
@@ -88,7 +88,7 @@ def test_what_it_says_is_read_in_the_words_of_its_form(yard):
 # ------------------------------------------------------------------------------------------------ which one holds
 def test_a_space_has_what_standard_says_until_its_own_specification_says_something(yard):
     plain = approve(yard, draft(yard, SCREENS))
-    at = space(yard, screen_specification=plain)
+    at = space(yard, record_specification=plain)
     assert given(yard, at) == given(yard, space(yard, "Pier")) == STANDARD
     change(yard, plain, panel=[row(VIEWS)])
     assert given(yard, at) == STANDARD   # not approved yet
@@ -98,7 +98,7 @@ def test_a_space_has_what_standard_says_until_its_own_specification_says_somethi
 
 def test_a_change_of_standard_is_a_change_for_every_space_that_says_nothing_else(yard):
     own = approve(yard, draft(yard, SCREENS, panel=[row(OUTLINE)]))
-    quiet, loud, usual = space(yard, screen_specification=approve(yard, draft(yard, SCREENS))), space(yard, "Pier", screen_specification=own), space(yard, "Slip")
+    quiet, loud, usual = space(yard, record_specification=approve(yard, draft(yard, SCREENS))), space(yard, "Pier", record_specification=own), space(yard, "Slip")
     approve(yard, change(yard, f"{SCREENS}/standard", panel=[row(KINDS)]))
     assert given(yard, quiet) == given(yard, usual) == (Entry(KINDS),) and given(yard, loud) == (Entry(OUTLINE),)
 

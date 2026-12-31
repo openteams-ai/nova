@@ -1,0 +1,187 @@
+"""The upgrade that puts what workflow and screen specifications said into record specifications (#785, ``nova/specification_join.py``):
+every space answers as it did, or nothing is changed. All invented: the yard of ``tests/specs.py``, set up as an organization from before."""
+import pytest
+
+import specs
+from conftest import M
+from nova import approved, remarks, schema, space_panel, specification_join, specifications
+from nova.hub import Denied, Hub, Invalid
+from specs import POSTED, RECORDS, approve, draft, follows, offers, space
+from test_check_together import in_force
+from test_screens import put
+from test_space_panel import BOARD, SHORT
+
+WORKFLOWS, SCREENS = "WorkflowSpecification", "ScreenSpecification"
+POST = "lend-by-post"
+STD = f"{RECORDS}/standard"
+SHOWN = [{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]
+PANEL = [{"shows": "views"}, {"shows": "kinds"}]
+
+
+def add_the_fields(hub):
+    """The type of spaces as it was before the record specification said workflows and screens: it names one of each."""
+    doc = remarks.raw(hub._active_row("type", "Space")["source"])
+    doc["field"] += [{"name": name, "label": label, "type": "reference", "target": [kind], "required": True}
+                     for name, label, kind in (("workflow_specification", "Workflow specification", WORKFLOWS),
+                                               ("screen_specification", "Screen specification", SCREENS))]
+    in_force(hub, ("type", doc))
+
+
+def one(hub, kind: str, name: str, **says) -> str:
+    return approve(hub, draft(hub, kind, name=name, **says))
+
+
+def made(hub, name: str, record=None, flows=None, screens=None) -> str:
+    by = {"record_specification": record, "workflow_specification": flows, "screen_specification": screens}
+    return space(hub, name, **{k: v for k, v in by.items() if v})
+
+
+@pytest.fixture
+def old(hub, monkeypatch):
+    """An organization with several combinations of the three, not upgraded."""
+    with monkeypatch.context() as not_yet:
+        not_yet.setattr(specification_join, "join", lambda hub: False)
+        specs.lending(hub)
+        put(hub, "screen", SHORT)
+        add_the_fields(hub)
+        hub.post = one(hub, WORKFLOWS, "By post", workflows=follows(EquipmentLoan=POST))
+        hub.short = one(hub, SCREENS, "Counter", screens=SHOWN, panel=PANEL)
+        hub.loans = one(hub, RECORDS, "Loans", offers="listed", types=offers("EquipmentLoan", "LoanNote"))
+        hub.mail = one(hub, RECORDS, "Mail room", offers="listed", types=offers("Sketch", "EquipmentLoan", "LoanNote"))
+        hub.yard = made(hub, "Yard")
+        hub.shed = made(hub, "Shed", flows=hub.post)
+        hub.pier = made(hub, "Pier", flows=hub.post, screens=hub.short)
+        hub.dock = made(hub, "Dock", record=hub.loans)
+        hub.slip = made(hub, "Slip", record=hub.loans, screens=hub.short)
+        hub.post_room = made(hub, "Post room", record=hub.mail, flows=hub.post)
+    assert not specifications.joined(hub)
+    return hub
+
+
+def spaces(hub) -> dict:
+    return {name: getattr(hub, name) for name in ("yard", "shed", "pier", "dock", "slip", "post_room")}
+
+
+def answers(hub) -> dict:
+    """What each space answers, as pages and writers ask it."""
+    out = {}
+    for name, ref in spaces(hub).items():
+        rec = hub.records.read(*ref.split("/"))
+        rt = hub.record_type("EquipmentLoan")
+        hub._request_forgets()
+        out[name] = (specifications.in_order(hub, rec, sorted(hub.kept_in_spaces())),
+                     bool(specifications.refusal(hub, hub.record_type("Sketch"), rec)),
+                     specifications.workflow_of(hub, rt, rec),
+                     [specifications.screen_of(hub, rt, n, rec) for n in ("create", "view", "edit")],
+                     space_panel.structure(hub, rec))
+    return out
+
+
+def named(hub, ref: str) -> str:
+    return schema.ref_of(hub.records.read(*ref.split("/"))["record_specification"])
+
+
+def said(hub, ref: str) -> dict:
+    return specifications.says(hub, ref)
+
+
+def events(hub, action: str) -> list:
+    return hub.db.events.find({"action": action})
+
+
+def versions(hub) -> int:
+    return hub.db.record_versions.count({})
+
+
+def test_every_space_answers_as_it_did_and_names_one_record_specification_for_what_it_used(old):
+    before, table = answers(old), specification_join.table(old)
+    assert before["shed"][2] == POST and before["yard"][2] != POST and before["pier"][3][1] == "loan-short"
+    assert specification_join.join(old) and specifications.joined(old)
+    assert answers(old) == before
+    assert not specification_join.differences(table, specification_join.table(old))
+    assert not events(old, specification_join.NOT_DONE) and len(events(old, specification_join.DONE)) == 1
+    # Nova's three first ones are the one Standard; a record specification used with one combination keeps its key
+    assert named(old, old.yard) == STD and named(old, old.post_room) == old.mail
+    assert said(old, old.mail)["name"] == "Mail room" and said(old, old.mail)["workflows"] == follows(EquipmentLoan=POST)
+    others = {name: said(old, named(old, getattr(old, name)))["name"] for name in ("shed", "pier", "dock", "slip")}
+    assert others == {"shed": "Standard, By post", "pier": "Standard, By post, Counter", "dock": "Loans", "slip": "Loans, Counter"}
+    assert named(old, old.dock) == old.loans != named(old, old.slip)
+    assert said(old, named(old, old.slip))["types"] == offers("EquipmentLoan", "LoanNote")
+    for ref in spaces(old).values():
+        assert not {"workflow_specification", "screen_specification"} & set(old.records.read(*ref.split("/")))
+    assert set(specifications.fields_of(old.record_type("Space"))) == {RECORDS, specifications.PERMISSIONS}
+
+
+def test_the_old_records_stay_retired_and_nothing_offers_or_makes_their_kinds(old):
+    assert specification_join.join(old)
+    liam = M(old, "liam")
+    for ref in (old.post, old.short, f"{WORKFLOWS}/standard", f"{SCREENS}/standard"):
+        rec = old.read_record(liam, ref)
+        assert rec["status"] == approved.RETIRED and not approved.in_force(old, ref) and old.history_rows(liam, ref)
+        assert old.records.read(*ref.split("/")) is not None
+    assert old.records.read(*old.post.split("/"))["workflows"] == follows(EquipmentLoan=POST)
+    for kind in (WORKFLOWS, SCREENS):
+        assert not old.may_create(liam, kind) and kind not in old._panel_setup_kinds(liam) and kind not in [rt.id for rt, _ in old.setup_counts(liam)]
+        with pytest.raises(Denied, match="a record specification says this now"):
+            old.create_record(liam, kind, {"name": "Another"})
+    with pytest.raises(Invalid, match="a record specification says this now"):
+        old.move_record(liam, old.post, approved.DRAFT)
+
+
+def test_it_is_done_once_and_at_the_next_start(old, tmp_path):
+    before = answers(old)
+    again = Hub(old.state_dir)
+    for name, ref in spaces(old).items():
+        setattr(again, name, ref)
+    assert specifications.joined(again) and answers(again) == before
+    n = versions(again)
+    assert specification_join.join(again) and versions(again) == n and len(events(again, specification_join.DONE)) == 1
+
+
+def test_an_upgrade_that_would_answer_otherwise_changes_nothing(old, monkeypatch):
+    before, n, kept = answers(old), versions(old), specification_join._content
+    with monkeypatch.context() as wrong:
+        wrong.setattr(specification_join, "_content", lambda *a: {k: v for k, v in kept(*a).items() if k != "workflows"})
+        assert not specification_join.join(old)
+        assert not specification_join.join(old)
+    assert versions(old) == n and not specifications.joined(old) and answers(old) == before
+    assert old.records.read(*old.post.split("/"))["status"] == approved.IN_FORCE
+    why, = events(old, specification_join.NOT_DONE)   # said once, however often it is tried
+    assert f"{old.shed} EquipmentLoan workflow would be answered otherwise" in why["data"]["differs"]
+    assert not old.db.records.find({"type": RECORDS, "data.name": "Standard, By post"})
+    assert old.may_create(M(old, "liam"), WORKFLOWS)   # the two kinds are worked with as before
+    with pytest.raises(Invalid, match="name a workflow specification"):
+        draft(old, RECORDS, name="Early", workflows=follows(EquipmentLoan=POST))
+    assert specification_join.join(old) and answers(old) == before
+
+
+def test_a_draft_goes_to_the_one_record_specification_that_took_its_own_in(old):
+    alone = one(old, WORKFLOWS, "Sketching", workflows=[])
+    hub = old
+    hub.update_record(M(hub, "rana"), hub.post_room, {"workflow_specification": {"reference": alone}})
+    specs.change(hub, alone, workflows=follows(EquipmentLoan=POST))   # written and not approved
+    specs.change(hub, hub.post, name="By post, later")   # used by several: it has nowhere to go
+    before = answers(hub)
+    assert specification_join.join(hub) and answers(hub) == before
+    rec = hub.records.read(*hub.mail.split("/"))
+    assert rec["status"] == approved.DRAFT and rec["workflows"] == follows(EquipmentLoan=POST)
+    assert not said(hub, hub.mail).get("workflows")
+    hub.move_record(M(hub, "liam"), hub.mail, approved.REVIEW)
+    assert "liam" in hub.revision_authors(hub.mail)   # whoever wrote it does not approve it
+    with pytest.raises((Denied, Invalid)):
+        hub.approve_record(M(hub, "liam"), hub.mail, approved.IN_FORCE)
+    hub.approve_record(M(hub, "amara"), hub.mail, approved.IN_FORCE)
+    assert said(hub, hub.mail)["workflows"] == follows(EquipmentLoan=POST)
+    note = hub.db.record_versions.find({"type": WORKFLOWS, "id": hub.post.split("/")[1]}, sort=[("version", -1)])[0]
+    assert "was not taken over" in note["comment"]
+    taken = hub.db.record_versions.find({"type": WORKFLOWS, "id": alone.split("/")[1]}, sort=[("version", -1)])[0]
+    assert "was not taken over" not in taken["comment"]
+
+
+def test_a_change_of_a_record_specification_that_waits_still_waits(old):
+    specs.change(old, old.mail, name="Mail room, both doors")
+    assert specification_join.join(old)
+    rec = old.records.read(*old.mail.split("/"))
+    assert (rec["status"], rec["name"]) == (approved.DRAFT, "Mail room, both doors")
+    assert said(old, old.mail)["name"] == "Mail room" and rec["workflows"] == follows(EquipmentLoan=POST)
+    assert "liam" in old.revision_authors(old.mail)

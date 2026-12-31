@@ -31,9 +31,8 @@ def yard(hub):
 @pytest.fixture
 def two(yard):
     """(the hub, Yard: everything, as before; Shed: equipment loans alone, lent by post)."""
-    records = approve(yard, draft(yard, RECORDS, name="Loans", types=offers("EquipmentLoan")))
-    flows = approve(yard, draft(yard, WORKFLOWS, name="By post", workflows=follows(EquipmentLoan=POST)))
-    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records, workflow_specification=flows)
+    records = approve(yard, draft(yard, RECORDS, name="Loans", types=offers("EquipmentLoan"), workflows=follows(EquipmentLoan=POST)))
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records)
 
 
 def named(hub, home: str, kind: str) -> str:

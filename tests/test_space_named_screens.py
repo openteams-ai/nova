@@ -49,7 +49,7 @@ def yard(hub):
 def two(yard):
     """(the hub, Yard: a loan's usual sign-off; Shed: one that asks for the repairs too)."""
     ref = approve(yard, draft(yard, SCREENS, name="Checked", screens=shown(("EquipmentLoan", "sign-off", "loan-checked"))))
-    return yard, space(yard, "Yard"), space(yard, "Shed", screen_specification=ref)
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=ref)
 
 
 def stored(hub, ref) -> dict:
@@ -102,7 +102,7 @@ def test_one_type_has_a_sign_off_of_its_own_in_each_space_and_a_move_swaps_it(tw
 def test_a_changed_specification_is_asked_at_once_and_a_record_in_no_space_has_the_usual_one(two):
     hub, _, shed = two
     there, rt = lent(hub, shed), hub.record_type("EquipmentLoan")
-    ref = schema.ref_of(stored(hub, shed)["screen_specification"])
+    ref = schema.ref_of(stored(hub, shed)["record_specification"])
     change(hub, ref, screens=[])
     assert asked(hub, there) == (["condition", "repairs"],) * 2   # (a draft of the next version counts for nothing)
     approve(hub, ref)

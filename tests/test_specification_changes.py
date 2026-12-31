@@ -83,7 +83,7 @@ def test_types_offered_no_more_and_newly_are_said_with_what_becomes_of_those_the
 
 def test_a_new_workflow_is_said_with_the_one_before_and_who_keeps_it(yard):
     ref = approve(yard, draft(yard, WORKFLOWS))
-    shed = space(yard, "Shed", workflow_specification=ref)
+    shed = space(yard, "Shed", record_specification=ref)
     change(yard, ref, workflows=follows(EquipmentLoan=POST))
     words = "Equipment loans: a new one follows Lend by post instead of Lend equipment."
     assert f"{words} Those there keep the workflow they began with." in does(yard, ref)   # (none the reader may open: no number)
@@ -102,7 +102,7 @@ def test_screens_and_the_left_panel_are_said_each_by_what_is_seen(yard):
     put(yard, "screen", SHORT)
     row = {"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}
     ref = approve(yard, draft(yard, SCREENS, panel=[{"shows": VIEWS}, {"shows": OUTLINE}]))
-    space(yard, "Shed", screen_specification=ref)
+    space(yard, "Shed", record_specification=ref)
     change(yard, ref, screens=[row], panel=[{"shows": VIEWS}, {"shows": KIND, "type": "Sketch"}, {"shows": VIEW, "view": "Board"}])
     said = does(yard, ref)
     assert "Equipment loans, its page: shown on Loan, short instead of the one built from its fields, also those there now." in said
@@ -122,7 +122,7 @@ def test_a_change_of_its_words_alone_says_that_nothing_a_space_follows_changes(y
 
 def test_only_what_the_reader_may_open_is_counted_and_named(yard, monkeypatch):
     ref = approve(yard, draft(yard, WORKFLOWS))
-    shed, vault = space(yard, "Shed", workflow_specification=ref), private(yard, space(yard, "Vault", workflow_specification=ref), ["rana", "liam"])
+    shed, vault = space(yard, "Shed", record_specification=ref), private(yard, space(yard, "Vault", record_specification=ref), ["rana", "liam"])
     for at, item in ((shed, "Ladder"), (vault, "Safe keys"), (vault, "Lamp")):
         loan(yard, at, item, "liam")
     change(yard, ref, workflows=follows(EquipmentLoan=POST))

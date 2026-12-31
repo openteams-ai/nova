@@ -43,7 +43,7 @@ def reviewed(hub, name="Website", workflow="tasks-review", types=("Task",), **sa
     spec = f"{kind}/{hub.create_record(M(hub, 'finn'), kind, {'name': 'With review', 'workflows': [{'type': t, 'workflow': workflow} for t in types]})['id']}"
     hub.move_record(M(hub, "finn"), spec, approved.REVIEW)
     hub.approve_record(M(hub, "una"), spec, approved.IN_FORCE)
-    return space(hub, name, workflow_specification={"reference": spec}, **says)
+    return space(hub, name, record_specification={"reference": spec}, **says)
 
 
 def task(hub, place, title="Fit the cleats", who="bo", **says) -> str:

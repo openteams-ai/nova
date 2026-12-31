@@ -150,7 +150,7 @@ def test_the_record_the_clock_s_run_makes_with_record_create_is_that_run_s(hub, 
     hub.pack.actions["test.told"] = lambda *a: None
     for wid, flow in (("pieces-flow", FLOW), ("other-flow", OTHER)):   # the type and the specification name it before it makes by record.create
         hub.approve_workflow(amara, wid, hub.propose_workflow(rana, flow, "the day's")["version"])
-    by = {"workflow_specification": approve(hub, draft(hub, WORKFLOWS, workflows=follows(Writeup=given)))} if given else {}
+    by = {"record_specification": approve(hub, draft(hub, WORKFLOWS, workflows=follows(Writeup=given)))} if given else {}
     at = space(hub, **by)
     create = f'action = "record.create"\nparams = {{ type = "Writeup", data = {{ title = "Weekly", owned_by = "{at}" }} }}\n'
     hub.approve_workflow(amara, "pieces-flow", hub.propose_workflow(rana, FLOW.replace('action = "test.open"\n', create), "made by Nova")["version"])

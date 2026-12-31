@@ -131,7 +131,7 @@ def _not_offered(hub, rec: dict) -> list[str]:
     offered, before, kept = offers_of(hub, rec), offers_of(hub, was) if was else set(), set(hub.kept_in_spaces())
     out = []
     for field, what, keys in (("workflows", "a workflow", ("type", "workflow")), ("screens", "a screen", ("type", "action", "screen"))):
-        held = {tuple(r.get(k) for k in keys) for r in _rows(was, field)}
+        held = {tuple(r.get(k) for k in keys) for r in _rows(was or {}, field)}
         out += [f"{label(hub, r['type'])}: it is given {what} here, but the specification does not offer it: add it to the types, "
                 f"or take that line out" for r in _rows(rec, field)
                 if r["type"] in kept and r["type"] not in offered and (r["type"] in before or tuple(r.get(k) for k in keys) not in held)]
@@ -318,6 +318,11 @@ def followed(hub, kind: str, rec: dict | None) -> str:
 def joined(hub) -> bool:
     """Whether record specifications say workflows, screens and the left panel here: no type of spaces names the two that did."""
     return not any(k in fields_of(hub.record_type(t)) for t in hub.space_types() for k in REPLACED)
+
+
+def replaced(hub) -> frozenset[str]:
+    """The kinds of specification that are kept for their history alone: nobody lists them as something to choose from or to make."""
+    return frozenset(REPLACED) if joined(hub) else frozenset()
 
 
 def kind_of(hub, part: str) -> str:
@@ -656,7 +661,7 @@ def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:
     def read():
         refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)] if hub.record_type(kind) else []
         return [{"type": r["type"], **{k: r.get(k) for k in keys}, "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, field)]
-    return hub._row_once(("given", kind), read)
+    return hub._row_once(("given", kind, field), read)
 
 
 def tell(hub, exc: Exception, member: dict | None) -> None:

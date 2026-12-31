@@ -971,7 +971,7 @@ class CatalogMixin:
     def _said_of_workflow(self, rt, wid: str) -> dict:
         """The ``when`` and ``again`` a type (or one above it) gave the workflow ``wid`` in the newest of its approved
         versions that named it, else in the newest that let a scope record choose, else as the type starts the one it names (a space's
-        workflow specification gave the record this one): a record that goes on with it starts it as it did then."""
+        record specification gave the record this one): a record that goes on with it starts it as it did then."""
         scoped = None
         for tid in (rt.id, *rt.ancestors):
             for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}},
@@ -1074,7 +1074,7 @@ class CatalogMixin:
                 kept[(wid, ref)] = found.get(ref)
 
     def own_workflows(self, rt) -> set[str]:
-        """The workflows that are the type's own: the one it names, each one its scope record may choose, each a workflow specification
+        """The workflows that are the type's own: the one it names, each one its scope record may choose, each a record specification
         in force gives it, and those its records carry (one it named before). What is not one of them is work about the record, not its moves."""
         w = rt.workflow or {}
         return {x for x in (w.get("id"), w.get("default")) if x} | set(self._scope_choices(rt, {})[0] if w.get("from") else []) \
@@ -1923,7 +1923,7 @@ class CatalogMixin:
         if wf is not None:
             problems += lifecycle_fit(rt, wf)
         problems += self._from_problems(rt)  # the workflows its scope record chooses between
-        for g in specifications.workflows_given(self):   # and those a workflow specification gives it
+        for g in specifications.workflows_given(self):   # and those a record specification gives it
             if g["type"] == rt.id and (wf := self._active_workflow(g["workflow"])) is not None:
                 problems += [specifications.reason(f"the workflow {wf.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                              for p in self._unlike(rt, wf) or lifecycle_fit(rt, wf)]
@@ -2424,7 +2424,7 @@ class CatalogMixin:
         what names a screen (a move, a state's work, a field of the record that holds the name). Its tabs, with the names of the
         type's own fields. None when none has the name: an action's form then shows every field, and whoever asked for another name
         says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, or as much
-        as is known of one about to be made (what it is kept in): the screen specification of its space may give its type another screen
+        as is known of one about to be made (what it is kept in): the record specification of its space may give its type another screen
         there (``specifications.screen_of``). Without it, the type's own."""
         sid, _ = self.shared_screen_of(rt, name, rec)
         if sid is None:
@@ -2466,11 +2466,11 @@ class CatalogMixin:
         return self._worked_out(("kept screen names",), work)   # (asked with every reading of the types, as the types a space may hold are)
 
     def given_as(self, sid: str) -> list[str]:
-        """The screen specifications in force that give some type the shared screen ``sid``, by reference."""
+        """The specifications in force that give some type the shared screen ``sid``, by reference."""
         return list(dict.fromkeys(g["by"] for g in specifications.screens_given(self) if g["screen"] == sid))
 
     def used_as_view(self, sid: str) -> bool:
-        """Whether a type in force, or a screen specification in force, has this shared screen as a record's page."""
+        """Whether a type in force, or a specification in force, has this shared screen as a record's page."""
         return any(rt.shared_screens.get("view") == sid for rt in self.record_types().values()) \
             or any(g["action"] == "view" and g["screen"] == sid for g in specifications.screens_given(self))
 
@@ -2485,7 +2485,7 @@ class CatalogMixin:
         self._screen_picked(sid, version)   # (one that came into force as it was proposed)
 
     def _screen_picked(self, sid: str, version: int) -> None:
-        """The screen version that was made for a type's name in a screen specification is in force: the specification's change says
+        """The screen version that was made for a type's name in a specification is in force: the specification's change says
         so, written as whoever made the screen, under the same checks as any change of theirs. One in force becomes a change that
         is sent for approval; a draft gets the line and is left to whoever writes it; one that waits for approval stays as it is,
         and so does any where the screen was not made by a person who is still here: the screen's page says where to pick it."""
@@ -2512,7 +2512,7 @@ class CatalogMixin:
             logging.getLogger(__name__).warning("screen %s was not picked in %s: %s", sid, spec, type(exc).__name__)
 
     def check_screen(self, sc: schema.Screen) -> list[str]:
-        """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a screen specification,
+        """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a specification,
         can show it. One that says what type it is for: there is such a type, and it has the fields."""
         out = []
         if sc.of_type:
@@ -2532,7 +2532,7 @@ class CatalogMixin:
         if not rt.workflow and not out and rt.shared_screens:   # (else its workflow may ask it: a way out's screen)
             decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
-        for g in specifications.screens_given(self):   # and those a screen specification gives it
+        for g in specifications.screens_given(self):   # and those a specification gives it
             if g["type"] == rt.id and g["action"] not in (*schema.OPS, *rt.screen_names):
                 out.append(specifications.reason(f"screens: {g['action']}: ", specifications.Of(g["by"]), " gives it a screen under this name, so it keeps one"))
             elif g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
@@ -2548,7 +2548,7 @@ class CatalogMixin:
         return [rt for rt in kin if wf.id in self.own_workflows(rt)] or kin
 
     def given_screen_problems(self, rows: list[dict]) -> list[str]:
-        """What would be wrong with the workflows in force on records that are given these screens (``rows`` of a screen specification that is
+        """What would be wrong with the workflows in force on records that are given these screens (``rows`` of a specification that is
         not in force yet), beside what is wrong with them anyway."""
         given = {(r["type"], r["action"]): r["screen"] for r in rows if r.get("action") not in schema.OPS}
         return [f"{wf.title}: {p}" for w in (self.workflows() if given else ()) for wf in [w["workflow"]]
@@ -3209,7 +3209,7 @@ class CatalogMixin:
             used = [f"{rt.label} ({', '.join(names)})" for rt, names in self.shown_as(did)] \
                 + [specifications.reason("what ", specifications.Of(by), " gives it to") for by in self.given_as(did)]
             notes.append(specifications.reason("It is shown on ", *specifications.between(", ", used), ".") if used else
-                         "No record type uses it yet: one does once a screen specification picks it.")
+                         "No record type uses it yet: one does once a record specification picks it.")
             was, now = (sc.fields if sc is not None else [] for sc in (old, new))
             if old is not None and (more := [n for n in now if n not in was]):
                 notes.append(f"It shows {', '.join(more)} too.")
@@ -3941,7 +3941,7 @@ class CatalogMixin:
         return out
 
     def _given_notes(self, wid: str) -> list[tuple[str, str | None]]:
-        """The workflow specifications in force that give some type the workflow ``wid``, as ``_follow_notes`` says them."""
+        """The specifications in force that give some type the workflow ``wid``, as ``_follow_notes`` says them."""
         return [(specifications.reason(specifications.Of(by), " names it: change that first"), f"/records/{by}")
                 for by in dict.fromkeys(g["by"] for g in specifications.workflows_given(self) if g["workflow"] == wid)]
 

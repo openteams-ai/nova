@@ -38,7 +38,7 @@ def about(hub, tid: str) -> list:
 
 
 def followers(hub) -> list[str]:
-    """The types a workflow specification may say a workflow for, by label: they have states, and no record that owns one chooses its workflow;
+    """The types a specification may say a workflow for, by label: they have states, and no record that owns one chooses its workflow;
     and there is a workflow about them, or they follow one."""
     kept = [hub.record_type(t) for t in hub.kept_in_spaces()]
     return [rt.id for rt in kept if not schema.scope_of(rt) and (rt.lifecycle and (usual_workflow(rt) or about(hub, rt.id))
