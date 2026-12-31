@@ -229,7 +229,7 @@ class DeletionMixin:
         if lc.get("in_use") and self.db.record_versions.find_one(   # a draft of what people work by: that version is still in use
                 {"type": rt.id, "id": rec["id"], f"data.{lc['path']}": lc["in_use"]}, fields=["version"]):
             raise Invalid(f"It was {schema.mid_sentence(rt.state_label(lc['in_use']))} once, so it is kept: take it out of use instead.")
-        if rt.package and self.package_hold(rt, st) != "editable":
+        if rt.package and self.package_hold(self.package_type_of(rt, rec), st) != "editable":
             raise Invalid(_kept(rt, st))
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.hold != "editable":

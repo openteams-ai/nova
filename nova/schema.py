@@ -698,6 +698,7 @@ class RecordType:
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
+    unmerged: tuple | None = None  # (package, signatures) as they were before a workflow's states were read into them
     package: dict | None = None  # [package]: {contents, editable, locked, frozen, let_go, own_workflows, signed, sign_before, hold}: _check_package
     members: Members | None = None  # [members]: it is a scope: its records list who is in them (_check_members)
     access: str | None = None  # [access] scope: the reference field naming the scope record its records fall under
@@ -2862,12 +2863,13 @@ def _check_package(rt: RecordType, raw) -> list[str]:
         else:
             lists[h] = list(v)
     lc = rt.lifecycle
-    if not lc:
-        out.append("package: a package needs a lifecycle: its state is what decides whether the records below are editable, "
-                   "locked, frozen or let go")
-    if out or not lc:
+    listed = any(k in raw for k in (*HOLDS, "own_workflows", "sign_before"))
+    if not lc and listed:
+        out.append("package: a package needs a lifecycle to say by state what is done to what is below it here; a type that lists "
+                   "no state leaves that to its workflow's states (contents)")
+    if out:
         return out
-    states = rt.states()
+    states = rt.states() if lc else []
     hold: dict[str, str] = {}
     for h, names in lists.items():
         for st in names:
@@ -2877,7 +2879,7 @@ def _check_package(rt: RecordType, raw) -> list[str]:
                 out.append(f"package: the state {st!r} is in both {hold[st]} and {h}: each state has one hold")
             else:
                 hold[st] = h
-    missing = [st for st in states if st not in hold]
+    missing = [st for st in states if st not in hold] if listed else []
     if missing:
         out.append(f"package: every state has a hold (editable, locked, frozen or let_go): "
                    f"{', '.join(repr(m) for m in missing)} has none")
@@ -2915,7 +2917,8 @@ def _check_package(rt: RecordType, raw) -> list[str]:
     # the package itself is edited only while what it holds is: in a state that locks, freezes or lets go of its
     # contents (sent for review, withdrawn, released) its own fields (title, folder, keeper) are written by its
     # workflow alone, as a locked state's are, and a person still moves it on
-    lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *(st for st in states if hold[st] != "editable")]))
+    if lc:
+        lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *(st for st in states if hold.get(st, "editable") != "editable")]))
     return []
 
 

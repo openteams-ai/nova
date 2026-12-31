@@ -6344,10 +6344,18 @@ class Engine:
             return None
         ref = run["record"]
         rec = self.hub.records.read(*ref.split("/", 1)) or {}
-        no = self.hub.edge_refusal(member, wf, edge, ref, rec, self._there(ref, rec, edge, step, values), run)
+        no = self.hub.edge_refusal(member, wf, edge, ref, rec, self._there(ref, rec, edge, step, values), run,
+                                   signing=self._signing(member, run, step, values.get("outcome") or ""))
         if no is not None:
             raise self._kept_in(member, edge, no)
         return edge if last else None
+
+    def _signing(self, member: dict, run: dict, step, outcome: str) -> str | None:
+        """The meaning ``member`` signs with by deciding ``step`` with ``outcome``, or None where that is no signature: a gate on
+        the way out that asks for one of that meaning is met by the decision itself."""
+        if step.kind != "gate" or not step.signs(outcome):
+            return None
+        return self.meaning_for(member, run, step, outcome)
 
     def _kept_in(self, who: dict | None, edge: dict, no) -> Exception:
         """What a refused way out raises: ``Denied`` when it is not for them, ``Invalid`` when it is not open yet."""
@@ -6377,7 +6385,8 @@ class Engine:
             t = rt.transition(rt.state_of(rec), e["to"]) if rt.lifecycle and step.state and e["to"] in rt.states() else None
             on = self.screen_asked(run, step, e["id"] if step.outcomes else "")
             given = [f["name"] for f in rt.fields] if kept else [*((t or {}).get("asks") or []), *(on[2] if on else [])]
-            no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given, offer=True)
+            no = self.hub.edge_refusal(member, wf, e, ref, rec, self._there(ref, rec, e), run, given, offer=True,
+                                       signing=self._signing(member, run, step, e["id"] if step.outcomes else "approve"))
             if no is not None:
                 out[e["id"] if step.outcomes else ""] = no
         return out

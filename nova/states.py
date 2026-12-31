@@ -229,6 +229,68 @@ def _by_hand_keys(e: dict, where: str, problems: list) -> dict:
     return out
 
 
+def _said_keys(e: dict, where: str, problems: list) -> dict:
+    """What an edge says besides its move: ``out_of_use`` (a record that takes it is out of use), ``drop_revision`` (taking it
+    drops a revision), ``escalation`` (the organization's escalation group may take it too) and ``writes``, checked."""
+    out = {}
+    if "out_of_use" in e:
+        v = e["out_of_use"]
+        if isinstance(v, dict) and set(v) <= {"on", "by"} and all(isinstance(x, str) for x in v.values()):
+            out["out_of_use"] = {"on": v.get("on") or "", "by": v.get("by") or ""}
+        else:
+            problems.append(f"{where}: out_of_use is {{\"on\": a date field, \"by\": a reference field}}, both optional: a record "
+                            f"that takes this way is out of use")
+    if "drop_revision" in e:
+        v = e["drop_revision"]
+        if isinstance(v, dict) and set(v) <= {"clear"} and isinstance(v.get("clear", []), list) and all(isinstance(x, str) for x in v.get("clear", [])):
+            out["drop_revision"] = {"clear": list(v.get("clear", []))}
+        else:
+            problems.append(f"{where}: drop_revision is {{\"clear\": [the notes emptied]}}: taking this way drops the revision being written")
+    if "escalation" in e:
+        if not isinstance(e["escalation"], bool):
+            problems.append(f"{where}: escalation is true or false: whether the organization's escalation group may take it too")
+        elif e["escalation"]:
+            out["escalation"] = True
+    if "writes" in e:
+        if isinstance(e["writes"], str) and e["writes"].strip():
+            out["writes"] = e["writes"].strip()
+        else:
+            problems.append(f"{where}: writes names the code that gives the fields the move writes")
+    return out
+
+
+def who_of(gates: list | None) -> tuple[bool, dict | None]:
+    """``(whether the gates only say who, as a move's ``only_by``)``: ``{"fields", "roles"}``, or None where there are none."""
+    fields, roles = [], []
+    for x in gates or []:
+        for y in (x["any"] if set(x) == {"any"} and len(gates) == 1 else [x]):
+            if y.get("gate") == "named-in" and set(y) == {"gate", "fields"}:
+                fields += y["fields"]
+            elif y.get("gate") == "in-group" and set(y) == {"gate", "groups"}:
+                roles += y["groups"]
+            else:
+                return False, None
+    if len(gates or []) > 1:   # each has to hold: that is no list of who may
+        return False, None
+    return True, {"fields": fields, "roles": roles} if gates else None
+
+
+def _drop_edge(e: dict, raw_states: list, at: int, problems: list) -> dict:
+    """An edge that drops a revision, checked: it leads back to the state in force, and says nothing but who may."""
+    where = f"edge {e['id']}: it drops a revision"
+    for k in ("when", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "writes", "out_of_use"):
+        if e.get(k):
+            problems.append(Problem(f"{where}, so it takes no {k}", ("edge", at)))
+    if e["from"] == e["to"] or not any(str(s.get("id", "")) == e["to"] and s.get("in_force") is True for s in raw_states):
+        problems.append(Problem(f"{where}, so it leads from another state to the one that is in force", ("edge", at)))
+    only, by = who_of(e.get("gates"))
+    if not only:
+        problems.append(Problem(f"{where}, so its gates say only who may: named-in and in-group, in one any", ("edge", at)))
+    esc = bool(e.get("escalation"))
+    return {"id": e["id"], "label": e["label"], "from": e["from"], "to": e["to"], "clear": e["drop_revision"]["clear"] if isinstance(e["drop_revision"], dict) else [],
+            "only_by": {**(by or {"fields": [], "roles": []}), **({"escalation": True} if esc else {})} if by or esc else None}
+
+
 def inside_of(shape: dict, sid) -> str | None:
     """The state the state ``sid`` is a step inside (``within``), or None."""
     return next((s.get("within") for s in shape.get("states") or [] if s.get("id") == sid), None)
@@ -305,7 +367,9 @@ KEYS = {
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation", "on"}
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation", "on",
+             "out_of_use", "drop_revision", "escalation", "writes"}
+CONTENTS = ("open", "locked", "frozen", "let_go")   # what a state does to what is kept in the record (``contents``)
 # what an edge with ``on`` is taken by: Nova, when this happens to the record's work. Its words where it has no label of its own.
 ON = {"cancelled": "When its work is cancelled"}
 TAKEN = "{edge}--taken"         # what the steps of an edge taken by hand hang from; done only by the move itself (``Engine.take_hand``)
@@ -877,7 +941,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         if set(e) - EDGE_KEYS:
             problems.append(f"{where}: an edge takes id, label, from, to, when (offered only when it holds), gates (what has to "
                             f"hold), screen (the name of the record's screen whoever takes it fills in), help, main (the way on drawn as the main "
-                            f"button) and do (its automations), by_automation and on, not {', '.join(sorted(set(e) - EDGE_KEYS))}")
+                            f"button) and do (its automations), by_automation, on, out_of_use, drop_revision, escalation and writes, not {', '.join(sorted(set(e) - EDGE_KEYS))}")
         asks = e.get("gates")
         wrong = gate_shape(asks, f"{where}: gates") if asks not in (None, []) else []
         problems += wrong
@@ -897,6 +961,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                       **({"main": True} if main is True else {}),
                       **({"screen": asked} if (asked := screen_name(e, where, problems)) else {}),
                       **_by_hand_keys(e, where, problems),
+                      **_said_keys(e, where, problems),
                       **({"by_automation": True} if e.get("by_automation") is True else {}),
                       "do": _automations(e, where, problems), **({"gates": asks} if asks and not wrong else {})})
         placed(problems, since, "edge", edge_at[i])
@@ -941,7 +1006,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             said = f"edge {e['id']}: Nova takes it (on: {on})"
             if only:
                 problems.append(f"{said}, so it says no by_automation")
-            for k in ("when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign"):
+            for k in ("when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "drop_revision",
+                      "escalation", "writes", "out_of_use"):
                 if e.get(k):
                     problems.append(f"{said}, so it takes no {k}")
             if e["from"] == e["to"]:
@@ -953,7 +1019,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             taken_on.add((on, e["from"]))
             e["when"] = None
             e.pop("gates", None)
-        for k in ("do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign"):
+        for k in ("do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "drop_revision", "escalation", "writes"):
             if e.get(k) and not e.get("on"):
                 problems.append(f"edge {e['id']}: only an automation takes it (by_automation), so it takes no {k}")
         placed(problems, since, "edge", edge_at[i])
@@ -961,6 +1027,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         by_nova.append((e, edge_at[i]))
     edge_at = [n for e, n in zip(edges, edge_at) if not e.get("by_automation")]
     edges = [e for e in edges if not e.get("by_automation")]
+    # an edge that drops a revision (``drop_revision``) is its own act (``Hub.drop_revision``): no work takes it, no move is made of
+    # it, and its gates say who may
+    drops = [_drop_edge(e, raw_states, n, problems) for e, n in zip(edges, edge_at) if "drop_revision" in e]
+    edge_at = [n for e, n in zip(edges, edge_at) if "drop_revision" not in e]
+    edges = [e for e in edges if "drop_revision" not in e]
     # a way out of a state where the work is finished, which nobody's work takes, pulls the record back: a person's move by hand
     # (``shape["pull_backs"]``), so it is no step of a run and no part of the way through
     over = {str(s.get("id", "")): not s.get("work") for s in raw_states if s.get("terminal") is True}
@@ -985,10 +1056,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for i, e in enumerate(edges):
         if e["from"] in known and e["from"] not in over and (e.get("by_hand") or e["from"] not in worked):
             e["hand"] = True
-            if e.get("screen"):
-                problems.append(Problem(f"edge {e['id']}: screen: it is taken by hand, which asks no screen", ("edge", edge_at[i])))
         elif e.get("sign") and (why := _not_one_task(e, raw_states, edges)):
             problems.append(Problem(f"edge {e['id']}: sign: {why}", ("edge", edge_at[i])))
+        if not e.get("hand") and (said := [k for k in ("escalation", "writes") if e.get(k)]):
+            problems.append(Problem(f"edge {e['id']}: {' and '.join(said)}: said of a move somebody makes by hand (by_hand)",
+                                    ("edge", edge_at[i])))
     out_of: dict = {sid: [e for e in edges if e["from"] == sid and not e.get("hand")] for sid in state_ids}
     all_out: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
@@ -1018,19 +1090,21 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         since = len(problems)
         sid = str(s.get("id", ""))
         if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", "within", "final", "edit_by", "comment_by",
-                      *MARK_KEYS}:
+                      "contents", "contents_go_on", "signatures", *MARK_KEYS}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
                             f"is done one piece after the other), terminal (the work on its record is finished there), uncounted (that work was never "
                             f"done), in_force (it is the "
                             f"one people work from), locked (people change nothing there), put_aside (it is left out of what lists "
-                            f"the work), edit_by and comment_by (who of those the permission specification lets edit or comment there)")
+                            f"the work), edit_by and comment_by (who of those the permission specification lets edit or comment there), contents "
+                            f"and contents_go_on (what is done to what is kept in the record) and signatures (which may be given there)")
         if not isinstance(s.get("terminal", False), bool):
             problems.append(f"{state_said(sid)}: terminal is true or false")
         if (outer := s.get("within")) is not None:   # a step inside another state: its record says that state
             of = next((x for x in raw_states if str(x.get("id", "")) == str(outer)), None)
             if of is None or str(outer) == sid or of.get("within") is not None:
                 problems.append(f"{state_said(sid)}: within names another state of the workflow, one that is not itself a step inside one")
-            if said := [k for k in ("terminal", "uncounted", "final", "edit_by", "comment_by", *MARK_KEYS) if s.get(k)]:
+            if said := [k for k in ("terminal", "uncounted", "final", "edit_by", "comment_by", "contents", "contents_go_on",
+                                    "signatures", *MARK_KEYS) if s.get(k)]:
                 problems.append(f"{state_said(sid)}: it is a step inside {state_said(str(outer))}, which says {', '.join(said)} for it")
         if not isinstance(s.get("uncounted", False), bool):
             problems.append(f"{state_said(sid)}: uncounted is true or false")
@@ -1041,6 +1115,14 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]
         rules = {k: state_rule(s[k], keys, f"{state_said(sid)}: {k}", problems)
                  for k, keys in (("edit_by", ("fields", "roles", "authors", "work")), ("comment_by", ("roles", "work"))) if s.get(k) is not None}
+        if "contents" in s and s["contents"] not in CONTENTS:
+            problems.append(f"{state_said(sid)}: contents is what the state does to what is kept in the record: " + ", ".join(CONTENTS))
+        if "contents_go_on" in s and (not isinstance(s["contents_go_on"], bool) or s["contents_go_on"] and s.get("contents") != "open"):
+            problems.append(f"{state_said(sid)}: contents_go_on is true or false, said beside \"contents\": \"open\": what is kept in "
+                            f"the record follows its own workflows meanwhile")
+        if "signatures" in s and not (isinstance(s["signatures"], list) and all(isinstance(x, str) and x.strip() for x in s["signatures"])
+                                      and len(set(s["signatures"])) == len(s["signatures"])):
+            problems.append(f"{state_said(sid)}: signatures is a list of the meanings that may be given there, each once")
         if len(rules) == 2:
             problems.append(f"{state_said(sid)}: its edit_by says who edits it, so a comment_by there says nothing: comments on the record "
                             f"are the permission specification's")
@@ -1151,7 +1233,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             placed(problems, before, *w["place"])
         placed(problems, since, "state", state_at[si])
         for ei, e in enumerate(edges):
-            if e.get("screen") and e["from"] == sid and (why := _no_one_fills(e, ws, outs, automated)):
+            if e.get("screen") and not e.get("hand") and e["from"] == sid and (why := _no_one_fills(e, ws, outs, automated)):
                 problems.append(Problem(f"edge {e['id']}: screen: {why}", ("edge", edge_at[ei])))
         works[sid] = compiled
         from .schema import TONES
@@ -1169,6 +1251,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              **({"within": str(s["within"])} if s.get("within") is not None else {}),
                              **{k: True for k in MARK_KEYS if s.get(k) is True},
                              **{k: r for k, r in rules.items() if r},
+                             **({"contents": s["contents"]} if s.get("contents") in CONTENTS else {}),
+                             **({"contents_go_on": True} if s.get("contents_go_on") is True else {}),
+                             **({"signatures": list(s["signatures"])} if isinstance(s.get("signatures"), list) else {}),
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})
@@ -1313,5 +1398,6 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         unmarked.append(Problem("state: say of at least one state that the work on the record is finished there (\"terminal\": true)"))
     shape = {"start": entry, "states": shape_states, "edges": edges, **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
              **({"automation_edges": [e for e, _ in by_nova]} if by_nova else {}),
+             **({"drop_edges": drops} if drops else {}),
              **({"unmarked": unmarked} if unmarked else {})}
     return work_steps + list(routes.values()) + steps, shape

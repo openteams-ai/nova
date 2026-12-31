@@ -92,12 +92,15 @@ def _workflow() -> dict:
     asked = {"anyOf": [{"type": "string"}, _list(_table({"when", "screen"}, {"when": {"type": "string"}, "screen": {"type": "string"}}, closed=True))]}
     work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save, "gates": _list({"type": "object"})}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}, "reads": _list({"type": "string"}), "writes": _list({"type": "string"})}, closed=True)
-    state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "uncounted", "final", "edit_by", "comment_by", "in_force", "locked", "put_aside", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}, "final": {"type": "boolean"},
+    state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "uncounted", "final", "edit_by", "comment_by", "in_force", "locked", "put_aside", "contents", "contents_go_on", "signatures", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}, "final": {"type": "boolean"},
                     "uncounted": {"type": "boolean"}, "within": {"type": "string"},
                     "edit_by": {"type": "object"}, "comment_by": {"type": "object"},
+                    "contents": {"enum": list(states.CONTENTS)}, "contents_go_on": {"type": "boolean"}, "signatures": _list({"type": "string"}),
                     **{k: {"type": "boolean"} for k in states.MARK_KEYS}},
                    closed=False)
     edge = _table(states.EDGE_KEYS | {"outcome", "remark"}, {"do": _list(auto), "gates": _list({"type": "object"}), "main": {"type": "boolean"},
+                                                               "out_of_use": {"type": "object"}, "drop_revision": {"type": "object"},
+                                                               "escalation": {"type": "boolean"}, "writes": {"type": "string"},
                                                                "screen": asked}, closed=False)
     root = {"trigger": _table(k["trigger"], closed=True),
             "start": _table(k["start"], {"do": _list(auto)}, closed=True), "state": _list(state), "edge": _list(edge),

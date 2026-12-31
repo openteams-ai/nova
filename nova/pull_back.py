@@ -134,6 +134,8 @@ class PullBackMixin:
             raise Denied(limited)
         after = schema.put(dict(rec), rt.lifecycle["path"], self._status_at(rt, sent["wf"], sent["from"]))
         self._check_package_lock(rt, rec, after, member, None)
+        if rt.package and (why := self.package_refusal(member, f"{rt.id}/{rec['id']}", after, schema.first(after, rt.lifecycle["path"]))):
+            raise Invalid(why)
         self.require_gates(member, rt, ref, rec, after, offer=offer)   # a way out with these two ends that is not for them is not for them this way either
         self._check_record(rt, after, rec, member)
         return after

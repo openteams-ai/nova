@@ -83,6 +83,34 @@ def unsaid_marks(rt: schema.RecordType, wf) -> list[tuple[str, str]]:
     return [(st, m) for m in MARK_KEYS for st in rt.marked(m) if st in has and st not in said[m]]
 
 
+def _says_of_type(rt: schema.RecordType, wf) -> list[str]:
+    """What the states and edges of ``wf`` say that the record type ``rt`` (as written) cannot take, in words: what is done to
+    what is kept in a record that keeps nothing, a signature the type does not declare, a field that is not there."""
+    shape, one, out = wf.shape, schema.a_an(schema.mid_sentence(rt.label)), []
+    meanings = {g["meaning"] for g in rt.signatures}
+    for st in shape["states"]:
+        where = f"state {st.get('label') or st['id']} of the {wf.id} workflow"
+        if st.get("contents") and not rt.package:
+            out.append(f"{where}: contents: {one} keeps no records of its own (its type has no package), so there is nothing "
+                       f"to open, lock, freeze or let go")
+        out += [f"{where}: signatures: {one} has no signature {m!r}" for m in st.get("signatures") or [] if m not in meanings]
+    seen = None
+    for e in [*ways(shape), *(shape.get("drop_edges") or [])]:
+        where = f"edge {e['id']} of the {wf.id} workflow"
+        if marks := e.get("out_of_use"):
+            for key, types in (("on", ("date", "datetime")), ("by", ("reference",))):
+                if marks[key] and (rt.field(marks[key]) or {}).get("type") not in types:
+                    out.append(f"{where}: out_of_use: {key}: {marks[key]!r} is not a {'/'.join(types)} field of {one}")
+            if seen is not None and seen != marks:
+                out.append(f"{where}: out_of_use: the edges that put a record out of use say the same fields")
+            seen = marks
+        out += [f"{where}: drop_revision: clear: {n!r} is not a note field of {one}" for n in e.get("clear") or []
+                if not (rt.field(n) or {}).get("note")]
+        out += [f"{where}: drop_revision: named-in: {n!r} is not a member field of {one}" for n in (e.get("only_by") or {}).get("fields", [])
+                if "clear" in e and (rt.field(n) or {}).get("type") != "member"]
+    return out
+
+
 def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     """``rt`` with the states of the workflow ``wf`` in place of its own (``takes_states``), before their moves, words and marks
     are read into them as any workflow's are. The state is kept where the type keeps it, else under ``status``. Of what the type says
@@ -110,6 +138,36 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     return out
 
 
+def _package_in(rt: schema.RecordType, wf) -> dict:
+    """The package of ``rt`` as the workflow ``wf`` has it: what each of its states does to what is kept in the record (``contents``,
+    ``contents_go_on``), over what the type says, and the states that need the package's signature: those a way in asks it of (the
+    gate ``signed`` with the meaning ``signed``), whichever way is taken, with those the type lists."""
+    hold, own = dict(rt.package["hold"]), list(rt.package["own_workflows"])
+    for st in wf.shape["states"]:
+        if st.get("contents"):
+            hold[st["id"]] = "editable" if st["contents"] == "open" else st["contents"]
+            own = [s for s in own if s != st["id"]] + ([st["id"]] if st.get("contents_go_on") else [])
+    signed = [e["to"] for e in ways(wf.shape) if e.get("to") and asks_signature(e.get("gates"), rt.package["signed"])]
+    return {**rt.package, "hold": hold, "own_workflows": own, "sign_before": list(dict.fromkeys([*rt.package["sign_before"], *signed]))}
+
+
+def asks_signature(gates: list | None, meaning: str | None) -> bool:
+    """Whether what a way lists asks, of every record that takes it, a signature of ``meaning`` given by nobody in particular."""
+    return bool(meaning) and any(asks_signature(x["all"], meaning) if "all" in x else
+                                 x.get("gate") == "signed" and x.get("meaning") == meaning and x.get("count") == 1 and not x.get("groups")
+                                 for x in gates or [])
+
+
+def _signatures_in(signatures: list, wf, states: list) -> list:
+    """The signatures of a type with the states in which the workflow ``wf`` lets each be given (``signatures`` of a state), where
+    any of its states says so: a meaning none lists is given in none. Where none says, as the type has them."""
+    said = [s for s in wf.shape["states"] if "signatures" in s]
+    if not said:
+        return signatures
+    return [{**g, "states": [s["id"] for s in said if g["meaning"] in s["signatures"] and s["id"] in states] or [None]}
+            for g in signatures]
+
+
 def _as_written(rt: schema.RecordType) -> schema.RecordType:
     """A copy of ``rt`` as it was before any workflow's moves (or states) were read into it."""
     base = copy.copy(rt)
@@ -117,15 +175,18 @@ def _as_written(rt: schema.RecordType) -> schema.RecordType:
     if rt.states_by:
         was = rt.written
         base.lifecycle, base.signatures, base.states_by, base.written = was.lifecycle, was.signatures, None, None
+        base.package = was.package
         path = (was.lifecycle or {}).get("path", schema.STATE_KEY)
         base.fields = [next((w for w in was.fields if w["name"] == f["name"]), f) if f["path"] == path else f
                        for f in rt.fields if not f.get("of_workflow")]
     else:
         base.lifecycle = rt.bare_lifecycle or rt.lifecycle
-    base.bare_lifecycle = None
+        if rt.unmerged is not None:
+            base.package, base.signatures = rt.unmerged
+    base.bare_lifecycle = base.unmerged = None
     lent = (rt.written if rt.states_by else rt).lent
     if lent is not None:   # what was lent for one workflow is not handed on to another
-        base.lifecycle, base.signatures, base.fields, base.lent = lent.lifecycle, lent.signatures, lent.fields, None
+        base.lifecycle, base.signatures, base.fields, base.package, base.lent = lent.lifecycle, lent.signatures, lent.fields, lent.package, None
     return base
 
 
@@ -149,12 +210,12 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
       names a state in use (``lifecycle.in_use``) that the workflow has too, the workflow marks no other ``in_force``; and no
       move of the type's leaves a state the workflow marks ``put_aside``."""
     lc, shape = rt.lifecycle, getattr(wf, "shape", None) or {}
+    problems = _says_of_type(rt, wf) if shape.get("states") else []
     if shape.get("states") and takes_states(rt, wf):   # (its states are the workflow's: only what its edges name has to be there)
-        return [f"edge {e['id']} of the {wf.id} workflow: stamp: there is no field {n!r} on {schema.a_an(schema.mid_sentence(rt.label))}"
-                for e in ways(shape) for n in e.get("stamp") or [] if rt.field(n) is None]
+        return problems + [f"edge {e['id']} of the {wf.id} workflow: stamp: there is no field {n!r} on {schema.a_an(schema.mid_sentence(rt.label))}"
+                           for e in ways(shape) for n in e.get("stamp") or [] if rt.field(n) is None]
     if not lc or not shape.get("states"):
-        return []
-    problems = []
+        return problems
     has = {s["id"] for s in shape["states"]}
     for key, says in (("labels", "names it"), ("tones", "says how it reads")):
         problems += [f"lifecycle.{key}: {st!r} is a state of the {wf.id} workflow, which {says}; leave it out"
@@ -1189,6 +1250,9 @@ class CatalogMixin:
             return rt
         out = copy.copy(rt)
         out.lifecycle, out.lent = was.lifecycle, rt
+        if rt.package and was.package:   # the locks and the signature the package's states had are lent with them
+            out.package = was.package
+        out.signatures = [next((w for w in was.signatures if w["meaning"] == g["meaning"] and not g["states"]), g) for g in rt.signatures]
         out.fields = [*rt.fields, *(f for f in was.fields if f["path"] == was.lifecycle["path"] and rt.field(f["name"]) is None)]
         return out
 
@@ -1204,14 +1268,24 @@ class CatalogMixin:
                     self._require_sealed("type", row)
                     if remarks.loads(row["source"]).get("lifecycle"):
                         if after is not None:
-                            # (as any stored version is read: checked when it was approved. To check it now would ask for every type, this one with them)
-                            got = self._def_of_row("type", row), after.get("approved_at") or after.get("created_at") or "", after.get("note")
+                            # (not checked as a new text is: it was when approved, and checking would ask for every type, this one with them)
+                            got = self._parse_former(row["source"]), after.get("approved_at") or after.get("created_at") or "", after.get("note")
                         break
                 except (DefinitionError, remarks.TextError, Invalid):
                     break
                 after = row
             self._defs[key] = got
         return self._defs[key]
+
+    def _parse_former(self, source: str):
+        """A type's earlier version, read as it was approved: with the type it extends as that was when it listed states, and
+        without asking the organization's other types, which may be the ones being read."""
+        ext = remarks.loads(source).get("extends")
+        parent = None
+        if ext and ext not in schema.bases():
+            former = self._former_states(ext)
+            parent = former[0] if former else self._def_get("type", ext)
+        return schema.parse(source, parent=parent, numbers=getattr(self.pack, "type_numbers", None))
 
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
@@ -1264,7 +1338,8 @@ class CatalogMixin:
                                                                      or t["label"] == label) for t in moves)]
 
         def said_of(e):
-            return {k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment") if e.get(k)}
+            return {**{k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment", "writes") if e.get(k)},
+                    **({"only_by": {"fields": [], "roles": [], "escalation": True}} if e.get("escalation") and not e.get("gates") else {})}
 
         def outer(sid):   # a step inside a state is that state to the record
             return inside_of(wf.shape, sid) or sid if own_states else sid
@@ -1381,6 +1456,19 @@ class CatalogMixin:
                                                   lc.get("final") or [], lc["terminal"]))
         if own_states:   # in force with the work finished: nothing opens it again but a move, so it is locked too
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s in marks["in_force"] if s in lc["terminal"])]))
+        out_of_use = [e for e in wf.shape["edges"] if e.get("out_of_use") and e["to"] in states]
+        if out_of_use:   # the edge that leads into a state says a record there is out of use
+            lc["obsolete"] = {"states": list(dict.fromkeys(e["to"] for e in out_of_use)), **out_of_use[0]["out_of_use"]}
+        drops = [e for e in wf.shape.get("drop_edges") or [] if e["from"] in states and e["to"] in states]
+        if drops:
+            lc["drop_revision"] = {"from": list(dict.fromkeys(e["from"] for e in drops)), "label": drops[0]["label"],
+                                   "clear": list(drops[0]["clear"]), "only_by": drops[0]["only_by"]}
+        merged.unmerged = (rt.package, rt.signatures)
+        if merged.package:
+            merged.package = _package_in(merged, wf)
+            lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s, h in merged.package["hold"].items()
+                                                                if s in states and h != "editable")]))
+        merged.signatures = _signatures_in(merged.signatures, wf, states)
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
         merged.making = gates.Making(self, merged, wf)

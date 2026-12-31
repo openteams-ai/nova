@@ -68,6 +68,12 @@
               "additionalProperties": false
             }
           },
+          "drop_revision": {
+            "type": "object"
+          },
+          "escalation": {
+            "type": "boolean"
+          },
           "from": {},
           "gates": {
             "type": "array",
@@ -82,6 +88,9 @@
             "type": "boolean"
           },
           "on": {},
+          "out_of_use": {
+            "type": "object"
+          },
           "outcome": {},
           "remark": {
             "anyOf": [
@@ -134,7 +143,10 @@
           "sign": {},
           "stamp": {},
           "to": {},
-          "when": {}
+          "when": {},
+          "writes": {
+            "type": "string"
+          }
         }
       }
     },
@@ -233,6 +245,17 @@
           "comment_by": {
             "type": "object"
           },
+          "contents": {
+            "enum": [
+              "open",
+              "locked",
+              "frozen",
+              "let_go"
+            ]
+          },
+          "contents_go_on": {
+            "type": "boolean"
+          },
           "edit_by": {
             "type": "object"
           },
@@ -268,6 +291,12 @@
                 }
               }
             ]
+          },
+          "signatures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "terminal": {
             "type": "boolean"

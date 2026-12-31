@@ -306,6 +306,19 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   upgrade step. It is finished and locked, no way leads out of it, and a new version that takes the mark, or the state, away
   while records are there is refused.
 - **When the work is cancelled.** An edge with `"on": "cancelled"` (`{"id": "drop-review", "from": "review", "to": "draft", "on": "cancelled"}`) is Nova's: it takes it when the record's work is cancelled and no other work on the record is open, unless a gate of another way to the same state does not let whoever cancels. No person is offered it, and it takes no gate, condition, screen or automation. A state with no such edge keeps its record. Where the record type says `abandoned` too, the workflow's edge counts.
+- **What a state does to what is kept in the record** (`"contents"`, on a workflow about a type with a `package`): `open` (it
+  can be changed), `locked`, `frozen` or `let_go` (each record goes its own way again); a state that says none is `open`.
+  `"contents_go_on": true`, beside `"contents": "open"`, lets what is inside follow its own workflows meanwhile. In every state
+  but an open one the record's own fields are written by its workflow alone. `"signatures": ["…"]` lists which of the type's
+  signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere.
+- **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
+  meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
+  included.
+- **Moves made by hand** take `screen` as other ways do, `"writes": "<code>"` (what the move fills in), and
+  `"escalation": true` (the organization's escalation group may take it as well as whom its gates name). An edge with
+  `"out_of_use": {"on": "<date field>", "by": "<reference field>"}` leaves a record out of use. An edge with
+  `"drop_revision": {"clear": ["<note>"]}` leads back to the state in force: taking it drops the revision being written, its
+  gates (`named-in` and `in-group`, in one `any`) say who may, and no work or move takes it.
 - **Who edits and comments there** (`"edit_by"`, `"comment_by"`) takes away from what the permission specification gives, and
   never adds. A person passes the specification, limits and the record's own permissions first; then the state may refuse.
   `"edit_by": {"fields": ["keeper"], "roles": ["editor"], "authors": true, "work": ["revise"]}`: while a record is there only

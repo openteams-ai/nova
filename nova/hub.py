@@ -11472,7 +11472,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why is None and t.get("by_automation") and not upgrading and not self.way_offered(t, before):
             why = f"'{t['label']}' is not open now"
         if why is None:   # a move that is the workflow's alone is refused as that, before anything its gates read is said
-            self.require_gates(member, rt, ref, before, after, run_id, along)
+            given = (((self.db.events.find_one({"_id": signature}) or {}).get("data") or {}).get("signed") or {}).get("meaning") \
+                if signature is not None else t.get("sign")
+            self.require_gates(member, rt, ref, before, after, run_id, along, signing=given)
         if why is None and by_hand:
             why = self.only_by_refusal(member, rt, t, before)
         if why is None and new in (rt.lifecycle.get("gone") or []) and signature is None and run_id is None \
@@ -12842,14 +12844,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 waits.append(f"something in it that may not be open to you has work open{self._whom_to_ask(member, [ref], hidden)}")
             if waits:
                 return f"{name} waits: " + "; ".join(waits)
-        return self.package_refusal(member, ref, rec, to, signature=signature, signs=signs)
+        return self.package_refusal(member, ref, rec, to, signature=signature, signs=signs, rt=rt)
 
     def package_refusal(self, member: dict, ref: str, rec: dict, to: str, *, signature: int | None = None,
-                        signs: str | None = None) -> str | None:
+                        signs: str | None = None, rt=None) -> str | None:
         """A package moves into a state its ``sign_before`` lists only with a current signature of the meaning its
         ``signed`` names: the manifest is worked out again now and compared with what was signed. Why it does not, in
         words (what changed since it was signed, as ``signed_covers`` says it), or None."""
-        rt = self.record_type_for_reading(ref.split("/", 1)[0])
+        if rt is None and (rt := self.record_type_for_reading(ref.split("/", 1)[0])) and rt.package and rec:
+            rt = self.package_type_of(rt, rec)
         pk = rt.package if rt else None
         if not pk or to not in pk["sign_before"]:
             return None
@@ -12863,6 +12866,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         sigs = [x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]]
         if any(x["current"] for x in sigs):
             return None
+        return self.signature_words(member, rt, ref, rec, to, sigs)
+
+    def signature_words(self, member: dict, rt, ref: str, rec: dict, to: str, sigs: list[dict]) -> str:
+        """Why a package is not ``to`` without its signature: none yet, or what changed since ``sigs`` were given."""
+        meaning = rt.package["signed"]
         name = self.key_of(ref) or self.title(rec) or ref
         where = schema.mid_sentence(rt.state_label(to))
         if not sigs:
@@ -12882,6 +12890,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.package:
             if not itself or not rec.get("id"):
                 return None
+            rt = self.package_type_of(rt, rec)
             state = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             pkg = Package(self, f"{rt.id}/{rec['id']}", rt, state, self.package_hold(rt, state))
         else:
@@ -13075,7 +13084,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"this {schema.mid_sentence(rt.label)} is in the work {running[0]['title']!r}: its decisions are "
                                   f"made there, and a signature here does not move it on")
                 signed_rec = schema.put(rec, rt.lifecycle["path"], kind["moves_to"])
-                self.require_gates(member, rt, ref, rec, signed_rec)   # before it is signed
+                self.require_gates(member, rt, ref, rec, signed_rec, signing=meaning)   # before it is signed
                 t = rt.transition(schema.first(rec, rt.lifecycle["path"]), kind["moves_to"])
             else:
                 signed_rec, t = rec, None
@@ -14308,6 +14317,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             f"new_record: {rt.label} is abstract: a run makes a record of a type under it, named as the workflow's record"]
         written = self._def_get("type", wf.record)  # the type as written, without its workflow's moves
         fit = lifecycle_fit(written, wf) if written and (written.workflow or {}).get("id") == wf.id else []
+        if written is not None and not fit and (written.workflow or {}).get("id") != wf.id:   # what no type could ever take of it
+            from .catalog import _says_of_type
+            fit = _says_of_type(written, wf)
         if written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]:
             fit = lifecycle_fit(written, wf)  # one its scope lists: it fits the type as its own does
         for g in specifications.workflows_given(self):   # and each type a specification gives it to

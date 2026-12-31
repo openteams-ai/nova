@@ -141,6 +141,7 @@ class Places:
                 continue
             if i > 0 and not (rt is not None and any(rt.is_a(c) for c in prt.package["contents"])):
                 return None
+            prt = hub.package_type_of(prt, rec)
             state = schema.first(rec, prt.lifecycle["path"]) if prt.lifecycle else None
             return Package(hub, r, prt, state, hub.package_hold(prt, state))
         return None
@@ -153,6 +154,7 @@ class Places:
             rec = self.get(r)
             prt = packages.get((rec or {}).get("resourceType") or "")
             if prt is not None:
+                prt = hub.package_type_of(prt, rec)
                 state = schema.first(rec, prt.lifecycle["path"]) if prt.lifecycle else None
                 return Package(hub, r, prt, state, hub.package_hold(prt, state))
         return None

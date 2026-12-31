@@ -715,7 +715,7 @@ class GatesMixin:
 
     # -------------------------------------------------------------------------------------------- asking them
     def edge_refusal(self, who: dict | None, wf, edge: dict, ref: str, before: dict, after: dict, run: dict | None = None,
-                     given=(), *, offer: bool = False, told: bool = True) -> Refusal | None:
+                     given=(), *, offer: bool = False, told: bool = True, signing: str | None = None) -> Refusal | None:
         """Why the gates of ``edge``, a way out in the workflow ``wf``, keep the record ``ref`` from taking it now, or None.
         The one place a gate is asked, whoever moves the record and however. ``who``: the member whose act sets the move
         going; None, or Nova's own automation, when nobody's does: a gate about a person then refuses. ``before``: the record
@@ -728,8 +728,10 @@ class GatesMixin:
         unasked = self.checks_unasked(rt, edge.get("gates"), before, after, start)
         if not edge.get("gates") and not unasked:
             return None
-        q = _Asked(self, None if (who or {}).get("kind") in (None, "automation") else who, wf, ref, rt, before, after, run,
-                   frozenset(given), person_paths.People(self), offer=offer, told=told, start=start)
+        who = None if (who or {}).get("kind") in (None, "automation") else who
+        esc = self.organization.get("escalation_role") if edge.get("escalation") else None
+        q = _Asked(self, who, wf, ref, rt, before, after, run, frozenset(given), person_paths.People(self), offer=offer, told=told,
+                   start=start, signing=signing, escalated=bool(who and esc and esc in self.roles_of(who["id"])))
         no = [r for r in (self._all_hold(q, edge.get("gates") or []), *(self._ask_gate(q, g, x) for g, x in unasked)) if r is not None]
         return _all_of(no) if no else None
 
@@ -1128,7 +1130,7 @@ class GatesMixin:
         return out if own is None or any(wf.id == own.id for wf, _ in out) else [*out, (own, None)]
 
     def move_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,
-                   along: tuple | None = None, given=(), *, offer: bool = False) -> Refusal | None:
+                   along: tuple | None = None, given=(), *, offer: bool = False, signing: str | None = None) -> Refusal | None:
         """Why gates keep the record from going from the state it is in to the one ``after`` puts it in, or None. The net under
         every write of a record's state (``update_record``): whatever makes it, a move that has the two ends of a way out of a
         workflow the record follows is that way out, and is asked its gates; where several have them, one that is open lets it
@@ -1158,7 +1160,7 @@ class GatesMixin:
             matched = matched or bool(these)
             if not these or mine and any(was_asked(run, e) for e in these):
                 continue
-            no = [self.edge_refusal(who, wf, e, ref, before, after, run, given, offer=offer, told=told) for e in these]
+            no = [self.edge_refusal(who, wf, e, ref, before, after, run, given, offer=offer, told=told, signing=signing) for e in these]
             if None not in no:
                 return next((r for r in no if not r.never), no[0])
         if former and not matched:   # no way out of a workflow is this move: nothing lists a gate for it
@@ -1166,10 +1168,11 @@ class GatesMixin:
         return None
 
     def require_gates(self, member: dict | None, rt, ref: str, before: dict, after: dict, run_id: str | None = None,
-                      along: tuple | None = None, *, offer: bool = False) -> None:
+                      along: tuple | None = None, *, offer: bool = False, signing: str | None = None) -> None:
         """Refuse a move its gates keep back (``move_gates``), in words: ``Denied`` when it is not for them, else ``Invalid``."""
         from .hub import Denied, Invalid
-        no = None if getattr(self, "_upgrading", False) else self.move_gates(member, rt, ref, before, after, run_id, along, offer=offer)
+        no = None if getattr(self, "_upgrading", False) else self.move_gates(member, rt, ref, before, after, run_id, along, offer=offer,
+                                                                         signing=signing)
         if no is not None:
             raise (Denied if no.never else Invalid)(self.gate_words(rt, schema.first(after, rt.lifecycle["path"]), no))
 
@@ -1408,6 +1411,8 @@ class _Asked:
     wrote: frozenset | None = None   # who wrote what is moved, where no run says it: a definition (``nova/setup_flow.py``)
     offer: bool = False    # only what a page offers: no action is run
     told: bool = True      # the refusal goes to whoever moves it, and is kept nowhere
+    signing: str | None = None   # the meaning whoever moves it is signing with, by this very act
+    escalated: bool = False      # the way says ``escalation`` and they are in the organization's escalation group
     start: bool = False    # the record is being made: ``before`` is what it is made with
 
     def named(self, names: list[str]) -> list[str] | None:
@@ -1439,6 +1444,8 @@ def people_named(rt, record: dict, name: str, people: person_paths.People) -> se
 
 
 def _named_in(q: _Asked, x: dict):
+    if q.escalated:
+        return True
     if any(q.who["id"] in people_named(q.rt, q.before, n, q.people) for n in x["fields"]):
         return True
     through = [n for n in x["fields"] if person_paths.reaches(q.rt, n)]
@@ -1455,7 +1462,7 @@ def _named_in(q: _Asked, x: dict):
 def _in_group(q: _Asked, x: dict):
     from .hub import EVERYONE
     mine, groups, fields = q.hub.roles_of(q.who["id"]), x.get("groups") or [], x.get("fields") or []
-    if {EVERYONE, *mine} & set(groups):
+    if q.escalated or {EVERYONE, *mine} & set(groups):
         return True
     known = {w.casefold() for g in mine for w in (g, q.hub.role(g)["name"])} if fields else set()   # a field says a group by its id or its name
     if any(isinstance(v, str) and v.strip().casefold() in known for n in fields for v in _held(q.before, q.rt.field(n))):
@@ -1607,6 +1614,15 @@ def _place_in_state(q: _Asked, x: dict):
 
 def _signed(q: _Asked, x: dict):
     groups, need = set(x.get("groups") or []), x["count"]
+    if need == 1 and not groups and x.get("meaning"):
+        if q.signing == x["meaning"]:   # the move itself is signed with it
+            return True
+        pk = q.rt.package
+        if pk and pk["signed"] == x["meaning"] and q.who is not None:   # a package: said with what changed since it was signed
+            sigs = [s for s in q.hub._signatures_of(q.ref, q.before) if s["meaning"] == x["meaning"] and s["valid"]]
+            if any(s["current"] for s in sigs):
+                return True
+            return schema.Sentence(q.hub.signature_words(q.who, q.rt, q.ref, q.before, schema.first(q.after, q.rt.lifecycle["path"]), sigs))
     by = {s["by"] for s in q.hub._signatures_of(q.ref, q.before) if s["current"] and s["valid"] and x.get("meaning") in (None, "", s["meaning"])}
     if len([m for m in by if not groups or groups & set(q.hub.roles_of(m))]) >= need:
         return True

@@ -390,6 +390,11 @@ class OwnersMixin:
             return frozenset(t for t, rt in self.record_types_for_reading().items() if any(rt.is_a(c) for c in held))
         return self._worked_out(("package content types",), work)
 
+    def package_type_of(self, prt, rec: dict | None):
+        """The package type ``prt`` as the package ``rec`` has it: with what the states of the workflow it follows do to what is
+        below it (``Hub.type_for``)."""
+        return self._on_run_version(self._as_followed(prt, rec), rec)
+
     @staticmethod
     def package_hold(prt, state) -> str:
         """The hold a package type puts what is below it under when it is in ``state`` (none, or one the type does not
@@ -423,6 +428,7 @@ class OwnersMixin:
                 continue
             if not any_kind and not any(rt.is_a(c) for c in prt.package["contents"]):
                 return None   # what it does not govern
+            prt = self.package_type_of(prt, owner)
             state = schema.first(owner, prt.lifecycle["path"]) if prt.lifecycle else None
             return Package(self, ref, prt, state, self.package_hold(prt, state))
         return None

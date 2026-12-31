@@ -34,6 +34,10 @@ PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 EMPTY = ([], {}, "", None)
 
 
+CONTENTS_SAID = {"open": "It can be changed", "locked": "Nobody changes it", "frozen": "It is frozen as it is",
+                 "let_go": "It is let go: each follows its own way again"}
+
+
 def _lower(text: str) -> str:
     """A label in the middle of a sentence: "Lead auditor" as "lead auditor", "PDF copy" as written."""
     two = (text or "").split()
@@ -92,10 +96,18 @@ class FlowDetails:
                                                                    else "No one: the record waits here."}]})
         for w in works:
             sections.append(self._work_section(ctx, st, w))
+        held = [{"k": "What is kept in it", "t": CONTENTS_SAID[st["contents"]] + (
+            ", and follows its own workflows meanwhile" if st.get("contents_go_on") else "")}] if st.get("contents") else []
+        if "signatures" in st:
+            held.append({"k": "Signatures given here", "t": _list([f"“{m}”" for m in st["signatures"]]) or "None."})
+        if held:
+            sections.append({"h": "While it is here", "items": held})
         leads = [{"t": e["label"], "s": f"pulls it back to {ctx.state_name(e['to'])}", "pick": f"edge:{e['id']}", "tag": ""}
                  for e in wf.shape.get("pull_backs") or [] if e["from"] == st["id"]]
         leads += [{"t": e["label"], "s": f"to {ctx.state_name(e['to'])}: {ON[e['on']].lower() + ', ' if e.get('on') else ''}Nova makes this move", "pick": f"edge:{e['id']}", "tag": "auto"}
                   for e in wf.shape.get("automation_edges") or [] if e["from"] == st["id"]]
+        leads += [{"t": e["label"], "s": f"drops the revision: the record is {ctx.state_name(e['to'])} again", "tag": ""}
+                  for e in wf.shape.get("drop_edges") or [] if e["from"] == st["id"]]
         for eid in st["out"]:
             e = ctx.edge(eid)
             leads.append({"t": e["label"], "s": f"to {ctx.state_name(e['to'])}" + self._edge_how(ctx, st, e),
@@ -329,6 +341,11 @@ class FlowDetails:
             cond.append({"k": "Otherwise", "t": "No other way out held, so the record leaves by this one"})
         cond += [{"k": "Gate", "t": said} for said in self.gates_on(wf, e)]
         cond += self._check_items(ctx, e)
+        also = [*([{"k": "Out of use", "t": "A record that takes this way is out of use"}] if e.get("out_of_use") else []),
+                *([{"k": "Escalation", "t": "The organization's escalation group may take it too"}] if e.get("escalation") else []),
+                *([{"k": "Writes", "t": "Nova fills in fields as the move is made"}] if e.get("writes") else [])]
+        if also:
+            sections.append({"h": "Besides", "items": also})
         if e.get("screen"):
             sections.append({"h": "What it asks", "items": [{"k": "Screen", "t": self._screen_said(ctx, e["screen"])}]})
         if cond:
