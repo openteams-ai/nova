@@ -74,6 +74,9 @@ def kept_in(rt, tid: str) -> bool:
     return rt is not None and tid in ((rt.owner or {}).get("target") or [])
 
 
+RECORDS = "RecordSpecification"   # (``specifications.RECORDS``, which imports this module)
+
+
 @dataclass
 class WorksHere:
     """A row of who works here on Setup's page: the type of the records and, of a member's, the kind of member (``person``, ``agent``,
@@ -233,12 +236,20 @@ class SetupSpaceMixin:
 
     def setup_lists_refusal(self, scheme: str, lists: dict) -> str | None:
         """Why the lists of ``scheme`` are not changed to ``lists``, or None: everyone views Setup, so whoever changes how the organization works
-        can always get back to it. What else is on its lists gives nobody anything: Nova alone writes what is there by them."""
+        can always get back to it. What else is on its lists gives nobody anything: Nova alone writes what is there by them.
+        Record specifications stay viewed by everyone where they are: a permission specification can't be written without one. Where
+        they are closed already, nothing is opened."""
         from .access_edit import EVERYONE
+        from .permission_lines import reads
         rt = self.setup_type()
-        if rt is None or rt.data_class != scheme or "view" not in lists or EVERYONE in lists["view"]:
-            return None
-        return "everyone views Setup: without that, those who change how the organization works could lock themselves out of it"
+        if rt is not None and rt.data_class == scheme and "view" in lists and EVERYONE not in lists["view"]:
+            return "everyone views Setup: without that, those who change how the organization works could lock themselves out of it"
+        spec = self.record_type(RECORDS)
+        if spec is not None and spec.data_class == scheme:
+            now = self.scheme_lists(scheme)
+            if EVERYONE in reads(now) and EVERYONE not in reads({**now, **lists}):
+                return "everyone views record specifications: without that, a permission specification could not be written"
+        return None
 
     def setup_type_problems(self, rt: schema.RecordType) -> list[str]:
         """What is wrong with a type that is, or is kept in, the space: only Nova says what that is."""

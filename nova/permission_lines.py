@@ -285,11 +285,13 @@ def _newly_unlisted(hub, ref: str, records: str, named_: list) -> list[str]:
 
 def _closed_to_everyone(hub, was: list[dict], now: list[dict]) -> list[str]:
     """What Nova itself keeps for everyone to view (the groups, the members, Setup) stays so: without it, those who change how the
-    organization works could lock themselves out of it."""
+    organization works could lock themselves out of it. Record specifications too: a permission specification can't be written
+    without one. Only closing them is refused: where not everyone views them, nothing is opened."""
     from .groups import GROUP_BASE
     before, after = by_type_of(was), by_type_of(now)
     setup = hub.setup_type()
-    kept = [rt for t, rt in hub.record_types().items() if rt.is_a(GROUP_BASE) or rt.is_a(schema.MEMBER_BASE) or setup is not None and t == setup.id]
+    kept = [rt for t, rt in hub.record_types().items()
+            if rt.is_a(GROUP_BASE) or rt.is_a(schema.MEMBER_BASE) or t == RECORD_SPECS or setup is not None and t == setup.id]
     return [f"everyone views {schema.mid_sentence(rt.plural)}: that is not changed"
             for rt in kept if EVERYONE in on(before(rt), "view") and EVERYONE not in on(after(rt), "view")][:FEW]
 

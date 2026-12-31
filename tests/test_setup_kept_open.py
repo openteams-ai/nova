@@ -76,6 +76,17 @@ def test_the_lists_of_setup_keep_everyone_on_view_and_may_have_more(two, monkeyp
     assert EVERYONE in h.scheme_lists(scheme)["view"]
 
 
+def test_record_specifications_stay_viewed_by_everyone_where_they_are(two, monkeypatch):  # noqa: F811
+    h, scheme = two[0], two[0].record_type("RecordSpecification").data_class
+    said = specifications.says(h, lines.STANDARD)["lines"]
+    few = {a: DESK for a in ("view", "create", "edit", "delete", "move")}
+    shut = [{**x, **few} if "RecordSpecification" in x["types"] else x for x in said]
+    assert any(why.startswith("everyone views record specifications") for why in lines.problems(h, standard(h, shut)))
+    kept_by_schemes(h, monkeypatch)
+    with pytest.raises(Invalid, match="everyone views record specifications"):
+        h.propose_access(M(h, "rana"), ("scheme", scheme), few)
+
+
 def test_the_form_of_a_new_space_takes_the_one_pick_and_says_the_other_two(two):  # noqa: F811
     form = _get(two[0], "rana", "/records/Space/new")
     assert 'name="permission_specification"' in form and 'name="record_specification"' not in form
