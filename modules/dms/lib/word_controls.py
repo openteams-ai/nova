@@ -202,6 +202,13 @@ def lines_of(value: str) -> list[str]:
     return [l for l in re.split(r"\r\n|\r|\n", str(value)) if l.strip()]
 
 
+def several_lines(c: Control, text) -> bool:
+    """Whether ``text`` asks the field ``c`` for paragraphs where it has none of its own: a rich-text field given more than one
+    line (once an editor has saved a file, such a field sits inside its paragraph). :func:`fill_one` gives them when the field
+    stands alone there."""
+    return c.kind == "rich-text" and len(lines_of(text)) > 1
+
+
 # ------------------------------------------------------------------------------------------------------------ bold words
 # ``**words**`` in one line, with no space or further asterisk right inside the marks, which open where a word begins: after a space, a
 # bracket, a quote or a mark between words. Any other asterisk stays as typed, those of x**2 + y**2 too
@@ -491,7 +498,7 @@ def write_fields(xml: str, values: dict, mark=False, over=(), bold: bool = False
         v = by_tag.get(c.tag, folded.get(c.tag.casefold()))
         v = "" if v is None else (v if isinstance(v, str) else str(v)).strip()
         if v and (plain_words(v) if bold else v) != MARK:
-            new = set_text(xml, c, v, bold=bold)
+            new = (fill_one(xml, c, v, bold) if several_lines(c, v) else None) or set_text(xml, c, v, bold=bold)
             if new is not None:
                 xml = new
                 filled.append(c.tag)

@@ -306,6 +306,9 @@ if Collabora is not set up: the start is refused in a sentence.
    field's tag, a value for every one of them.)
    `**Words**` in an answer are bold in a Word file's rich-text field (dms 122) and written without the marks in a plain-text
    field, a sheet or a slide; words from a fact or a record are written as they stand.
+   Several lines in a rich-text field that stands alone in its paragraph are one paragraph each, in that paragraph's style
+   (a bullet each in a list), also after the editor has saved the file; beside other words, and in a plain-text field, they
+   are line breaks.
 3. **The template is filled and filed.** Collabora fills each field by its index
    (`/cool/transform-document-structure`), so a tag that appears twice (a worksheet and a layout page) gets its value in
    both places; Nova then takes the placeholder look (`showingPlcHdr`, the placeholder run style) off every field it
