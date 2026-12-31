@@ -583,7 +583,7 @@ class MovesMixin:
                                                        for n in {*values, *self.code_move_writes(rt, t, ref, after)}]]
                 self._hold_signed(actor, rt, t, after, opened, {"by": actor["id"], "seq": seq, "version": version, "at": at.isoformat(),
                                                                 "write": write, "comment": comment})
-                return self.redact(actor, self.records.read(rtype, rid))   # where the way's automations have left it
+                return self.face_of(actor, self.records.read(rtype, rid))   # where the way's automations have left it
             going = None
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS):
                 going = state_moves.of_line_change(self, actor, ref, after, old, to)

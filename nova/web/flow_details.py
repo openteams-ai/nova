@@ -425,7 +425,9 @@ class FlowDetails:
         title = a.get("title") or self.human(a.get("id", ""))
         parts = [self._do_sentence(ctx, a, e)]
         # a move by hand is made first; so is one of a version in force from before the record waited for every way's automations
-        extra = ["After the record has moved" if e.get("hand") or e["id"] in moved_first(wf) else "Before the record moves"]
+        extra = []
+        if e is not None:   # (a script on a piece of work is on no way)
+            extra.append("After the record has moved" if e.get("hand") or e["id"] in moved_first(wf) else "Before the record moves")
         if a.get("when"):
             extra.append(f"Only {self._cond(ctx, a['when'], self._step_of(wf, a))}")
         if a.get("after"):

@@ -6470,11 +6470,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         active = next((x for x in versions if x["status"] == "active"), None)
         lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
         said = ""
-        if active:
-            try:   # the same text may move the record in another order (``workflows.moves_after``)
-                lines = [*order_changes(self.hub.workflow_of(active)[0], self.hub.workflow_of(v)[0]), *lines]
-            except (NotFound, Invalid):
+        if active and not wfmod.moves_after(active):   # the same text may move the record in another order
+            try:
+                lines = [*order_changes(wfmod.parse(active["source"], after=False), wfmod.parse(v["source"])), *lines]
+            except wfmod.DefinitionError:
                 pass
+        if active:
             later = ", which was approved after this one was proposed" if active["version"] > v["version"] else ""
             said = f'<p class="muted">Compared with v{active["version"]}, the version in force{later}.</p>'
         items = [f"<li>{e(n)}</li>" for n in lines]

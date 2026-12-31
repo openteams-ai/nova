@@ -2722,7 +2722,7 @@ class Engine:
         """(record label, state label, meaning) when the move a step with ``state`` makes from where its record is
         now is a signed transition: only a person moving the record signs it, never the workflow finishing the step."""
         ref = run.get("record") or ""
-        if not step.state or "/" not in ref or (run["steps"].get(step.id) or {}).get("signed"):
+        if not step.state or "/" not in ref or (run["steps"].get(getattr(step, "id", None)) or {}).get("signed"):   # (a way asked about has no id)
             return None
         rt = self.hub.record_type(ref.split("/", 1)[0])
         rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
