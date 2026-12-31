@@ -537,8 +537,8 @@ window.PH.canvas = function (root, make) {
     const s = el("select", { onchange: (ev) => on(ev.target.value) });
     if (blank !== undefined) s.append(el("option", { value: "" }, blank));
     for (const o of options) {
-      const [v, l] = Array.isArray(o) ? o : [o, o];
-      const opt = el("option", { value: v }, l);
+      const [v, l, from] = Array.isArray(o) ? o : [o, o];   // from: the module it came with, drawn by the shared picker
+      const opt = el("option", { value: v, "data-from": from || null }, from ? `${l} (from ${from})` : l);
       if (String(v) === String(chosen ?? "")) opt.selected = true;
       s.append(opt);
     }
@@ -564,6 +564,7 @@ window.PH.canvas = function (root, make) {
     const focusId = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.id : null;
     panel.textContent = "";
     if (!sel) kind.panelWhole(panel); else drawBlockPanel(sel);
+    window.PH.pickers(panel);
     if (focusId && $(focusId)) $(focusId).focus();
   }
   function drawBlockPanel(w) {

@@ -2041,10 +2041,10 @@ function linkPicker(input, type, listId, words, done, opts) {
     const under = (r, i) => (r.group && r.group !== (rows[i - 1] || {}).group   // a heading over each group's first row
       ? [el("li", { class: "pick-group", role: "presentation", "aria-hidden": "true", onmousedown: (ev) => ev.preventDefault() }, r.group)] : []);
     menu.replaceChildren(...rows.flatMap((r, i) => [...under(r, i), el("li", { role: "option", id: id + "-" + i,
-      class: [r.off ? "off" : "", r.now ? "now" : ""].join(" ").trim() || null,
-      "aria-label": r.group ? [r.words, r.about, r.group].filter(Boolean).join(", ") : null,
+      class: [r.off ? "off" : "", r.now ? "now" : "", r.from ? "has-from" : ""].join(" ").replace(/ +/g, " ").trim() || null,
+      "aria-label": r.group || r.from ? [r.words, r.from && "from " + r.from, r.about, r.group].filter(Boolean).join(", ") : null,
       "aria-disabled": r.off ? "true" : null, "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
-      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")]),
+      el("b", {}, r.words), r.from ? el("span", { class: "from" }, r.from) : "", r.about ? el("small", { class: "muted at-why" }, r.about) : "")]),
       ...(note ? [el("li", { role: "option", "aria-disabled": "true", "aria-selected": "false", class: "off", onmousedown: (ev) => ev.preventDefault() }, note)] : []));
     if (opts.over) { if (menu.hidden) { menu.hidden = false; over(true); } place(); }
     else if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
@@ -2067,7 +2067,7 @@ function linkPicker(input, type, listId, words, done, opts) {
       if (say.textContent !== n) say.textContent = n;
       return;
     }
-    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].about ? ", " + rows[idx].about : "") : note ? note
+    say.textContent = idx >= 0 ? rows[idx].words + (rows[idx].from ? ", from " + rows[idx].from : "") + (rows[idx].about ? ", " + rows[idx].about : "") : note ? note
       : rows.length + (rows.length === 1 ? " page or record" : " pages and records") + ": the arrow keys go through them.";
   }
   function pick() {
@@ -2120,9 +2120,12 @@ let pickN = 0;
 const plain = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();   // Helene finds Hélène
 function among(things, q) {   // the things the words find: those whose title starts with them, then those that have them elsewhere
   const low = plain(q), all = low.split(/\s+/).filter(Boolean), starts = (x) => low && plain(x.title).startsWith(low);
-  const got = things.filter((x) => { const t = plain(x.title + " " + (x.find || "")); return all.every((w) => t.includes(w)); });
+  const got = things.filter((x) => { const t = plain(x.title + " " + (x.find || "") + " " + (x.from || "")); return all.every((w) => t.includes(w)); });
   return got.filter(starts).concat(got.filter((x) => !starts(x)));
 }
+// Which module a choice came with (``Hub.origin``), muted beside its name; a screen reader hears it after the name.
+const fromMark = (from) => (from ? el("span", { class: "from" }, el("span", { class: "visually-hidden" }, ", from "), from) : null);
+
 function pickBox(o) {
   const id = "pick-" + (++pickN), helpId = o.help ? id + "-help" : null;
   const input = el("input", { type: "text", id, autocomplete: "off", spellcheck: "false", "aria-describedby": helpId });
@@ -2130,7 +2133,7 @@ function pickBox(o) {
   const said = el("p", { class: "visually-hidden", role: "status" });
   const box = el("div", { class: "pick", "data-k": o.k }, el("label", { for: id }, o.label), chips, el("div", { class: "pick-in" }, input),
     o.help ? el("small", { class: "help", id: helpId }, o.help) : null, said);
-  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach, group: x.group });
+  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", from: x.from || "", ways: x.reach, group: x.group });
   const free = (list) => { const on = new Set(o.chosen().map((c) => c.value)); return list.filter((x) => !x.reach.some((w) => on.has(w.value))); };
   const own = (q) => {   // what the words find, each group's together, in the groups' order
     const all = o.options(), order = [...new Set(all.map((x) => x.group))];
@@ -2139,7 +2142,7 @@ function pickBox(o) {
   const picker = linkPicker(input, "", "", {}, null, { label: o.label, own, found: (list) => free(list).map(row),
     from: (q) => (o.url && q.length >= 2 ? o.url + "?q=" + encodeURIComponent(q) : null),
     take: (r) => {
-      if (r.ways && r.ways.length > 1) { picker.show(r.ways.map((w) => ({ target: w.value, words: w.words, way: w }))); return; }
+      if (r.ways && r.ways.length > 1) { picker.show(r.ways.map((w) => ({ target: w.value, words: w.words, from: r.from, way: w }))); return; }
       const way = r.way || r.ways[0];
       input.value = "";
       o.add(way); draw();
@@ -2149,7 +2152,7 @@ function pickBox(o) {
   function drop(c) { o.drop(c.value); draw(); input.focus(); said.textContent = c.words + ": taken off."; }
   function draw() {
     const now = o.chosen();
-    chips.replaceChildren(...now.map((c) => el("li", { class: "chip on" }, el("span", {}, c.words, c.note ? el("small", {}, c.note) : null),
+    chips.replaceChildren(...now.map((c) => el("li", { class: "chip on" }, el("span", {}, c.words, c.note ? el("small", {}, c.note) : null, fromMark(c.from || (o.options().find((x) => x.reach.some((w) => w.value === c.value)) || {}).from)),
       el("button", { type: "button", class: "subtle", "aria-label": "Take off " + c.words, title: "Take off", onclick: () => drop(c) }, "×"))));
     chips.hidden = !now.length;
     input.placeholder = o.hint ? o.hint() : "Search";
@@ -2179,7 +2182,7 @@ function pickLists(root) {
           is: () => list.value === x.value, put: (on) => { list.value = on ? x.value : ""; } }))
         : [{ words: title, is: () => main.checked && !(only && only.checked), put: (on) => { main.checked = on; if (only) only.checked = false; } },
           ...(only ? [{ words: only.dataset.words, is: () => main.checked && only.checked, put: (on) => { main.checked = only.checked = on; } }] : [])];
-      return { title, about: row.dataset.pickAbout || "", find: row.dataset.pickAbout || "", reach: ways };
+      return { title, about: row.dataset.pickAbout || "", find: row.dataset.pickAbout || "", from: row.dataset.from || "", reach: ways };
     });
     const ways = things.flatMap((x) => x.reach);
     ways.forEach((w, i) => { w.value = "own:" + i; });
@@ -2212,9 +2215,11 @@ function pickLists(root) {
 // what is typed and not picked, for the server to find. Of several (multiple, data-several) each chosen is a chip under the box.
 const MANY = PICKER_MANY;
 function pickers(root) {
-  root.querySelectorAll("form select[name], [data-picker]").forEach((from) => {
+  root.querySelectorAll("select, [data-picker]").forEach((from) => {
     if (from.dataset.picked || "plain" in from.dataset || from.closest("fieldset[disabled]")) return;
-    if ("picker" in from.dataset || [...from.options].filter((x) => x.value).length > MANY) pickerFor(from);
+    // one with a choice a module brought is drawn this way however short it is, so that the module is said at the end of its row
+    if ("picker" in from.dataset || from.querySelector("option[data-from]") || from.matches("form select[name]") && [...from.options].filter((x) => x.value).length > MANY)
+      pickerFor(from);
   });
 }
 function pickerFor(from) {
@@ -2239,14 +2244,20 @@ function pickerFor(from) {
   (label && label.contains(from) ? label : box).after(...(chips ? [chips] : []), said);
   let asked = false, need = false;   // asked: words are being typed; need: something has to be chosen
   const things = () => [...(given ? given.options : [])].filter((x) => x.value && !x.hidden && !x.parentNode.hidden).map((x) => {
-    const off = x.dataset.off || "", text = x.text.trim() || x.value, under = x.parentNode.label || "";
-    const title = off && text.endsWith(" (" + off + ")") ? text.slice(0, -off.length - 3) : text, about = off || x.dataset.line || under;
-    return { value: x.value, title, about, find: about + " " + under, off: x.disabled };
+    const off = x.dataset.off || "", origin = x.dataset.from || "", under = x.parentNode.label || "";
+    let title = x.text.trim() || x.value;
+    for (const after of [origin && " (from " + origin + ")", off && " (" + off + ")"])
+      if (after && title.endsWith(after)) title = title.slice(0, -after.length);
+    const about = off || x.dataset.line || under;
+    return { value: x.value, title, about, from: origin, find: about + " " + under, off: x.disabled };
   });
   const held = () => (!several ? [from.value] : list ? [...from.selectedOptions].map((x) => x.value) : from.value.split(/[,\s]+/)).filter(Boolean);
   const nameOf = (v) => (things().find((x) => x.value === v) || {}).title || found[v] || v;
   const blank = () => (list && !several ? [...from.options].find((x) => !x.value) : null);
-  const row = (x) => ({ target: x.value, words: x.title, about: x.about, off: x.off, now: !several && held().includes(x.value) });
+  const originOf = (v) => (things().find((x) => x.value === v) || {}).from || "";
+  const beside = several ? null : el("span", { class: "from picker-from", id: id + "-from", hidden: true });   // of what is chosen
+  if (beside) box.append(beside);
+  const row = (x) => ({ target: x.value, words: x.title, about: x.about, from: x.from, off: x.off, now: !several && held().includes(x.value) });
   const free = (all) => { const on = several ? held() : []; return all.filter((x) => !on.includes(x.value)); };
   function draw() {
     if (from.required) { need = true; from.required = false; }   // the browser asks for it at the box, which is seen
@@ -2258,8 +2269,17 @@ function pickerFor(from) {
     input.placeholder = (none && none.text.trim()) || was("placeholder") || (several ? "Search to add one" : "Search");
     asked = false;
     input.setCustomValidity("");
+    if (beside) {
+      const said = now.length ? originOf(now[0]) : "", by = (was("aria-describedby") || "").split(" ").filter((x) => x && x !== beside.id);
+      beside.replaceChildren(...(said ? [el("span", { class: "visually-hidden" }, "from "), said] : []));
+      beside.hidden = !said;
+      box.classList.toggle("has-from", !!said);
+      input.style.setProperty("--from", said.length + "ch");
+      if (said) by.push(beside.id);
+      if (by.length) input.setAttribute("aria-describedby", by.join(" ")); else input.removeAttribute("aria-describedby");
+    }
     if (!chips) return;
-    chips.replaceChildren(...now.map((v) => el("li", { class: "chip on" }, el("span", {}, nameOf(v)),
+    chips.replaceChildren(...now.map((v) => el("li", { class: "chip on" }, el("span", {}, nameOf(v), fromMark(originOf(v))),
       el("button", { type: "button", class: "subtle", "aria-label": "Take off " + nameOf(v), title: "Take off", disabled: from.disabled, onclick: () => drop(v) }, "×"))));
     chips.hidden = !now.length;
   }
@@ -2619,6 +2639,7 @@ function settingsPopup(host, o) {
     body.textContent = "";
     drawn = level;
     made = level.draw(body) || {};
+    pickers(body);   // a list with a choice a module brought
     body.querySelectorAll("details.sp-more").forEach((x, i) => { if (more[i]) x.open = true; });
     d.setAttribute("aria-label", made.title || "");
     const nested = levels.length > 1, backTo = nested ? levels[levels.length - 2].backWords || "Back" : null;
@@ -2723,7 +2744,8 @@ function settingsFields(changed) {
     o = o || {};
     const s = el("select", { onchange: (ev) => { obj[k] = ev.target.value || undefined; if (o.after) o.after(); changed(!!o.rebuild); } },
       o.blank !== undefined ? el("option", { value: "" }, o.blank) : null,
-      options.map(([v, t]) => el("option", { value: v, selected: String(obj[k] ?? "") === String(v) ? "selected" : null }, t)));
+      options.map(([v, t, from]) => el("option", { value: v, "data-from": from || null, selected: String(obj[k] ?? "") === String(v) ? "selected" : null },
+        from ? `${t} (from ${from})` : t)));
     return el("label", { "data-k": k }, label, s, said(o));
   };
   f.bool = (label, obj, k, o) => el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
@@ -2731,11 +2753,11 @@ function settingsFields(changed) {
   f.checks = (label, obj, k, options, o) => {
     o = o || {};
     const cur = new Set(obj[k] || []);
-    const box = el("div", { class: "checks" }, options.length ? options.map(([v, t]) => el("label", {},
+    const box = el("div", { class: "checks" }, options.length ? options.map(([v, t, from]) => el("label", {},
       el("input", { type: "checkbox", checked: cur.has(v), onchange: (ev) => {
         const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
         obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
-        changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
+        changed(false); } }), t, fromMark(from))) : el("span", { class: "muted" }, o.none || "none"));
     return el("label", { "data-k": k }, label, box, said(o));
   };
   f.csv = (label, obj, k, o) => {
@@ -3311,7 +3333,7 @@ function editor(root, boot) {
   // of which the first whose condition holds is asked, are set under More (``open``: the definition holds one of those).
   function screenAsked(o) {
     const c = o.screen, now = (v) => { o.screen = v; changed(true); }, many = Array.isArray(c);
-    const names = (cat.screens || {})[wf.record] || [], shown = names.map((n) => [n, human(n)]);
+    const names = (cat.screens || {})[wf.record] || [], shown = names.map((n) => [n, human(n), ((cat.screen_from || {})[wf.record] || {})[n]]);
     const button = (words, f, more) => el("button", Object.assign({ type: "button", class: "secondary", onclick: f }, more || {}), words);
     const main = !many ? (names.length || c ? select("What they fill in", o, "screen", kept(shown, c), { blank: "nothing", rebuild: true }) : null)
       : hint("What they fill in depends on a condition, set under More.");
@@ -3344,8 +3366,8 @@ function editor(root, boot) {
     const isGiven = new Map(given.map(([v, t]) => [v, t])), types = searches ? cat.sources || [] : [];
     const beside = new Map(given.map(([v, , , note]) => [v, note]));
     types.forEach((t) => t.reach.forEach((w) => { sourceWords[w.value] = w.words; }));
-    const options = given.map(([v, t, group, note]) => ({ title: t, about: note || "", group, find: group, reach: [{ value: v, words: t }] }))
-      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", group: "Searched by its agent", reach: t.reach })));
+    const options = given.map(([v, t, group, note, from]) => ({ title: t, about: note || "", group, from, find: group, reach: [{ value: v, words: t }] }))
+      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", group: "Searched by its agent", from: t.from, reach: t.reach })));
     return pickBox({ label: "Context", k: "context sources", options: () => options, url: searches ? "/api/sources/suggest" : null,
       hint: () => (searches ? "Search, or find any record or space" : "Search what it may read"),
       help: "Whoever takes this work must be allowed to read all of it.",
@@ -3394,7 +3416,7 @@ function editor(root, boot) {
   }
   // What the work ``s`` may be shown, as the check takes it: [value, words, group, what is said beside it].
   function mayRead(s, kind) {
-    const out = [], add = (value, words, group, note) => out.push([value, words, group, note]);
+    const out = [], add = (value, words, group, note, from) => out.push([value, words, group, note, from]);
     const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     for (const d of cat.data_classes) add("record:" + d.id, d.name + " records", "The record");
     if ((s.context || []).some((c) => c.startsWith("record:")))
@@ -3411,16 +3433,16 @@ function editor(root, boot) {
     for (const a of earlier.automations) {
       const does = actionOf(a.action);
       if (!a.id || a.for_each || !does) continue;
-      for (const o of does.output || []) add(a.id + "." + o.name, `${cap(o.label || o.name)}, from ${a.title || actionWords(does)}`, "From earlier automations");
+      for (const o of does.output || []) add(a.id + "." + o.name, `${cap(o.label || o.name)}, from ${a.title || actionWords(does)}`, "From earlier automations", "", does.from);
     }
     // a decision an agent could take may not read words that strangers wrote
     const strangers = new Set(cat.outside_providers), closed = kind === "gate" && s.signer === "any";
     for (const p of cat.providers) if (!(closed && strangers.has(p)))
       add("provider:" + p, cap((cat.provider_words || {})[p] || human(p)), "Shown by Nova and its modules",
-        strangers.has(p) ? "words written by strangers" : "");
+        strangers.has(p) ? "words written by strangers" : "", (cat.provider_from || {})[p]);
     // an action of the organization's own, worked out for whoever does the work
     for (const a of cat.context_actions || []) if ((!a.types || a.types.includes(wf.record)) && !(closed && a.outside))
-      add(a.value, a.title, "Worked out by your actions", a.outside ? "words written by strangers" : "");
+      add(a.value, a.title, "Worked out by your actions", a.outside ? "words written by strangers" : "", a.from);
     return out;
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
@@ -3489,8 +3511,8 @@ function editor(root, boot) {
   // ---- an action's typed form: its declared parameters as controls, "Insert from the run", and the JSON as it is
   const unset = new Set();  // the steps given an empty ``params`` only to draw their form
   const jsonMode = new Set();  // the steps whose parameters are shown as JSON (the form's own state: never saved)
-  // an action by its title (a module's that has none: its name in words), with the module that brings it
-  const actionWords = (a) => (a.title === a.id ? human(a.id.slice(a.id.indexOf(".") + 1)) : a.title) + (a.module ? ", " + a.module : "");
+  // an action by its title (a module's that has none: its name in words)
+  const actionWords = (a) => (a.title === a.id ? human(a.id.slice(a.id.indexOf(".") + 1)) : a.title);
   function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
   // whom every record names, and their managers (reporter.manager), but not where the type has a field of that name
   const namedPeople = (had) => wf.record ? (cat.people || []).filter(([p]) => !had.some(([x]) => x === p)) : [];
@@ -3928,7 +3950,7 @@ function editor(root, boot) {
             tick ? null : el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
             control, f.help ? el("small", {}, sentence(f.help)) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
-      select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x)]).sort((p, q) => p[1].localeCompare(q[1])),
+      select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x), x.from]).sort((p, q) => p[1].localeCompare(q[1])),
         { blank: "choose", rebuild: true }),
       ...rows,
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
@@ -3999,7 +4021,7 @@ function editor(root, boot) {
   // as text, or by someone with wider reach) stays in the list, so touching the diagram never drops it.
   function aboutOptions() {
     const types = (cat.types && cat.types.length ? cat.types : (cat.subject ? [{ id: cat.subject, about: cat.subject_about || cat.subject_label }] : []))
-      .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
+      .map((t) => [t.id, t.about || t.label, t.from]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
     if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, (cat.said || {})[wf.record] || human(wf.record).toLowerCase()]);   // not offered here: said is a family's phrase, else named without an article
     return types;
   }
@@ -4357,7 +4379,7 @@ function editor(root, boot) {
     const may = first && first.action && first !== made && !held_back && !!wf.record && !wf.new_record;
     const other = made && !plain ? made : may ? first : null;  // the automation the list offers by what it makes
     const params = plain ? made.params || {} : {};
-    const types = (cat.types || []).map((t) => [t.id, t.label]);
+    const types = (cat.types || []).map((t) => [t.id, t.label, t.from]);
     const about = { get type() { return made && !plain ? "made:" + made.id : params.type; }, set type(v) {
       if (!v) { if (plain) dropPart("do", made, st); else delete st.makes; return; }
       if (v.startsWith("made:")) { st.makes = v.slice(5); return; }
@@ -4497,7 +4519,7 @@ function editor(root, boot) {
     get v() { return x[name]; }, set v(v) { if (v === undefined || v === "" || v === false || Array.isArray(v) && !v.length) delete x[name]; else x[name] = v; } });
   const gateOffers = (s, g) => ({  // what a setting of the gate is picked from, on the way out or the work the panel shows; nothing for one that is written
     field: () => gateFields().filter((f) => (!s.of || s.of.includes(f.type)) && (!f.through || g.id === "named-in")).map((f) => [f.name, f.label]),
-    group: () => cat.roles.map((r) => [r.id, r.name]),
+    group: () => cat.roles.map((r) => [r.id, r.name, r.from]),
     work: () => wf.state.filter((st) => st.id !== sel.obj.from).flatMap((st) => st.work)
       .filter((w) => w !== sel.obj && ["task", "gate"].includes(w.kind || "task")).map((w) => [w.id, stepTitle(w)]),
     state: () => stateOptions().filter(([id]) => id !== sel.obj.from),
@@ -4527,10 +4549,10 @@ function editor(root, boot) {
   function gateList(L, may, keep, inner) {  // the gates of a list, each with its settings behind its words, and the box that adds one
     const row = (x) => {
       const get = () => gateSays(x), off = () => "Take off: " + get(), group = x.any || x.all, g = gateOf(x.gate);
-      const words = el("span", {}, get()), gone = el("span", { class: "visually-hidden" }, off());
+      const words = el("span", {}, get()), from = fromMark((g || {}).from), gone = el("span", { class: "visually-hidden" }, off());
       sayers.push([words, get], [gone, off]);
       const more = el("details", { open: openGates.has(x) || !!group, ontoggle: (ev) => (ev.target.open ? openGates.add(x) : openGates.delete(x)) },
-        el("summary", {}, words),
+        el("summary", {}, words, from),
         group ? gateList(group, may, keep, true) : g ? [el("small", {}, g.summary), g.settings.map((s) => gateSetting(g, x, s))]
           : el("small", {}, "This gate is not in the library."));
       if (x === newGate) { newGate = null; setTimeout(() => more.isConnected && more.querySelector("summary").focus(), 0); }
@@ -4543,7 +4565,7 @@ function editor(root, boot) {
     const settable = (g) => g.settings.every((s) => !s.required || (gateOffers(s, g) || [1]).length);  // it has something to be set to here
     const things = lib.list.filter((g) => g.for.includes(wf.record) && may(g) && settable(g)).map((g) => {
       const ways = g.id === "named-in" ? only.field : g.id === "in-group" ? only.group : [];  // who it is, is most of what these say
-      return { title: g.title, about: g.summary, find: [g.summary, ...ways.map((w) => w[2])].join(" "),
+      return { title: g.title, about: g.summary, from: g.from, find: [g.summary, ...ways.map((w) => w[2])].join(" "),
         reach: ways.length ? ways.map(([k, v, t]) => ({ value: JSON.stringify({ gate: g.id, [k]: [v] }), words: t }))
           : [{ value: JSON.stringify({ gate: g.id }), words: g.title }] };
     });
@@ -4666,7 +4688,7 @@ function editor(root, boot) {
   function stepPanel(s, owner) {
     const entry = sel, type = sel.type, kind = kindOf(type, s);
     const others = allSteps().filter((o) => o !== s);
-    const roles = cat.roles.map((r) => [r.id, r.name]);
+    const roles = cat.roles.map((r) => [r.id, r.name, r.from]);
     const where = type === "do" ? [el("span", {}, owner === wf.start ? "On the way in" : `On the way "${edgeName(owner)}"`)]
       : [el("span", {}, "Work in"), loz(owner)];
     put(F.name("Title", s, "title", { placeholder: "Name the work" }),
@@ -4682,8 +4704,8 @@ function editor(root, boot) {
       put(el("label", {}, "Use a block",
         el("select", { onchange: (ev) => chooseBlock(s, kind, ev.target.value) },
           el("option", { value: "" }, kind === "task" ? "no: write the task here" : "no: use an action"),
-          blocksFor(kind).map((b) => el("option", { value: b.id, selected: s.block === b.id ? "selected" : null },
-            `${b.title} (${b.runtime === "prompt" ? "agent prompt" : b.runtime === "python" ? "Python" : "engine"})`))),
+          blocksFor(kind).map((b) => el("option", { value: b.id, "data-from": b.from || null, selected: s.block === b.id ? "selected" : null },
+            `${b.title} (${b.runtime === "prompt" ? "agent prompt" : b.runtime === "python" ? "Python" : "engine"})` + (b.from ? ` (from ${b.from})` : "")))),
         el("small", {}, kind === "task" ? "An agent with the block in its profile carries it out."
           : "A Python or engine block: deterministic, approved and signed.")));
     }
@@ -4750,7 +4772,7 @@ function editor(root, boot) {
           "Run anyway when an earlier automation fails") : null));
     }
     if (kind === "task" || kind === "gate") {
-      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, find: k.id, reach: [{ value: k.id, words: k.title }] }))
+      const skills = Object.values(cat.skills).map((k) => ({ title: k.title, about: k.id, from: k.from, find: k.id, reach: [{ value: k.id, words: k.title }] }))
         .sort((a, b) => a.title.localeCompare(b.title));
       put(el("fieldset", {}, el("legend", {}, "Who may do it"),
         select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
@@ -4791,7 +4813,7 @@ function editor(root, boot) {
     return offered.length ? select(label, from, k, offered, { blank: "no action", help }) : null;
   }
   function workflowPanel() {
-    const roles = cat.roles.map((r) => [r.id, r.name]), within = duration("Done within", deadlineOf(), "within");
+    const roles = cat.roles.map((r) => [r.id, r.name, r.from]), within = duration("Done within", deadlineOf(), "within");
     put(F.name("Title", wf, "title", { placeholder: "Name the workflow" }),
       text("What it is for", wf, "summary", { area: true, rows: 3 }),
       select("What it is about", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
@@ -7969,6 +7991,17 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .pick-chips{display:flex;flex-wrap:wrap;gap:4px;list-style:none;margin:4px 0 0;padding:0}.pick-chips[hidden],.pick-from[hidden]{display:none}
 .pick-chips .chip{height:auto;min-height:28px;max-width:100%;padding:0 0 0 8px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
 .pick-chips .chip small{margin-left:6px;font-weight:400;font-size:12px}
+/* the module a choice came with (``Hub.origin``): muted, at the end of its row, under the name where the window is narrow */
+.from{color:var(--subtlest);font-size:12px;line-height:16px;font-weight:400}
+:is(.chip,h3,a,.spec-said) .from,a+.from,b+.from,.from-after{margin-left:8px}
+.spec-what b:has(+.from){display:inline}
+.live-menu li.has-from{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px}
+.live-menu li.has-from>b{flex:1 1 auto;min-width:0}.live-menu li.has-from>.from{margin-left:auto}.live-menu li.has-from>.at-why{flex:0 0 100%}
+.live-menu.over li.has-from[aria-selected=true] .from{color:inherit}
+.picker>.picker-from{position:absolute;right:28px;top:50%;margin-top:-8px;pointer-events:none}.picker>.picker-from[hidden]{display:none}
+.picker.has-from>input[type=text],form.inline .picker.has-from>input[type=text]{padding-right:calc(var(--from,0px) + 36px)}
+ul.pick a:has(>.from){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px}
+ul.pick a:has(>.from)>:not(b,.from){grid-column:1/-1}ul.pick a>b+.from,.ot-menu a>.from{margin-left:auto}
 .pick-chips .chip button{flex:none;width:28px;height:28px;min-height:0;padding:0;color:inherit;font-size:16px;line-height:1}
 .pick-in{position:relative}.pick-in .live-menu{width:100%;max-width:none}.pick-in>input{padding-right:28px}
 .pick-in::after{content:"\25BE";position:absolute;right:10px;top:6px;line-height:20px;color:var(--subtle);pointer-events:none}
@@ -7983,7 +8016,11 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .live-menu.over li{padding-right:32px;position:relative;overflow-wrap:anywhere}.live-menu.over b{font-weight:500}
 .live-menu.over li.now::after{content:"\2713";content:"\2713" / "chosen";position:absolute;right:12px;top:6px}
 .live-menu.over li.off{opacity:1;color:var(--subtlest)}.live-menu.over li[aria-selected=true] .at-why{color:inherit}
-@media (max-width:640px){.live-menu.over li{padding-top:10px;padding-bottom:10px}.live-menu.over li.now::after{top:10px}.picker>input[type=text]{min-height:44px;font-size:16px}}
+@media (max-width:640px){.live-menu li.has-from>.from{flex:0 0 100%;margin:0}
+ul.pick a>b+.from{grid-column:1/-1;justify-self:start;margin:0}
+.picker>.picker-from{position:static;display:block;margin:4px 0 0}.picker.has-from::after{top:22px}
+.picker.has-from>input[type=text],form.inline .picker.has-from>input[type=text]{padding-right:28px}
+.live-menu.over li{padding-top:10px;padding-bottom:10px}.live-menu.over li.now::after{top:10px}.picker>input[type=text]{min-height:44px;font-size:16px}}
 .live-menu li{padding:6px 12px;cursor:pointer}.live-menu li[aria-selected=true]{background:var(--selected-bg);color:var(--selected-fg)}
 .diff+form.card{margin-top:16px}
 .diff-text{white-space:pre-wrap;font-size:14px;line-height:22px;padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
@@ -8123,7 +8160,7 @@ function viewKind(c) {
       })));
     }
     if (s === "records") {
-      panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label]), w.type, (v) => {
+      panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label, t.from]), w.type, (v) => {
         for (const k of ["where", "filter", "query", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.type = v; defaults(w); changed(); drawCanvas(); drawPanel();
       }, w.type ? undefined : "Choose a type")));
@@ -8140,17 +8177,17 @@ function viewKind(c) {
         }, "No table: the records"), "A line, or a count of one, for each row, with its record's own fields."));
       }
     } else if (s === "signatures") {
-      panel.append(field("Signed on", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
+      panel.append(field("Signed on", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label, t.from]), w.type,
         (v) => set(w, "type", v, true), "Any type"), "Sign-offs on the records you may read"));
     } else {
-      panel.append(field("Workflow", select_(cat.workflows.map((x) => [x.id, x.title]), w.workflow,
+      panel.append(field("Workflow", select_(cat.workflows.map((x) => [x.id, x.title, x.from]), w.workflow,
         (v) => set(w, "workflow", v), "Any workflow")));
-      panel.append(field("Of records", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
+      panel.append(field("Of records", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label, t.from]), w.type,
         (v) => set(w, "type", v), "Any record"), "The work of the workflow each record follows, whichever its space gave it"));
       const sts = s === "items" ? spec.item_status : spec.run_status;
       panel.append(chips(s === "items" ? "Status (none chosen: open and claimed)" : "Status (none chosen: any)",
         sts.map((x) => [x, x]), w.status, (v) => set(w, "status", v)));
-      if (s === "items") panel.append(field("For the group", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
+      if (s === "items") panel.append(field("For the group", select_(cat.roles.map((r) => [r.id, r.name, r.from]), w.role,
         (v) => set(w, "role", v), "Any group")));
     }
     if (s === "records" && (typeOf(w) || {}).kinds) panel.append(field("Advanced search", input(w.query, (v) => {

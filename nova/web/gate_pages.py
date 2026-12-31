@@ -15,6 +15,7 @@ from ..bpmn import slug
 from ..hub import NotFound
 from ..pack import parse_skill
 from ..workflows import DefinitionError
+from .picker import Choice, from_attr, mark, option
 
 ASKS_OF = {"filled": "is filled in", "empty": "is empty", "equals": "is", "not": "is not", "above": "is above", "below": "is below",
            "at-least": "is at least", "at-most": "is at most", "matches": "looks like", "one": "holds exactly one",
@@ -243,8 +244,9 @@ class GatePages:
         listed = doc.get("types") if isinstance(doc.get("types"), list) else []
         types = [(schema.ROOT, "Any record"), *((t["id"], t["label"]) for t in self._workflow_types(req["me"]))]
         types += [(t, t) for t in listed if t not in dict(types)]
-        rows = "".join(f'<label class="radio multi" data-pick-row="{e(label)}" data-pick-about="{e(t)}"><input type="checkbox" name="types" '
-                       f'value="{e(t)}"{" checked" if t in listed else ""}>{e(label)}</label>' for t, label in types)
+        rows = "".join(f'<label class="radio multi" data-pick-row="{e(label)}" data-pick-about="{e(t)}"{from_attr(by)}><input type="checkbox" name="types" '
+                       f'value="{e(t)}"{" checked" if t in listed else ""}>{e(label)}{mark(by)}</label>'
+                       for t, label in types for by in [self.hub.origin("type", t)])
         about = "".join(f'<label class="radio"><input type="radio" name="about" value="{k}" required{" checked" if val("about") == k else ""}>{w}</label>'
                         for k, w in (("person", "who makes the move"), ("record", "the record, as the move would leave it")))
         says = f'<small class="wf-says">Reads as: {e(expr.words(val("must")))}</small>' if val("must") else ""
@@ -258,7 +260,7 @@ class GatePages:
         asks = "".join(f'<label class="radio"><input type="radio" name="ask" value="{k}"{" checked" if (k == "action") == bool(asked) else ""}>{w}</label>'
                        for k, w in (("must", "A condition"), ("action", "An action"))) if actions else ""
         pick = (f'<label>The action<select name="action"><option value="">Choose one</option>'
-                + "".join(f'<option value="{e(i)}"{" selected" if i == asked else ""}>{e(t)}</option>' for i, t in actions)
+                + "".join(option(Choice(i, t, origin=self.hub.action_origin(i)), i == asked) for i, t in actions)
                 + f'</select><small>One of your own actions that only answers: <code>{{"ok": true}}</code>, or '
                   f'<code>{{"ok": false, "message": "..."}}</code>. It is asked when a record is moved.</small></label>') if actions else ""
         begun = self._begun(req, "gate", did)
@@ -312,7 +314,7 @@ class GatePages:
         from ..hub import NotFound
         hub, types = self.hub, self.hub.record_types()
         shown = [types[t["id"]] for t in self._workflow_types(me) if t["id"] in types]
-        listed = [{"id": g.id, "title": g.title, "summary": g.summary, "about": g.about, "work": g.id in gates.ON_WORK,
+        listed = [{"id": g.id, "title": g.title, "summary": g.summary, "about": g.about, "work": g.id in gates.ON_WORK, "from": hub.origin("gate", g.id),
                    "settings": [{**s, "choices": [[c, ASKS_OF.get(c) or self.human(str(c))] for c in s["choices"]]} if s.get("choices") else s
                                 for s in g.settings],
                    "for": [rt.id for rt in shown if any(hub.is_a(rt.id, t) for t in g.types)]}

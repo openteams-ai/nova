@@ -11,6 +11,7 @@ from .. import screens as screensmod
 from .. import specification_effects as effects
 from .assets import ICONS
 from .panel import type_icon
+from .picker import Choice, mark, option
 
 e = html.escape
 SLOTS = {"create": "A new one", "view": "Its page", "edit": "A change"}
@@ -141,8 +142,8 @@ class SpecificationScreens:
             return f'<span class="spec-usual">{e(words)}</span>'
         now = next((w for w in ways if w[0] and w[1] == held), ways[0]) if held else ways[0]
         was = standard.get((tid, name), usual) if standard is not None else None
-        opts = "".join(f'<option value="{e(v)}"{" selected" if (v, sid, said) == now else ""}{" data-unlike" if standard is not None and sid != was else ""}>{e(said)}</option>'
-                       for v, sid, said in ways)
+        opts = "".join(option(Choice(v, said, origin=hub.origin("screen", v and sid)), (v, sid, said) == now,
+                              " data-unlike" if standard is not None and sid != was else "") for v, sid, said in ways)
         what = f"{schema.mid_sentence(specifications.label(hub, tid))}: {schema.mid_sentence(SLOTS.get(name, name))}"
         return (f'<input type="hidden" name="{e(at)}.type" value="{e(tid)}"><input type="hidden" name="{e(at)}.action" value="{e(name)}">'
                 f'<select name="{e(at)}.screen" aria-label="The screen of {e(what)}">{opts}</select>'
@@ -158,7 +159,7 @@ class SpecificationScreens:
 
         def slot(t, rt, name):
             sid = held.get((t, name))
-            said = f"<b>{e(self._screen_called(me, sid))}</b>" if sid else f'<span class="spec-usual">Not set: {e(self._usual_screen(me, rt, name))}</span>'
+            said = f"<b>{e(self._screen_called(me, sid))}</b>{mark(self.hub.origin('screen', sid))}" if sid else f'<span class="spec-usual">Not set: {e(self._usual_screen(me, rt, name))}</span>'
             return self._screen_slot(name, said + self._unlike_mark((t, name) in unlike, may=False) + self._screen_acts(me, rt, name, sid, ref))
 
         def said(t):
@@ -182,7 +183,7 @@ class SpecificationScreens:
         at, cols = f"{f['path']}.{i}", {c["name"]: c for c in f["columns"]}
         shows = "".join(f'<option value="{e(v)}"{" selected" if v == r.get("shows") else ""}>{e(w)}</option>' for v, w in space_panel.SHOWS.items())
         kept = self.hub.kept_in_spaces()
-        types = "".join(f'<option value="{e(t)}"{" selected" if t == r.get("type") else ""}>{e(w)}</option>'
+        types = "".join(option(Choice(t, w, origin=self.hub.origin("type", t)), t == r.get("type"))
                         for t, w in {**kept, **({r["type"]: specifications.label(self.hub, r["type"])} if r.get("type") else {})}.items())
         text = lambda c: (f'<label class="p-{c}"><span>{e(cols[c]["label"])}</span><input type="text" name="{e(at)}.{c}" value="{e(str(r.get(c) or ""))}" '   # noqa: E731
                           f'maxlength="{cols[c]["max_length"]}"></label>')

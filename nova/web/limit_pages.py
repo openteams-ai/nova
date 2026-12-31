@@ -18,6 +18,7 @@ from ..hub import Conflict, Denied, Invalid, NotFound, _and
 from ..limits import CHANGE, KINDS, NOVA, OWN_FIELDS, SEE, Limit, Told
 from ..permissions import LIST
 from .assets import ICONS
+from .picker import from_attr
 
 e = html.escape
 AT_START = "_see"   # what the form of a new space calls who may see it
@@ -340,13 +341,13 @@ class LimitPages:
         groups = sorted((g for g in hub.roles() if g["id"] != EVERYONE), key=lambda r: r["name"].casefold())
         off = sorted(x for x in on if x.startswith("member:") and x[7:] not in here)   # (switched off, and still on it)
 
-        def row(value: str, words: str, about: str = "") -> str:
-            return (f'<label class="radio multi" data-pick-row="{e(words)}" data-pick-about="{about}"><input type="checkbox" name="{name}" '
+        def row(value: str, words: str, about: str = "", by: str = "") -> str:
+            return (f'<label class="radio multi" data-pick-row="{e(words)}" data-pick-about="{about}"{from_attr(by)}><input type="checkbox" name="{name}" '
                     f'value="{e(value)}"{" checked" if value in on else ""}>{e(words)}{f" <small>{about}</small>" if about else ""}</label>')
 
         def radio(value: str, words: str, yes: bool) -> str:
             return f'<label class="radio"><input type="radio" name="{name}_who" value="{value}"{" checked" if yes else ""}>{e(words)}</label>'
-        rows = "".join([*(row(f"group:{g['id']}", g["name"], "group") for g in groups), *(row(f"member:{m['id']}", m["name"]) for m in people),
+        rows = "".join([*(row(f"group:{g['id']}", g["name"], "group", hub.origin("group", g["id"])) for g in groups), *(row(f"member:{m['id']}", m["name"]) for m in people),
                         *(row(x, self.member_name(x[7:]), "switched off") for x in off)])
         return (f'{radio("everyone", everyone, not some)}{radio("some", "Only these people and groups", some)}'
                 f'<div class="limit-who"><div class="pick-from" data-pick-list="People and groups" data-pick-hint="Search by name">{rows}</div></div>')

@@ -15,6 +15,7 @@ from html import escape as e
 from .. import schema
 from .. import sources as srcs
 from ..hub import HubError
+from .picker import from_attr
 
 MANY = 8  # boxes listed in the form before it folds them into a <details>
 
@@ -102,7 +103,7 @@ def offer_types(hub, me: dict) -> list[dict]:
     out = []
     for t in offered(hub, me):
         ids = [f"type:{t.id}"] + ([f"type:{t.id}{srcs.IN_USE}"] if _has_in_use(t) else [])
-        out.append({"title": _cap(_plural(hub, t.id)), "reach": [{"value": x, "words": words(hub, me, x)} for x in ids]})
+        out.append({"title": _cap(_plural(hub, t.id)), "from": hub.origin("type", t.id), "reach": [{"value": x, "words": words(hub, me, x)} for x in ids]})
     return out
 
 
@@ -168,7 +169,7 @@ def form(hub, me: dict, sources) -> str:
     for t in offered(hub, me):
         title = _cap(_plural(hub, t.id))
         rows.append(
-            f'<li data-pick-row="{e(title)}"><label class="radio multi"><input type="checkbox" class="opt-input" name="answer_type" '
+            f'<li data-pick-row="{e(title)}"{from_attr(hub.origin("type", t.id))}><label class="radio multi"><input type="checkbox" class="opt-input" name="answer_type" '
             f'value="{e(t.id)}"{" checked" if t.id in have else ""}> {e(title)}</label>'
             + (f' <label class="radio multi"><input type="checkbox" class="opt-input" name="answer_in_use" '
                f'value="{e(t.id)}"{" checked" if have.get(t.id) else ""} data-words="{e(title)} in use"> only those in use</label>'

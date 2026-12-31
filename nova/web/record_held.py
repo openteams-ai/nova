@@ -17,6 +17,7 @@ from .. import schema
 from ..states import made_by_workflow
 from ..visibility import Viewer
 from .holder import agent_work_mark, holder, live_attrs
+from .picker import mark
 from .record_head import unsaid
 from .work_panel import STEP_WORDS
 
@@ -86,22 +87,33 @@ class RecordHeld:
         return f" {flag}" if flag and (LOUD.search(flag) or html.unescape(words).casefold() not in name.casefold()) else ""
 
     # ------------------------------------------------------------------------------------------ the one "Add"
+    def type_origin_of(self, href: str) -> str:
+        """Where the type that the address makes a record of came from (``Hub.origin``)."""
+        of = re.match(r"/records/([^/]+)/new", href)
+        return self.hub.origin("type", of[1]) if of else ""
+
+    def definition_mark(self, rtype: str, did: str) -> str:
+        """Beside a row of the list of a kind of definition: where it came from."""
+        kind = self.kind_listed(rtype)
+        return mark(self.hub.origin(kind, did)) if kind else ""
+
     @staticmethod
-    def add_control(adds: list[dict], also=()) -> str:
+    def add_control(adds: list[dict], also=(), said=lambda href: "") -> str:
         """The page's one "Add": a quiet button that names the thing where there is one, a menu where there are several, and
         nothing for who may add nothing. Two things of one name say how each is tied to this record; so does one whose name is
-        among ``also``, what is added at the end of the list of what is under the record."""
+        among ``also``, what is added at the end of the list of what is under the record. ``said``: the module that brought what an
+        address of the menu adds (``type_origin_of``)."""
         adds = list({x["href"]: x for x in reversed(adds)}.values())[::-1]  # an address once, where it came first
         if not adds:
             return ""
         many = Counter([*(x["name"] for x in adds), *also])
-        said = [(x, x["name"] + (f' ({x["how"]})' if many[x["name"]] > 1 and x["how"] else "")) for x in adds]
-        if len(said) == 1:
-            x, name = said[0]
+        named = [(x, x["name"] + (f' ({x["how"]})' if many[x["name"]] > 1 and x["how"] else ""), said(x["href"])) for x in adds]
+        if len(named) == 1:
+            x, name, _ = named[0]
             return f'<a class="btn subtle rec-add" href="{e(x["href"])}"{"" if x.get("page") else " data-modal"}>{e(x["verb"])} {e(name)}</a>'
         items = "".join(
-            f'<li><a href="{e(x["href"])}"' + ("" if x.get("page") else " data-modal") + (f' aria-label="Add {e(name)}">{e(name[:1].upper() + name[1:])}' if x["verb"] == "Add"
-                                                         else f'>{e(x["verb"])} {e(name)}') + "</a></li>" for x, name in said)
+            f'<li><a href="{e(x["href"])}"' + ("" if x.get("page") else " data-modal") + (f' aria-label="Add {e(name)}{e(", from " + by) if by else ""}">{e(name[:1].upper() + name[1:])}' if x["verb"] == "Add"
+                                                         else f'>{e(x["verb"])} {e(name)}') + mark(by) + "</a></li>" for x, name, by in named)
         return ('<details class="menu-pop rec-menu rec-add"><summary class="btn secondary">Add</summary>'
                 f'<ul class="plain toc">{items}</ul></details>')
 

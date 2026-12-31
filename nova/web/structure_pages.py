@@ -252,7 +252,7 @@ class StructurePages:
         if several:  # the ones it has first, in their order: a browser posts them in this order
             offered = said + [t for t in offered if t not in said]
         known = {**schema.bases(), **rts}
-        which = picker("owner", [Choice(t, known[t].plural, known[t].summary) if t in known else Choice(t, t) for t in offered], said,
+        which = picker("owner", [Choice(t, known[t].plural, known[t].summary, origin=self.hub.origin("type", t)) if t in known else Choice(t, t) for t in offered], said,
                        blank="Nothing (top level)", several=several)   # (several, and none chosen: nothing)
         hidden = f'<input type="hidden" name="type" value="{e(sel)}">'
         note = ('<label>Why <input name="note" maxlength="500" placeholder="for the approver"></label>')
@@ -289,7 +289,7 @@ class StructurePages:
                 + (" <span class=muted>(its owner)</span>" if rt.owner and f["name"] == rt.owner["field"] else "")
                 + "</li>" for f in refs) + "</ul></details>")
         if editable:
-            targets = picker("to", [Choice(t, r.plural, r.summary) for t, r in rts.items()], k.get("to") or [], several=True, required=True)
+            targets = picker("to", [Choice(t, r.plural, r.summary, origin=self.hub.origin("type", t)) for t, r in rts.items()], k.get("to") or [], several=True, required=True)
             out.append(f'<form method="post" action="/define/structure" class="card stack" id="st-add-link">{hidden}'
                        f'<input type="hidden" name="op" value="add-link"><h3>Add a link</h3>'
                        f'<label>Name <input name="label" required maxlength="80" value="{e(str(k.get("label") or ""))}" '

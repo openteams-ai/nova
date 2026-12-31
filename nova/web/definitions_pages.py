@@ -32,7 +32,7 @@ from .settings_form_pages import SettingsFormPages
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
 from .screen_kind import ScreenPages
-from .picker import Choice, option
+from .picker import Choice, mark, option
 from .records_pages import Download, multipart
 from .setup_flow_pages import SetupFlowPages
 
@@ -160,7 +160,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
     def _what_it_says(self, req, kind: str, did: str) -> Says:
         own = {"workflow": self._workflow_says, "block": self._block_says, "action": self._action_says}
         says = own[kind](req, did) if kind in own else self._definition_says(req, self.hub.PAGES[kind][0], did)
-        return says._replace(body=says.body + self.used_section(req["me"], kind, did) + self.default_section(req["me"], kind, did))
+        return says._replace(body=self.came_from(req["me"], kind, did) + says.body + self.used_section(req["me"], kind, did) + self.default_section(req["me"], kind, did))
 
     def definition_said(self, req, ref: str) -> Says | None:
         """What the definition a record is of says, for the record's page. None for any other record, and for one that is left of a
@@ -623,7 +623,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         out.append(self.type_preview(rt))
         out.append(self._type_screens(me, rt))
         rows = "".join(
-            f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
+            f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}{mark(self.hub.field_origin(rt.id, f["name"]))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
             for f in rt.fields if f.get("name") and not f.get("hidden"))
         if rows:
@@ -872,8 +872,24 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             raise NotFound(f"there is no {KINDS[kind + 's'][2]} {did!r}")
         return min(versions, key=lambda v: {"active": 0, "draft": 2}.get(v["status"], 1))["source"]
 
-    @staticmethod
-    def _module_aside(additions: list[tuple[str, str]]) -> str:
+    def came_from(self, me: dict, kind: str, did: str) -> str:
+        """Near a definition's title: which module or connector brought it, with a link to its page for whoever may open that."""
+        hub = self.hub
+        mid, changed = hub.brought(kind, did)
+        if not mid:
+            return ""
+        name = e(hub.module_said(mid))
+        if ref := hub.module_ref(mid):
+            name = name if self._record_closed(me, ref) else f'<a href="{e(self.record_href(ref))}">{name}</a>'
+        elif me["kind"] == "person" and hub.is_policy_owner(me):
+            name = f'<a href="/modules/{e(mid)}">{name}</a>'
+        noun = "connector" if any(c.id == mid for c in hub.pack.connectors) else "module"
+        here = ""
+        if changed:
+            here = ', <a href="#default">changed here</a>' if self.default_section(me, kind, did) else ", changed here"
+        return f'<p class="muted came-from">From the {name} {noun}{here}</p>'
+
+    def _module_aside(self, additions: list[tuple[str, str]]) -> str:
         """What modules added to the definition, read only, beside the editor: kept as it is on save."""
         if not additions:
             return ""
@@ -885,7 +901,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 doc = {}
             fields = "".join(f'<li><b>{e(str(f.get("label") or schema.default_label(str(f.get("name", "")))))}</b> '
                              f'<code>{e(str(f.get("name", "")))}</code> <span class="muted">'
-                             f'{e(schema.field_type_words(str(f.get("type", "string"))))}{", required" if f.get("required") else ""}</span></li>'
+                             f'{e(schema.field_type_words(str(f.get("type", "string"))))}{", required" if f.get("required") else ""}</span>'
+                             f'{mark(self.hub.module_said(mid))}</li>'
                              for f in doc.get("field", []) if isinstance(f, dict))
             parts.append(f'<section class="fb-module" aria-label="Added by the {e(mid)} module"><h3>Added by the '
                          f'<span class="loz new">{e(mid)}</span> module</h3>'
@@ -1167,6 +1184,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         classes = [(d["id"], d.get("name") or d["id"]) for d in hub.data_classes()]
         saved = known.get(did) if did else None
         body = render_builder(doc, written=set(saved.screens) if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
+                              froms={t: hub.origin("type", t) for t in types},
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, above=schema.fields_above(doc, parent),
@@ -1688,7 +1706,7 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
     return [(t, words[t] if list(words.values()).count(words[t]) == 1 else f"{words[t]} ({t})") for t in types]
 
 
-def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
+def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
                    parent=None, above=(), kinds_of=None, summaries=None,
                    written=()) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
@@ -1733,14 +1751,14 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         return (f'<div class="field"><label>{e(label)}{" *" if req else ""}{ctl}</label>'
                 + (f'<small class="help" id="{hid}">{help_}</small>' if help_ else "") + f'{err(a)}</div>')
 
-    def select(a, name, label, options, chosen, *, blank=None, multiple=False, lines=None, help_=""):
+    def select(a, name, label, options, chosen, *, blank=None, multiple=False, lines=None, from_=None, help_=""):
         chosen = [chosen] if isinstance(chosen, str) else [str(c) for c in chosen or []]
         opts = list(options) + [(c, c) for c in chosen if c and c not in [v for v, _ in options]]
         if multiple:  # the ones picked first, in the order they were saved: a browser posts them in this order
             words = dict(opts)
             opts = [(c, words[c]) for c in chosen if c in words] + [(v, t) for v, t in opts if v not in chosen]
         html_ = ((f'<option value="">{e(blank)}</option>' if blank is not None else "")
-                 + "".join(option(Choice(v, t, (lines or {}).get(v, "")), v in chosen) for v, t in opts))
+                 + "".join(option(Choice(v, t, (lines or {}).get(v, ""), origin=(from_ or {}).get(v, "")), v in chosen) for v, t in opts))
         hid = f"{a}-help" if help_ else ""
         size = f' size="{min(max(len(opts), 2), 6)}"' if multiple else ""
         return (f'<div class="field"><label>{e(label)}<select name="{name}"{at(a, hid)}'
@@ -1809,7 +1827,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 f'{e(str(doc.get("summary", "")))}</textarea></label>{err("b-summary")}</div>')
     form.append('<div class="fb-grid">'
                 + select("b-extends", "t.extends", "Based on", _type_options([t for t in types if t != tid], labels),
-                         str(doc.get("extends") or ""), blank="Nothing: a type of its own", lines=summaries,
+                         str(doc.get("extends") or ""), blank="Nothing: a type of its own", lines=summaries, from_=froms,
                          help_="Its records are records of that type too: it has that type&#39;s fields and what is said of it, "
                                "and adds its own fields or narrows that type&#39;s.")
                 + '<div class="field fb-req"><label class="radio"><input type="checkbox" name="t.abstract" value="1"'
@@ -1970,7 +1988,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + when("choice", show_ch, ch)
             + when("reference", show_tg, (
                 f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
-                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg], multiple=True, lines=summaries,
+                + select(f"{a}-target", p + "target", "Points at", points, [SELF if t == tid else t for t in tg], multiple=True, lines=summaries, from_=froms,
                          help_=(f"Left alone: {e(', '.join(w for _, w in _type_options(under['target'], labels)))}, as {e(whose)} has it. Or some of "
                                 "these" if under.get("target") else "The record types it may refer to")
                          + '<span class="by-ctrl"> (Ctrl or ⌘ to pick several)</span>.'))

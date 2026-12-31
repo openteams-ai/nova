@@ -126,7 +126,8 @@ SPECIFICATION_JS = r"""
     const form = set.closest("form"), all = () => rows.some((li) => li.querySelector(".spec-of"))
       && !form.querySelector("input[name=offers][value=listed]:checked");
     const more = el("select", { "data-picker": "" }, el("option", { value: "" }, "Search types of record"),
-      ...rows.map((li) => el("option", { value: box(li).value, "data-line": li.dataset.about || null }, title(li))));
+      ...rows.map((li) => el("option", { value: box(li).value, "data-line": li.dataset.about || null, "data-from": li.dataset.from || null },
+        li.dataset.from ? `${title(li)} (from ${li.dataset.from})` : title(li))));
     const order = ordered({ now: on, title, take: (li) => { box(li).checked = false; }, changed, after: () => more });
     function draw() {
       const now = on(), off = [...list.children].filter((li) => !box(li).checked);

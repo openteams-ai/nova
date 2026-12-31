@@ -85,13 +85,13 @@ class DashboardPages:
             labels = {f["name"]: f["label"] for f in rt.fields}
             cells = [{"name": c["path"], "label": f"{labels.get(c['table'], c['table'])} › {c['label']}",
                       "type": c["type"]} for c in rt.cells() if c["type"] in ("number", "decimal")]
-            types.append({"id": tid, "label": rt.label, "plural": rt.plural, "fields": fields, "hops": hops,
+            types.append({"id": tid, "label": rt.label, "from": hub.origin("type", tid), "plural": rt.plural, "fields": fields, "hops": hops,
                           "cells": cells, "tables": self._row_tables(rt),
                           "tree": bool(rt.parent), "lifecycle": (rt.lifecycle or {}).get("field"),
                           "work": finished.FIELD if finished.staged(hub, tid) else None})
         types.append(self._any_type(types, me))
-        flows = [{"id": w["workflow"].id, "title": w["workflow"].title} for w in hub.workflows()]
-        roles = [{"id": r["id"], "name": r.get("name") or r["id"]} for r in hub.roles()]
+        flows = [{"id": w["workflow"].id, "title": w["workflow"].title, "from": hub.origin("workflow", w["workflow"].id)} for w in hub.workflows()]
+        roles = [{"id": r["id"], "name": r.get("name") or r["id"], "from": hub.origin("group", r["id"])} for r in hub.roles()]
         pages = [{"label": v.title, "href": f"/views/{v.id}"} for v in hub.views_open_to(me, [hub.view(i) for i in hub.view_ids()])]
         pages += [{"label": t["plural"] or t["label"], "href": f"/records/{t['id']}"} for t in types if not t.get("kinds")]
         pages += [{"label": "Inbox", "href": "/"}, {"label": "Board", "href": "/board"},

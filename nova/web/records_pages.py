@@ -37,7 +37,7 @@ from .record_held import Held, to_add
 from .under_pages import Beneath
 from .sidebar_types import SidebarTypes
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
-from .picker import Choice, picker
+from .picker import Choice, mark, picker
 from .view_live import cell
 
 e = html.escape
@@ -1562,7 +1562,7 @@ class RecordPages:
 
     def types_to_choose(self, types) -> list[Choice]:
         """These record types, each by its label, with its summary."""
-        return [Choice(rt.id, rt.label, rt.summary) for rt in types]
+        return [Choice(rt.id, rt.label, rt.summary, origin=self.hub.origin("type", rt.id)) for rt in types]
 
     def _titles(self) -> dict[str, str]:
         """The people's titles, by id, as whoever the page is for reads them in the people's records: none for one who doesn't."""
@@ -2564,7 +2564,7 @@ class RecordPages:
             return f'<div class="muted small">{e(schema.clip(str(said), 160))}</div>' if said else ""
         rows = "".join(
             "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.unread_label(me, ref_of(r), r)}{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
+            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.definition_mark(rt.id, r["id"])}{self.unread_label(me, ref_of(r), r)}{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
             + "".join(f"<td>{cell(c, r)}</td>" for c in columns) + "".join(f"<td>{says(r)}</td>" for _, says in more)
@@ -2967,7 +2967,7 @@ class RecordPages:
         def li(t):
             k = hub.record_type(t)
             qs = urllib.parse.urlencode({**{a: b for a, b in q.items() if isinstance(b, str)}, "kind": t})
-            return (f'<li><a href="/records/{e(t)}/new?{e(qs)}" data-modal><b>{e(k.label)}</b>'
+            return (f'<li><a href="/records/{e(t)}/new?{e(qs)}" data-modal><b>{e(k.label)}</b>{mark(hub.origin("type", t))}'
                     f'<span class="muted">{e(k.summary)}</span></a></li>')
         verb = "Add" if rt.part_of else "Create"
         body = (f'<div data-modal-body><p class="muted">Which type of {e(self._lower(rt.label))}?</p>'
@@ -3017,7 +3017,7 @@ class RecordPages:
         found = list(self._start_types(me))
 
         def li(t, rt):
-            return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
+            return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>{mark(self.hub.origin("type", t))}'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
         short, rest = ([(t, rt) for t, rt, first in found if first is one] for one in (True, False))
         return ((f'<ul class="pick">{"".join(li(t, rt) for t, rt in short)}</ul>' if short else "")
@@ -4609,7 +4609,7 @@ class RecordPages:
         if main and main[1] == "read" and (editable or lp.get("edit")):  # there is more to do here than read it: that is beside the file
             main = None
         edit_btn = self.header_actions(me, rt, ref, rec, url, parts, editable=editable, change_kind=change_kind,
-                                       aside=parts["set_aside"], edit_live=lp.get("edit"), add=self.add_control(adds, also=also),
+                                       aside=parts["set_aside"], edit_live=lp.get("edit"), add=self.add_control(adds, also=also, said=self.type_origin_of),
                                        sign=not sigs and not retired and self.may_sign(me, rt, rec, ref, st),
                                        file=main, holds_file=holds_file)
         if someone:

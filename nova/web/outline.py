@@ -19,6 +19,7 @@ from html import escape as e
 
 from .. import ranks, schema, specifications
 from ..places import may_hold, moves_by_place, not_a_place
+from .picker import mark
 from .assets import ICONS
 from .empty_tree import empty_tree
 
@@ -278,7 +279,7 @@ class Tree:
         name = e(self.hub.title(node["rec"]))
         return (f'<details class="menu-pop ot-add"><summary class="ot-plus" title="Add to {name}" aria-label="Add to {name}">'
                 f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><ul class="ot-menu">'
-                + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in entries)
+                + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}{mark(self.pages.type_origin_of(href))}</a></li>' for words, href in entries)
                 + '</ul></details>')
 
     def tools(self, node: dict, gov, under: str | None = None) -> str:

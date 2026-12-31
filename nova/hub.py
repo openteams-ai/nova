@@ -74,6 +74,7 @@ from .moves import MovesMixin
 from .activity import ActivityMixin
 from . import context_actions, gates
 from .gates import GatesMixin
+from .origins import OriginsMixin
 from .history import HistoryMixin
 from .elsewhere import Elsewhere
 from .journey import JourneyMixin
@@ -424,7 +425,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
           RetypeMixin, HandOverMixin, TypeHandOverMixin, TapasMixin, SignInGroupsMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, PeopleMixin, ViewRecordsMixin, ViewFilesMixin, AccessEditMixin, SpaceChoiceMixin,
           DeletionMixin, MoveSpaceMixin, WorkersMixin, AgentQueueMixin, GatesMixin, DropRevisionMixin, PullBackMixin, AssigneesMixin, AgentDraftsMixin, ReportersMixin, UnderMixin, SpaceListsMixin, ShippedRecordsMixin, WhyMixin,
           upgrades.UpgradesMixin, PackageHistoryMixin, SetupSpaceMixin, DefinitionRecordsMixin, ModuleRecordsMixin, DefinitionDraftsMixin, BackToDefaultMixin, WhereUsedMixin,
-          SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin, OrgKeyMixin):
+          SetupFlowMixin, PermissionsMixin, LimitsMixin, LimitedWorkMixin, OrgKeyMixin, OriginsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None, database: Store | None = None):

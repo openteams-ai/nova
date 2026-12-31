@@ -125,7 +125,7 @@ from .type_preview import TypePreview
 from . import lesson_player, viewport
 from .search_pages import SearchPages
 from .settings_pages import SettingsPages
-from .picker import Choice, picker
+from .picker import Choice, from_attr, picker
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
 from .assignee_pages import AssigneePages
@@ -4798,14 +4798,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         pack = self.hub.pack
         out = []
         own = self.hub.own_action_keys()
-        modules = {m.id: m.organization.get("name", m.id) for m in (*pack.modules, *pack.connectors)} if pack else {}
         for aid in sorted(self._actions()):
             if aid in own:  # a record: its title and declared parameters are its own
                 try:
                     a = self.hub.action(actionsmod.id_of(aid))[0]
                 except NotFound:
                     continue
-                out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
+                out.append({"id": aid, "title": a.title, "from": self.hub.action_origin(aid), "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
                             "params": [self._param_said(spec) for spec in a.params] or None,
                             **({"output": [{k: v for k, v in spec.items() if k in ("name", "label", "type", "list")} for spec in a.output]} if a.output else {}),
                             **{k: [[t, self.hub.records_words(t)] for t in named]
@@ -4813,8 +4812,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                             **({"also": a.writes_in_words()} if a.comments or a.tell_groups or a.tell_people or a.move else {})})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
-            module = modules.get(aid.partition(".")[0]) if aid not in CORE_ACTION_WORDS else None
-            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid, **({"module": module} if module else {}),
+            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid, "from": self.hub.action_origin(aid),
                         "source": "core" if aid in CORE_ACTION_WORDS else "module",
                         "params": [self._param_said(spec) for spec in specs] if specs is not None else None,
                         "open": bool(is_open or aid in CORE_ACTION_OPEN)})
@@ -4867,6 +4865,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         types = self.hub.record_types()
         return {t["id"]: list(rt.screen_names) for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
 
+    def _screen_origins(self, me) -> dict:
+        """Where each screen that ``_workflow_screens`` names came from, by type."""
+        types = self.hub.record_types()
+        return {t: {n: self.hub.type_screen_origin(types[t], n) for n in names} for t, names in self._workflow_screens(me).items()}
+
     def _workflow_types(self, me) -> list[dict]:
         """The record types a workflow may be about, for the editor's About list: every type of the organization the
         person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
@@ -4880,7 +4883,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         rts = [t for t in hub.record_types().values() if (not t.abstract or names_all(t)) and t.id not in apart and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
-        return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
+        return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label)), "from": hub.origin("type", t.id)} for t in rts]
 
     def _family_about(self, me, wid: str | None) -> dict:
         """The type a workflow is about that the About list does not offer, for it stands for the kinds under it: {its id: the phrase}."""
@@ -4906,12 +4909,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         pack = self.hub.pack
         return {
             "types": self._workflow_types(me), "said": self._family_about(me, wid),
-            "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
-            "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
+            "roles": [{"id": r["id"], "name": r.get("name", r["id"]), "from": self.hub.origin("group", r["id"])}
+                      for p in (pack.all_parts() if pack else []) for r in p.roles],
+            "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output], "from": self.hub.origin("skill", s.id)}
                        for s in self.hub.skills_now().values()},
             "actions": self._action_catalog(),
             "checks": self.hub.start_checks(),
-            "context_actions": context_actions.offered(self.hub),
+            "context_actions": [{**a, "from": self.hub.action_origin(context_actions.key_in(a["value"]))} for a in context_actions.offered(self.hub)],
             "record_fields": self._record_fields(me),
             "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
@@ -4924,10 +4928,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "provider_words": {**CORE_PROVIDER_WORDS, **(pack.provider_words if pack else {})},
             "outside_providers": sorted(outside_of(pack)) if pack else [],
             "sources": source_words.offer_types(self.hub, me) if me else [],
+            "provider_from": {p: self.hub.origin("provider", p) for p in (pack.providers if pack else [])},
+            "screen_from": self._screen_origins(me),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
             "subject_about": schema.a_an(schema.mid_sentence(self.main["label"])) if self.main else "",
-            "blocks": {b["block"].id: {"id": b["block"].id, "title": b["block"].title, "runtime": b["block"].runtime,
+            "blocks": {b["block"].id: {"id": b["block"].id, "title": b["block"].title, "from": self.hub.origin("block", b["block"].id), "runtime": b["block"].runtime,
                                        "kind": b["block"].step_kind, "capability": b["block"].capability,
                                        "active": b["row"]["version"] is not None,
                                        "inputs": [{k: f.get(k) for k in ("name", "type", "required", "default", "help",
@@ -6303,7 +6309,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if self.hub.is_policy_owner(me):
             tools += (f'<a class="btn secondary" href="/access?subject={urllib.parse.quote(ref)}">'
                       f'Who opened or changed this file</a>')
-        parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{self.add_control([*adds, *self.booking_adds(me, ref)])}{tools}</div>')
+        parts.insert(1, f'<div class="file-tools" role="group" aria-label="This file">{self.add_control([*adds, *self.booking_adds(me, ref)], said=self.type_origin_of)}{tools}</div>')
         parts.append(self.comments_section(req, me, self.hub.record_type(st), p, ref))
         runs = self.hub.engine.runs(record=ref, member=me, work=True)
         if runs:
@@ -7260,7 +7266,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                             f'{" checked" if prof.get("max_risk", "low") == r else ""}> {r.capitalize()}</label>'
                             for r in ("low", "medium", "high"))
             titles = hub.skill_choices()
-            boxes = "".join(f'<label class="radio multi" data-pick-row="{e(titles[k])}" data-pick-about="{e(k)}">'
+            boxes = "".join(f'<label class="radio multi" data-pick-row="{e(titles[k])}" data-pick-about="{e(k)}"{from_attr(hub.origin("skill", k))}>'
                             f'<input type="checkbox" class="opt-input" name="skills" value="{e(k)}"'
                             f'{" checked" if k in prof.get("skills", []) else ""}> {e(titles[k])}</label>'
                             for k in sorted(titles, key=lambda k: titles[k].casefold()))

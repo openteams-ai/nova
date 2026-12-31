@@ -15,6 +15,7 @@ from .. import workflows as wfmod
 from ..hub import Invalid, NotFound
 from ..people import names_all
 from .action_pages import code_editor_script, marks_of
+from .picker import Choice, option
 
 e = html.escape
 
@@ -113,7 +114,7 @@ class BlockEditor:
 
     def _block_editor(self, req, v: dict, *, new: bool, head: str = "", note: str = "", begun: int | None = None) -> str:
         types = self._asked_types(req["me"])
-        opts = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in types)
+        opts = "".join(option(Choice(rt.id, rt.label, origin=self.hub.origin("type", rt.id))) for rt in types)
 
         def text(name, label, more=""):
             return f'<label>{label}<input name="{name}" value="{e(str(v.get(name, "")))}"{more}></label>'

@@ -16,6 +16,7 @@ import urllib.parse
 
 from .. import places, schema, specifications, visibility
 from ..hub import Conflict, Denied, Invalid, NotFound
+from .picker import Choice, option
 
 e = html.escape
 OF_THE_BOX = ("_kind", "_in", "_back", "_rest")   # what the box sends beside the values of fields
@@ -57,7 +58,7 @@ class AddHere:
         said = f"Add {schema.a_an(self._lower(rt.label))}" if len(kinds) == 1 else "Add a record"
         hidden = {**{rt.field(n)["path"]: v for n, v in given.items()}, **({"_in": place} if place else {}), "_back": back}
         pick = ('<select name="_kind" aria-label="Type" data-plain>'
-                + "".join(f'<option value="{e(k.id)}">{e(k.label)}</option>' for k, _ in kinds) + "</select>") if len(kinds) > 1 else ""
+                + "".join(option(Choice(k.id, k.label, origin=hub.origin("type", k.id))) for k, _ in kinds) + "</select>") if len(kinds) > 1 else ""
         name = f["path"] if len({x["path"] for _, x in kinds}) == 1 else "_title"   # (types that keep their titles apart: read by the type picked)
         return (f'<form method="post" action="/records/{e(rt.id)}/add" class="aip" data-aip="{e(self._box_key(rt, given, place, where))}">'
                 + "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in hidden.items()) + pick

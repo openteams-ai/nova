@@ -21,6 +21,7 @@ from ..hub import Invalid
 from .assets import ICONS
 from .panel import type_icon
 from .specification_screens import HAS
+from .picker import from_attr, mark
 
 e = html.escape
 LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; and before the place of a row, what a cell sends that holds what the reader may not open
@@ -130,7 +131,7 @@ class SpecificationLines:
         gone = "" if tid in self.hub.kept_in_spaces() else "Not a type of record a space may hold. "
         about = f"{gone}{rt.summary or ''}".strip()
         return (f'<span class="spec-what"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[type_icon(self.hub, tid)]}</svg>'
-                f'<span><b>{e(rt.label)}</b>{f"<small>{e(about)}</small>" if about else ""}{also}</span></span>')
+                f'<span><b>{e(rt.label)}</b>{mark(self.hub.origin("type", tid))}{f"<small>{e(about)}</small>" if about else ""}{also}</span></span>')
 
     def _unlike(self, me: dict, kind: str, rec: dict, part: str | None = None) -> set | None:
         """What a specification says otherwise than Standard does; None where there is nothing to compare: it is Standard, or the reader may
@@ -168,7 +169,7 @@ class SpecificationLines:
         listed = [r["type"] for r in effects.rows(rec, f["name"])]
         about = lambda t: (rt.summary or "") if (rt := self.hub.record_type(t)) is not None else ""   # noqa: E731
         rows = "".join(
-            f'<li data-name="{e(specifications.label(self.hub, t))}" data-about="{e(about(t))}"><label class="spec-tick">'
+            f'<li data-name="{e(specifications.label(self.hub, t))}" data-about="{e(about(t))}"{from_attr(self.hub.origin("type", t))}><label class="spec-tick">'
             f'<input type="checkbox" name="{e(f["path"])}.{i}.type" value="{e(t)}"{" checked" if i < len(listed) else ""}>{self._type_what(t)}</label>'
             f'{more(t) if more else ""}</li>'
             for i, t in enumerate([*listed, *(t for t in self.hub.kept_in_spaces() if t not in listed)]))
@@ -247,7 +248,7 @@ class SpecificationLines:
         if wf is None:
             return f'<span class="spec-name"><b>{e(wid)}</b> <small>not in force: the usual one is followed</small></span>'
         states = [(st.get("label") or schema.state_words(st["id"]), self.TONE_CLASS.get(st.get("tone") or "", "default")) for st in (getattr(wf, "shape", None) or {}).get("states") or []]
-        return f'<span class="spec-name"><b>{e(wf.title)}</b>{note}</span>{self._states_row(states)}'
+        return f'<span class="spec-name"><b>{e(wf.title)}</b>{mark(self.hub.origin("workflow", wid))}{note}</span>{self._states_row(states)}'
 
     @staticmethod
     def _states_row(states: list[tuple[str, str]]) -> str:

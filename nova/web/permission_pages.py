@@ -13,7 +13,7 @@ from ..access_edit import ACTION_LABELS, EVERYONE, HELP
 from ..hub import Denied, Invalid, NotFound
 from ..groups import GROUP_TYPE
 from .access_pages import NOTE, _many
-from .picker import Choice, picker
+from .picker import Choice, from_attr, mark, picker
 
 e = html.escape
 ACTS = permission_lines.ACTS
@@ -50,7 +50,7 @@ class PermissionPages:
 
         def entry(n: int | None, shown: list[str], mark: str = "") -> str:
             """One line, under the types ``shown``; ``n`` None: no line is about them."""
-            head = f'<h3>{e(self._types_words(shown))}</h3>'
+            head = f'<h3>{self._types_marked(shown)}</h3>'
             if n is None:
                 add = (f'<a class="btn subtle" href="{e(at)}?types={e(urllib.parse.quote(",".join(shown)))}" data-modal '
                        f'aria-label="Add a line for {e(self._types_words(shown))}">Add a line</a>') if writes else ""
@@ -228,7 +228,7 @@ class PermissionPages:
         entry = entry or {}
         said = {(a, b) for a, b, _ in field_lines.said_fields(line)}
         types = self._fields_of_line(line)
-        choices = [Choice(f"{rt.id}.{f['name']}", f["label"], schema.mid_sentence(rt.plural)) for rt in types for f in rt.fields
+        choices = [Choice(f"{rt.id}.{f['name']}", f["label"], schema.mid_sentence(rt.plural), origin=self.hub.field_origin(rt.id, f["name"])) for rt in types for f in rt.fields
                    if field_lines.may_limit(rt, f) and ((rt.id, f["name"]) not in said or f"{rt.id}.{f['name']}" == asked)]
         word = lambda act, says: (f'<label class="radio multi by-word"><input type="checkbox" class="opt-input" name="{act}_as" value="1"'   # noqa: E731
                                   f'{"" if act in entry else " checked"}> {says}</label>')
@@ -311,12 +311,18 @@ class PermissionPages:
         names = self.hub._review_labels()   # (two of one label are told apart)
         return ", ".join(sorted((names.get(t) or specifications.label(self.hub, t) for t in types), key=str.casefold))
 
+    def _types_marked(self, types: list[str]) -> str:
+        """``_types_words`` for a heading (HTML), each type with where it came from."""
+        names = self.hub._review_labels()
+        said = sorted(((names.get(t) or specifications.label(self.hub, t), t) for t in types), key=lambda x: x[0].casefold())
+        return ", ".join(e(words) + mark(self.hub.origin("type", t)) for words, t in said)
+
     def _group_tags(self, me: dict | None, groups: list[str]) -> str:
         """The groups of a list, each a tag that leads to its page; one the reader may not open is counted and not named. ``me``: None, in words."""
         if me is None or not groups:
             return self._groups_words(groups)
         shut = [g for g in groups if self._shut_group(me, g)]
-        tags = "".join(f'<li>{self._group_link(g).replace("<a ", "<a class=chip ", 1) if g != EVERYONE else f"<span class=chip>{self._group_link(g)}</span>"}</li>'
+        tags = "".join(f'<li>{self._group_link(g).replace("<a ", "<a class=chip ", 1) if g != EVERYONE else f"<span class=chip>{self._group_link(g)}</span>"}{mark(self.hub.origin("group", g))}</li>'
                        for g in groups if g not in shut)
         return ((f'<ul class="spec-tags">{tags}</ul>' if tags else "")
                 + (f' <span class="muted">{e(schema.counted(len(shut), "group"))} you may not open</span>' if shut else ""))
@@ -608,9 +614,9 @@ class PermissionPages:
         many = lambda t: any(t in rt.ancestors for rt in may.values())   # noqa: E731
         about = lambda t: f"{'and every kind of it' if many(t) else ''}{', ' if many(t) and t in other else ''}{'in another line now' if t in other else ''}"   # noqa: E731
         boxes = "".join(
-            f'<label class="radio multi" data-pick-row="{e(self._types_words([t]))}" data-pick-about="{e(about(t))}">'
+            f'<label class="radio multi" data-pick-row="{e(self._types_words([t]))}" data-pick-about="{e(about(t))}"{from_attr(self.hub.origin("type", t))}>'
             f'<input type="checkbox" class="opt-input" name="types" value="{e(t)}"{" checked" if t in line["types"] else ""}> '
-            f'{e(self._types_words([t]))}{" <span class=muted>and every kind of it</span>" if many(t) else ""}'
+            f'{e(self._types_words([t]))}{mark(self.hub.origin("type", t))}{" <span class=muted>and every kind of it</span>" if many(t) else ""}'
             f'{f" <span class=muted>(in another line now)</span>" if t in other else ""}'
             f'{" <span class=muted>(not used: the record specification doesn&#x27;t list this type)</span>" if left(t) else ""}</label>'
             for t in offered)
@@ -632,8 +638,8 @@ class PermissionPages:
         shut = [g for g in had if self._shut_group(me, g)]
         names = {EVERYONE: "Everyone (every person)", **{r["id"]: r["name"] for r in sorted(self.hub.roles(), key=lambda r: r["name"].casefold())
                                                         if r["id"] != EVERYONE and not self._shut_group(me, r["id"])}}
-        boxes = "".join(f'<label class="radio multi" data-pick-row="{e(label)}"><input type="checkbox" class="opt-input" name="{e(act)}" value="{e(g)}"'
-                        f'{" checked" if g in had else ""}> {e(label)}</label>' for g, label in names.items())
+        boxes = "".join(f'<label class="radio multi" data-pick-row="{e(label)}"{from_attr(by)}><input type="checkbox" class="opt-input" name="{e(act)}" value="{e(g)}"'
+                        f'{" checked" if g in had else ""}> {e(label)}{mark(by)}</label>' for g, label in names.items() for by in [self.hub.origin("group", g)])
         more = f'<p class="muted">{e(schema.counted(len(shut), "group"))} you may not open: kept as said.</p>' if shut else ""
         said = label_ or LABELS[act]
         return (f'<fieldset class="choices options spec-who"><legend>{e(said)}</legend><p class="muted">{e(help_)}</p>{word}'

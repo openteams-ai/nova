@@ -22,6 +22,7 @@ from html import escape as e
 from .. import remarks, schema, screen_widgets, specifications, views_query, visibility
 from .. import screens as screensmod
 from ..workflows import DefinitionError
+from .picker import option
 from .canvas_pages import CanvasKind, canvas_draft, canvas_html
 from .records_pages import details_widget
 
@@ -612,7 +613,7 @@ class ScreenPages:
     def page_screen_type(self, req, did: str, users: list, begun: int | None = None):
         """Which type a screen is for, asked before the canvas opens: a new one, or one written before it said."""
         offered = users or self.screen_types()
-        options = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in offered)
+        options = "".join(option(c) for c in self.types_to_choose(offered))
         words = ("Several types of record use this screen. Choose the one whose fields to make it with." if len(users) > 1 else
                  "A screen is for one type of record: its fields are what the screen can show.")
         at = f"{ADDRESS}/{urllib.parse.quote(did)}/edit" if did else f"{ADDRESS}/new"

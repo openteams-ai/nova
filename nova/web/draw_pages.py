@@ -13,6 +13,7 @@ from .. import drawing_agent, pictures, schema
 from ..hub import Denied, Invalid
 from . import prefix as prefixmod
 from . import viewport
+from .picker import Choice, option
 
 e = html.escape
 SEES = ("{name} is given your words and the names of the types and fields you may read. It is never given a record. Nothing is kept until you save it.")
@@ -113,7 +114,7 @@ class DrawPages:
             'value="failed"><input type="hidden" name="kind"><input type="hidden" name="line"></form>')
         changes = ref.partition("/")[0] == may[0]
         which = f'<input type="hidden" name="kind" value="{e(may[0])}">' if len(may) == 1 else (
-            '<label>Keep it as<select name="kind">' + "".join(f'<option value="{e(t)}">{e(hub.record_type(t).label)}</option>' for t in may) + "</select></label>")
+            '<label>Keep it as<select name="kind">' + "".join(option(Choice(t, hub.record_type(t).label, origin=hub.origin("type", t))) for t in may) + "</select></label>")
         save = (f'<form method="post" class="stack"><input type="hidden" name="after" value="{e(run["id"])}">{which}'
                 f'<label>Title <input name="title" value="{e(rec["title"])}" required maxlength="200"></label>'
                 f'<div class="filters"><button class="primary" name="do" value="save">{"Save the change" if changes else "Save"}</button></div></form>')

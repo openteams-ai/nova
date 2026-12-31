@@ -319,7 +319,7 @@ class ViewPages:
         may = hub.view_change_refusal(me, None, "edit" if now else "create") is None
         ref, active = now.ref if now else "", next((v for v in versions if v["status"] == "active"), None)
         waiting = told(hub.waiting_view_changes(vid))
-        out = [self.offered_note(ref) if ref and may else ""]
+        out = [self.came_from(me, "view", vid), self.offered_note(ref) if ref and may else ""]
         out += [self._waiting_change(me, vid, w, active, may) for w in waiting]
         if active:
             out.append(f'<div class="section"><h2>In force: v{active["version"]}</h2><pre class="code">{e(active["source"])}</pre></div>')

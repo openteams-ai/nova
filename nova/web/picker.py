@@ -27,6 +27,7 @@ class Choice(NamedTuple):
     line: str = ""    # what it is, of which its first line is shown
     off: str = ""     # why it cannot be chosen: it is shown, saying so, and not taken ("already in")
     whole: str = ""   # its name in full (a place's path), where ``words`` says it another way
+    origin: str = ""  # the module or connector it came with, as ``Hub.origin`` says it: nothing for the organization's own and Nova's
 
 
 LINE = 140   # characters of a line
@@ -38,13 +39,24 @@ def line(text) -> str:
     return said if len(said) <= LINE else said[:LINE].rpartition(" ")[0].rstrip(" ,;:") + "…"
 
 
-def option(c: Choice, chosen: bool = False) -> str:
-    """One choice as an ``<option>``. What the script reads of it is in ``data-line`` and ``data-off``; without the script one that
-    cannot be chosen says why after its name."""
+def mark(origin: str) -> str:
+    """Where a choice came from, beside its name on a page: muted at the end of its line, and read after the name."""
+    return f'<span class="from"><span class="visually-hidden">, from </span>{e(origin)}</span>' if origin else ""
+
+
+def from_attr(origin: str) -> str:
+    """What the script reads of where a choice came from, for a row a form draws itself (``data-pick-row``)."""
+    return f' data-from="{e(origin)}"' if origin else ""
+
+
+def option(c: Choice, chosen: bool = False, more_attrs: str = "") -> str:
+    """One choice as an ``<option>``. What the script reads of it is in ``data-line``, ``data-off`` and ``data-from``; without the script one
+    that cannot be chosen says why after its name, and one a module brought says which."""
     said = line(c.line)
     more = (f' title="{e(c.whole)}"' if c.whole else "") + (f' data-line="{e(said)}"' if said else "") + (f' data-off="{e(c.off)}" disabled' if c.off else "")
+    more += from_attr(c.origin) + more_attrs
     return (f'<option value="{e(c.value)}"{" selected" if chosen else ""}{more}>{e(c.words)}'
-            f'{f" ({e(c.off)})" if c.off else ""}</option>')
+            f'{f" ({e(c.off)})" if c.off else ""}{f" (from {e(c.origin)})" if c.origin else ""}</option>')
 
 
 def picker(name: str, choices: Iterable, value=None, *, attrs: str = "", blank: str | None = "", required: bool = False,
