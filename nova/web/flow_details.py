@@ -509,7 +509,8 @@ class FlowDetails:
                     starts.append({"k": "In place of", "t": f"\u201c{ctx.workflow_title(old)}\u201d, which does not start for "
                                                             f"{_lower(rt.plural)}"})
         if wf.schedule:
-            starts.append({"k": "On a schedule", "t": srv.schedule_text(wf.schedule), "s": wf.schedule})
+            starts.append({"k": "On a schedule", "t": srv.schedule_text(wf.schedule) + (", in each space that uses it" if wf.in_spaces else ""),
+                           "s": wf.schedule})
             if wf.for_each:
                 starts.append({"k": "For each", "t": f"{ctx.type_label(wf.for_each, plural=True)} the condition below holds for"
                                                      if wf.where else ctx.type_label(wf.for_each, plural=True)})

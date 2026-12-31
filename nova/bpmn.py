@@ -284,6 +284,8 @@ def export_bpmn(workflow) -> str:
         starts.append("Start_event")
     if trig.get("schedule"):
         ev = ET.SubElement(proc, q(BPMN, "startEvent"), {"id": "Start_schedule", "name": str(trig["schedule"]).capitalize()})
+        if trig.get("in_spaces"):
+            _doc(ev, "Once in each space that uses it")
         if trig.get("for_each"):
             _doc(ev, f"Once for each {trig['for_each']}" + (f" where {trig['where']}" if trig.get("where") else ""))
         ted = ET.SubElement(ev, q(BPMN, "timerEventDefinition"), {"id": "Start_schedule_def"})
@@ -769,6 +771,8 @@ def import_bpmn(data, catalog=None) -> Imported:
             trig.pop(key, None)
         else:
             trig[key] = val
+    if not trig.get("schedule"):
+        trig.pop("in_spaces", None)
     if trig.get("for_each") and not trig.get("schedule"):
         trig.pop("for_each", None)
         trig.pop("where", None)

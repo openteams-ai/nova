@@ -50,8 +50,8 @@ class SpaceSetupPages:
                 f'<th scope="col">Screens</th></tr></thead><tbody>{rows}</tbody></table>') if rows else ""
 
     def _starts_here(self, me: dict, ref: str) -> str:
-        """The place, below the specifications, for which workflows start in the space by the clock, and when next (#788). Nothing yet."""
-        return ""
+        """Below the specifications: which workflows start in the space by the clock, and when next (#788)."""
+        return self.clock_here(me, ref)
 
     def _in_the_space(self, me: dict, kind: str, ref: str) -> str:
         if not ref and kind == specifications.WORKFLOWS:

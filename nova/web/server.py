@@ -58,6 +58,7 @@ from .. import state_keys
 from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
 from .. import screens as screensmod
+from .. import space_starts
 from .. import shown as shownmod
 from .. import sources
 from .. import specifications
@@ -1935,7 +1936,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                   "skipped": ("Not needed", ""), "failed": ("Stopped", "bad"), "waiting": ("Now", "wait"),
                   "queued": ("In the queue", "wait"), "running": ("Under way", "prog"),
                   "if-needed": ("If needed", "")}
-    RUN_STATUS = {"running": ("In progress", "prog"), "completed": ("Done", "done"), "cancelled": ("Cancelled", "")}
+    RUN_STATUS = {"running": ("In progress", "prog"), "completed": ("Done", "done"), "cancelled": ("Cancelled", ""),
+                  "failed": ("Failed", "")}
 
     @staticmethod
     def _loz(table: dict, status: str) -> str:
@@ -3111,7 +3113,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             href = self.run_href(r)
             rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r, viewer.reach()))}</a></td>'
                         f'<td>{e(walks)}</td>'
-                        f'<td>{e(", ".join(now))}{mark and f"<div>{mark}</div>"}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
+                        f'<td>{e(", ".join(now))}{mark and f"<div>{mark}</div>"}</td><td>{self._loz(self.RUN_STATUS, "failed" if r.get("failed") else r["status"])}</td>'
                         f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
                         f'{self._at(r["updated_at"])}</td></tr>')
         said = (f'<table class="list runs-list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
@@ -3160,6 +3162,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             if not hub.start_offered(me, wf):
                 continue
             if wf.record and not wf.makes and not any(any_of(t) for t in hub.engine.start_on(wf)):
+                continue
+            if wf.in_spaces and not space_starts.startable(hub, me, wf):
                 continue
             out.append(wf)
             if first:
@@ -3217,6 +3221,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             else:
                 pick = self._input(self._record_field(wf), {"_record": {"reference": want}} if want else None, me)
         kept = kept or {}
+        if wf.in_spaces:
+            pick += self._space_pick(me, wf, q.get("space") or kept.get("_space") or "")
         here = self._seen(me, about) if about else None  # as this reader sees it: withheld shows and narrows nothing
         inputs = hub.engine.start_inputs(wf, here)  # read from the record
 
@@ -3379,9 +3385,33 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         back = self.about_href(run)
         return f"/items/{mine[0]['id']}/answer?_back={urllib.parse.quote(back, safe='')}"
 
+    def _space_pick(self, me, wf, want: str) -> str:
+        """Which of the spaces that use ``wf`` it is started in: those they may make its record in."""
+        offered = space_starts.startable(self.hub, me, wf)
+        if not offered:
+            return '<p class="about">No space that uses it is one you may start it in.</p>'
+        opts = "".join(f'<option value="{e(ref)}"{" selected" if ref == want else ""}>{e(self._space_name(me, ref))}</option>' for ref in offered)
+        return f'<label>In the space<select name="_space" required><option value=""></option>{opts}</select></label>'
+
+    def _space_name(self, me, ref: str) -> str:
+        return self.hub.short_title(self.hub.face_of(me, self.hub.records.read(*ref.split("/", 1))) or {}) or ref
+
+    def clock_words(self, me, wf) -> str:
+        """"Starts every Monday at 08:00 in each space that uses it: …", with the spaces the reader may open, the others as a number."""
+        mine, others = space_starts.used_in(self.hub, me, wf)
+        said = f"Starts {schedule_text(wf.schedule)} in each space that uses it"
+        if not mine and not others:
+            return f"{said}. No space uses it yet."
+        names = [self._space_name(me, ref) for ref in mine]
+        if others:
+            more = "other " if names else ""
+            names.append(f"{others} {more}space{'' if others == 1 else 's'} you may not open")
+        return f"{said}: {', '.join(names)}."
+
     def _start_from(self, req, f: dict):
         wid, rec = f.pop("_workflow", ""), f.pop("_record", "") or None
         f.pop("_fixed", None)
+        space = f.pop("_space", "") or None
         anyway = f.pop("_anyway", "") == "1"
         wf, _ = self.hub.workflow(wid)
         for i in wf.inputs:  # a name typed in a picker becomes the record it names (refused if it fits two)
@@ -3393,7 +3423,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if wf.record and not wf.makes and not (rec and rec.split("/", 1)[0] in on):
             label = self._record_field(wf)["label"]
             raise Invalid(f"choose {a_an(label.lower())} to start this about")
-        run = self.hub.engine.start(req["me"], wid, record=rec, inputs=f, allow_duplicate=anyway)
+        run = self.hub.engine.start(req["me"], wid, record=rec, inputs=f, allow_duplicate=anyway, space=space)
         tell = self.tell_the_caller(run["id"], me=req["me"])
         booked = self.booked_confirmation(run["id"])
         if not tell and not booked:
@@ -4645,7 +4675,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                        f'<form method="post" action="/runs/{rid}/cancel" class="inline"><label>Why it is cancelled{REQ} '
                        f'<input name="reason" required></label> <button class="danger">Cancel this work</button>'
                        f'</form></details>')
-        dl = [("Status", self._loz(self.RUN_STATUS, run["status"])),
+        dl = [("Status", self._loz(self.RUN_STATUS, "failed" if run.get("failed") else run["status"])),
               ("Workflow", self._workflow_html(run, wf))]
         about = run["subject"] if run.get("subject") and run["subject"] != run.get("record") else run.get("record")
         sc = self.subject_cfg(about)
@@ -4735,7 +4765,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                           + (f' <span class="loz">{e(state)}</span>' if state else "") if hub.ref_told(me, run["record"], viewer.reach()) else
                           f'<span class="muted">{e(noticesmod.RECORD)}</span>'))
         if run["status"] != "running":
-            lines.append(("Status", self._loz(self.RUN_STATUS, run["status"]) + self._pass_outcome_words(me, run)))
+            lines.append(("Status", self._loz(self.RUN_STATUS, "failed" if run.get("failed") else run["status"]) + self._pass_outcome_words(me, run)))
         item = eng.wait_given(me, eng.item(run["item"])) if run.get("item") and hub.db.items.get(run["item"]) else None
         at = None
         if run["status"] == "running" and item and item["status"] in ("open", "claimed", "held", "waiting"):
@@ -5255,7 +5285,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             dl = [("Active", f"v{active['version']}"), ("About", e(getattr(self.hub.record_types().get(wf.record), "label", None) or wf.record or "nothing in particular")),
                   ("Started by", e(self._role_words(self.hub.start_groups(wf.id)) or "—")), ("On event", e(wf.event or "—")),
                   ("Steps", str(len(wf.steps))), ("Agents may do", e(", ".join(agents) or "nothing"))]
-            if wf.schedule:
+            if wf.in_spaces:
+                dl.insert(4, ("On schedule", e(self.clock_words(me, wf))))
+            elif wf.schedule:
                 dl.insert(4, ("On schedule", e(schedule_text(wf.schedule))))
             if getattr(wf, "deadline", None):
                 names = {r["id"]: r["name"] for r in hub.roles()}
@@ -5271,6 +5303,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"]) + hub.action_check_notes(wid, v["version"], me)
+                if (then := hub.workflow(wid, v["version"])[0]).in_spaces:
+                    impact = [self.clock_words(me, then), *impact]
                 buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
@@ -6323,7 +6357,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         parts.append(self.comments_section(req, me, self.hub.record_type(st), p, ref))
         runs = self.hub.engine.runs(record=ref, member=me, work=True)
         if runs:
-            parts.append(f"<h2 id='work'>Work about this {e(word)}</h2><table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
+            parts.append(f"<h2 id='work'>Work about this {e(word)}</h2><table>" + "".join(f'<tr><td><a href="{e(self.run_href(r))}">{e(self.hub.run_title(req["me"], r))}</a></td><td>{self._loz(self.RUN_STATUS, "failed" if r.get("failed") else r["status"])}</td>'
                                 f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs) + "</table>")
         starts = self.start_buttons(me, st, ref)
         if starts:  # the work a person starts about this client: one button each, its form in the dialog

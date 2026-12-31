@@ -9,7 +9,7 @@ from dmstree import decide, open_run, space
 from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
 from test_web import token
 
-from nova import actions, asks, limits, workflows
+from nova import actions, approved, asks, limits, space_starts, workflows
 from nova.web.server import App
 
 CLOCK = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
@@ -133,6 +133,13 @@ def test_the_approval_page_says_that_the_template_is_not_in_force(org, monkeypat
     assert "would fail when it runs" in page and "not in force" in page
 
 
+def page_of(hub, who: str, path: str) -> str:
+    route, _, query = path.partition("?")
+    got = App(hub, dev=False).respond("GET", route + ("?" + query if query else ""), {"authorization": f"Bearer {token(hub, who)}"}, b"")
+    assert got[0] == 200, got
+    return got[2].decode()
+
+
 @pytest.fixture
 def clocked(org):
     template = made(org)
@@ -142,6 +149,51 @@ def clocked(org):
     give_workflow_to(org, "report-monday", "document-controller")
     org.engine.tick(SUNDAY)
     return org, template, north
+
+
+def test_the_workflow_page_says_in_which_spaces_it_starts_and_counts_those_the_reader_may_not_open(clocked):
+    hub, _, north = clocked
+    said = page_of(hub, "amara", "/workflows/report-monday")
+    assert "Starts every Monday at 08:00 in each space that uses it:" in said and "North shed" in said
+    hub.write_limit(limits.NOVA, north, limits.SEE, ["rana"], [])
+    said = page_of(hub, "amara", "/workflows/report-monday")
+    assert "1 other space you may not open" in said and "North shed" not in said
+
+
+def test_the_workflow_page_says_so_where_no_space_uses_it(clocked, monkeypatch):
+    hub = clocked[0]
+    monkeypatch.setattr(space_starts, "spaces", lambda *a: [])
+    assert "No space uses it yet" in page_of(hub, "amara", "/workflows/report-monday")
+
+
+def test_a_space_s_page_says_what_starts_there_and_when_next_and_it_is_started_there_by_hand(clocked):
+    hub, template, north = clocked
+    said = App(hub, dev=False).clock_here(M(hub, "amara"), north)
+    assert "Starts by the clock here" in said and "next Monday 2026-12-07 at 08:00" in said
+    offered = page_of(hub, "rana", f"/start?workflow=report-monday&space={north}")
+    assert f'<option value="{north}" selected>North shed</option>' in offered
+    server = App(hub, dev=False)
+    body = f"_workflow=report-monday&_space={north.replace('/', '%2F')}".encode()
+    got = server.respond("POST", "/start", {"authorization": f"Bearer {token(hub, 'rana')}",
+                                            "content-type": "application/x-www-form-urlencoded"}, body)
+    assert got[0] in (200, 303), got
+    assert north in reports(hub, template)
+
+
+def test_a_specification_and_a_type_that_bring_it_into_spaces_say_that_it_will_start_there(clocked):
+    hub = clocked[0]
+    assert [w.id for w in space_starts.brings(hub, {"workflows": [{"type": "Report", "workflow": "report-monday"}]})] == ["report-monday"]
+    now = hub.record_type("Report")
+    notes = hub._workflow_impact(type("Old", (), {"workflow": None, "id": "Report", "label": "Report", "plural": "Reports"})(), now)
+    assert any("starts by the clock in each space that uses it" in n for n in notes)
+
+
+def test_the_next_time_of_a_schedule():
+    at = datetime(2026, 12, 6, 12, 3)
+    assert space_starts.next_time("weekly mon 08:00", at) == datetime(2026, 12, 7, 8, 0)
+    assert space_starts.next_time("every 15m", at) == datetime(2026, 12, 6, 12, 15)
+    assert space_starts.next_time("hourly", at) == datetime(2026, 12, 6, 13, 0)
+    assert space_starts.next_time("monthly last 17:00", at) == datetime(2026, 12, 31, 17, 0)
 
 
 def test_an_own_action_held_to_its_own_space_reads_nothing_of_another(clocked):

@@ -121,7 +121,7 @@ class RecordWork:
             body.append(f'<p class="muted small">Walked by <a href="/workflows/{e(r["workflow_id"])}">'
                         f'{e(self._workflow_title(r))}</a>, started {self._at(r["created_at"])}.</p>')
             rows.append(f'<details class="work-row" id="work-{e(key)}" data-key="work-{e(key)}"><summary><b>{title}</b> '
-                        f'{self._loz(self.RUN_STATUS, r["status"])}{mark and f" {mark}"} <span class="muted small">started '
+                        f'{self._loz(self.RUN_STATUS, "failed" if r.get("failed") else r["status"])}{mark and f" {mark}"} <span class="muted small">started '
                         f'{self._at(r["created_at"])}</span></summary><div class="work-body">{"".join(body)}</div>'
                         f'</details>')
         said = "".join(rows)

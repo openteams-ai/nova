@@ -2411,6 +2411,24 @@ shown as written and kept; `reassign_by` is written in the Text tab.
 `deadline.within`: a run still open after this is late. `deadline.escalate_to` is told once (else the organization's
 escalation group). `trigger.for_each` makes one run per record of the workflow's record type.
 
+### A workflow that starts in each space that uses it
+
+`"trigger": { "schedule": "weekly mon 08:00", "in_spaces": true }` (core contract 1.324) starts one run, at each slot, for
+every space in which the workflow's record type is offered and follows this workflow: by the space's workflow
+specification, else as the type's usual one. A space that is deleted, put aside or finished gets none, and a space first
+seen after a slot's time waits for the next one. The workflow has a `record` and a `start` whose `makes` makes it; anything
+else is refused, as is `for_each` or an `event`.
+
+The run knows its space from its first moment, and the record is made there: a `record.create` that makes it names no
+place, and a `dms.fill-template` makes it in that space, though the template is kept elsewhere: only where everybody who may
+read the new record may read the template too, by the permission specifications and limits of both. That is asked where the
+workflow is proposed and approved, and again at each run. Until the record is made, only whoever may see work of that
+type in that space sees the run, its work and its notices. Where the record cannot be made, the run ends as failed and
+those who manage the space are told why.
+
+Started by hand, it asks which of the spaces that use it, among those the person may make such a record in. A space's
+page lists what starts there by the clock and when next.
+
 A scheduled workflow that people may also start by hand (its Start list) is for the records its `where` picks: a record's
 page offers it only where the condition holds now, and a start by hand on any other record of that type is refused.
 

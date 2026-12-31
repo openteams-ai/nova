@@ -3376,12 +3376,14 @@ class CatalogMixin:
         was, now = ((x.workflow or {}).get("id") for x in (old, new))
         if was == now:
             return []
+        clock = ([f"The {now} workflow starts by the clock in each space that uses it: it will start in every space that uses it."]
+                 if (then := self._active_workflow(now)) is not None and then.in_spaces else [])
         if not was or self._active_workflow(was) is None:
-            return [(f"Its records follow the {now} workflow" if now else "Its records follow no workflow")
+            return clock + [(f"Its records follow the {now} workflow" if now else "Its records follow no workflow")
                     + (f" instead of the {was} workflow, which is not in force." if was else ".")]
         n = self.db.records.count({"type": {"$in": self.family(new.id)}, "workflow": was})
         one, many = schema.mid_sentence(new.label), schema.mid_sentence(new.plural)
-        return [f"New {many} follow {f'the {now} workflow' if now else 'no workflow'} instead of the {was} workflow."
+        return clock + [f"New {many} follow {f'the {now} workflow' if now else 'no workflow'} instead of the {was} workflow."
                 + (f" The {f'{n} {many} there are keep' if n != 1 else f'one {one} there is keeps'} {was}, and any open work goes on."
                    if n else "")]
 

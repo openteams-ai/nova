@@ -305,6 +305,23 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
     assert way["to"] == "approving" and way["do"][0]["params"]["subject"] == "The quality pack is ready"
 
 
+def test_a_new_workflow_with_a_schedule_and_a_record_has_in_each_space_ticked_and_names_a_place_when_unticked(hub):
+    tree_org(hub)
+    box, place = "dialog.sp [data-k=in_spaces] input", "dialog.sp [data-k=at] select"
+    with editing(hub, window=(1440, 900)) as page:
+        page.until(READY)
+        page.click(pick("start"))
+        page.click("dialog.sp [data-key='schedule event:schedule'] + span")
+        page.until("document.querySelector('dialog.sp [data-k=type] select option[value=Document]')")
+        page.run("(() => { const s = document.querySelector('dialog.sp [data-k=type] select'); s.value = 'Document'; "
+                 "s.dispatchEvent(new Event('change')); })()")
+        page.until(f"document.querySelector('{box}') && document.querySelector('{box}').checked")
+        assert not page.run(f"!!document.querySelector('{place}')") and model(page)["trigger"]["in_spaces"] is True
+        page.click(box)
+        page.until(f"document.querySelector('{place}')")
+        assert "in_spaces" not in model(page)["trigger"]
+
+
 def test_the_first_automation_on_the_way_in_is_set_as_what_makes_the_record(hub):
     tree_org(hub)
     with editing(hub) as page:

@@ -23,6 +23,7 @@ from .. import screens as screensmod
 from .. import board_rest, screen_widgets
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
+from .. import space_starts
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
@@ -4306,6 +4307,28 @@ class RecordPages:
                         out.append(f"{head}</figure>")
         return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
 
+    def clock_here(self, me, ref: str) -> str:
+        """For a space's page: what starts there by the clock and when it next does, each with "Start it now" for who may start it there.
+        Empty where nothing does, or nothing whose work the reader may see there."""
+        from .server import schedule_text
+        rows = []
+        for wf, when in space_starts.here(self.hub, me, ref):
+            said = f"{e(wf.title)}: {e(schedule_text(wf.schedule))}" + (f", next {e(f'{when:%A %Y-%m-%d} at {when:%H:%M}')}" if when else "")
+            if self.hub.start_offered(me, wf) and space_starts.may_start_in(self.hub, me, wf, ref):
+                q = urllib.parse.urlencode({"workflow": wf.id, "space": ref})
+                said += f' <a href="/start?{e(q)}" data-modal>Start it now</a>'
+            rows.append(f"<li>{said}</li>")
+        return ('<section class="rec-clock" aria-label="Starts by the clock"><h3>Starts by the clock here</h3>'
+                f'<ul class="plain">{"".join(rows)}</ul></section>') if rows else ""
+
+    def _clock_said(self, rt, rec: dict) -> str:
+        """On a specification that names a workflow the clock starts in each space that uses it: that it will start where this is followed."""
+        from .server import schedule_text
+        if rt.id != specifications.WORKFLOWS:
+            return ""
+        return "".join(f'<div class="flash info"><p><b>{e(wf.title)}</b> starts {e(schedule_text(wf.schedule))} in each space that uses it: '
+                       f'it will start in every space that follows this.</p></div>' for wf in space_starts.brings(self.hub, rec))
+
     def page_record(self, req, rtype, rid, kept: dict | None = None, error: Exception | None = None, member: dict | None = None):
         """``member``: of a person's page (``people_pages.py``), what it has of their account."""
         me, hub = req["me"], self.hub
@@ -4654,6 +4677,8 @@ class RecordPages:
                     + "</ul></details>")
             content.append(self._prose_html(prose, face))
         content.append(graphs)
+        if not editing and not gone_whole and not retired:
+            content.append(self._clock_said(rt, rec))
         # a picture of data; a page shown again after a refusal has its data alone, and starts no frame
         again = error or kept or (req.get("_work") or {}).get("error")
         pictured = rt.is_a(pictures.PICTURE) and not gone_whole and not retired

@@ -4333,6 +4333,19 @@ function editor(root, boot) {
   }
   const scheduleOf = (days, time) => { const on = DAYS.filter((d) => days.includes(d)).join(",");
     return !on ? undefined : (on === DAYS.join(",") ? "daily" : on === DAYS.slice(0, 5).join(",") ? "weekdays" : "weekly " + on) + " " + time; };
+  // where the clock starts it in each space, the record is made there: a place named under What it makes is taken off
+  function noPlace() {
+    for (const a of (wf.start || {}).do || []) {
+      const place = a.action === "record.create" && a.id === wf.start.makes && (cat.places || {})[(a.params || {}).type];
+      if (place && a.params.data) delete a.params.data[place.field];
+    }
+  }
+  // a new workflow with a schedule and a record it makes starts in each space that uses it, until that is unticked
+  function inEachSpace() {
+    if (boot.locked_id || !(cat.places || {})[wf.record] || !(wf.start || {}).makes || !(wf.trigger || {}).schedule || wf.trigger.event) return;
+    wf.trigger = Object.assign({}, wf.trigger, { in_spaces: true });
+    noPlace();
+  }
   const starting = { schedule: false, event: false, time: "08:00" };  // what was pressed and not yet said, while the popup is open
   function triggerFields() {
     const trigger = (k) => (wf.trigger || {})[k];
@@ -4341,7 +4354,8 @@ function editor(root, boot) {
     const starts = { get event() { return trigger("event"); }, set event(v) { setTrigger("event", v); },
       get schedule() { return trigger("schedule"); }, set schedule(v) { setTrigger("schedule", v); },
       get start_check() { return trigger("start_check"); }, set start_check(v) { setTrigger("start_check", v); },
-      get start_note_check() { return trigger("start_note_check"); }, set start_note_check(v) { setTrigger("start_note_check", v); } };
+      get start_note_check() { return trigger("start_note_check"); }, set start_note_check(v) { setTrigger("start_note_check", v); },
+      get in_spaces() { return trigger("in_spaces"); }, set in_spaces(v) { setTrigger("in_spaces", v); if (v) noPlace(); } };
     const at = daysOf(starts.schedule), other = !!starts.schedule && !at;  // a schedule the days cannot show
     const timed = !!starts.schedule || starting.schedule, heard = !!starts.event || starting.event;
     const how = [timed ? "schedule" : null, heard ? "event" : null, timed || heard ? null : "hand"].filter(Boolean);
@@ -4350,6 +4364,8 @@ function editor(root, boot) {
       (which, on) => {
         if (which === "hand") { starting.schedule = starting.event = false; starts.schedule = starts.event = undefined; }
         else { starting[which] = on; if (!on) starts[which] = undefined; else if (which === "schedule") starts.schedule = "weekly mon " + starting.time; }
+        if (which !== "event" && (!on || which === "hand")) starts.in_spaces = undefined;
+        else if (which === "schedule") inEachSpace();
         changed(true);
       });
     const set = (days, time) => { starting.schedule = true; starting.time = time; starts.schedule = scheduleOf(days, time); changed(true); };
@@ -4365,6 +4381,8 @@ function editor(root, boot) {
       timed && !other ? [F.press("On", "schedule", days, DAYS.map((d) => [d, human(d)]),
         (d, on) => set(on ? days.concat(d) : days.filter((x) => x !== d), time)), F.two(el("label", {}, "At", clock))] : null,
       other ? hint("Its schedule is written under More.") : null,
+      timed && (wf.start || {}).makes && ((cat.places || {})[wf.record] || starts.in_spaces) ? F.bool("In each space that uses it", starts, "in_spaces", { rebuild: true,
+        help: "Each time, the clock starts one run for every space that uses this workflow, and its record is made there. Unticked, it starts one run, in the place chosen under What it makes." }) : null,
       heard ? text("When this happens", starts, "event", { placeholder: "Choose what happens", offers: recordEvents,
         help: "The record's fields fill the start form, so nobody does." }) : null],
     checks: [checkPick("Check a start with", starts, "start_check", "an action of the organization that may refuse a start and say why"),
@@ -4382,12 +4400,13 @@ function editor(root, boot) {
     const types = (cat.types || []).map((t) => [t.id, t.label, t.from]);
     const about = { get type() { return made && !plain ? "made:" + made.id : params.type; }, set type(v) {
       if (!v) { if (plain) dropPart("do", made, st); else delete st.makes; return; }
-      if (v.startsWith("made:")) { st.makes = v.slice(5); return; }
+      if (v.startsWith("made:")) { st.makes = v.slice(5); inEachSpace(); return; }
       wf.record = v;
       if (plain) { if (params.type !== v) made.params = Object.assign({}, made.params, { type: v, data: {} }); return; }
       const a = { id: fresh("make", stepIds()), title: "Make the record", action: "record.create", params: { type: v, data: {} } };
       st.do.unshift(a);
       st.makes = a.id;
+      inEachSpace();
     } };
     if (plain && !cat.places) askPlaces();
     const place = plain ? (cat.places || {})[params.type] : null, data = params.data && typeof params.data === "object" ? params.data : {};
@@ -4402,7 +4421,7 @@ function editor(root, boot) {
     return F.section("What it makes", null,
       F.two(select("A new", about, "type", [...(other ? [["made:" + other.id, `What "${stepTitle(other)}" makes`]] : []),
         ...kept(types, params.type)], { blank: "nothing: it is started on a record", rebuild: true, help: "The run is about it from then on." }),
-        where ? select("In the space", where, "at", kept(place.options, where.at), { blank: "not said here", rebuild: true }) : null),
+        where && !(wf.trigger || {}).in_spaces ? select("In the space", where, "at", kept(place.options, where.at), { blank: "not said here", rebuild: true }) : null),
       why ? hint(why) : null,
       plain && !cat.places ? el("p", { class: "sp-hint", role: "status" }, "Looking up where it can be made…") : null,
       made && !plain ? F.row(kindMark("automation"), stepTitle(made), "Makes the record", () => pop.push(level({ type: "do", obj: made, owner: st }))) : null,
