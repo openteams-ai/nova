@@ -503,7 +503,7 @@ stopped by it.
   everybody who may open the package may open the template and what it holds; the person the run runs for has to be able to
   open the template too (a run nobody started reads it as the package's owner). `values` and facts fill as for a new package;
   `key_field` names a field that takes the package's own key, and `key_said` what the history calls that key.
-- **A new template as a copy** (version 134): `dms.use-template` with a `kind` that is a kind of Template makes a new draft
+- **A new template as a copy** (version 139): `dms.use-template` with a `kind` that is a kind of Template makes a new draft
   of it from the released version of the source, never a newer draft. It is read as the person whose move or start set the
   run going, and refused where nobody did; that person also has to be able to make one in the place named. It is made only
   where no more people may open it than may open the source and what it holds. Marks on words an agent wrote and nobody has

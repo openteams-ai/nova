@@ -158,7 +158,7 @@ finished without them.
    - a template that was taken out of use and is being written again is taken as released, and the step is then refused.
    Accepting a batch is written too (`own/accept-batch`, `tests/test_sbir_accept_own.py`): one action, first on its way out, that
    reads the assignees from the Word table, refuses for every topic before it asks for anything, and makes every submission, writes
-   the rows and says so in one answer (up to 60 records, `writes.creates`). The module does not run it yet. It differs in this:
+   the rows and says so in one answer (up to 200 records, `writes.creates`). The module does not run it yet. It differs in this:
    - a refusal opens the lead's work again, as above, and accepting again reads the table anew;
    - the table is read by the words each drop-down shows (no call gives an action its value), so two experts of the same name
      cannot be told apart, and words typed over a choice are refused as a name that is nobody's;
@@ -166,7 +166,7 @@ finished without them.
    - what the batch's history says is a comment of whoever accepted and names the topics, not the submissions' keys, which are not
      known until the answer is written;
    - a topic that has a submission of this batch already gets no second one and its row names that one;
-   - a batch of more than 59 new topics is refused, where the module has no limit.
+   - a batch set to hold 200 topics, all new, in a month with no Submissions folder yet would be one record over the limit.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.

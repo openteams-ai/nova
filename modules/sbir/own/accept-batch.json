@@ -37,7 +37,7 @@
   "writes": {
     "set": ["topics"],
     "create": ["SbirPackage", "DocumentFolder"],
-    "creates": 60,
+    "creates": 200,
     "comment": true
   },
   "output": [
