@@ -99,7 +99,7 @@ from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
-from .setup_flow import AGENTS, MODULES, OUTSIDE, PEOPLE, RULES, SetupFlowMixin, another, strictest
+from .setup_flow import AGENTS, MODULES, OUTSIDE, PEOPLE, RULES, SetupFlowMixin, another, second, strictest
 from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
 from .definition_drafts import DefinitionDraftsMixin
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -3380,7 +3380,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not self._digest_ok(self._module_digest(m.id), m):
                 name = m.organization.get("name", m.id)
                 self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
-                                     f"The {name} {m.kind} waits for {another(self.review_rule('module', m.id, m)[0])}",
+                                     f"The {name} {m.kind} waits for {second(self.review_rule('module', m.id, m)[0])}",
                                      [notices.who(actor), f" reviewed the {name} {m.kind}, version {m.version}. "
                                       f"{'A policy owner who did not review it' if self.review_rule('module', m.id, m)[0] else 'A policy owner'} "
                                       "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}")
@@ -3996,7 +3996,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         data={"module": name, "settings": values})
                 self._tell_approvers(actor, seq, set(), f"New settings of the {name.replace('-', ' ')} connector wait for your approval",
                                      [notices.who(actor), f" asked to change where the {name.replace('-', ' ')} connector reaches. "
-                                      f"{schema.sentence(another(rule[0]))} approves it, or withdraws it, on its page."], f"/modules/{name}",
+                                      f"{schema.sentence(second(rule[0]))} approves it, or withdraws it, on its page."], f"/modules/{name}",
                                      waits=f"connector-settings:{name}")
             else:
                 if previous := self.connector_values_asked(name):
@@ -4526,7 +4526,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             what = f"{name.replace('-', ' ')} {self.part_kind(name)}"
             self._tell_approvers(actor, seq, set(), f"Removing the {what} waits for your approval",
                                  [notices.who(actor), f" asked to remove the {what}" + (f" ({reason})" if reason else "")
-                                  + f". {schema.sentence(another(req['rule'][0]))} approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
+                                  + f". {schema.sentence(second(req['rule'][0]))} approves it, or withdraws it, on its page under Modules."], f"/modules/{name}",
                                  waits=f"module-removal:{name}")
         return {"module": name, "proposed": True, **req}
 

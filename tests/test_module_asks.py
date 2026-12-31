@@ -11,6 +11,7 @@ from nova import pack as packmod
 from nova.hub import Denied, Hub, member_ref
 from nova.setup_flow import KIND, MODULES
 from test_load_order import make_module, modules_dir  # noqa: F401 - modules_dir is a fixture
+from test_module_added_pages import _get
 from test_module_controls import firm  # noqa: F401  (the modules alpha and beta; Lee and Kai are its policy owners)
 from test_overlay_scripts import AUTOMATE, HERE, IGNORE, _overlay
 
@@ -166,6 +167,35 @@ def test_the_groups_of_the_move_review_install_and_remove(gamma):
     assert not waits(gamma, "lee", alone=True)
     with pytest.raises(Denied, match="approved by the"):
         gamma.approve_module_removal(M(gamma, "lee"), "gamma")
+
+
+APPROVE = 'action="/modules/gamma/approve-removal"'
+INSTALL = 'class="primary" data-confirm="Install gamma? You sign it in."'
+
+
+def test_the_pages_offer_the_second_person_while_one_is_asked(gamma):
+    gamma.authz.delete([("organization:main", "owner", member_ref("kai"))])
+    gamma.approve_module_code(M(gamma, "kai"), "gamma")
+    assert INSTALL in _get(gamma, "lee", "/modules/gamma")
+    mine = _get(gamma, "kai", "/modules/gamma")
+    assert INSTALL not in mine and "another policy owner puts it into force" in mine
+    gamma.install_module(M(gamma, "lee"), "gamma")
+    gamma.uninstall_module(M(gamma, "kai"), "gamma", "not used")
+    assert APPROVE in _get(gamma, "lee", "/modules/gamma")
+    mine = _get(gamma, "kai", "/modules/gamma")
+    assert "A second policy owner approves it." in mine and APPROVE not in mine
+
+
+def test_the_pages_offer_one_policy_owner_everything_with_the_gate_off(gamma):
+    say(gamma, gates=[])
+    assert "a policy owner reviews the module (its code and definitions) before it is put into force" in _get(gamma, "lee", "/modules/gamma")
+    gamma.approve_module_code(M(gamma, "lee"), "gamma")
+    mine = _get(gamma, "lee", "/modules/gamma")
+    assert INSTALL in mine and "another policy owner" not in mine
+    gamma.install_module(M(gamma, "lee"), "gamma")
+    gamma.uninstall_module(M(gamma, "lee"), "gamma", "not used")
+    mine = _get(gamma, "lee", "/modules/gamma")
+    assert APPROVE in mine and "A policy owner approves it." in mine
 
 
 def test_the_overlay_goes_by_it_too(tmp_path, monkeypatch):

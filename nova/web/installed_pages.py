@@ -7,7 +7,8 @@ import ast
 import html
 import os
 
-from .. import connectors, remarks
+from .. import connectors, remarks, schema
+from ..setup_flow import MODULES, second
 from ..definition_records import type_of
 from ..module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .draft_pages import Says
@@ -124,11 +125,13 @@ class InstalledPages:
             mine = asked["by"] == me["id"]
             said = "".join(f"<li>{e(self._setting_label(look, k))}: {e(str(v))}</li>" for k, v in asked["values"].items())
             seen = f'<input type="hidden" name="settings_digest" value="{hub.values_digest(asked["values"])}">'
-            out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. A second policy '
-                       f'owner approves it.</p><ul>{said}</ul>'
-                       + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
+            two, may = hub.second_person_asked({"rule": asked.get("rule")})
+            barred = hub.ask_refusal(me, MODULES)
+            out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. '
+                       f'{e(schema.sentence(second(two)))} approves it.</p><ul>{said}</ul>'
+                       + ("" if mine and two or barred else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
                           '<button class="primary" data-confirm="Approve the new settings?">Approve them</button></form> ')
-                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if mine and hub.may_approve_alone(me, "you asked for it") else "")
+                       + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if mine and two and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
                        + f'<form method="post" action="/modules/{e(mid)}/withdraw-settings" class="inline">'
                          '<button class="secondary">Withdraw the ask</button></form></div>')
         if secrets:
@@ -153,7 +156,7 @@ class InstalledPages:
                     box = f'<input type="{kind}" name="{name}" value="{e(str(value))}"{req}>'
                 control = f'<label>{e(s["label"])}{" *" if req else ""}{box}</label>'
             inputs.append(f'<div class="field">{control}' + (f'<small class="help">{e(s["help"])}</small>' if s.get("help") else "") + "</div>")
-        note = ('<p class="muted">A new address takes a second policy owner before it is used.</p>'
+        note = (f'<p class="muted">A new address takes the approval of {second(hub.ask_rule(MODULES)[0])} before it is used.</p>'
                 if installed and connectors.address_settings(look) else "")
         return "".join(out) + (f'<form method="post" action="/modules/{e(mid)}/settings" class="stack">{note}{"".join(inputs)}'
                                '<button class="secondary">Save the settings</button></form></div>')
@@ -204,16 +207,21 @@ class InstalledPages:
             other = look = None
         if look is not None:
             seen_by = hub.module_code_reviewers(mid, look)
-            said.append(f'Version {e(str(other["version"]))} waits for a policy owner ' + ("who did not review it to put it in force." if seen_by else "to review it."))
-            yours = owner and (me["id"] not in seen_by or len(seen_by) > 1 or hub.may_approve_alone(me, "you reviewed it"))
+            two, may = hub.review_rule("module", mid, look)
+            said.append(f'Version {e(str(other["version"]))} waits for a policy owner '
+                        + (("who did not review it to put it in force." if two else "to put it in force.") if seen_by else "to review it."))
+            yours = owner and not hub.ask_refusal(me, MODULES) and (not two or me["id"] not in seen_by or len(seen_by) > 1
+                                                                   or may and hub.may_approve_alone(me, "you reviewed it"))
         if owner and (asked := hub.module_removal_request(mid)):
             mine = asked["by"] == me["id"]
-            said.append(f'{"You" if mine else self.who(asked["by"])} asked to remove it: a second policy owner approves that.')
-            yours = yours or not mine or hub.may_approve_alone(me, "you asked for it")
+            two, may = hub.second_person_asked({"rule": asked.get("rule")})
+            said.append(f'{"You" if mine else self.who(asked["by"])} asked to remove it: {second(two)} approves that.')
+            yours = yours or not hub.ask_refusal(me, MODULES) and (not mine or not two or may and hub.may_approve_alone(me, "you asked for it"))
         if owner and (asked := hub.connector_values_asked(mid)):
             mine = asked["by"] == me["id"]
-            said.append(f'{"You" if mine else self.who(asked["by"])} asked to change its settings: a second policy owner approves that.')
-            yours = yours or not mine or hub.may_approve_alone(me, "you asked for it")
+            two, may = hub.second_person_asked({"rule": asked.get("rule")})
+            said.append(f'{"You" if mine else self.who(asked["by"])} asked to change its settings: {second(two)} approves that.')
+            yours = yours or not hub.ask_refusal(me, MODULES) and (not mine or not two or may and hub.may_approve_alone(me, "you asked for it"))
         return " ".join(said), bool(yours)
 
     def modules_section(self, me: dict) -> str:

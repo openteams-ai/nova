@@ -31,6 +31,7 @@ from .. import clock, decimals, state_keys, views_rows
 from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
 from . import setup_flow_pages
+from ..setup_flow import MODULES, another, second, strictest
 from .draft_pages import Says
 from .empty_tree import empty_tree
 from .record_head import unsaid
@@ -6449,6 +6450,8 @@ class RecordPages:
                         + (", ".join(self.who(r) for r in x["reviewed_by"]) if x["reviewed_by"] else
                            "nobody yet: on its page" if module else "nobody yet: nova overlay review") + "</td></tr>")
         missing = hub.not_reviewed(me, parts)
+        two = any(x["rule"][0] for x in parts)
+        barred = hub.ask_refusal(me, MODULES)
         hidden = f'<input type="hidden" name="digest" value="{waits["seen"]}">'
         shown = ""
         if waits["settings_seen"]:
@@ -6457,14 +6460,16 @@ class RecordPages:
         if first := waits["first"]:
             words = hub.said_first(first)
             act = f'<p>{e(words[0].upper() + words[1:])}: ' + ", ".join(f'<a href="/modules/{e(m)}">{e(m)}</a>' for m in first) + ".</p>"
+        elif barred:
+            act = f'<p class="muted">{e(schema.sentence(barred))}.</p>'
         elif not missing:
             many = len(parts) > 1
             act = (f'<form method="post" action="/modules/upgrade" class="inline">{hidden}<button class="primary" data-confirm="Upgrade '
                    f'{f"all {len(parts)}? You sign each of them in" if many else e(parts[0]["what"]) + "? You sign it in"}.">'
                    f'{"Upgrade all of it" if many else "Upgrade it"}</button></form>')
         else:
-            act = f'<p class="muted">It can be upgraded once another policy owner has reviewed {e("; ".join(missing))}.</p>'
-            if all(x["reviewed_by"] for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
+            act = f'<p class="muted">It can be upgraded once {another(two)} has reviewed {e("; ".join(missing))}.</p>'
+            if all(x["reviewed_by"] and (x["rule"][1] or set(x["reviewed_by"]) - {me["id"]}) for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
                 act += self._alone_form(me, "/modules/upgrade", hidden, label="Upgrade alone, as the organization's owner")
         left = "".join(f"<li>{e(why[0].upper() + why[1:])}.</li>" for why in waits["left"])
         return (f'<section class="card" id="what-waits"><h2>Waiting to be put into force</h2><p class="muted">All of it is upgraded together, '
@@ -6567,9 +6572,16 @@ class RecordPages:
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back"),
                 ("standard", "What Standard says then")]
         reviewers = [r for r in plan["reviewed_by"]]
-        review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
-                  f"Not reviewed yet: a policy owner reviews the {noun} (its code and definitions) before another one "
-                  "puts it into force." + (" As the organization's owner you may do both, with a reason." if hub.may_approve_alone(me, "you reviewed it") else ""))
+        two, may = hub.review_rule("module", mid, look)
+
+        def review_words(what: str) -> str:
+            if reviewers:
+                return "Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "."
+            if not two:
+                return f"Not reviewed yet: a policy owner reviews {what} before it is put into force."
+            owner_may = may and hub.may_approve_alone(me, "you reviewed it")
+            return (f"Not reviewed yet: a policy owner reviews {what} before another one puts it into force."
+                    + (" As the organization's owner you may do both, with a reason." if owner_may else ""))
         have = hub.module_version(mid) if installed else None
         same_version = installed and str(have) == str(plan["version"])
         older = bool(have) and packmod.version_key(plan["version"]) < packmod.version_key(have)
@@ -6601,12 +6613,11 @@ class RecordPages:
                        "running its code.") + f"</p>{drop}")
         else:
             brought = [c for _, c in hub.brought_with(look)]
+            two, may = strictest([(two, may), *(hub.review_rule("module", c.id, c) for c in brought)])
             for c in brought:   # one review covers both, so who reviewed only one of them has not reviewed this
                 reviewers = [r for r in reviewers if r in hub.module_code_reviewers(c.id, c)]
-            if brought:
-                review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
-                          f"Not reviewed yet: a policy owner reviews it, with what is installed with it, before another one "
-                          "puts it into force." + (" As the organization's owner you may do both, with a reason." if hub.may_approve_alone(me, "you reviewed it") else ""))
+            review = review_words("it, with what is installed with it," if brought else f"the {noun} (its code and definitions)")
+            may_put = bool([r for r in reviewers if r != me["id"]]) or not two and me["id"] in reviewers
             told = "".join(
                 f'<div class="flash info" id="brings-connector"><p><b>The {e(c.organization.get("name", c.id))} connector is '
                 f'installed with it.</b> This one approval puts both into force, or neither.</p></div>'
@@ -6622,8 +6633,8 @@ class RecordPages:
                 if arrives:
                     out.append("<h3>Arrive in force when you install</h3><ul>" + "".join(
                         f"<li>{e(x)}</li>" for x in arrives) + "</ul>")
-                out.append("<p class='muted'>" + (f"Nothing waits for approval: another policy owner reviewed the {noun}, and "
-                           "installing it is signed by you." if [r for r in reviewers if r != me["id"]] else
+                out.append("<p class='muted'>" + (f"Nothing waits for approval: {'another' if [r for r in reviewers if r != me['id']] else 'a'} "
+                           f"policy owner reviewed the {noun}, and installing it is signed by you." if may_put else
                            "The review is the approval of all this: once it is installed, nothing of it waits for another.") + (" Records it left when it was removed open again, and "
                            "people who were in its groups are in them again." if again else "") + "</p>")
                 shown = [r for r in rows if r[0] in ("unread", "asks", "clashes", "records", "records_refused", "roles", "data_classes", "grants_added", "standard")]
@@ -6641,18 +6652,21 @@ class RecordPages:
             if signs := hub.settings_digest(look, brought):
                 seen += f'<input type="hidden" name="settings_digest" value="{signs}">'
                 out.append(self.settings_beside(mid, look))
-            if me["id"] not in reviewers and not plan["records_refused"]:
+            barred = hub.ask_refusal(me, MODULES)
+            if barred:
+                buttons += f"<p class='muted'>{e(schema.sentence(barred))}.</p>"
+            if me["id"] not in reviewers and not plan["records_refused"] and not barred:
                 buttons += (f'<form method="post" action="/modules/{e(mid)}/review-code" class="inline">{seen}<button '
                             f'class="secondary" data-confirm="Sign that you reviewed {e(mid)} {e(plan["version"])}, '
                             f'its code and definitions?">I have reviewed it</button></form>')
-            if [r for r in reviewers if r != me["id"]] and not plan["clashes"]:
+            if may_put and not plan["clashes"] and not barred:
                 action = "/modules" if not installed else f"/modules/{e(mid)}/upgrade"
                 sure = f'Go back to version {e(plan["version"])} of {e(mid)}' if older else f'{what} {e(mid)}'
                 buttons += (f'<form method="post" action="{action}" class="inline"><input type="hidden" name="name" '
                             f'value="{e(mid)}">{seen}<button class="primary" data-confirm="{sure}? You sign it '
                             f'in.">{what}</button></form>')
-            elif reviewers == [me["id"]]:
-                alone = not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it")
+            elif reviewers == [me["id"]] and two and not barred:
+                alone = may and not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it")
                 buttons += ("<p class='muted'>You reviewed it: another policy owner puts it into force"
                             + (", or you alone, as the organization's owner, with a reason" if alone else "") + ".</p>")
                 if alone:
@@ -6706,13 +6720,15 @@ class RecordPages:
         noun = hub.part_kind(mid)
         if asked:
             mine = asked["by"] == me["id"]
+            two, may = hub.second_person_asked({"rule": asked.get("rule")})
+            barred = hub.ask_refusal(me, MODULES)
             return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
-                    f'this {noun} ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
-                    + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
+                    f'this {noun} ({e(asked.get("reason") or "no reason given")}). {e(schema.sentence(second(two)))} approves it.</p>'
+                    + ("" if mine and two or barred else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')
                     + (self._alone_form(me, f"/modules/{e(mid)}/approve-removal")
-                       if mine and hub.may_approve_alone(me, "you asked for it") else "")
+                       if mine and two and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
         if kept := hub.module_kept_by(mid):   # (it would be refused so)
@@ -6723,7 +6739,7 @@ class RecordPages:
         return (f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
                 f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
                 f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
-                f'have them again if it is installed again. A second policy owner approves the removal.{stays}</p>'
+                f'have them again if it is installed again. {e(schema.sentence(second(hub.ask_rule(MODULES)[0])))} approves the removal.{stays}</p>'
                 f'<form method="post" action="/modules/{e(mid)}/remove" class="stack"><label>Why *<input name="reason" '
                 f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
                 f'remove the {noun}</button></form></div>')
