@@ -102,6 +102,9 @@ from . import decimals
 #        Also: a step inside the state a record is in does not move the record, when an agent's work leads to it.
 # 1.356: a parameter may say ``who_did``: it takes only ``{{<work>.by}}`` of a work of the same workflow, checked with the workflow and as
 #        the step runs. An action may name ``asks_agents`` and ask ``nova.agent_for(work)``, yes or no, never who.
+# 1.356 also: work waits under the first group on the ways out of its state that can do it (``Hub.waits_under``): an agent's task never under a
+#        group for people only, any other never under one for agents only, and one that passes the ways' own ``in-group`` gates. Who may take
+#        it is as it was. Open work under another group moves as the server starts.
 CORE_CONTRACT = "1.356"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
