@@ -107,8 +107,12 @@ def again(hub) -> None:
 
 
 def use(hub, at: str, records: str, by: str = "rana", who: str = "amara") -> None:
-    """The space ``at`` follows the record specification ``records`` from now on: by another permission specification, proposed and approved."""
-    hub.propose_space_permissions(M(hub, by), at, written_for(hub, records))
+    """The space ``at`` follows the specification ``records`` from now on, proposed and approved: a workflow specification, or a record
+    specification, by the permission specification that is written for it."""
+    if records.partition("/")[0] == WORKFLOWS:
+        hub.propose_space_permissions(M(hub, by), at, hub.permissions_followed(at), also={WORKFLOWS: records})
+    else:
+        hub.propose_space_permissions(M(hub, by), at, written_for(hub, records))
     hub.approve_policy(M(hub, who), space_choice.KIND, at, hub.policy_pending(space_choice.KIND, at)["version"])
 
 

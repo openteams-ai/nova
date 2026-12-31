@@ -8,7 +8,7 @@ from conftest import M
 from nova import approved, schema
 from nova.setup_space import SETUP_REF
 from nova.specifications import RECORDS, STANDARD
-from specs import approve, draft, follows, space
+from specs import WORKFLOWS, approve, draft, follows, offers, space
 from test_carried_workflow import POST
 from test_module_added_pages import _get, _post
 
@@ -17,17 +17,23 @@ FIELD = "permission_specification"
 
 @pytest.fixture
 def shed(hub):
-    """A space whose loans go by post."""
+    """A space whose loans go by post, where two workflow specifications are written for its record specification."""
     hub = specs.lending(hub)
-    hub.by_post = approve(hub, draft(hub, RECORDS, name="By post", workflows=follows(EquipmentLoan=POST)))
-    hub.shed = space(hub, "Shed", record_specification=hub.by_post)
-    hub.picked = specs.written_for(hub, hub.by_post)
+    hub.loans = approve(hub, draft(hub, RECORDS, name="Loans", types=offers("EquipmentLoan")))
+    hub.picked = specs.written_for(hub, hub.loans)
+    hub.by_post, hub.by_hand = (approve(hub, draft(hub, WORKFLOWS, name=name, workflows=follows(EquipmentLoan=flow),
+                                                   record_specification={"reference": hub.loans}))
+                                for name, flow in (("By post", POST), ("By hand", "equipment-loan")))
+    hub.shed = space(hub, "Shed", record_specification=hub.loans, workflow_specification=hub.by_post)
     return hub
 
 
 def first(page: str) -> dict[str, str]:
-    """What the form names as the space's specification when it opens."""
-    return {FIELD: re.search(rf'<input type="radio"[^>]* name="{FIELD}" value="([^"]*)"[^>]* checked', page)[1]}
+    """What the form names as the space's specifications when it opens: the pick, and what is chosen beside it."""
+    picked = re.search(rf'<input type="radio"[^>]* name="{FIELD}" value="([^"]*)"[^>]* checked', page)[1]
+    beside = re.search(rf'<select name="then:{picked}:{WORKFLOWS}">.*?</select>', page, re.S)
+    chosen = re.search(r'<option value="([^"]+)" selected', beside[0]) if beside else None
+    return {FIELD: picked, **({f"then:{picked}:{WORKFLOWS}": chosen[1]} if chosen else {})}
 
 
 def form(hub, who: str, like: str) -> str:
@@ -40,12 +46,12 @@ def test_the_form_starts_with_the_same_specifications_and_nothing_else(shed):
     got = _get(shed, "rana", link)
     assert "It starts with the specifications of <b>Shed</b>" in got
     says = first(got)
-    assert says == {FIELD: shed.picked}
+    assert says == {FIELD: shed.picked, f"then:{shed.picked}:{WORKFLOWS}": shed.by_post}
     assert not re.search(r'<input[^>]* name="name"[^>]* value="[^"]', got)
     code, _, body = _post(shed, "rana", "/records/Space", name="Annex", **says)
     assert code == 303, body[:400]
     annex = next(r for r in shed.records.search("Space", limit=None) if r["name"] == "Annex")
-    assert schema.ref_of(annex[FIELD]) == shed.picked
+    assert schema.ref_of(annex[FIELD]) == shed.picked and schema.ref_of(annex["workflow_specification"]) == shed.by_post
 
 
 def test_whoever_may_not_make_one_or_open_that_one_is_not_told(shed):

@@ -76,11 +76,10 @@ def test_the_lists_of_setup_keep_everyone_on_view_and_may_have_more(two, monkeyp
     assert EVERYONE in h.scheme_lists(scheme)["view"]
 
 
-def test_the_form_of_a_new_space_asks_for_all_four(two):  # noqa: F811
+def test_the_form_of_a_new_space_takes_the_one_pick_and_says_the_other_two(two):  # noqa: F811
     form = _get(two[0], "rana", "/records/Space/new")
-    assert len(specifications.KINDS) == 4
-    for name in specifications.standards(two[0].record_type("Space")):
-        assert f'name="{name}"' in form, name
+    assert 'name="permission_specification"' in form and 'name="record_specification"' not in form
+    assert "Workflow specification: " in form and "Screen specification: " in form   # what comes with the pick
 
 
 # ------------------------------------------------------------------------------------------------ an earlier version
