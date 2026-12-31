@@ -8,7 +8,7 @@ import urllib.request
 import pytest
 
 from conftest import M, notices_told
-from nova import acting, mcp
+from nova import acting, mcp, sandbox
 from nova.hub import Denied
 from test_check_together import FLOW, LOAN, in_force, loans, with_field
 from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
@@ -91,20 +91,20 @@ def test_an_unknown_definition_is_not_found(hub):
     assert out["isError"]
 
 
-@pytest.mark.parametrize("kind", ["block", "action", "script"])
+@pytest.mark.parametrize("kind", ["script"])
 def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     on(hub)
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views, screens, skills, gates, settings pages and agent profiles" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
 def test_every_call_is_on_the_track(hub):
     on(hub)
     call(hub, SETUP, "jo", "list_definitions", {"kind": "type"})
-    call(hub, SETUP, "jo", "read_definition", {"kind": "block", "id": "x"})
+    call(hub, SETUP, "jo", "read_definition", {"kind": "script", "id": "x"})
     evs = [e for e in hub.track.list(limit=5000) if e["subject"] == f"mcp:{SETUP}"]
     assert sorted(e["data"]["tool"] for e in evs if e["action"] == "mcp.called") == ["list_definitions", "read_definition"]
     assert any(e["action"] == "mcp.refused" and "record types" in e["data"]["reason"] for e in evs)
@@ -422,11 +422,10 @@ def test_a_person_who_may_not_connect_to_setup_proposes_nothing(hub):
     assert counts(hub) == before
 
 
-def test_a_block_or_an_action_is_refused_and_nothing_is_stored(hub):
+def test_a_script_is_refused_and_nothing_is_stored(hub):
     on(hub)
     before = counts(hub)
-    for kind, did in (("block", "workshop-missed-appointment-fee"),
-                      ("action", "context.set")):
+    for kind, did in (("script", "workshop-fee"),):
         out = propose(hub, "jo", kind=kind, id=did, text="{}")
         assert out["isError"] and "changed in Nova" in text_of(out)["reason"]
     assert counts(hub) == before
@@ -641,8 +640,8 @@ def test_a_member_that_names_nothing_to_change_is_refused_by_name(hub):
     assert text_of(out)["reason"].startswith("workflow equipment-loan: there is no workflow 'equipment-loan' in force")
 
 
-@pytest.mark.parametrize("kind", ["block", "action"])
-def test_a_block_or_an_action_is_refused_among_them_and_none_is_stored(hub, kind):
+@pytest.mark.parametrize("kind", ["script"])
+def test_a_script_is_refused_among_them_and_none_is_stored(hub, kind):
     on(hub)
     before = counts(hub)
     for args in (as_one(one("type", LOAN), {"kind": kind, "id": "x", "text": "{}"}),
@@ -974,3 +973,39 @@ def test_the_add_form_shows_what_the_chat_filled_in_and_adds_it_once_sent(hub):
     code, *_ = App(hub, dev=True).handle("POST", "/team", headers, body)
     assert code == 303 and hub.member("greeter")["profile"]["skills"] == []
     assert hub.agent_profile_proposal("greeter")["profile"]["skills"] == ["workshop-referral-letter"]
+
+
+# ------------------------------------------------------------------ blocks and own actions: code is proposed and never run
+def a_block(**more):
+    return {"id": "double", "title": "Double", "summary": "Twice a number.", "runtime": "python", "input": [{"name": "n", "type": "number", "required": True}], "output": [{"name": "n", "type": "number"}],
+            "code": "def run(input):\n    return {'n': input['n'] * 2}\n", **more}
+
+
+def test_a_block_is_proposed_from_the_chat_without_running_it_and_its_page_says_a_model_wrote_it(hub, monkeypatch):
+    on(hub)
+
+    def never(*a, **k):
+        raise AssertionError("code a chat wrote was run")
+    monkeypatch.setattr(sandbox, "run_code", never)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", {"kind": "block", "id": "double", "text": json.dumps(a_block())}))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/blocks/double#v{out['version']}"
+    assert NOTE in page(hub, "/blocks/double")
+    assert hub.db.block_versions.find_one({"block_id": "double"})["status"] == "proposed"
+
+
+def test_an_action_is_proposed_from_the_chat_and_its_page_says_so(hub, monkeypatch):
+    on(hub)
+    monkeypatch.setattr(sandbox, "run_code", lambda *a, **k: (_ for _ in ()).throw(AssertionError("run")))
+    action = {"id": "say-hello", "title": "Say hello", "record": "Visit", "writes": {"comment": True}, "params": [{"name": "by", "type": "member"}],
+              "code": "def run(input):\n    return {'comment': 'Hello.'}\n"}
+    out = text_of(call(hub, SETUP, "rana", "propose_change", {"kind": "action", "id": "say-hello", "text": json.dumps(action)}))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/actions/say-hello#v{out['version']}"
+    assert NOTE in page(hub, "/actions/say-hello")
+
+
+def test_code_that_is_wrong_is_said_and_nothing_is_stored(hub):
+    on(hub)
+    got = text_of(call(hub, SETUP, "rana", "check_change", {"kind": "block", "id": "double", "text": json.dumps(a_block(code="def run(input:\n"))}))
+    assert got["problems"] and not hub.db.block_versions.find_one({"block_id": "double"})

@@ -14874,7 +14874,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def block_versions(self, bid: str) -> list[dict]:
         return self.db.block_versions.find({"block_id": bid}, sort=[("version", DESC)])
 
-    def propose_block(self, actor: dict, source: str, note: str = "") -> dict:
+    def propose_block(self, actor: dict, source: str, note: str = "", *, based_on: int | None = None, shortcut: bool = True,
+                      extra: dict | None = None) -> dict:
         """A prompt block may be proposed by anyone, agents included. A block that runs code or calls another engine
         is written by a person: model output is data, never code."""
         if actor.get("status") != "active":
@@ -14887,7 +14888,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_writer("block", actor, b.id, source)   # before its types are said
         if wrong := blockmod.types(b).said:
             raise Invalid("the block has problems", wrong)
-        return self._propose_edit("block", actor, b.id, source, note)
+        return self._propose_edit("block", actor, b.id, source, note, extra=extra, based_on=based_on, shortcut=shortcut)
 
     def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         row = self._approvable("block", actor, bid, version, alone, comment=comment)
@@ -14987,14 +14988,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             [f"the step {step!r} of the workflow {wf!r} is shown what it works out: {why}" for why in [context_actions.unfit(a)] if why
              for step, wf, _ in context_actions.asking(self, a.id)]
 
-    def propose_action(self, actor: dict, source: str, note: str = "") -> dict:
+    def propose_action(self, actor: dict, source: str, note: str = "", *, based_on: int | None = None, shortcut: bool = True,
+                       extra: dict | None = None) -> dict:
         """Code is written by a person: only an active person proposes an action, never an agent. A different policy
         owner approves it (``approve_action``)."""
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         self._check_writer("action", actor, "", source)   # before its code is read
         a = self.check_action(source)
-        return self._propose_edit("action", actor, a.id, source, note)
+        return self._propose_edit("action", actor, a.id, source, note, extra=extra, based_on=based_on, shortcut=shortcut)
 
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows

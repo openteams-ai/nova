@@ -6687,7 +6687,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "block", v, f"/blocks/{e(bid)}/{v['version']}")
-                extra = (f'<div class="card"><h3>Before you approve</h3>{warn}'
+                extra = (f'<div class="card">{self.from_chat_note("block", bid, v["version"], v["author"])}<h3>Before you approve</h3>{warn}'
                          f'{self._block_body(pblk, me) if pblk and not blk else ""}<details{" open" if blk else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("block", bid)])}'
                          f'<div class="filters" style="margin-top:10px">{buttons}</div>{self._join_form(me, "block", v)}</div>')

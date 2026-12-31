@@ -1,9 +1,8 @@
 """The ``setup`` MCP server: read, check and propose changes to definitions from a chat.
 
-Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
-check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
-own few operations or as text, and proposed by itself. A screen, a skill, a gate and a settings page are changed as text. Blocks, actions, scripts and the values of settings are refused by
-name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
+Every kind is a row of :data:`KINDS`: JSON definitions, and agents' profiles. A block and an action may hold code: it is read for faults
+and proposed, and nothing here runs it. Setup's workflow (``nova/setup_flow.py``), of which there is one, is changed by its own few
+operations or as text, and proposed by itself. Scripts and the values of settings are refused by name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). A view is a record that nobody approves (#554): the
 change of one is saved, by the person whose chat it is and as that person may (``Hub.save_view``). Definitions that need each other (a new
 record type and the workflow that moves it) are given in one call (``together_with``), checked as if all were in force
@@ -18,12 +17,12 @@ import dataclasses
 import difflib
 import urllib.parse
 
-from . import acting, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
+from . import acting, blocks, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages and agent profiles, and Setup's workflow; blocks, actions, "
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions, and Setup's workflow; "
                 "scripts and the values of settings are changed in Nova")
 
 
@@ -36,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), block, action (both may hold code: proposed only, and nothing runs it before it is approved), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -221,6 +220,29 @@ class GateKind(Kind):
         return super().row(hub, member, did, version)
 
 
+class CodeKind(Kind):
+    """A block or an own action, which may hold code: read for its faults and proposed, and never run from here."""
+    def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
+        if self.id == "action":
+            return written, hub.check_action(written)
+        parsed = hub.check_definition("block", written)
+        problems += blocks.types(parsed).said
+        return written, parsed
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        try:
+            before = (hub.block if self.id == "block" else hub.action)(got["id"])[0]
+        except (NotFound, DefinitionError):
+            before = None
+        got["impact"] = (hub.block_impact_of if self.id == "block" else hub.action_impact_of)(before, parsed)
+        got["refused_at_approval"] = hub.broken_by_text(self.id, got["id"], got["text"])
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        out = (hub.propose_block if self.id == "block" else hub.propose_action)(member, got["text"], note, based_on=got["based_on"],
+                                                                               shortcut=False, extra=extra)
+        return _proposed(hub, member, got, out["version"])
+
+
 class ViewKind(Kind):
     """Views are records nobody approves (#554): only those the member may be told of, and a change is saved."""
     together = ("a view is not proposed with others: it is saved by itself, once the record types it shows are in force "
@@ -373,6 +395,7 @@ KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), 
                            Kind("skill", "skill", "/define/skills/{}#v{}", ops=False),
                            GateKind("gate", "gate", "/define/gates/{}#v{}", ops=False),
                            Kind("settings", "settings page", "/define/settings/{}#v{}", ops=False),
+                           CodeKind("block", "block", "/blocks/{}#v{}", ops=False), CodeKind("action", "action", "/actions/{}#v{}", ops=False),
                            AgentKind("agent", "agent profile", "/team/{}#proposed-profile", ops=False),
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
 VIEW_PAGE = "/views/{}"

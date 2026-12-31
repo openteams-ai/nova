@@ -146,8 +146,8 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 ### Changing configuration from the chat (the `setup` server)
 
 A person can ask the chat to change how Nova is set up: its record types, workflows and views, which are data
-(JSON definitions, and records for the views). Code is out of scope: a block, skill, action, agent profile, overlay script or setting is refused by
-name and is changed in Nova.
+(JSON definitions, and records for the views). Code in a block or an action is only proposed, never run. Overlay scripts and the values of
+settings are changed in Nova.
 
 **Switching it on.** `setup` is a server like the others, and off until a policy owner asks for it and a second policy
 owner approves, in Settings, Connections: it has its own roles and members, so an organization can open its data
@@ -155,7 +155,7 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 `/mcp/all` its tools are `setup__<tool>`, and Tapas shows them as `nova__setup__<tool>`.
 
 **The tools.**
-- `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates, settings pages and agent profiles (the JSON text, with
+- `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions (the JSON text, with
   its remarks). `read_definition` without an `id` gives the keys a definition of that kind takes, as its JSON schema.
 - `check_change` takes `kind`, `id`, and one of `ops` (structural operations, such as add a field or a state, where the
   kind has them), `edits` (`{"old", "new"}`: a passage of the text to replace, written there once) or `text` (a whole
@@ -167,6 +167,8 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 - **A view needs no approval** ([A view](customizing.md#a-view)): `propose_change` saves it, as that person may change it, and it is in
   force at once. Its history says that a model wrote it in the chat. The tool asks the model to show the diff first. For a new view of a space,
   `space` names the space, and the person must be one who may edit it.
+- **Blocks and own actions** may hold code. A chat only proposes it: it is read for faults and never run before it is
+  approved, on its page, which says a model wrote it.
 - **An agent** (`kind: agent`) is what it may do: its models, highest risk, skills, thinking, whether it settles its
   questions and changes records directly. It is proposed by itself, by a member admin or its sponsor, and waits for approval
   on the agent's page, also when it only takes something away. What it reads to answer a mention and its Frames are changed
