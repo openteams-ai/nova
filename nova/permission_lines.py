@@ -868,6 +868,17 @@ def keep_in_step(hub, exits: dict[str, list[str]] | None = None, ended: bool = F
     _new_version(hub, STANDARD, was, hub.exits_changed(exits) if exits is not None else {})
 
 
+def say_what_came(hub) -> None:
+    """:func:`keep_in_step` in the middle of a change to the definitions, before the records that its parts ship are written: each is asked
+    who may read it, so Standard has its line for a type that came with the change. What comes after is noted from here."""
+    if not hub.pack or hub.record_type(TYPE) is None:
+        return
+    change = getattr(_local, "was", None)
+    _new_version(hub, STANDARD, _put_in_step(hub, change))
+    if change is not None:
+        before_change(hub)
+
+
 def _forget(hub) -> None:
     for kept in ("permission lines", "standard written", "permission specifications", "classes in use", "exit takers"):
         hub._defs.pop((kept,), None)

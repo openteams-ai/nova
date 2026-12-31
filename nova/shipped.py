@@ -40,7 +40,7 @@ import copy
 import hashlib
 import json
 
-from . import begins_at, schema, specifications
+from . import begins_at, permission_lines, schema, specifications
 from .db import utcnow
 from .people import is_member_type
 from .setup_space import RULE
@@ -159,6 +159,8 @@ class ShippedRecordsMixin:
         mark = hashlib.sha256(canonical([want, sorted(loaded), sorted(installed), sorted(left)]).encode()).hexdigest()
         if not strict and self.db.get_setting(self.SHIPPED_SEEN) == mark and not self.db.shipped_records.exists({"waiting": {"$ne": None}}):
             return out
+        if want and self.db.in_transaction():   # (inside a change to the definitions: its end is too late for what is written now)
+            permission_lines.say_what_came(self)
         with self.db:
             rows = {r["_id"]: r for r in self.db.shipped_records.find({})}
             for ref, w in self._those_named_first(want):

@@ -313,13 +313,22 @@ DOCK = "Dock/yard-north"
 STANDARD = {"rules": {"reference": f"RecordSpecification/{specifications.STANDARD}"}}
 
 
+PERMITTED = {"rules": {"reference": f"PermissionSpecification/{specifications.STANDARD}"}}
+EITHER = pytest.mark.parametrize("named", [STANDARD, PERMITTED], ids=["names a record specification", "names a permission specification"])
+
+
+def of(named: dict) -> str:
+    """The type of the specification that a shipped space names."""
+    return named["rules"]["reference"].partition("/")[0]
+
+
 def docks(modules: Path, **more) -> None:
     """The yard's docks are spaces, set up by the kinds of records they take, and it ships the first of them, set up by Nova's own first
     specification of that kind; and it has a gate."""
     write(modules / "yard" / "types" / "Dock.json", {
         "id": "Dock", "key": "DOCK", "label": "Dock", "plural": "Docks", "scheme": "yard-data", "title": "{name}", "space": True,
         "field": [{"name": "name", "type": "string", "required": True}, *([
-            {"name": "rules", "label": "What it takes", "type": "reference", "target": ["RecordSpecification"], "required": True}] if more else [])]})
+            {"name": "rules", "label": "What it takes", "type": "reference", "target": [of(more)], "required": True}] if more else [])]})
     write(modules / "yard" / "gates" / "yard-noted.json", {
         "id": "yard-noted", "title": "It has a note", "about": "record", "types": ["Checklist"], "must": "record.note != ''", "message": "Write a note first."})
     if more:
@@ -339,38 +348,43 @@ def bare(tmp_path, modules, monkeypatch):
     return h
 
 
-def written_once(hub) -> bool:
+def written_once(hub, named: dict = STANDARD) -> bool:
     """The dock, the specification it is set up by and the records of the module's definitions: one version of each."""
-    assert the(hub, DOCK)["rules"] == STANDARD["rules"] and hub.shipped_waiting("yard") == []
+    assert the(hub, DOCK)["rules"] == named["rules"] and hub.shipped_waiting("yard") == []
     assert hub.db.events.count({"action": "record.created", "subject": DOCK}) == 1
-    return [versions(hub, r) for r in (DOCK, STANDARD["rules"]["reference"], "TypeDefinition/Dock", "GateDefinition/yard-noted")] == [1] * 4
+    # (Standard of who may do what is written again for each type that comes: only the dock and what it brings are written once)
+    others = [named["rules"]["reference"]] if of(named) == "RecordSpecification" else []
+    return [versions(hub, r) for r in (DOCK, *others, "TypeDefinition/Dock", "GateDefinition/yard-noted")] == [1] * (3 + len(others))
 
 
-def test_what_nova_keeps_itself_is_there_before_what_an_organization_starts_with(tmp_path, modules):
-    docks(modules, **STANDARD)
+@EITHER
+def test_what_nova_keeps_itself_is_there_before_what_an_organization_starts_with(tmp_path, modules, named):
+    docks(modules, **named)
     d = the_yard(tmp_path)
     h = Hub(tmp_path / "state", pack=str(d))
     h.install(str(d))
-    assert written_once(h) and written_once(Hub(tmp_path / "state"))
+    assert written_once(h, named) and written_once(Hub(tmp_path / "state"), named)
 
 
-def test_and_before_what_a_module_ships_that_is_upgraded(bare, modules):
-    docks(modules, **STANDARD)
+@EITHER
+def test_and_before_what_a_module_ships_that_is_upgraded(bare, modules, named):
+    docks(modules, **named)
     version(modules, "yard", "2")
     upgrade(bare)
-    assert written_once(bare)
+    assert written_once(bare, named)
 
 
-def test_and_before_what_one_that_is_put_in_later_ships(bare, modules):
+@EITHER
+def test_and_before_what_one_that_is_put_in_later_ships(bare, modules, named):
     """The paint shop's shed is the first space there is."""
     write(modules / "paint" / "types" / "Shed.json", {
         "id": "Shed", "key": "SHED", "label": "Shed", "plural": "Sheds", "scheme": "yard-data", "title": "{name}", "space": True,
         "field": [{"name": "name", "type": "string", "required": True},
-                  {"name": "rules", "label": "What it takes", "type": "reference", "target": ["RecordSpecification"], "required": True}]})
-    write(modules / "paint" / "records" / "Shed" / "paint-shed.json", {"name": "Paint shed", **STANDARD})
+                  {"name": "rules", "label": "What it takes", "type": "reference", "target": [of(named)], "required": True}]})
+    write(modules / "paint" / "records" / "Shed" / "paint-shed.json", {"name": "Paint shed", **named})
     upgrade(bare, "paint")
-    assert the(bare, "Shed/paint-shed")["rules"] == STANDARD["rules"] and bare.shipped_waiting("paint") == []
-    assert [versions(bare, r) for r in ("Shed/paint-shed", STANDARD["rules"]["reference"])] == [1, 1]
+    assert the(bare, "Shed/paint-shed")["rules"] == named["rules"] and bare.shipped_waiting("paint") == []
+    assert versions(bare, "Shed/paint-shed") == 1 and (of(named) != "RecordSpecification" or versions(bare, named["rules"]["reference"]) == 1)
 
 
 def test_and_before_one_that_waited_for_an_approval(bare, modules):
