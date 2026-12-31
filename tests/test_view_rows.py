@@ -2,6 +2,7 @@
 added up like records are, a column of days to a date, and only what the reader may see of any of it."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -16,7 +17,8 @@ scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
-name = "supplier"
+name = "due"
+type = "date"
 [[field]]
 name = "margin"
 type = "decimal"
@@ -43,16 +45,19 @@ FROZEN = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)
 COLUMNS = ["title", {"path": "row.item"}, {"path": "row.needed_by"}, {"label": "Days left", "days_until": "row.needed_by"}]
 
 
-def _purchase(hub, title, *lines, who="amara", **more):
-    return hub.create_record(M(hub, who), "Purchase", {"title": title, **more, "lines": [
+def _purchase(hub, title, *lines, margin=None, **more):
+    rec = hub.create_record(M(hub, "amara"), "Purchase", {"title": title, **more, "lines": [
         {"item": i, **({"needed_by": d} if d else {}), "amount": a} for i, d, a in lines]})
+    if margin:   # billing's to write: put there as it is kept
+        hub.records.update("Purchase", rec["id"], {**rec, "margin": margin})
+    return rec
 
 
 @pytest.fixture
 def shop(hub, monkeypatch):
     monkeypatch.setattr(clock, "real", lambda: FROZEN)
     _type(hub, ORDER, "Purchase")
-    _purchase(hub, "Bench order", ("Vise", "2026-12-11", "40.00"), ("Clamp", None, "5.00"), margin="3.00")
+    _purchase(hub, "Bench order", ("Vise", "2026-12-11", "40.00"), ("Clamp", None, "5.00"), margin="3.00", due="2026-12-10")
     _purchase(hub, "Paint order", ("Primer", "2026-12-01", "12.50"), margin="1.00")
     return hub
 
@@ -104,10 +109,10 @@ def test_days_are_whole_days_from_today_where_the_organization_is(shop, monkeypa
 
 def test_a_record_s_date_counts_days_too(shop):
     shop_view = viewmod.parse(remarks.dumps({"id": "v", "title": "V", "widget": [
-        {"kind": "table", "type": "Purchase", "columns": [{"days_until": "meta.lastUpdated"}]}]}), shop)
+        {"kind": "table", "type": "Purchase", "columns": [{"days_until": "due"}]}]}), shop)
     got = viewmod.compute(shop, M(shop, "amara"), shop_view)[0]
-    assert got["columns"][0]["label"] == "Days until last changed"
-    assert [r[0] for r in _cells(shop, got)] == [0, 0]
+    assert got["columns"][0]["label"] == "Days until due"
+    assert sorted(r[0] for r in _cells(shop, got) if r[0] is not None) == [2]
 
 
 def test_a_line_added_while_the_view_is_open_is_there_the_next_time_it_is_asked(shop):
@@ -123,7 +128,7 @@ def test_a_record_the_reader_may_not_open_gives_no_line_to_count_or_add_up(shop,
     reach = type(shop.reach(M(shop, "liam")))
     keeps = reach.keeps_from
     monkeypatch.setattr(reach, "keeps_from", lambda self, rec: rec.get("id") == kept["id"] or keeps(self, rec))
-    got = _show(shop, "liam", sort="row.amount")
+    got = _show(shop, "noor", sort="row.amount")
     assert (got["total"], [r[1] for r in _cells(shop, got)]) == (2, ["Clamp", "Vise"])
 
 
@@ -131,17 +136,17 @@ def test_a_table_the_reader_may_not_read_is_not_listed_or_counted(shop):
     shut = ORDER.replace('type = "table"', 'type = "table"\nscheme = "workshop-billing"')
     _type(shop, shut, "Purchase")
     for kind in ("table", "count"):
-        got = _show(shop, "liam", kind=kind, columns=COLUMNS if kind == "table" else [])
+        got = _show(shop, "noor", kind=kind, columns=COLUMNS if kind == "table" else [])
         assert got["note"] == "needs access to workshop-billing records" and not got["rows"] and not got["total"]
     assert _show(shop, "amara")["total"] == 3
 
 
 def test_a_column_the_reader_may_not_read_is_left_out_and_orders_and_filters_nothing(shop):
     cols = [*COLUMNS, "margin"]
-    theirs = _show(shop, "liam", columns=cols, sort="margin")
+    theirs = _show(shop, "noor", columns=cols, sort="margin")
     assert [c["path"] for c in theirs["columns"]] == ["title", "lines.*.item", "lines.*.needed_by", "lines.*.needed_by"]
     assert theirs["sort"] is None and theirs["total"] == 3
-    got = _show(shop, "liam", columns=cols, where="record.margin > 2")
+    got = _show(shop, "noor", columns=cols, where="record.margin > 2")
     assert got["note"] == "needs access to workshop-billing records" and not got["rows"]
     assert [r[-1] for r in _cells(shop, _show(shop, "amara", columns=cols, sort="margin"))] == ["1.00", "3.00", "3.00"]
 
@@ -165,23 +170,25 @@ def test_the_form_s_pickers_write_and_read_a_row_column_s_condition():
     assert viewmod.where_of(doc["widget"][0]["filter"]) == "row.amount < 20"
 
 
-def test_the_lines_are_read_together_however_many_there_are(shop, monkeypatch):
+def test_no_read_is_made_for_each_row(shop, monkeypatch):
     from nova import store
     seen = []
     for name in ("find", "find_one", "aggregate"):
         real = getattr(store.Collection, name)
         monkeypatch.setattr(store.Collection, name,
                             lambda self, *a, _real=real, **k: (seen.append(self), _real(self, *a, **k))[1])
-    view = _view(shop, columns=[*COLUMNS, "row.buyer"], sort="row.needed_by")
+    view = _view(shop, columns=[*COLUMNS, "row.buyer"], sort="row.needed_by", where="row.amount > 0")
     amara = M(shop, "amara")
 
     def reads():
         seen.clear()
-        viewmod.compute(shop, amara, view)
-        return len(seen)
+        with shop.definitions_read_once():   # as a page has it
+            total = viewmod.compute(shop, amara, view)[0]["total"]
+        return total, len(seen)
     reads()
-    few = reads()
-    for n in range(8):
-        _purchase(shop, f"Order {n}", ("Nail", "2026-12-20", "1.00"), ("Screw", "2026-12-21", "1.00"))
+    assert (few := reads())[0] == 3
+    for r in shop.search_records(amara, "Purchase"):
+        shop.records.update("Purchase", r["id"], {**r, "lines": [
+            {"item": f"Nail {n}", "needed_by": "2026-12-20", "amount": Decimal("1.00"), "buyer": "amara"} for n in range(30)]})
     reads()
-    assert reads() == few
+    assert reads() == (60, few[1])

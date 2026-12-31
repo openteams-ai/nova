@@ -63,8 +63,8 @@ def lines(hub, member: dict, t: dict, recs: list[dict], shown: list[str], left: 
     out = []
     shut = visibility.shut_to(hub, member)
     for rec, rows in held:
-        if not visibility._sees_all(member):   # (a link in a cell's words to a record they can't open)
-            rows = [visibility.told(hub, member, x, shut=shut) or {} for x in rows]
+        rows = [{k: visibility.told(hub, member, v, shut=shut) if isinstance(v, str) and "[[" in v else v   # (a link in a cell's words
+                 for k, v in x.items()} for x in rows]                                              # to a record they can't open)
         rec = schema.put(rec, t["path"], rows)
         out += [{**rec, LINE: x, "_at": i} for i, x in enumerate(rows)]
     return out
