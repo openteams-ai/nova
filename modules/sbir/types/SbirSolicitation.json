@@ -16,8 +16,7 @@
   "assignee": "keeper",
   "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options, format and what it is scored by.",
   "workflow": {
-    "id": "sbir-solicitation",
-    "when": "record.status == 'drafting'"
+    "id": "sbir-solicitation"
   },
   "field": [
     {
@@ -55,12 +54,6 @@
       "roles": ["sbir-lead"],
       "required": true,
       "help": "the SBIR lead who checks the profile"
-    },
-    {
-      "name": "status",
-      "label": "Status",
-      "type": "choice",
-      "choices": ["drafting", "in-force", "superseded"]
     },
     {
       "name": "max_proposals",
@@ -273,29 +266,5 @@
       "by": "workflow",
       "show": "record.superseded_by != null"
     }
-  ],
-  "lifecycle": {
-    "field": "status",
-    "initial": "drafting",
-    "final": ["superseded"],
-    "terminal": ["superseded"],
-    "abandoned": {
-      "drafting": "drafting",
-      "in-force": "in-force"
-    },
-    "transition": [
-      {
-        "from": ["drafting"],
-        "to": "in-force",
-        "label": "In force",
-        "by": "workflow"
-      },
-      {
-        "from": ["in-force"],
-        "to": "superseded",
-        "label": "Superseded",
-        "by": "workflow"
-      }
-    ]
-  }
+  ]
 }

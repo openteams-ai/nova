@@ -9,6 +9,7 @@ import pytest
 from conftest import M, set_access, snapshot_hub
 from gates_yard import as_written, write
 from nova import state_moves
+from nova.hub import Invalid
 from nova import pack as packmod
 from nova import restrictions, specifications, store
 from nova.workflows import DefinitionError
@@ -170,3 +171,40 @@ def test_a_list_of_200_tasks_reads_no_more_than_before(tmp_path, monkeypatch):
     after = reads()
     print(f"reads for a list of 200 tasks: {before} before, {after} after")
     assert after <= before, (before, after)
+
+
+def test_an_own_workflow_edited_after_the_upgrade_keeps_its_states_and_ways(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    own_workflow(hub, "yard-errand", title="A yard job")
+    set_access(hub, "yard-errand", start=["everyone"], exits={"drop": ["everyone"]}, by="finn", approved_by="una")
+    refs = in_each_state(hub, reviewed(hub, "Loft", workflow="yard-errand"), approve=False)
+    was = table(hub, refs, PEOPLE), moves(hub, refs), stored_states(hub, refs)
+    upgrade(hub, tmp_path)
+    own_workflow(hub, "yard-errand", title="A yard job, said again")   # written and approved after: still the older kind
+    assert (table(hub, refs, PEOPLE), moves(hub, refs), stored_states(hub, refs)) == was
+    fresh = in_each_state(hub, reviewed(hub, "Barn", workflow="yard-errand"), approve=False)
+    assert list(stored_states(hub, fresh).values()) == list(was[2].values())
+
+
+def test_with_the_older_type_unreadable_nobody_gains_a_way(tmp_path, monkeypatch):
+    """The older version of the type is where an organization's own workflow's states are read from; one that is not as it was
+    approved lends nothing. Tasks under the module's workflow are read and moved as before; under the organization's own, they are
+    refused until the version is restored, and what is stored is left alone."""
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    own_workflow(hub, "yard-errand", title="A yard job")
+    set_access(hub, "yard-errand", start=["everyone"], exits={"drop": ["everyone"]}, by="finn", approved_by="una")
+    plain = in_each_state(hub, space(hub, "Barn"), approve=False)
+    own = in_each_state(hub, reviewed(hub, "Loft", workflow="yard-errand"), approve=False)
+    could, was = moves(hub, plain), stored_states(hub, plain + own)
+    upgrade(hub, tmp_path)
+    row = hub.db.type_versions.find_one({"type_id": "Task", "version": 1})
+    hub.db.type_versions.set(row["_id"], {"source": row["source"] + " "})   # changed under its seal
+    hub._defs_reset()
+    assert hub._former_states("Task") is None
+    assert stored_states(hub, plain + own) == was
+    now = moves(hub, plain)
+    assert all(set(now[k]) <= set(could[k]) for k in now), (could, now)
+    for ref in own:
+        with pytest.raises(Invalid, match="not as it was approved"):
+            moves(hub, [ref])
+    assert stored_states(hub, plain + own) == was

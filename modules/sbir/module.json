@@ -14,7 +14,7 @@
     "requires_core": "1.313",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "44",
+    "version": "45",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "45: where a solicitation is (RFI, draft RFP, final RFP) is the state of its page, said by the workflow sbir-solicitation-page, in place of the field stage (#768). The upgrade makes each page's stage its state. A page is moved by hand from any stage to any other, asking nothing. Who may set a page's stage is now said by Move, no longer by Edit. A solicitation profile's states are said by sbir-solicitation; Being checked is a step inside drafting, and only Nova supersedes one. Records stay in the state they are in. Needs core 1.308.",
       "44: the page of topics and submissions is a view, SBIR topics and submissions, made of columns any view may have; its old address leads there. The words of a submission line are its columns. No stored data changes. Needs core 1.311.",
       "43: the workflow editor finds the records its actions take by their key or title. Workflows written before read as they did. No stored data changes. Needs core 1.313.",
       "41: a released batch or submission stays released by its workflows, which have no way out that would undo it, in place of a check on its types; the submission's ways out ask the package's gates (#768). No stored data changes. Needs core 1.293.",

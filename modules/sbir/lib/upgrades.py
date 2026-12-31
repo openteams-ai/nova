@@ -66,3 +66,30 @@ def upgrade_batch_list(hub, actor):
     except Exception:  # noqa: BLE001 - not in force yet, whatever the reason
         return None
     return {"lists": hub.carry_exit_lists(actor, "sbir-batch", {":start": "sbir-monthly:start"})} if wf.makes else None
+
+
+def upgrade_page_state(hub, actor):
+    """sbir-7-page-state: where a solicitation is was a field of its page, ``stage``; it is the page's state now, with the same value.
+    Idempotent: a page without the field is left alone. None until the type and its workflow are in force."""
+    rt = hub.record_type("SolicitationPage")
+    if rt is None or rt.field("stage") is not None:
+        return None
+    try:
+        hub.workflow("sbir-solicitation-page")
+    except Exception:  # noqa: BLE001 - not in force yet, whatever the reason
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "SolicitationPage")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}},
+                               sort="_id", limit=hub.UPGRADE_BATCH, fields=["_id"])
+    moved = []
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        rec = hub.records.read(*row["_id"].split("/", 1)) or {}
+        if "stage" not in rec:
+            continue
+        new = {k: v for k, v in rec.items() if k != "stage"}
+        new["status"] = rec["stage"] or "rfi"
+        why = "The sbir module 45 made a solicitation page's stage its state"
+        hub.rewrite_record(actor, new, why=why, changed=["status", "stage"])
+        moved.append(f"{row['_id']}: {new['status']}")
+    return {"pages_moved": moved, "more": len(rows) == hub.UPGRADE_BATCH}

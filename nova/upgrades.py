@@ -25,7 +25,7 @@ import hashlib
 import threading
 from graphlib import TopologicalSorter
 
-from . import actions, ids, remarks, specifications
+from . import actions, ids, permission_lines, remarks, specifications
 from .authz import LocalAuthorizer
 from .definition_records import type_of
 from . import workflows as wfmod
@@ -306,10 +306,37 @@ class UpgradesMixin:
                 elif kind == "action":
                     out[f"{kind} {did}"] = self.action_impact_of(self.action(did)[0] if self._active_row(kind, did) else None, actions.parse(src))
                 elif kind != "block":
-                    out[f"{kind} {did}"] = self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, src))
+                    old, new = self._def_get(kind, did), self._def_parse(kind, src)
+                    out[f"{kind} {did}"] = self.impact_of(kind, did, old, new)
+                    if kind == "type":
+                        out[f"{kind} {did}"] += self.state_from_field_words(old, new, p.workflow_sources)
             except wfmod.DefinitionError as exc:   # it needs something else of the version: said when it is put into force
                 out[f"{kind} {did}"] = [f"It cannot be read by itself: {exc}"]
         return out
+
+    def state_from_field_words(self, old, new, workflows: dict) -> list[str]:
+        """Where a choice field of the type ``old`` becomes, in ``new``, the states of the workflow it names, who set it was whoever
+        may edit a record and is whoever may move one: said when the organization's lists (a permission specification's) differ there.
+        ``workflows``: ``{id: source}`` of the version."""
+        wid = (getattr(new, "workflow", None) or {}).get("id")
+        if old is None or wid not in workflows:
+            return []
+        states = {s.get("id") for s in remarks.loads(workflows[wid]).get("state") or []}
+        became = [f for f in old.fields if f.get("choices") and new.field(f["name"]) is None and set(f["choices"]) <= states]
+        if not became:
+            return []
+        gains, loses = set(), set()
+        for spec in [permission_lines.STANDARD, *(f"{permission_lines.TYPE}/{r['id']}" for r in
+                                                   self.records.search(permission_lines.TYPE, limit=None))]:
+            line = permission_lines.by_type_of(permission_lines.in_force(self, spec))(new)
+            edit, move = permission_lines.on(line, "edit"), permission_lines.on(line, "move")
+            gains |= move - edit
+            loses |= edit - move
+        if not gains and not loses:
+            return []
+        named = lambda groups: self.role_name(sorted(groups)) if groups else "nobody"  # noqa: E731
+        return [f"{became[0]['label']} is now where a record stands: who may set it was said by Edit, and is by Move. "
+                f"Gains it: {named(gains)}. Loses it: {named(loses)}."]
 
     def _new_version_in(self, actor: dict, p, root: int, says: dict[tuple[str, str], str], *, mid: str, name: str,
                         new_note: str, replaces: dict | None = None) -> dict:

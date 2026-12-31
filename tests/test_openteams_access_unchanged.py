@@ -13,6 +13,7 @@ from test_access_unchanged import as_called_now as spaces_as_called_now
 NEWER_HERE = NEWER + (
     "exit:sbir-page-changed/",   # what exit:dms-page-changed/ is above, for a solicitation's page (its lists: test_openteams_access.py)
     "type:SbirSolicitation:", "type:SbirTemplate:", "exit:sbir-solicitation/",   # #208: the solicitation record and templates by agency
+    "exit:sbir-solicitation-page/",   # #768: where a solicitation is, a field before, is its page's state (checked below)
     "exit:sbir-submission/check-again:",
     "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:", "exit:sbir-submission/template-released:", "exit:sbir-submission/another-way:",
     "exit:sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
@@ -70,6 +71,10 @@ def test_what_each_member_may_do_is_what_it_was(tmp_path, monkeypatch):
             assert action in table[who], (who, action)
     now = {k: [a for a in v if a not in GIVEN_LATER.get(k, ())] for k, v in table.items()}
     same_as_before(now, before, NEWER_HERE)
+    stages = [f"exit:sbir-solicitation-page/{e}:take" for e in ("to-draft", "to-final", "draft-to-final", "back-to-rfi", "back-to-draft",
+                                                               "final-to-rfi")]
+    for who, may in table.items():   # whoever set the stage by editing the page moves it, and nobody else
+        assert [e for e in stages if e in may] == (stages if "type:SolicitationPage:edit" in may else []), who
 
 
 def test_a_director_was_given_nothing_but_those(tmp_path, monkeypatch):

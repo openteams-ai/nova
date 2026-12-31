@@ -54,6 +54,7 @@
     },
     {
       "id": "checking",
+      "within": "drafting",
       "label": "Being checked",
       "tone": "attention",
       "work": [
@@ -82,6 +83,12 @@
       "label": "In force",
       "tone": "done",
       "terminal": true
+    },
+    {
+      "id": "superseded",
+      "label": "Superseded",
+      "terminal": true,
+      "locked": true
     }
   ],
   "edge": [
@@ -151,6 +158,13 @@
           }
         }
       ]
+    },
+    {
+      "id": "superseded",
+      "label": "Superseded",
+      "from": "in-force",
+      "to": "superseded",
+      "by_automation": true
     }
   ]
 }

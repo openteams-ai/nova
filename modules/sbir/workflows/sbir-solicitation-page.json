@@ -1,0 +1,65 @@
+{
+  "remark": [
+    "Where a solicitation is: a request for information, the draft RFP, the final RFP. No state holds work: a person moves the page by hand,",
+    "from any stage to any other, or the task sbir-page-changed gives the watcher moves it."
+  ],
+  "id": "sbir-solicitation-page",
+  "title": "Where a solicitation is",
+  "summary": "A solicitation goes from a request for information to a draft RFP to the final RFP.",
+  "record": "SolicitationPage",
+  "start": {
+    "to": "rfi"
+  },
+  "state": [
+    {
+      "id": "rfi",
+      "label": "RFI"
+    },
+    {
+      "id": "draft-rfp",
+      "label": "Draft RFP"
+    },
+    {
+      "id": "final-rfp",
+      "label": "Final RFP"
+    }
+  ],
+  "edge": [
+    {
+      "id": "to-draft",
+      "label": "To draft RFP",
+      "from": "rfi",
+      "to": "draft-rfp"
+    },
+    {
+      "id": "to-final",
+      "label": "To final RFP",
+      "from": "rfi",
+      "to": "final-rfp"
+    },
+    {
+      "id": "draft-to-final",
+      "label": "To final RFP",
+      "from": "draft-rfp",
+      "to": "final-rfp"
+    },
+    {
+      "id": "back-to-rfi",
+      "label": "Back to RFI",
+      "from": "draft-rfp",
+      "to": "rfi"
+    },
+    {
+      "id": "back-to-draft",
+      "label": "Back to draft RFP",
+      "from": "final-rfp",
+      "to": "draft-rfp"
+    },
+    {
+      "id": "final-to-rfi",
+      "label": "Back to RFI",
+      "from": "final-rfp",
+      "to": "rfi"
+    }
+  ]
+}

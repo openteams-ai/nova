@@ -40,17 +40,17 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 
 | What | Lines | In today? | Waits for |
 |---|---|---|---|
-| types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage without `instead_of` until its workflow is in) | |
+| types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage without `instead_of`; its workflow is named in a second change, once that is in; SbirSolicitation's states wait for its workflow) | |
 | types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `made_by`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
 | Space field `holds_templates` | 10 | yes | |
-| workflow sbir-page-changed | 160 | yes | |
+| workflows sbir-page-changed, sbir-solicitation-page | 200 | yes | |
 | workflow sbir-solicitation | 156 | no | G4, G5, actions write-profile, supersede-profile |
 | workflow sbir-batch | 1101 | no | G1 to G8, G11 |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
 | view sbir-batches | 50 | no | workflow sbir-batch |
 | view sbir-month | 180 | yes, saved on its page | |
 | view sbir-submissions | 83 | yes, saved on its page | a chat cannot set whom a view is for |
-| view sbir-solicitations | 21 | yes, saved on its page | a chat cannot set whom a view is for |
+| view sbir-solicitations | 21 | no | workflow sbir-solicitation (it counts by state); then saved on its page |
 | skills (8) | 512 | yes | their answers are checked only with G6 |
 | scheme `sbir`, settings form `sbir` | module.json | by the overlay file | G14 |
 | agents and their skills | overlay | yes, as a page does | |

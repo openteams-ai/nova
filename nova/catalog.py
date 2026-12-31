@@ -41,7 +41,7 @@ from .setup_flow import RULES
 from .pack import Pack, forked, parse_skill
 from .module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .restrictions import Restrictions
-from .states import MARK_KEYS, marked_states, no_edge_leaves, terminal_states, ways
+from .states import MARK_KEYS, marked_states, no_edge_leaves, terminal_states, ways, inside_of, status_at
 from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
@@ -88,14 +88,14 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     by the name of a state nothing is left; a signature it gives only in some states is given in the workflow's ``in_force`` one
     where one of those is the type's state in use, and else in none."""
     lc = rt.lifecycle or {}
-    states = [st["id"] for st in wf.shape["states"]]
+    states = [st["id"] for st in wf.shape["states"] if not st.get("within")]   # a step inside a state is that state to its record
     path = lc.get("path", schema.STATE_KEY)
     live = marked_states(wf.shape, "in_force")
     said = {st["id"]: st for st in wf.shape["states"]}
     out = copy.copy(rt)
     out.states_by, out.written, out.bare_lifecycle = wf.id, rt, None
     out.lifecycle = {"field": lc.get("field", schema.STATE_KEY), "path": path, "states": states,
-                     "initial": (wf.shape.get("start") or {}).get("to") or states[0], "tones": {}, "progress": {},
+                     "initial": status_at(wf.shape, (wf.shape.get("start") or {}).get("to") or states[0], states, states[0]), "tones": {}, "progress": {},
                      "uncounted": [s for s in states if said[s].get("uncounted")],
                      "starts": [], "transition": [], "locked": [], "final": [], "gone": [], "terminal": [], "unmarked": [],
                      "abandoned": {}, "in_use": None, "revising": [], "labels": {}, "edit_by": None, "comment_by": None,
@@ -1191,17 +1191,18 @@ class CatalogMixin:
     def _former_states(self, tid: str):
         """``(the type as it was, when it let go, the note of the version that did)`` for the newest version of the type that was in force and listed states, where
         the one in force lists none; else None."""
+        from .hub import Invalid
         key = ("former states", tid)
         if key not in self._defs:
             got, after = None, None
             for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
-                try:
+                try:   # (a version that cannot be read, or is not as it was approved, lends nothing)
                     self._require_sealed("type", row)
                     if remarks.loads(row["source"]).get("lifecycle"):
                         if after is not None:
                             got = schema.parse(row["source"], self), after.get("approved_at") or after.get("created_at") or "", after.get("note")
                         break
-                except (DefinitionError, remarks.TextError):
+                except (DefinitionError, remarks.TextError, Invalid):
                     break
                 after = row
             self._defs[key] = got
@@ -1260,7 +1261,12 @@ class CatalogMixin:
         def said_of(e):
             return {k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment") if e.get(k)}
 
+        def outer(sid):   # a step inside a state is that state to the record
+            return inside_of(wf.shape, sid) or sid if own_states else sid
+
         def edge_moves(e):
+            if e["from"] and outer(e["from"]) != e["from"]:
+                e = {**e, "from": outer(e["from"])}
             if e.get("hand"):   # taken by hand: a move anyone on the list makes, unless the type writes that move itself
                 if e["from"] in states and e["to"] in states:
                     if frm := uncovered([e["from"]], e["to"]):
@@ -1279,7 +1285,7 @@ class CatalogMixin:
                     to = status_inside(wf.shape, to, states, lc.get("initial"))
                     if to is None or to == e["from"]:
                         continue
-                elif to not in states:  # a stop only the run keeps (the record's field has no value for it)
+                elif to not in states or own_states and to == e["from"]:  # a stop only the run keeps (the record's field has no value for it)
                     continue
                 frm = (uncovered([e["from"]], to, e["label"]) if e["from"]
                        else uncovered([s for s in states if s != to], to))
@@ -1305,6 +1311,12 @@ class CatalogMixin:
             if e["from"] in states and e["to"] in states and uncovered([e["from"]], e["to"]):
                 row = schema.move_row([e["from"]], e["to"], by="anyone", label=e["label"], edge=e["id"], pull_back=True)
                 row.update(said_of(e))
+                moves.append(row)
+        for e in wf.shape.get("automation_edges") or []:   # Nova's alone: offered to nobody
+            frm = outer(e["from"])
+            if frm in states and e["to"] in states and frm != e["to"] and uncovered([frm], e["to"]):
+                row = schema.move_row([frm], e["to"], by="workflow", label=e["label"], edge=e["id"], by_automation=True,
+                                      **{"when": e["when"]} if e.get("when") else {})
                 moves.append(row)
         for t in written:
             frm = uncovered(t["from"], t["to"]) if t.get("abandon") else []

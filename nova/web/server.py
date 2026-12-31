@@ -4558,7 +4558,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             else:
                 how = "Nothing leads out of it"
             ways = "".join([*(edge_block(edges[x], st.get("automated")) for x in st["out"]),
-                            *(edge_block(x) for x in shape.get("pull_backs") or [] if x["from"] == st["id"])])
+                            *(edge_block(x) for x in shape.get("pull_backs") or [] if x["from"] == st["id"]),
+                            *(edge_block(x) for x in shape.get("automation_edges") or [] if x["from"] == st["id"])])
             mark = ('<span class="wf-mark now">it is here</span>' if st["id"] == marks.get("current") else
                     '<span class="wf-mark">been here</span>' if st["id"] in (marks.get("visited") or ()) else "")
             out.append(f'<div class="wf-state{" visited" if mark else ""}" id="state-{e(st["id"])}">'

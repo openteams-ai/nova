@@ -10,6 +10,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "by_automation": {},
           "by_hand": {},
           "comment": {},
           "confirm": {},

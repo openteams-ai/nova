@@ -77,6 +77,8 @@ class FlowDetails:
         wf = ctx.wf
         works = [wf.step(w) for w in st["work"]]
         chips = [ctx.tone_words(st.get("tone"))] if st.get("tone") else []
+        if st.get("within"):
+            chips.append(f"in {ctx.state_name(st['within'])}")
         if st.get("phase"):
             chips.append(f"in {st['phase']}")
         if st.get("automated"):
@@ -92,6 +94,8 @@ class FlowDetails:
             sections.append(self._work_section(ctx, st, w))
         leads = [{"t": e["label"], "s": f"pulls it back to {ctx.state_name(e['to'])}", "pick": f"edge:{e['id']}", "tag": ""}
                  for e in wf.shape.get("pull_backs") or [] if e["from"] == st["id"]]
+        leads += [{"t": e["label"], "s": f"to {ctx.state_name(e['to'])}: Nova makes this move", "pick": f"edge:{e['id']}", "tag": "auto"}
+                  for e in wf.shape.get("automation_edges") or [] if e["from"] == st["id"]]
         for eid in st["out"]:
             e = ctx.edge(eid)
             leads.append({"t": e["label"], "s": f"to {ctx.state_name(e['to'])}" + self._edge_how(ctx, st, e),
@@ -298,7 +302,8 @@ class FlowDetails:
         frm = next((s for s in wf.shape["states"] if s["id"] == e["from"]), None)
         back = e in (wf.shape.get("pull_backs") or [])
         auto = bool(frm and frm.get("automated")) and not back
-        chips = ["pulls it back" if back else "automatic" if auto else "a person's move"]
+        nova = bool(e.get("by_automation"))
+        chips = ["pulls it back" if back else "Nova makes this move" if nova else "automatic" if auto else "a person's move"]
         if e.get("do"):
             n = len(e["do"])
             chips.append(f"{n} automation{'' if n == 1 else 's'}")
@@ -312,6 +317,7 @@ class FlowDetails:
             sections.insert(0, {"h": "What it is for", "items": [{"t": e["help"]}]})
         sections.append({"h": "Who takes it", "items": [{"k": "By hand", "t": "Whoever may move the record takes it up again, says why, and picks who "
                                                                               "has the work it goes back to"}] if back else
+                         [{"k": "Nova", "t": "Nova makes this move: an automation takes it, and no person or agent can"}] if nova else
                          self._taken_items(ctx, e, frm, auto)})
         cond = []
         if e.get("when"):
@@ -324,7 +330,7 @@ class FlowDetails:
             sections.append({"h": "What it asks", "items": [{"k": "Screen", "t": self._screen_said(ctx, e["screen"])}]})
         if cond:
             sections.append({"h": "Gates, conditions and checks" if e.get("gates") else "Conditions and checks", "items": cond})
-        if not back:
+        if not back and not nova:
             sections.append(self._automations_section(ctx, e, "On the way"))
         return {"kind": "edge", "title": e["label"], "sub": e["id"], "chips": chips, "sections": sections,
                 "auto": auto, "n": len(e.get("do") or [])}

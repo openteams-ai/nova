@@ -1974,6 +1974,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     break
         return out
 
+    def rewrite_record(self, actor: dict, rec: dict, *, why: str, changed: list[str]) -> dict:
+        """For a pack's upgrade step: the record kept as ``rec`` now says it, as its next version, with ``why`` on its history
+        and on the track. Nothing is asked of it here: the step says what it changes (``changed``)."""
+        ref = f"{rec['resourceType']}/{rec['id']}"
+        with self.db:
+            new = self.records.update(rec["resourceType"], rec["id"], rec)
+            self._write_version(self.type_for(self.record_type(rec["resourceType"]), new), new, actor, None, comment=why)
+            self.track.append(actor, "record.updated", ref, data={"changed": changed, "comment": why})
+        return new
+
     def convert_record(self, actor: dict, ref: str, rtype: str, data: dict, *, into: str | None = None,
                        repoint: bool = True, track_extra: dict | None = None, carry: bool = False) -> dict:
         """Turn a record into one of another type (a pack upgrade that merges two types): a new record with the same
@@ -10569,6 +10579,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return wid
 
+    def _left_at_an_end(self, rt, owner: str, rec: dict) -> bool:
+        """Whether the record stands in a state the workflow ``owner`` neither starts in, works on nor leads out of."""
+        from .states import no_edge_leaves
+        wf = self.workflow(owner)[0]
+        takes, state = self.engine.takes_up_in(wf, rt), schema.first(rec, rt.lifecycle["path"])
+        return takes is not None and state not in takes[0] | takes[1] and state in no_edge_leaves(wf.shape or {})
+
     def _owner_follows_move(self, rt, ref: str, rec: dict, member: dict, run_id: str | None, t: dict,
                             cause: int) -> None:
         """The record moved: its own workflow's open run follows, in this same transaction, so the record's state and
@@ -10611,6 +10628,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return  # a run walked it when it moved: that run's own end walks the next pass, if any (``_re_enter``)
         rec = self.records.read(*ref.split("/", 1)) or rec  # as it is now, not as the move wrote it
         back = self._back_at(rt, owner, t, rec)   # (pulled back by a way of the workflow's own, it goes on there whatever ``when`` says of a new one)
+        if not back and rt.states_by and self._left_at_an_end(rt, owner, rec):
+            return   # moved to where its workflow ends, from outside a run of it: nothing starts over
         if getattr(self, "_upgrading", False) or self.record_workflow(rt) != owner \
                 or not (back and t.get("pull_back")) and schema.starts_workflow(rt, rec) != owner \
                 or self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"]):
@@ -11311,6 +11330,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         upgrading = getattr(self, "_upgrading", False)
         by_hand = member.get("kind") != "automation" and run_id is None and not upgrading   # a workflow's own move and Nova's are not limited to some people
         why = self.state_move_refusal(rt, ref, t, after, run_id) if signature is None else None
+        if why is None and t.get("by_automation") and not upgrading and not self.way_offered(t, before):
+            why = f"'{t['label']}' is not open now"
         if why is None:   # a move that is the workflow's alone is refused as that, before anything its gates read is said
             self.require_gates(member, rt, ref, before, after, run_id, along)
         if why is None and by_hand:
@@ -14097,7 +14118,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         near = difflib.get_close_matches(head, sorted(thave), n=1)
                         problems.append(f"{where}: {key}: {target.label} has no field {head!r}"
                                         + (f' (did you mean "{near[0]}"?)' if near else ""))
-            tstate, tfield = target.states(), (target.lifecycle or {}).get("field")
+            # (of the run's own record: a state of the workflow it follows, or of this one, where the two differ)
+            tstate, tfield = states if target is rt else target.states(), (target.lifecycle or {}).get("field")
             for path, value in (s.params.get("set") or {}).items() if isinstance(s.params.get("set"), dict) else ():
                 if tstate and path == tfield and isinstance(value, str) and "{{" not in value and value not in tstate:
                     problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)})")

@@ -465,4 +465,5 @@ UPGRADES = {
     "sbir-4-review-lists": lib.upgrades.upgrade_review_lists,
     "sbir-5-analyst-lists": lib.upgrades.upgrade_analyst_lists,
     "sbir-6-batch-list": lib.upgrades.upgrade_batch_list,
+    "sbir-7-page-state": lib.upgrades.upgrade_page_state,
 }

@@ -277,9 +277,9 @@ def test_the_strip_and_the_cards_name_the_stages_as_the_workflows_do(kit):
     page, own = d["scene"]["10"]["card"]["lanes"]
     assert {"Draft", "In review", "Released"} <= template & {s["name"] for s in own["states"]}
     assert "Update the template" in [s["name"] for s in page["states"]]
-    stages = {f["name"]: f for f in json.loads((ROOT / "modules/sbir/types/SolicitationPage.json").read_text())["field"]}["stage"]
+    stages = json.loads((ROOT / "modules/sbir/workflows/sbir-solicitation-page.json").read_text())["state"]
     track = next(a["track"] for a in steps_of(kit, d, 11) if a.get("track"))
-    assert track == list(stages["labels"].values())
+    assert track == [s["label"] for s in stages]
 
 
 def test_everything_in_the_video_s_fixtures_says_it_is_invented():

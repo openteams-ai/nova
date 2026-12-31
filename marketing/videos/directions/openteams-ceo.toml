@@ -358,7 +358,6 @@ prep = [
   {fill = "{page}", into = "css=main form input[name=address]"},
   {select = "STPL-1 Navy SBIR Phase I submission template", into = "css=main form select[name=about]"},
   {select = "Sarah Martin", into = "css=main form select[name=watcher]"},
-  {click = "Next: More"},
   {click = "css=main form button.primary", nav = true},
   {clock = true},
   {goto = "/"},

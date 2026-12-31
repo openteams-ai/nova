@@ -2835,7 +2835,8 @@ function editor(root, boot) {
   // mark among them, the hub says it (``Hub.finished_in``)
   const finishedIn = (s) => s.terminal ?? (boot.finished || []).includes(s.id);
   const rests = (s) => !!s && s.terminal === true && !s.work.length;   // finished, with nothing waiting: a way out of it pulls the record back
-  const pullsBack = (e) => rests(stateById(e.from)) && !!stateById(e.to) && !stateById(e.to).terminal;
+  const pullsBack = (e) => !e.by_automation && rests(stateById(e.from)) && !!stateById(e.to) && !stateById(e.to).terminal;
+  const more = (...inside) => el("details", {}, el("summary", {}, "More"), ...inside);
   const automated = (s) => s.work.length > 0 && s.work.every((w) => w.kind === "automation" || w.kind === "wait");
   const kindOf = (type, o) => (type === "do" ? "automation" : o.kind || "task");
   // work an agent of this hub could take, as the hub says (Engine.agents_could: an agent holds the role, and may take
@@ -4401,7 +4402,9 @@ function editor(root, boot) {
       F.section("Ways out", "Where a record goes from here", ways,
         F.adds([rests(s) ? ["Add a pull back", null, () => addPullBack(s)]
           : ["Add a way out", null, () => inside("edge", makeEdge(s))]])),
-      F.more(!!s.phase,
+      F.more(!!s.phase || !!s.within,
+        select("Is a step inside", s, "within", wf.state.filter((x) => x !== s && !x.within).map((x) => [x.id, stateName(x.id)]),
+          { blank: "no: it is a state of its own", rebuild: true, help: "The record says that state while the work is here." }),
         text("Id", s, "id", { onchange: (v) => { if (added) added.ownId = true; renameState(s, v); },
           help: added && !added.ownId ? "Follows the name until you change it." : "The value of the record's state field." }),
         text("Phase", s, "phase", { help: "States with the same phase show as one step." })));
@@ -4422,7 +4425,8 @@ function editor(root, boot) {
       back ? null : doChips(e, "On the way, Nova does"),
       text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional" }),
       asked ? asked.main : null,
-      F.more((!!e.when) || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
+      F.more((!!e.when) || !!e.by_automation || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
+        back ? null : bool("Nova makes this move", e, "by_automation", { help: "Only an automation takes it; it is offered to nobody." }),
         text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
     return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
       remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };

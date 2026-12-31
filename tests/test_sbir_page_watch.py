@@ -1,7 +1,7 @@
 """Solicitation pages (#162, phase P3): ``SolicitationPage`` is a kind of dms's watched page for an agency's page for one
 SBIR solicitation. A change in the page's text gives the SBIR lead the task "The solicitation's page changed: update the template"
 (``sbir-page-changed``, in place of document control's ``dms-page-changed``), linked to the SBIR submission template; the watcher can only be an SBIR lead or manager;
-the To draft RFP and To final RFP exits move the stage. The page is a local server on 127.0.0.1, reached only through the test hook;
+the To draft RFP and To final RFP exits move the page on. The page is a local server on 127.0.0.1, reached only through the test hook;
 the clock is the test's own; no real network is used."""
 import json
 from datetime import timedelta
@@ -38,7 +38,7 @@ def template(h):
 
 
 def page(h, site, who="priya", watcher="priya", **more):
-    data = {"title": "Topic X solicitation", "address": site.url, "watcher": watcher, "about": {"reference": template(h)}, "stage": "rfi", **more}
+    data = {"title": "Topic X solicitation", "address": site.url, "watcher": watcher, "about": {"reference": template(h)}, **more}
     return ref_of("SolicitationPage", h.create_record(h.member(who), "SolicitationPage", data))
 
 
@@ -50,18 +50,18 @@ def changed(h, w, site):
     return item_for(h, run_of(h, w, WF, status="running"), "look")
 
 
-def test_the_module_names_a_solicitation_page_a_kind_of_watched_page_with_its_stage_and_template_only(firm, site):
+def test_the_module_names_a_solicitation_page_a_kind_of_watched_page_with_its_template_only(firm, site):
     h = firm
     w = page(h, site, agency={"reference": ref_of("Agency", h.create_record(h.member("priya"), "Agency", {"name": "Example Agency"}))})
     got = read(h, w)
-    assert got["resourceType"] == "SolicitationPage" and got["stage"] == "rfi" and got["agency"]["reference"].startswith("Agency/")
+    assert got["resourceType"] == "SolicitationPage" and got["status"] == "rfi" and got["agency"]["reference"].startswith("Agency/")
     assert w.startswith("SolicitationPage/")
     tick(h, T0)
     assert read(h, w)["fingerprint"] and site.hits == ["/solicitation"]   # the dms clock reads a kind of WatchedPage
     doc = h.records.search("Document", limit=None)
     assert doc, "the firm keeps documents"
     with pytest.raises(Invalid):   # about is narrowed to a template: a document is refused
-        h.create_record(h.member("priya"), "SolicitationPage", {"title": "No", "address": site.url, "watcher": "priya", "stage": "rfi",
+        h.create_record(h.member("priya"), "SolicitationPage", {"title": "No", "address": site.url, "watcher": "priya",
                                                                   "about": {"reference": f"Document/{doc[0]['id']}"}})
 
 
@@ -105,18 +105,19 @@ def test_to_draft_rfp_moves_the_stage_signs_and_clears_awaiting(firm, site):
     h.engine.claim(h.member("priya"), iid)
     h.engine.decide(h.member("priya"), iid, "stage-draft-rfp", "")
     got = read(h, w)
-    assert got["stage"] == "draft-rfp" and got["awaiting"] is False
+    assert got["status"] == "draft-rfp" and got["awaiting"] is False
     gate = list(h.db.events.find({"action": "gate.decided", "subject": f"item:{iid}"}))
     assert gate and gate[0].get("signature")
 
 
 def test_to_final_rfp_moves_the_stage(firm, site):
     h = firm
-    w = page(h, site, stage="draft-rfp")
+    w = page(h, site)
+    h.move_record(h.member("priya"), w, "draft-rfp")
     iid = changed(h, w, site)
     h.engine.claim(h.member("priya"), iid)
     h.engine.decide(h.member("priya"), iid, "stage-final-rfp", "")
-    assert read(h, w)["stage"] == "final-rfp"
+    assert read(h, w)["status"] == "final-rfp"
 
 
 def test_no_change_needed_leaves_the_stage_and_asks_for_the_reason_unsigned(firm, site):
@@ -128,7 +129,7 @@ def test_no_change_needed_leaves_the_stage_and_asks_for_the_reason_unsigned(firm
         h.engine.decide(h.member("priya"), iid, "no-change", "")
     h.engine.decide(h.member("priya"), iid, "no-change", "Only a date; the template has none")
     got = read(h, w)
-    assert got["stage"] == "rfi" and got["awaiting"] is False
+    assert got["status"] == "rfi" and got["awaiting"] is False
     gate = list(h.db.events.find({"action": "gate.decided", "subject": f"item:{iid}"}))
     assert gate and not gate[0].get("signature")
 

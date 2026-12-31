@@ -465,7 +465,9 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
 # 1.308: an edge out of a state that holds no work and isn't finished, or one with ``by_hand``, is taken by hand (#768): whoever may move the
 #        record does it, the work open there is closed, and its automations run. An edge may say ``stamp``, ``confirm``, ``comment`` and,
-#        taken by hand, ``sign``. A state may say ``uncounted`` (work that ended there was never done). A type that lets its ``lifecycle`` go still has
+#        taken by hand, ``sign``. A state may say ``uncounted`` (work that ended there was never done),
+#        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
+#        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
 #        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308".
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
 NAMESPACE = "ca.nova.core"

@@ -113,7 +113,7 @@ class MovesMixin:
             return (f"it is in {self._package_name(pkg, actor)}, which is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: that package's "
                     f"own workflow moves it, not a person")
         if t["by"] == "workflow":
-            return f"only its workflow moves it to {where}"
+            return f"Nova makes this move: only an automation moves it to {where}" if t.get("by_automation") else f"only its workflow moves it to {where}"
         if t.get("sign"):
             if actor.get("kind") != "person" or acting.is_model(actor):
                 return f"moving it to {where} is signed {t['sign']!r}, and only a person signs (an agent never does)"
