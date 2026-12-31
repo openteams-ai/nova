@@ -125,31 +125,36 @@ class SpecificationLines:
         return (f'<section class="children written-for" aria-labelledby="for-h"><h2 id="for-h">Written for it</h2><ul class="plain">{rows}</ul></section>'
                 if rows else "")
 
+    def _records_field(self, f: dict, records: str, choices: list[str], help_: str, new: str = "") -> str:
+        """The record specification as a field of a form: a choice among those one may write for, ``new`` beside it, its help under it. What
+        it brings with it is drawn by the server: the script sends the form as the choice changes, and without it the button does."""
+        options = "".join(f'<option value="{e(r)}"{" selected" if r == records else ""}>{e(self._spec_name(r))}</option>' for r in choices)
+        # (a button that Enter in the form presses, in front of the others: Enter saves)
+        return (f'<button class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>'
+                f'<div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}" data-redraws required>{options}</select></label>{new}</div>'
+                f'<p class="muted">{help_}</p><button class="btn subtle spec-redraw" name="_redraw" value="1" formnovalidate>Show its types</button>')
+
     def _link_input(self, me: dict, rt, f: dict, rec: dict) -> str:
-        """The record specification in the form. Chosen when the specification is made: a new one says which, with the way to start over for
-        another and to copy the lines of one there is; afterwards it is told, and the form sends nothing of it, so nothing changes it."""
+        """The record specification in the form. Chosen when the specification is made: a new one offers a choice, and the way to copy the
+        lines of one there is; afterwards it is told, and the form sends nothing of it, so nothing changes it."""
         ref = written_for.linked(rec)
-        label = f"<b>{e(f['label'])}:</b>"
         if rec.get("id"):
-            return f'<div class="spec-link" data-wide><p>{label} {self.record_link(ref)}</p></div>' if ref else ""
+            return (f'<div class="spec-link" data-wide><p><b>{e(f["label"])}:</b> {self.record_link(ref)}</p>'
+                    '<p class="muted">It was chosen when this one was made, and does not change.</p></div>') if ref else ""
         choices = self._record_choices(me)
         if ref not in choices:
             return ""   # (the form every record has: nothing to choose among that the reader may open)
         base = f"/records/{rt.id}/new"
-        name = lambda r: e(self._spec_name(r))   # noqa: E731
-        link = lambda query, text: f'<li><a href="{base}?{e(urllib.parse.urlencode(query))}" data-modal>{text}</a></li>'   # noqa: E731
-        others = "".join(link({written_for.LINK: r}, name(r)) for r in choices if r != ref)
-        others = f'<details><summary>Written for another</summary><ul class="plain">{others}</ul></details>' if others else ""
-        copies = "".join(link({written_for.LINK: ref, "copy": r}, name(r)) for r in specifications.in_force_of(self.hub, rt.id)
-                         if not self._record_closed(me, r))
+        copies = "".join(f'<li><a href="{base}?{e(urllib.parse.urlencode({written_for.LINK: ref, "copy": r}))}" data-modal>{e(self._spec_name(r))}</a></li>'
+                         for r in specifications.in_force_of(self.hub, rt.id) if not self._record_closed(me, r))
         copies = (f'<details><summary>Copy the lines of another</summary><p class="muted">For the types both have. What is filled in below is '
                   f'replaced.</p><ul class="plain">{copies}</ul></details>') if copies else ""
-        return (f'<div class="spec-link" data-wide><p>{label} {name(ref)}</p><input type="hidden" name="{e(f["path"])}" value="{e(ref)}">'
-                f'<p class="muted">The types it has a line for. It does not change once it has been approved.</p>{others}{copies}</div>')
+        field = self._records_field(f, ref, choices, "The types it has a line for. It does not change once it has been approved.")
+        return f'<div class="spec-link" data-wide>{field}{copies}</div>'
 
     def _named_input(self, me: dict, rt, f: dict, rec: dict) -> str:
-        """One of the four in the form of a space specification. The record specification is told, with the way to start over for another;
-        the three others offer what is written for it, and the one there is where there is just one."""
+        """One of the four in the form of a space specification. Each is a choice: the record specification among those one may write for,
+        the three others among what is written for it, and the one there is where there is just one."""
         hub = self.hub
         kind = next(k for k, name in specifications.NAMES.items() if name == f["name"])
         records = written_for.linked(rec)
@@ -161,15 +166,8 @@ class SpecificationLines:
         if kind == specifications.RECORDS:
             if records not in choices:
                 return ""   # (the form every record has)
-            base = f"/records/{rt.id}/{urllib.parse.quote(str(rec['id']), safe='')}/edit" if rec.get("id") else f"/records/{rt.id}/new"
-            others = "".join(f'<li><a href="{e(base)}?{e(urllib.parse.urlencode({written_for.LINK: r}))}" data-modal>{e(name(r))}</a></li>'
-                             for r in choices if r != records)
-            others = f'<details><summary>For another</summary><ul class="plain">{others}</ul></details>' if others else ""
-            # (a button that Enter in the form presses, in front of each **New**: Enter saves)
-            first = '<button class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>' if new else ""
-            return (f'<div class="spec-link" data-wide>{first}<p><b>{e(f["label"])}:</b> {e(name(records))} {new}</p>'
-                    f'<input type="hidden" name="{e(f["path"])}" value="{e(records)}">'
-                    f'<p class="muted">The types a space holds. The three below are those written for it.</p>{others}</div>')
+            field = self._records_field(f, records, choices, "The types a space holds. The three below are those written for it.", new)
+            return f'<div class="spec-link" data-wide>{field}</div>'
         if not records:
             return ""
         waiting = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True) if written_for.linked(r) == records]

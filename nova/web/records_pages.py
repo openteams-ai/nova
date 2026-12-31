@@ -20,7 +20,7 @@ from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
 from .. import screens as screensmod
-from .. import board_rest, screen_widgets
+from .. import board_rest, screen_widgets, written_for
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import space_starts
@@ -2301,7 +2301,8 @@ class RecordPages:
         order (a type under another says its own fields first, so what it is called would come after them)."""
         base = schema.bases().get(rt.base or "")
         named = set(re.findall(r"\{(\w+)", rt.title or (base.title if base is not None else "") or ""))
-        return sorted(self._editable(rt), key=lambda f: 0 if f["name"] in named else 1 if self._is_location(rt, f) else 2)
+        records = written_for.LINK if rt.id in specifications.KINDS else None   # a specification's comes right after its name
+        return sorted(self._editable(rt), key=lambda f: 0 if f["name"] in named else 1 if f["name"] == records else 2 if self._is_location(rt, f) else 3)
 
     def _form_input(self, rt, f, rec, me) -> str:
         """``_input`` for a field of the form of the type ``rt``. Where a record's owner and its parent are one place
@@ -3339,6 +3340,36 @@ class RecordPages:
             got = self.then_picked(rt, form, got)
         return {**(before or {"resourceType": rt.id}), **got}
 
+    def _kept_new(self, rt, f: dict, of, chosen: dict) -> dict:
+        """What the form that makes a record had typed, to show it again."""
+        kept = self._typed(rt, f, op="create")
+        if isinstance(f.get("_parent"), str) and f["_parent"]:
+            kept["_parent"] = f["_parent"]
+        if of and isinstance(f.get(of["path"]), str):
+            kept["_owner"] = f[of["path"]]
+        if f.get("_from") == "start":
+            kept["_from"] = "start"
+        if isinstance(f.get("_in"), str):
+            kept["_in"] = f["_in"]
+        if f.get("_for_space"):
+            kept["_for_space"] = "1"
+        if any(isinstance(v, tuple) and v[2] for v in f.values()):
+            kept["_files"] = True
+        kept["_blank"], kept["_limit"] = chosen, self.limit_asked(f)
+        return kept
+
+    def _redrawn(self, req, rt, f: dict, kept: dict):
+        """The form of a new specification again, for another record specification: everything typed stays, but the lines of types that
+        one does not have."""
+        from .server import Rendered
+        records = written_for.linked(kept)
+        if records in self._record_choices(req["me"]):
+            types = set(written_for.types_of(self.hub, written_for.said(self.hub, records)))
+            for name in ("workflows", "screens"):
+                if kept.get(name):
+                    kept[name] = [r for r in kept[name] if r.get("type") in types]
+        return Rendered(200, self.page_record_new({**req, "query": {}}, rt.id, kept=kept))
+
     def post_record_create(self, req, rtype):
         me = req["me"]
         rt = self.hub.record_type(rtype)
@@ -3352,6 +3383,8 @@ class RecordPages:
         try:
             if rtype == specifications.SPACE and f.get("_new"):   # **New** beside one of its four: that kind's form
                 raise self._redirect(self.new_part(me, "", f))
+            if rtype in specifications.KINDS and f.get("_redraw"):
+                raise self._redrawn(req, rt, f, self._kept_new(rt, f, of, chosen))
             data = self._from_form(rt, f, partial=False, op="create")
             if of and of["path"] not in data and f.get(of["path"]):  # the owner, set before the form (not on its screen)
                 data[of["path"]] = self._coerce(of, f[of["path"]])
@@ -3380,20 +3413,7 @@ class RecordPages:
             rec = self.hub.create_record(me, rtype, data, **({"limit": sorted(limited["on"])} if limited["some"] else {}))
         except Invalid as exc:
             from .server import Rendered
-            kept = self._typed(rt, f, op="create")
-            if isinstance(f.get("_parent"), str) and f["_parent"]:
-                kept["_parent"] = f["_parent"]
-            if of and isinstance(f.get(of["path"]), str):
-                kept["_owner"] = f[of["path"]]
-            if f.get("_from") == "start":
-                kept["_from"] = "start"
-            if isinstance(f.get("_in"), str):
-                kept["_in"] = f["_in"]
-            if f.get("_for_space"):
-                kept["_for_space"] = "1"
-            if any(isinstance(v, tuple) and v[2] for v in f.values()):
-                kept["_files"] = True
-            kept["_blank"], kept["_limit"] = chosen, self.limit_asked(f)
+            kept = self._kept_new(rt, f, of, chosen)
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
         if f.get("_for_space") and (back := self.draft_made(me, f"{rtype}/{rec['id']}")):   # made for a space specification: back to it
@@ -4754,8 +4774,6 @@ class RecordPages:
 
         if editing and not is_page:  # the form, where the page stood
             skip = hub.member_fields_kept(me, ref, rt, rec) if someone else (rt.part_of["field"],) if rt.part_of else ()
-            if rt.id == specifications.SPACE and (other := req["query"].get("record_specification")) in self._record_choices(me):
-                shown = {**shown, "record_specification": {"reference": other}}   # the form, started over for another
             shown = self.draft_over(me, rt, shown, req["query"])
             inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=skip), error)
             cancel = self._cancel_to(req, url, kept)
@@ -5628,6 +5646,10 @@ class RecordPages:
             try:
                 if rtype == specifications.SPACE and f.get("_new"):
                     raise self._redirect(self.new_part(me, rid, f))
+                if rtype == specifications.SPACE and f.get("_redraw"):   # another record specification: the form again, for it
+                    from .server import Rendered
+                    kept = {"_typed": self._typed(rt, f, op="edit", before=before), "_base": base, "_cancel": f.get("_cancel")}
+                    raise Rendered(200, self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept))
                 changes = self._from_form(rt, f, partial=True, before=before, op="edit")
                 changes, found = self._merge_edit(me, ref, f, changes, before, base)
                 if found.get("conflicts"):

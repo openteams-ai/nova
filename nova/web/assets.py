@@ -5450,6 +5450,13 @@ function formModal() {
       if (res.ok && go) { dirty = false; onward(go, MOVES.test(new URL(f.action, location.href).pathname)); return; }
       if (res.ok && res.redirected) { dirty = false; NovaPfx.go(res.url); return; }
       const text = await res.text();
+      if (res.ok && ev.submitter && ev.submitter.name === "_redraw") {  // the form again, for what was just chosen in it
+        const again = extract(text);
+        show(again.html, again.title, true);
+        const chosen = dlg && dlg.querySelector("select[data-redraws]");
+        if (chosen) chosen.focus();
+        return;
+      }
       if (res.ok && text.indexOf("data-modal-stay") >= 0) {  // what to tell the caller now: shown, not reloaded away
         const said = extract(text);
         show(said.html, said.title, false, true); stayed = true;

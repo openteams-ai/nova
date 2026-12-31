@@ -616,8 +616,8 @@ class PermissionPages:
         name = kept.get("name", "") or (self.draft_name(req["me"], permission_lines.TYPE) if mark_ else "")
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">{mark_}'
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str(name))}"></label>'
-                f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
-                f'{records}<label>Copy the lines of{which}</label><p class="muted">For the types both have.</p>'
+                f'{records}<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
+                f'<label>Copy the lines of{which}</label><p class="muted">For the types both have.</p>'
                 f'<p class="muted">It is a draft. It counts once {another(self.hub.ask_rule(RULES)[0])} has approved it'
                 f'{f", or you alone, {e(hub.alone_as(req["me"]))}, with a reason" if hub.may_approve_alone(req["me"], "you wrote it") else ""}, and for the spaces that follow it.</p>'
                 f'<div class="filters"><button class="primary">Create</button>'
