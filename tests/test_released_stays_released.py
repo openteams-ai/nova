@@ -1,4 +1,4 @@
-"""What a controlled record asks of its moves, said by a workflow alone (modules/sbir/REBUILD.md, G13): a final state keeps what was released
+"""What a controlled record asks of its moves, said by a workflow alone (part of #770): a final state keeps what was released
 released, only the moves the workflow has are there, and a way out whose field is required is not taken without it. In the neutral boatyard."""
 import json
 
