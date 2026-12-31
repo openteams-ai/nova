@@ -13899,8 +13899,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return []
         except (NotFound, remarks.TextError):
             pass
+        # (``_in_spaces``: the spaces a workflow that starts in each space that uses it makes its record in, core 1.324)
+        more = {"_in_spaces": space_starts.spaces(self, wf)} if wf.in_spaces else {}
         return [wfmod.ParamProblem(f"step {s.id}: {words}", param)
-                for s in steps for param, words in checks[s.action](self, member, s.params or {})]
+                for s in steps for param, words in checks[s.action](self, member, {**(s.params or {}), **more})]
 
     def action_check_notes(self, wid: str, version: int, member: dict) -> list[str]:
         """What a step's action would refuse a proposed version for when it runs, as things stand now (``ACTION_CHECKS``), for its approver:

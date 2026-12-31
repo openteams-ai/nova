@@ -862,6 +862,18 @@ def _later(params: dict) -> bool:
     return params.get("rest_later") in (True, "true") and params.get("answer") is None
 
 
+def _read_in(hub, doc: dict, space: str) -> bool:
+    """Whether everybody who may read a document made from the template ``doc`` in the space ``space`` may read the template too: by the
+    permission specifications and the limits of both, never by who is in a group today (``nova/flows.py``)."""
+    from nova import flows
+    if hub.restrictions.restricted(doc) or hub.in_force_rows([doc]):
+        return False
+    rows = hub.db.records.get_many(sorted(limits.holding(hub, space)))
+    on = [kept[limits.SEE] for r in rows if r and (kept := r.get("limits") or {}).get(limits.SEE)]
+    target = flows.readers(hub, hub.record_type(doc["resourceType"]), hub.reach(None).follows(space), on=on)
+    return flows.within(target, flows.of_record(hub, f"{doc['resourceType']}/{doc['id']}", ["file"], certain=True))
+
+
 def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     """What a proposed ``dms.fill-template`` step would be refused for when it runs, where that can be told now: the template
     is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
@@ -879,6 +891,9 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     # (not what only this server lacks: the definition is as good on one that has Collabora)
     if wrong := [p for p in template_problems(hub, doc) if p != _cool().NOT_CONFIGURED]:
         return [("template", wrong[0])]
+    if not all(_read_in(hub, doc, space) for space in params.get("_in_spaces") or ()):
+        return [("template", "The template is kept from some people who could read what is made from it in a space this workflow starts in. "
+                             "Use a template that everyone who reads those spaces may read.")]
     if _later(params) or params.get("answer") is not None:
         return []
     values = params.get("values")
@@ -957,8 +972,7 @@ def act_fill(engine, run, step, params, actor):
     in_space = bool(run.get("space") and not run.get("record"))
     if in_space:   # the record a run set in a space is about is made there, not beside the template (core 1.324)
         where = {"owned_by": {"reference": run["space"]}}
-        held = limits.holding(hub, source)
-        if hub.restrictions.restricted(doc) or limits.missing(hub, held, rec={**where, "resourceType": doc["resourceType"]}):
+        if not _read_in(hub, doc, run["space"]):
             raise ValueError("The template is kept from some people, and a document made from it in that space could be read by them. "
                              "Use a template that everyone who reads the space may read.")
     body = {

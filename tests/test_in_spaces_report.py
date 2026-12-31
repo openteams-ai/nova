@@ -4,9 +4,10 @@ import json
 from datetime import datetime
 
 import pytest
-from conftest import M, give_workflow_to, item_for, tree_org
+from conftest import M, give_workflow_to, item_for, notices_told, tree_org
 from dmstree import decide, open_run, space
 from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
+from test_by_space import space as spec_space, specification
 from test_web import token
 
 from nova import actions, approved, asks, limits, space_starts, workflows
@@ -210,3 +211,49 @@ def test_an_own_action_held_to_its_own_space_reads_nothing_of_another(clocked):
         assert len(ask("records.find", {"type": "Report"})) == sees, within
         assert bool(ask("records.one", {"ref": template})) == (within is None)
         assert (actions.ONLY_OWN_SPACE in actions.parse(source).asks_in_words(hub)) == bool(within)
+
+
+NARROW = {a: ["document-controller"] for a in ("view", "create", "edit")}
+
+
+def templates_under(hub, **types) -> str:
+    """The templates' space, made under a permission specification of its own, and that specification."""
+    by = specification(hub, "Controllers", **types)
+    spec_space(hub, "Templates", by)
+    return by
+
+
+def narrow(hub, by: str) -> None:
+    """The specification ``by`` says from now on: only document control reads a report under it."""
+    data = hub.records.read(*by.split("/", 1))
+    said = [{k: v for k, v in x.items() if k != "lists"} | {"types": [t for t in x["types"] if t != "Report"]} for x in data["lines"]]
+    approved.put_again(hub, by, {"lines": [x for x in said if x["types"]] + [{"types": ["Report"], "comment": "view", "limit": [], **NARROW}]},
+                       "narrowed")
+    with hub._definitions_change():
+        pass
+
+
+def test_a_template_fewer_people_read_than_the_space_is_refused_where_it_is_proposed(org):
+    templates_under(org, Report=NARROW)
+    template = made(org)
+    org.db.records.set(template, {"data.status": "released"})   # (its own space lists nobody who would take it there)
+    space(org, "North shed")
+    with pytest.raises(workflows.DefinitionError) as refused:
+        org.check_workflow(flow(template), member=M(org, "rana"))
+    assert any("kept from some people" in p for p in refused.value.problems), refused.value.problems
+
+
+def test_a_template_narrowed_after_the_approval_is_refused_at_the_run_and_the_managers_are_told(org):
+    by = templates_under(org)
+    template = made(org)
+    org.db.records.set(template, {"data.status": "released"})
+    put_in_force(org, template)
+    north = f"Space/{space(org, 'North shed')['id']}"
+    org.engine.tick(SUNDAY)
+    narrow(org, by)
+    org.engine.tick(MONDAY)
+    assert north not in reports(org, template)
+    (run,) = [r for r in (org.engine.run(x["id"]) for x in org.engine.runs(limit=100)) if r.get("space") == north]
+    assert run["failed"] and "kept from some people" in run["steps"]["make"]["error"]
+    told = notices_told(org, {"run_id": run["id"]})
+    assert told and "kept from some people" in told[0]["title"]
