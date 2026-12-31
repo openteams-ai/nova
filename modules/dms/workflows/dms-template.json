@@ -342,12 +342,14 @@
     },
     {
       "id": "cancelled-review",
+      "label": "Review cancelled",
       "from": "review",
       "to": "draft",
       "on": "cancelled"
     },
     {
       "id": "cancelled-retiring",
+      "label": "Withdrawal cancelled",
       "from": "retiring",
       "to": "draft",
       "on": "cancelled"

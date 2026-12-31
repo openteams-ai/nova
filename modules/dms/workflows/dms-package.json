@@ -289,12 +289,14 @@
     },
     {
       "id": "cancelled-review",
+      "label": "Review cancelled",
       "from": "review",
       "to": "drafting",
       "on": "cancelled"
     },
     {
       "id": "cancelled-approved",
+      "label": "Approval cancelled",
       "from": "approved",
       "to": "drafting",
       "on": "cancelled"
