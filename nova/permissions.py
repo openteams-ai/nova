@@ -247,7 +247,13 @@ class PermissionsMixin:
         had it when Standard was made from it), as it is not known which of them the words came from; and the class's own, where a field
         is kept in it (a specification names types, no fields) or no type is. While Nova keeps Standard in step with the schemes, by Standard
         that is the class's own. ``where`` None: from no record; ``under``: the specification itself, or, for :data:`EVERYWHERE`, each in
-        use: it is not known from which record."""
+        use: it is not known from which record.
+
+        A specification says nothing of a type that its spaces do not hold, and what no line names is nobody's. Where it is known under which
+        specification the words were, such a type counts only while a record of it stands there (:meth:`_kinds_there`): else none of them came
+        from one, and a space for some of the class's types would have closed every step that reads the class. Where none of them is
+        named or stands there, it is nobody's still."""
+        known = bool(under) or where is not None
         usual, standard = permission_lines.usual(self), permission_lines.STANDARD
         under = under or (usual if where is None else (reach or reachmod.Reach(self, None)).follows(where))
         refs = {usual, *permission_lines.elsewhere(self).values()} if under == EVERYWHERE else {under}
@@ -257,8 +263,29 @@ class PermissionsMixin:
         types, fields, made = self._worked_out(("classes in use",), self._classes_in_use)
         mine = list({rt.id: rt for rt in (*types.get(cls, []), *made.get(self.renamed_scheme(cls), []))}.values())
         spaced = permission_lines.held(self)
-        out = [self.lists_in(rt, ref if rt.id in spaced else standard) for ref in sorted(refs) for rt in mine]
+        out = []
+        for ref in sorted(refs):
+            said = {rt.id: self.lists_in(rt, ref if rt.id in spaced else standard) for rt in mine}
+            unnamed = [t for t, x in said.items() if x == permission_lines.NOBODY and t in spaced] if known else []
+            absent = set(unnamed) - self._kinds_there(unnamed, ref) if unnamed else set()
+            if under != EVERYWHERE and absent >= said.keys() & spaced:
+                absent = set()
+            out += [x for t, x in said.items() if t not in absent]
+        if mine and not out:
+            out = [permission_lines.NOBODY]
         return list(dict.fromkeys([*out, *([own] if cls in fields or not mine or standard in refs and not written else [])]))
+
+    def _kinds_there(self, types: list[str], ref: str) -> set[str]:
+        """Of ``types``, those with a record in a space that follows the permission specification ``ref`` (or in none, where that is the one
+        such records go by); a deleted record is one too. Read once for a request."""
+        key = ("standing", ref, *sorted(types))
+        if (got := self._title_memo_get(key)) is None:
+            places, reach = permission_lines.elsewhere(self), reachmod.Reach(self, None)
+            here = {"$nin": reach._under(set(places))} if ref == permission_lines.usual(self) else \
+                {"$in": reach._under({s for s, to in places.items() if to == ref})}
+            got = frozenset(t for t in types if self.db.records.find_one({"type": t, "scope": here}, fields=["_id"]) is not None)
+            self._title_memo_put(key, got)
+        return set(got)
 
     def _classes_in_use(self) -> tuple[dict, set, dict]:
         """The types of each class, the classes that fields are kept in, and the types that each version of Standard had in the lines made from one."""

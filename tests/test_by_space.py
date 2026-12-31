@@ -433,6 +433,45 @@ def test_work_whose_way_out_lists_nobody_is_for_the_move_list_of_the_space(two):
         assert h.records.read(*r.split("/"))["stage"] == "done"
 
 
+def test_work_in_a_space_for_some_types_of_a_class_is_not_closed_by_the_types_it_does_not_hold(two):
+    """A step that reads an access class reads what stands in its space: a type the space's specification does not name counts there only
+    once a record of it does."""
+    h, _, shed = two
+    in_force(h, {"id": "Job", "key": "JB", "label": "Job", "plural": "Jobs", "scheme": "documents", "title": "{title}", "owner": ["Space"],
+                 "workflow": {"id": "job", "when": "record.stage == 'open'"},
+                 "field": [{"name": "title", "required": True}, {"name": "owned_by", "label": "Kept in"}, {"name": "stage", "type": "choice", "choices": ["open", "done"]}],
+                 "lifecycle": {"field": "stage", "initial": "open", "abandoned": {"open": "done"}}})
+    h.approve_workflow(M(h, "amara"), "job", h.propose_workflow(M(h, "rana"), json.dumps({
+        "id": "job", "title": "Job", "record": "Job", "start": {"to": "open"},
+        "state": [{"id": "open", "label": "Open", "tone": "active", "work": [{"id": "look", "title": "Look at it", "kind": "task", "context": ["record:documents"], "fields": [{"name": "note", "type": "text"}]}]},
+                  {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
+        "edge": [{"id": "looked", "from": "open", "to": "done"}]}))["version"])
+
+    def only(name: str, **types) -> str:   # it names these types and no other
+        r, = approved.put(h, [(lines.TYPE, name.lower(), {"name": name, **lines.standard_link(h),
+                                                          "lines": [{"types": [t], "comment": "view", "limit": [], **said} for t, said in types.items()]})])
+        with h._definitions_change():
+            pass
+        return r
+    jobs, neither = only("Jobs", Job=all_of(DESK), Space=all_of(DESK)), only("Neither", Space=all_of(DESK))
+    dock = space(h, "The dock", jobs)
+    joins(h, "jo", ["document-author"])   # (what is kept in no space, a training record, goes by Standard, and is of the class too)
+    job = ref(h.create_record(M(h, "jo"), "Job", {"title": "Mend it", "owned_by": link(dock)}))
+    item = h.db.items.find_one({"run_id": h.db.runs.find_one({"record": job})["id"], "kind": "task"})
+    may = lambda who, **k: h.reads_class(M(h, who), "documents", **k)   # noqa: E731
+    assert may("jo", under=jobs) and may("jo", where=job) and not may("sam", under=jobs)
+    assert not any(may(who, under=neither) for who in ("jo", "sam", "rana"))   # none of the class's types is named: nobody
+    takes = lambda who: h.engine.eligibility(M(h, who), item)   # noqa: E731
+    assert takes("jo")[0] and not takes("sam")[0]
+    # a folder that stands there is read by nobody, and what was taken from the class there may be from it
+    moved = below(h, shed)
+    h.db.records.update({"_id": moved}, {"$set": {"scope": dock}})
+    assert not may("jo", under=jobs) and takes("jo") == (False, "it needs to read documents records")
+    h.db.records.update({"_id": moved}, {"$set": {"scope": shed}})
+    h.engine.complete(M(h, "jo"), item["id"], {"note": "Done"})
+    assert h.records.read(*job.split("/"))["stage"] == "done"
+
+
 def test_a_draft_is_shown_to_who_may_edit_it_where_it_is_kept(two):
     """A document being revised: whoever edits documents in one space and only reads them in another is shown there what is in force."""
     h, yard, _ = two
