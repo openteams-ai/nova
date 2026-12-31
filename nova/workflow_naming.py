@@ -184,9 +184,18 @@ def withdraw(hub, actor: dict, named: dict, reason: str) -> None:
     ref = named["ref"]
     if specification_set.content(hub, ref) != named["content"] or not _waiting_move(hub, ref):
         return
-    was = specifications.lists(specifications.WORKFLOWS, specifications.says(hub, ref))
-    hub.move_record(actor, ref, approved.DRAFT, comment=reason or "Declined with the change it was proposed with")
-    hub.update_record(actor, ref, {k: v or [] for k, v in was.items()})
+    # Nova's own write, not a move of theirs: whoever may decline the workflow needs no right to write the specification
+    tid, _, rid = ref.partition("/")
+    said, rec = specifications.says(hub, ref), hub.records.read(tid, rid)
+    was = specifications.lists(specifications.WORKFLOWS, said)
+    now = {**{k: v for k, v in rec.items() if k not in was}, **{k: said[k] for k in was if k in said}, approved.STATUS: approved.DRAFT}
+    why = reason or "Declined with the change it was proposed with"
+    now = hub.records.update(tid, rid, now)
+    hub._write_version(hub.record_type(tid), now, approved.HUB, None, comment=why)
+    seq = hub.track.append(approved.HUB, "record.updated", ref, data={"changed": sorted(was), approved.PUT: hub._record_digest(now)})
+    hub.track.append(approved.HUB, "record.transitioned", ref, cause=seq, data={"from": approved.REVIEW, "to": approved.DRAFT, "comment": why})
+    hub._settle_approval(f"record:{ref}")
+    hub._request_forgets()
 
 
 def pending(hub, ref: str) -> dict | None:

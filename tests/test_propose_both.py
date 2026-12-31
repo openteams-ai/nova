@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from conftest import M, a_document_space
+from conftest import M, a_document_space, say_access
 from nova import approved, specifications
 from nova.hub import Denied, Invalid
 from nova.web.server import App
@@ -74,6 +74,8 @@ def test_one_press_proposes_the_workflow_and_the_line_and_one_approval_puts_both
     page = call(server, "GET", f"/define/together/{tid}", token(hub, "amara"))[1]
     assert "gets a line: Equipment loans follow the Lend equipment workflow." in page and ">Approve and sign<" in page
     assert NONE not in page   # named by this very change
+    assert "<h3>Spaces it changes</h3>" in page and "<h3>What it does</h3>" in page   # what the specification's own page tells its approver
+    assert "equipment-loan not in force" not in page
     assert [x["href"] for x in hub.waiting_approvals(M(hub, "amara"))] == [f"/define/together/{tid}"]   # once, as one
     hub.approve_together(M(hub, "amara"), tid)
     assert statuses(hub, tid) == ["active"] and state(hub) == approved.IN_FORCE
@@ -272,3 +274,41 @@ def test_a_refusal_comes_back_in_the_editor_with_the_button_still_there(hub):
         page.until("document.querySelector('#wf-status .ed-problems li')")
         assert "cannot be changed with this workflow now" in page.run("document.querySelector('#wf-status .ed-problems').textContent")
         assert page.run("document.querySelector('#wf-propose [name=note]').value === 'to lend tools'")
+
+
+def test_after_a_decline_whoever_declined_it_may_still_approve_the_next_one(hub, server):  # noqa: F811
+    """Two policy owners: the draft that the decline leaves says what is in force, so whoever declined has written nothing of it."""
+    in_force(hub, ("type", BARE))
+    assert sorted(m["id"] for m in hub.db.members.find({}) if m["kind"] == "person" and hub.is_policy_owner(M(hub, m["id"]))) == ["amara", "rana"]
+    for n in range(2):   # and again
+        propose(hub, server, {**FLOW, "title": f"Lend equipment {n}"}, who="rana")
+        ((_, row),) = hub.rows_together(hub.db.workflow_versions.find_one({"status": "proposed"})["together"])
+        hub.withdraw(M(hub, "amara"), "workflow", "equipment-loan", row["version"], "not yet")
+    tid = propose(hub, server, FLOW, who="rana").removeprefix("/define/together/")
+    assert hub.revision_authors(STANDARD) == {"rana"}
+    hub.approve_together(M(hub, "amara"), tid)
+    assert state(hub) == approved.IN_FORCE
+
+
+def test_a_change_set_back_and_made_again_is_still_its_first_writer_s(hub):
+    in_force(hub, ("type", BARE))
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    was, about = (hub.records.read(*STANDARD.split("/"))[k] for k in ("name", "about"))
+    hub.move_record(amara, STANDARD, approved.DRAFT)
+    hub.update_record(amara, STANDARD, {"about": "Mine."})
+    hub.update_record(amara, STANDARD, {"about": about})   # set back: it says what is approved
+    assert hub.revision_authors(STANDARD) == set()
+    hub.update_record(rana, STANDARD, {"name": f"{was} of ours"})
+    assert hub.revision_authors(STANDARD) == {"rana"}
+    hub.update_record(rana, STANDARD, {"name": was, "about": "Mine."})   # what amara wrote, put back by another
+    assert hub.revision_authors(STANDARD) == {"amara", "rana"}
+
+
+def test_somebody_who_may_not_edit_the_specification_declines_all_of_it(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE))
+    tid = propose(hub, server, FLOW).removeprefix("/define/together/")
+    say_access(hub, specifications.SCHEME, {"edit": ["document-author"]})   # amara declines proposals and writes no specification
+    assert not hub.may(M(hub, "amara"), "edit", STANDARD)
+    hub.withdraw(M(hub, "amara"), "workflow", "equipment-loan", 1, "not yet")
+    assert statuses(hub, tid) == ["withdrawn"] and state(hub) == approved.DRAFT and lines(hub) == []
+    assert hub.revision_authors(STANDARD) == set()

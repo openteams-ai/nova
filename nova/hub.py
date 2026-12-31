@@ -9060,7 +9060,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
         """Who wrote what the record says now: whoever created it or changed a field other than its lifecycle state,
         since it was last in its lifecycle's ``in_use`` state (the approved revision others reviewed). Moving a
-        record through its lifecycle does not make someone its author. With ``before``, the versions before that one
+        record through its lifecycle does not make someone its author. A version that says again exactly what that
+        revision says holds nothing anybody wrote, so its authors start anew from there; what is then written again
+        as it was once since then is still its first writers' too. With ``before``, the versions before that one
         (a move that is a step's work is judged on the record it found, not on the fields its own write fills)."""
         rtype, rid = ref.split("/", 1)
         rt = self.record_type(rtype)
@@ -9069,18 +9071,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                              **({"version": {"$lt": before}} if before else {})},
                                             sort=[("version", ASC)])
         authors: set[str] = set()
-        prev = None
+        prev = approved_says = None
+        written: list[tuple[dict, set[str]]] = []   # what it came to say since the approved revision, each with who wrote that
         bookkeeping = self.workflow_only_keys(rt)
+        strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
+                            and k not in ("meta", "revision") and k not in bookkeeping})
         for r in rows:
             d = r["data"]
             state = schema.first(d, lc["path"]) if lc else None
             if lc and lc.get("in_use") and state == lc["in_use"] and r is not rows[-1]:
-                authors, prev = set(), d  # an approved revision: later edits start a new one
+                authors, prev, approved_says, written = set(), d, strip(d), []  # an approved revision: later edits start a new one
                 continue
-            strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
-                                and k not in ("meta", "revision") and k not in bookkeeping})
             if prev is None or strip(d) != strip(prev):
-                authors.update(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
+                if (now := strip(d)) == approved_says:
+                    authors = set()
+                else:
+                    who = set(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
+                    authors.update(who, *(before_them for said, before_them in written if said == now))
+                    written.append((now, who))
             prev = d
         return authors
 

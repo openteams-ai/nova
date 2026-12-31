@@ -553,7 +553,7 @@ Nova brings twelve. Five are about the **person** who makes the move:
 |---|---|---|
 | `named-in` | they are named in one of the fields | `fields`: member fields of the record, or a person reached through one (`reporter.manager`) |
 | `in-group` | they are in one of the groups, or in the group a field of the record names | `groups`, `fields` (a text or a choice that holds a group's id or its name), or both |
-| `not-earlier` | they did none of what is named | `work`: ids of earlier work of this workflow; `wrote`: writing or changing the record, since it was last in use; `started`: starting the workflow; `fields`: being the one a member field names; `wrote_in`: writing or changing a record that a reference field names |
+| `not-earlier` | they did none of what is named | `work`: ids of earlier work of this workflow; `wrote`: writing or changing the record, since it was last in use (set back to exactly what was in use, it holds nothing of anybody's; what is then written as it was once since is still its first writers' too); `started`: starting the workflow; `fields`: being the one a member field names; `wrote_in`: writing or changing a record that a reference field names |
 | `may` | they may edit the record, or take a decision of its workflow | `may`: `edit` or `approve` |
 | `a-person` | they are a person: not an agent, and not a model in a chat that acts for someone | none |
 

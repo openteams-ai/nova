@@ -473,10 +473,15 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         hub, ref = self.hub, named["ref"]
         rt = hub.record_type(named["type"])
         title = next((hub._together_name(k, r) for k, r in rows if r.get("named_in")), named["workflow"])
-        seen, hidden = self.spaces_told(me, specifications.spaces_using(hub, ref))
+        over = ""
+        if not self._record_closed(me, ref):   # what its own page tells whoever signs it, read with the workflow as it will be
+            kind, rid = ref.split("/", 1)
+            source = next((r["source"] for _, r in rows if r.get("named_in")), "")
+            new = {named["workflow"]: source} if source and hub._active_workflow(named["workflow"]) is None else {}
+            with specifications.proposing(new):
+                over = self.specification_over(me, hub.record_type(kind), ref, hub.records.read(kind, rid))
         return (f'<section class="section" id="named"><h2>{e(schema.sentence(specifications.called(hub, ref, me)))}</h2>'
-                f'<p>{self.record_link(ref)} gets a line: {e(rt.plural if rt else named["type"])} follow {e(title)}.</p>'
-                f'<p>{e(specifications.reach_in_words(hub, ref, len(seen), hidden))}</p></section>')
+                f'<p>{self.record_link(ref)} gets a line: {e(rt.plural if rt else named["type"])} follow {e(title)}.</p>{over}</section>')
 
     SETS_KEPT = 4
 
