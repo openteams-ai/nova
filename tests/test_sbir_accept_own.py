@@ -10,7 +10,7 @@ from builders.sbir_own import APPROVER
 from conftest import say_access
 from nova import schema
 from nova.hub import Denied, Invalid
-from test_sbir import FakeSite, assign_topics, decide, firm, firm_of, kept, read, refused, reviewed, run_of, sbir_gov, submissions, topics_csv  # noqa: F401
+from test_sbir import FakeSite, assign_topics, decide, firm, firm_of, kept, numbers, read, refused, reviewed, run_of, sbir_gov, submissions, topics_csv  # noqa: F401
 from test_sbir_agency_templates import A, B, batch_of, navy  # noqa: F401
 from test_sbir_setup_own import ALONE, OWN, own_action, said
 from test_sbir_template_missing import NASA, NAVY, accept_only
@@ -214,9 +214,10 @@ def test_a_large_batch_is_accepted(navy, how, monkeypatch):
     if how == "own":
         own_in_force(h)
     topics = [f"X{100 + i}" for i in range(59)]
-    sbir_gov(h, monkeypatch, site=FakeSite(topics_csv(*topics)), agencies=["DOE"])
+    sbir_gov(h, monkeypatch, site=FakeSite(topics_csv(*topics)), agencies=["DOE"], max_topics=59)
     ref = reviewed(h)
     decide(h, "priya", ref, "sbir-batch", "look", "keep")
+    assert numbers(h, ref) == topics, numbers(h, ref)[:12]
     assign_topics(h, ref, {n: "ethan" for n in topics})
     start = time.monotonic()
     accept_only(h, ref)
