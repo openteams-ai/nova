@@ -101,6 +101,14 @@ def test_each_row_is_a_line_with_its_record_s_fields_and_the_days_to_its_date(sh
     assert len({r["id"] for r in got["rows"]}) == 2   # each line is its record's: the link goes there
 
 
+def test_a_tool_is_answered_with_what_each_line_s_columns_say(shop):
+    from nova import mcp
+    got = _show(shop, sort="row.needed_by")
+    said = mcp._row(shop, got, got["rows"][0])
+    assert said == {"ref": f"Purchase/{got['rows'][0]['id']}", "Title": "Paint order", "Item": "Primer",
+                    "Needed by": "2026-12-01", "Days left": -7}
+
+
 def test_the_condition_reads_the_row_and_the_record_and_the_limit_and_number_are_the_lines(shop):
     got = _show(shop, where="row.needed_by != null and record.title == 'Bench order'")
     assert (got["total"], [r[1] for r in _cells(shop, got)]) == (1, ["Vise"])
