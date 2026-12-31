@@ -140,7 +140,9 @@ def test_the_code_in_force_cannot_be_changed_where_it_stands(wall):
 
 def test_a_retired_drawing_runs_for_nobody_and_bringing_it_back_asks_again(wall):
     ref = wall.approved()
-    wall.move(ref, "retired")
+    wall.move(ref, "retired", comment="Not wanted")   # asked
+    assert wall.runs(ref, "sam") == (BARS, True)
+    wall.move(ref, "retired", "amara", comment="Not wanted")   # and a second policy owner agrees
     assert wall.runs(ref, "sam") is None and wall.runs(ref, "liam") is None
     wall.move(ref, "draft")
     assert wall.runs(ref, "sam") is None and wall.runs(ref, "liam") == (BARS, False)
@@ -372,7 +374,7 @@ def test_its_writer_is_told_why_not_and_only_the_owner_is_offered_to_approve_alo
     wall.move(ref, "review", "rana")
     page, words = sign_in(wall.hub, server, "rana")
     html = page("GET", f"/records/{ref}/move?to=in-force")[1]
-    assert "whoever wrote or changed it does not also approve it" in html and has_button(html) and "function draw" in html
+    assert "A second person normally approves this. You may do it alone" in html and has_button(html) and "function draw" in html
     strip = page("GET", f"/records/{ref}")[1].partition('id="strip"')[2].partition("</section>")[0]
     assert f'href="/records/{ref}/move?to=in-force" data-modal>Approve alone…</a>' in strip and "Nothing is waiting for you" not in strip
     form = {"to": "in-force", "_screen": "1", "_sign_ok": "1", "_seen": wall.hub.record_digest(M(wall.hub, "rana"), ref), "passphrase": words}

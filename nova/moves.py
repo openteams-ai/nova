@@ -123,6 +123,9 @@ class MovesMixin:
         return self.held_words(actor["id"], ask["by"]) or f"{who} asked to retire it: another policy owner agrees to it"
 
     def _ask_to_retire(self, actor: dict, rt, ref: str, reason: str) -> None:
+        if rt.id in specifications.KINDS and (why := specifications.in_use_words(self, ref, actor)):   # nobody asks for what can't happen
+            from .hub import Invalid
+            raise Invalid(why, [why])
         self.db.set_setting(f"retire_ask:{ref}", {"by": actor["id"], "at": utcnow(), "reason": reason, "rule": list(self.retire_rule())})
         seq = self.track.append(actor, "record.retirement_asked", ref, data={"comment": reason, "version": self.record_version(ref)})
         label = schema.mid_sentence(rt.label)

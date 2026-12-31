@@ -9,6 +9,7 @@ from conftest import M
 from nova import approved, schema, specifications
 from nova.hub import Denied, Invalid
 from nova.specifications import Kind, followed, says
+from specs import retire
 from test_check_together import in_force
 from test_module_added_pages import _get
 
@@ -156,7 +157,7 @@ def test_a_space_is_not_saved_without_one_and_one_in_use_is_not_retired(yards):
             yards.move_record(M(yards, "liam"), ref, approved.RETIRED, comment="Not wanted")
         assert why in "; ".join(no.value.problems)
     yards.update_record(M(yards, "amara"), south, yards.space_defaults("Yard"))
-    yards.move_record(M(yards, "liam"), own, approved.RETIRED, comment="Not wanted")
+    retire(yards, own)
     assert says(yards, own) is None
 
 

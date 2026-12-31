@@ -8,6 +8,7 @@ from nova import permission_lines as lines
 from nova.hub import Denied, HubError, Invalid
 from nova.space_choice import KIND, ORGANIZATION
 from nova.web.server import App
+from specs import retire
 from test_by_space import DESK, all_of, link, no_space, quote, ref, space, specification, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _at, _get
@@ -86,7 +87,7 @@ def test_what_changed_meanwhile_is_proposed_again(two):  # noqa: F811
     h, yard, shed = two
     other = specification(h, "Other", Quote=all_of(["workshop-billing", *DESK]))
     h.propose_space_permissions(M(h, "rana"), yard, other)
-    h.move_record(M(h, "rana"), other, approved.RETIRED, comment="Not that one")
+    retire(h, other, "rana", comment="Not that one")
     with pytest.raises(Invalid, match="in force"):
         approve(h, yard)
     assert follows(h, yard) == lines.STANDARD and h.policy_pending(KIND, yard)
