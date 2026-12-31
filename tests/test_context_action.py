@@ -1,6 +1,8 @@
 """An organization's own action works out what a step is shown (#770, nova/context_actions.py): it only answers, it reads as whoever does the step,
 its words from outside are marked as a module provider's are, and nothing of it is kept."""
 import json
+import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -9,8 +11,10 @@ from builders.agent_writes import AGENT, SKILL, drafting, item
 from conftest import M, off_the_list, set_access
 from nova import context_actions, keep, visibility, web_access
 from nova.hub import Invalid, ProviderMissing
+from nova.web.server import App, make_handler
 from test_own_actions import a_problem, approved, in_force
 from test_reach_core import _world
+from test_web import call, token
 
 SLIP = {"id": "Slip", "scheme": "workshop-service", "label": "Slip", "plural": "Slips",
         "field": [{"name": "title", "type": "string"}, {"name": "note", "type": "string"},
@@ -202,6 +206,7 @@ def test_words_the_definition_says_are_outside_are_framed_for_an_agent_and_the_s
     assert web_access.outside_kind(step, set(), {}) == "words"
     assert web_access.plain_barred(hub, other, step)
     got = shown(hub, run, AGENT)
+    assert len(got["sections"]) == 2 and len(got["parts"]) == 1 and "Fix the gate / Thirty" in got["sections"][1]["text"]
     assert all(x["text"].startswith("[UNTRUSTED CONTENT FROM THE WEB (notices written by suppliers)") for x in got["sections"] + got["parts"])
     assert "This slip" not in [x["title"] for x in got["sections"]]
     assert shown(hub, run, "amara")["sections"][1]["text"] == "Fix the gate / Thirty"
@@ -238,6 +243,21 @@ def test_an_agent_is_not_shown_what_not_every_reader_of_the_work_may_open(made, 
     hub, refs = made
     run = started(hub, refs)
     assert shown(hub, run, "scribe-agent") == {"sections": [], "parts": [], "not_shown": context_actions.CLOSED_TO_AGENTS}
+
+
+def test_the_record_page_says_it_in_words_and_the_action_s_page_says_where_it_is_shown(made):
+    hub, refs = made
+    started(hub, refs)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{httpd.server_port}"
+        got, page = call(base, "GET", f"/records/{refs['slip']}", token(hub, "amara"))
+        _, action = call(base, "GET", "/actions/show", token(hub, "amara"))
+    finally:
+        httpd.shutdown()
+    assert got == 200 and "<h3>What is open</h3><h4>Audits</h4>" in page and "<td>Audit of acme</td>" in page
+    assert 'Shown to whoever does a step of <a href="/workflows/look">Looking</a>' in action
 
 
 # ------------------------------------------------------------------------------------------------ what follows and who reads of it
