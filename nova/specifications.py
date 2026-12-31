@@ -49,6 +49,7 @@ MAX_ROWS = 200
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 PERMISSIONS = permission_lines.TYPE
 SPACE = "SpaceSpecification"
+FORM_DRAFT = "space_specification_draft:"   # the setting that keeps what a person typed in a space specification's form (#791)
 # the field in which a space specification names each of the four (#791); the first and the last two are what spaces themselves called them
 NAMES = {RECORDS: "record_specification", PERMISSIONS: "permission_specification", WORKFLOWS: "workflow_specification",
          SCREENS: "screen_specification"}

@@ -3324,6 +3324,8 @@ class RecordPages:
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
         if f.get("_for_space") and (back := self.draft_made(me, f"{rtype}/{rec['id']}")):   # made for a space specification: back to it
             raise self._redirect(back)
+        if rtype == specifications.SPACE:
+            self.draft_saved(me, "")
         if self._unseen_by_maker(me, f"{rtype}/{rec['id']}"):
             return self._made_unseen(req, rt, rec["id"])
         if blank and self.hub.may(me, "edit", f"{rtype}/{rec['id']}"):  # started from a blank file: open it in the editor
@@ -5573,6 +5575,8 @@ class RecordPages:
                     kept["_ask"] = exc.ask
                 page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
                 raise Rendered(409 if found.get("conflicts") or kept.get("_ask") else 422, page) from None
+            if rtype == specifications.SPACE:
+                self.draft_saved(me, rid)
             raise self._redirect(f"/records/{rtype}/{rid}")
         if verb == "move":
             return self._post_move(req, rt, ref, f)

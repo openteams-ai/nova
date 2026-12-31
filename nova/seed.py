@@ -68,6 +68,7 @@ from . import org_key
 from . import overlay_store
 from . import pack as packmod
 from . import seed_owner
+from . import specifications
 from . import type_keys
 from .contract import CORE_CONTRACT, TooOldToRun, check_still_runs
 from .hub import Hub
@@ -225,6 +226,8 @@ def _write(store, dest: Path, hdf5: bool, keep=None) -> dict:
 
     def carried(name: str, doc: dict) -> dict | None:
         if name in SERVER_COLLECTIONS or name == "settings" and doc.get("_id") == org_key.SETTING:   # (nor who holds the key here: nova/org_key.py)
+            return None
+        if name == "settings" and str(doc.get("_id")).startswith(specifications.FORM_DRAFT):   # (nor what a person has typed in a form)
             return None
         return keep(name, doc) if keep else doc
     if hdf5:

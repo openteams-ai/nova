@@ -10,6 +10,7 @@ import specs
 from conftest import M, say_access
 from nova import approved, schema, specification_set, specifications
 from nova.hub import Denied, Invalid
+from nova.seed import _write, without_credentials
 from specs import RECORDS, SCREENS, STD, WORKFLOWS, approve
 from test_module_added_pages import _get, _post
 
@@ -69,6 +70,52 @@ def test_a_record_specification_just_made_is_the_one_the_others_are_written_for(
                         record_specification=made))
     assert f'href="{html.escape(NEW + "?draft=1")}"' in _get(yard, "rana", there) and "Back to Sales" in _get(yard, "rana", there)
     assert there.rsplit("/", 1)[1] in _get(yard, "rana", f"{NEW}?draft=1")
+
+
+def make_permissions(yard) -> str:
+    """Rana's part made with New from the new form of Sales: the page it is filled in on."""
+    where(_post(yard, "rana", f"/records/{SPEC}", _new=PERMS, name="Sales", **four()))
+    return where(_post(yard, "rana", "/settings/permissions", _for_space="1", name="Sales permissions", like=f"{PERMS}/standard",
+                       record_specification=STD))
+
+
+def forgotten(yard, part: str) -> None:
+    """No way back to a form that has been saved, and nothing of it left in the form for a new one."""
+    assert yard.db.get_setting(f"{specifications.FORM_DRAFT}rana") is None
+    assert "Back to Sales" not in _get(yard, "rana", part)
+    assert "Back to Sales" not in _get(yard, "rana", f"/records/{WORKFLOWS}/new?for_space=1")
+    empty = _get(yard, "rana", f"{NEW}?draft=1")
+    assert 'value="Sales"' not in empty and part.rsplit("/", 1)[1] + '" selected' not in empty
+
+
+def test_once_the_space_specification_is_made_its_draft_is_forgotten(yard):
+    part = make_permissions(yard)
+    assert "Back to Sales" in _get(yard, "rana", part)
+    made = f"{PERMS}/{part.rsplit('/', 1)[1]}"
+    where(_post(yard, "rana", f"/records/{SPEC}", name="Sales", **four(permission_specification=made)))
+    forgotten(yard, part)
+
+
+def test_once_a_space_specification_is_saved_its_draft_is_forgotten(yard):
+    rid = yard.create_record(M(yard, "rana"), SPEC, {"name": "Sales", **{k: {"reference": v} for k, v in four().items() if v}})["id"]
+    where(_post(yard, "rana", f"/records/{SPEC}/{rid}/edit", _new=PERMS, name="Sales", **four()))
+    part = where(_post(yard, "rana", "/settings/permissions", _for_space="1", name="Sales permissions", like=f"{PERMS}/standard",
+                       record_specification=STD))
+    assert "Back to Sales" in _get(yard, "rana", part)
+    other = yard.create_record(M(yard, "rana"), SPEC, {"name": "Trade", **{k: {"reference": v} for k, v in four().items() if v}})["id"]
+    where(_post(yard, "rana", f"/records/{SPEC}/{other}/edit", name="Trade", **four()))   # another one saved: it stays
+    assert "Back to Sales" in _get(yard, "rana", part)
+    made = f"{PERMS}/{part.rsplit('/', 1)[1]}"
+    where(_post(yard, "rana", f"/records/{SPEC}/{rid}/edit", name="Sales", **four(permission_specification=made)))
+    assert yard.db.get_setting(f"{specifications.FORM_DRAFT}rana") is None and "Back to Sales" not in _get(yard, "rana", part)
+
+
+@pytest.mark.parametrize("keep", [None, without_credentials])
+def test_a_draft_of_the_form_is_in_no_export(yard, tmp_path, keep):
+    make_permissions(yard)
+    _write(yard.db, tmp_path / "seed", False, keep)   # ``seed save``, and what the organization's page downloads
+    held = (tmp_path / "seed" / "settings.jsonl").read_text()
+    assert '"organization"' in held and specifications.FORM_DRAFT not in held
 
 
 def test_new_beside_the_three_says_what_to_do_first(yard):

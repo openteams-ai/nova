@@ -18,7 +18,7 @@ from .. import permission_lines, schema, specifications, written_for
 from ..hub import Denied, Invalid, NotFound
 
 e = html.escape
-DRAFT = "space_specification_draft:"   # the setting of a member's own draft
+DRAFT = specifications.FORM_DRAFT   # the setting of a member's own draft
 PAGE = "/specification-sets"
 FIELDS = ("name", "about", *specifications.NAMES.values())
 WORDS = {specifications.RECORDS: "records", specifications.PERMISSIONS: "permissions", specifications.WORKFLOWS: "workflows",
@@ -42,6 +42,12 @@ class SpecificationNewPages:
 
     def _keep_draft(self, me: dict, draft: dict) -> None:
         self.hub.db.set_setting(f"{DRAFT}{me['id']}", draft)
+
+    def draft_saved(self, me: dict, rid: str) -> None:
+        """The space specification ``rid`` was saved by ``me``, or a new one made (``""``): their draft of it is forgotten, and with it
+        the ways back to its form."""
+        if (draft := self._draft(me)) and (draft.get("at") or "") == rid:
+            self.hub.db.del_setting(f"{DRAFT}{me['id']}")
 
     def _back_href(self, draft: dict) -> str:
         at = draft.get("at")
@@ -136,6 +142,7 @@ class SpecificationNewPages:
         like = str((kept or {}).get("from") or req["query"].get("from") or "")
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
         crumbs = [("/records", "Records"), (f"/records/{specifications.SPACE}", hub.record_type(specifications.SPACE).plural), (None, "Copy")]
+        crumbs = self.setup_crumbs(crumbs)
         said = lambda r: specifications.says(hub, r)   # noqa: E731
         if like not in sources:
             rows = "".join(f'<li><a href="{PAGE}-copy?{e(urllib.parse.urlencode({"from": r}))}" data-modal>{e(str(said(r).get("name")))}</a></li>'
@@ -157,7 +164,7 @@ class SpecificationNewPages:
         body = (f'<div data-modal-body>{err}<form method="post" action="{PAGE}-copy" class="card stack">'
                 f'<input type="hidden" name="from" value="{e(like)}"><p>A copy of <b>{e(str(said(like).get("name")))}</b>.</p>'
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str((kept or {}).get("name", "")))}"></label>'
-                f'<fieldset class="choices options"><legend>What to copy</legend>{parts}'
+                f'<fieldset class="choices"><legend>What to copy</legend>{parts}'
                 '<p class="muted">The others stay shared. A copy of the record specification needs a copy of each of the others, '
                 'which are written for it.</p></fieldset>'
                 '<div class="filters"><button class="primary">Make the copy</button>'
