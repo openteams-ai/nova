@@ -14257,6 +14257,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             pass
         # (``_in_spaces``: the spaces a workflow that starts in each space that uses it makes its record in, core 1.324)
         more = {"_in_spaces": space_starts.spaces(self, wf)} if wf.in_spaces else {}
+        more["_record"] = wf.record or ""   # (the type the workflow is about, core 1.343)
         return [wfmod.ParamProblem(f"step {s.id}: {words}", param)
                 for s in steps for param, words in checks[s.action](self, member, {**(s.params or {}), **more})]
 

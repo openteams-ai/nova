@@ -66,7 +66,8 @@ from . import decimals
 # 1.342: an own action may say ``refuses`` and answer ``{"refuse": words}``: it writes nothing and is no fault. On a way out whose move
 #        comes after its automations, and while nothing on it is out yet, the answered work is open again for whoever answered it, with the
 #        words (``step.refused``); elsewhere the step fails with them. A module with one says ``requires_core`` ">=1.342,<2".
-CORE_CONTRACT = "1.342"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.343: what a part checks a proposed step by (``ACTION_CHECKS``) is also given ``_record``, the type the workflow is about ("" for none).
+CORE_CONTRACT = "1.343"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

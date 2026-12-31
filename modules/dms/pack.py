@@ -1317,6 +1317,10 @@ ACTION_PARAMS = {
     "dms.fill-template": [
         {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable",
          "help": "the released template that is filled; this record when not given"},
+        {"name": "template_named", "label": "Or the template of this name in the space", "type": "string",
+         "help": "instead of a template: the one released template with exactly this title kept in the space the run is in, in any folder of it; the step fails when there is none or more than one"},
+        {"name": "makes", "label": "What is made", "type": "string",
+         "help": "the type of record the filled document is made as, a kind of Document; empty: the template's own kind"},
         {"name": "title", "label": "Title of the new document", "type": "string", "required": True,
          "help": "the new draft document's title; the step is refused without one"},
         {"name": "keeper", "label": "Owner", "type": "member",

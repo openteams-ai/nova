@@ -866,16 +866,58 @@ def _later(params: dict) -> bool:
     return params.get("rest_later") in (True, "true") and params.get("answer") is None
 
 
-def _read_in(hub, doc: dict, space: str) -> bool:
-    """Whether everybody who may read a document made from the template ``doc`` in the space ``space`` may read the template too: by the
+def _read_in(hub, doc: dict, space: str, made: str = "") -> bool:
+    """Whether everybody who may read a document made from the template ``doc`` (of the kind ``made``; none: the template's own) in the space ``space`` may read the template too: by the
     permission specifications and the limits of both, never by who is in a group today (``nova/flows.py``)."""
     from nova import flows
     if hub.restrictions.restricted(doc) or hub.in_force_rows([doc]):
         return False
     rows = hub.db.records.get_many(sorted(limits.holding(hub, space)))
     on = [kept[limits.SEE] for r in rows if r and (kept := r.get("limits") or {}).get(limits.SEE)]
-    target = flows.readers(hub, hub.record_type(doc["resourceType"]), hub.reach(None).follows(space), on=on)
+    target = flows.readers(hub, hub.record_type(made or doc["resourceType"]), hub.reach(None).follows(space), on=on)
     return flows.within(target, flows.of_record(hub, f"{doc['resourceType']}/{doc['id']}", ["file"], certain=True))
+
+
+BOTH = "Give the template itself or the name of one in the space, not both."
+NO_SPACE = ("A template is found by its name in the space the workflow runs in, and this one runs in no space. Name the template "
+            "itself instead.")
+
+
+def _of_name(hub, title: str, space: str) -> list[dict]:
+    """The released templates of exactly the title ``title`` kept in the space ``space``, at any depth in it."""
+    from nova import space_starts
+    return [doc for kind in hub.record_types() if hub.is_a(kind, "Document") for doc in hub.records.search(kind, limit=None)
+            if doc.get("template") and doc.get("title") == title and hub.marked(doc, "in_force") and not hub.is_gone(doc)
+            and space_starts.space_of(hub, doc) == space]
+
+
+def _named_in(hub, title: str, space: str, made: str) -> str:
+    """The one released template named ``title`` in ``space`` that a fill there takes, by reference, or a ValueError in words. Only
+    those that everybody who may read what is made may read are counted, so the words tell of no other."""
+    found = [f"{d['resourceType']}/{d['id']}" for d in _of_name(hub, title, space) if _read_in(hub, d, space, made)]
+    if not found:
+        raise ValueError(f"There is no released template named “{title}” in this space that everyone who reads the space may read. "
+                         f"Release one in the space, in any folder of it, with that title.")
+    if len(found) > 1:
+        raise ValueError(f"More than one released template named “{title}” is in this space, so none is picked. Keep one of them: "
+                         f"rename or withdraw the others.")
+    return found[0]
+
+
+def _not_made(hub, makes: str) -> str:
+    """Why ``makes`` is not a kind of document a fill makes, in words, or ""."""
+    rt = hub.record_type(makes)
+    if rt is None or rt.abstract or not hub.is_a(makes, "Document"):
+        return f"“{makes}” is not a kind of controlled document. Name a type of record that is a kind of Document."
+    return ""
+
+
+def _never_in_a_space(hub, params: dict) -> bool:
+    """Whether a workflow about ``_record`` (core 1.343) runs in no space: it starts in none, and its record is kept in none."""
+    if "_record" not in params or "_in_spaces" in params:
+        return False
+    kind, spaces = params["_record"], hub.space_types()
+    return not kind or not (kind in spaces or any(kind in hub.outline_kinds(s) for s in spaces))
 
 
 def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
@@ -883,6 +925,21 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
     a ``member`` who may not open the template: the answer is the one for a record that is not there."""
     ref = params.get("template")
+    name, makes = str(params.get("template_named") or "").strip(), str(params.get("makes") or "").strip()
+    if name and str(ref or "").strip():
+        return [("template_named", BOTH)]
+    if name and _never_in_a_space(hub, params):
+        return [("template_named", NO_SPACE)]
+    if makes and "{{" not in makes:
+        if wrong := _not_made(hub, makes):
+            return [("makes", wrong)]
+        from nova import specifications
+        for space in params.get("_in_spaces") or ():
+            rec = hub.records.read(*space.split("/", 1))
+            if wrong := specifications.refusal(hub, hub.record_type(makes), rec, member=member):
+                return [("makes", wrong)]
+    if name:
+        return []   # which template it is, is found in the space the step runs in
     if not isinstance(ref, str) or not ref.strip() or "{{" in ref:
         return []   # which template is not known until it runs
     kind, _, rid = ref.partition("/")
@@ -895,7 +952,7 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     # (not what only this server lacks: the definition is as good on one that has Collabora)
     if wrong := [p for p in template_problems(hub, doc) if p != _cool().NOT_CONFIGURED]:
         return [("template", wrong[0])]
-    if not all(_read_in(hub, doc, space) for space in params.get("_in_spaces") or ()):
+    if not all(_read_in(hub, doc, space, "" if "{{" in makes else makes) for space in params.get("_in_spaces") or ()):
         return [("template", "The template is kept from some people who could read what is made from it in a space this workflow starts in. "
                              "Use a template that everyone who reads those spaces may read.")]
     if _later(params) or params.get("answer") is not None:
@@ -930,7 +987,20 @@ def act_fill(engine, run, step, params, actor):
     reference."""
     hub = engine.hub
     cool = _cool()
-    doc, data, ext = _template(hub, params.get("template") or run.get("record"))
+    name, makes = str(params.get("template_named") or "").strip(), str(params.get("makes") or "").strip()
+    if name and params.get("template"):
+        raise ValueError(BOTH)
+    if makes and (wrong := _not_made(hub, makes)):
+        raise ValueError(wrong)
+    space = run.get("space") if run.get("space") and not run.get("record") else ""
+    if name:
+        from nova import space_starts
+        if not space and run.get("record"):
+            space = space_starts.space_of(hub, hub.records.read(*run["record"].split("/", 1)))
+        if not space:
+            raise ValueError(NO_SPACE)
+    doc, data, ext = _template(hub, _named_in(hub, name, space, makes) if name else params.get("template") or run.get("record"))
+    kind = makes or doc["resourceType"]
     later = _later(params)
     title = str(params.get("title") or "").strip()
     if not title:
@@ -964,8 +1034,7 @@ def act_fill(engine, run, step, params, actor):
         made = _fill_controls(flipped, controls, values, bold) if words or not (figures or later) else flipped
         if figures:
             made = lib.word_figures.place(made, figures)   # noqa: F821 - after the words
-    att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
-                       PPTX if slides else DOCX)   # what is made is the template's own kind of document
+    att = hub.add_file(actor, kind, made, f"{title}.{'pptx' if slides else 'docx'}", PPTX if slides else DOCX)
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     source = f"{doc['resourceType']}/{doc['id']}"
     left, still = [], ""
@@ -973,10 +1042,9 @@ def act_fill(engine, run, step, params, actor):
         left = [t for t in tags if not str(values.get(t, "")).strip()]
         titles = {f["key"]: f["title"] for f in lib.package_fields.file_fields(flipped, "pptx" if slides else "docx") or []}   # noqa: F821
         still = f"still to be filled: {', '.join(titles.get(t, t) for t in left)}" if left else ""
-    in_space = bool(run.get("space") and not run.get("record"))
-    if in_space:   # the record a run set in a space is about is made there, not beside the template (core 1.324)
-        where = {"owned_by": {"reference": run["space"]}}
-        if not _read_in(hub, doc, run["space"]):
+    if space:   # what a run set in a space makes is made there, not beside the template (core 1.324), as is what a template found by name gives
+        where = {"owned_by": {"reference": space}}
+        if not _read_in(hub, doc, space, kind):
             raise ValueError("The template is kept from some people, and a document made from it in that space could be read by them. "
                              "Use a template that everyone who reads the space may read.")
     body = {
@@ -985,9 +1053,11 @@ def act_fill(engine, run, step, params, actor):
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
     }
     with hub.db:   # (a template's words an agent wrote and nobody has read are the new document's too)
-        new = hub.create_record(actor, doc["resourceType"], body, run_id=run["id"], copied_from=source,
+        fields = hub.record_type(kind).top_keys()
+        body = {k: v for k, v in body.items() if not k.startswith("made_from") or k in fields}
+        new = hub.create_record(actor, kind, body, run_id=run["id"], copied_from=source,
                                 comment=still[:1].upper() + still[1:] + "." if still else None)
-        ref = f"{doc['resourceType']}/{new['id']}"
+        ref = f"{kind}/{new['id']}"
         agent_writes.copied(hub, lib.folders._starter(hub, run, actor), source, ref)   # noqa: F821 - lib/folders.py
     return {"reference": ref, "id": new["id"], "blob": att["blob"], **({"left": left} if later else {}),
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}" if figures else "")

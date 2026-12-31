@@ -363,6 +363,19 @@ approval releases it with the template's guidance in those fields. Its approval 
 approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`), then
 the documents left blank and the figures drawn (both below).
 
+## A template found by its name in the space (version 134)
+
+`dms.fill-template` takes `template_named` ("Or the template of this name in the space") instead of `template`: when the step
+runs, the one released template of exactly that title kept in the run's space, in any folder of it, is filled. A workflow is
+so written before the spaces that use it exist, and each space has its own template. The run must be set in a space, or be
+about a record kept in one, and the new document is made in that space. Only templates that everybody who may read what is
+made may read are counted; with none, or more than one, the step fails and says what to do. A workflow that runs in no space
+is refused where it is proposed.
+
+`makes` ("What is made") is the type the filled document is made as, a kind of Document (none: the template's own kind):
+so a report is made from a controlled document's template, and has the report's checks, fields and workflow. The space's
+record specification must hold the type.
+
 ## Figures under text fields (version 81)
 
 A template has no figure field: whoever fills a text field decides whether a figure says something better than words.
