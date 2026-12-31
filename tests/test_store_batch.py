@@ -271,8 +271,12 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
     """Upper bounds, so the gain cannot slip back: a record made under a workflow, then its first step claimed and done. Counted at
     MongoDB (not at the store): each bound is the number measured, with a little room."""
     hub = chores
-    M(hub, "amara")   # which groups are offered is read once after a definition changed, as one just did, and kept: no action's own
+    # what is worked out of the definitions is read once after one changed, as some just did, and kept: no action's own. A first chore
+    # reads it (which groups are offered, the types of space, who may make what), and the one counted after it pays for itself alone
+    M(hub, "amara")
     trips = Trips(monkeypatch)
+    _walked(hub, _chore(hub, "Mop"), trips)
+    trips.log.clear()
     ref = _chore(hub)
     made, done = _walked(hub, ref, trips)
     assert trips.reads("roles") == 0 and trips.reads("data_classes") <= 1   # (the one read is the retired types, once: #791)
@@ -325,7 +329,8 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     specifications with the standard one, written twice (#682: 66 reads and 20 writes), and the type of the
     connectors' records (#771: 3 reads), and the four workflows of what is asked for (#772: 6 reads), and which workflows the types named before,
     in one read each time the definitions change (#768: 7 reads), and the checks an earlier version of a type had (#768: 1 read), and the connector
-    that document control is installed with (#771: 2 reads), and the seals of a document folder's workflow and its gate (#768: 2 reads). The tuples
+    that document control is installed with (#771: 2 reads), and the seals of a document folder's workflow and its gate (#768: 2 reads), and the type of the space specifications with the standard
+    one (#791: 7 reads), and the proposals of a type's own access lists that may still wait, closed at the upgrade (#782: 4 reads). The tuples
     went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -344,7 +349,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
-    assert max(r for r, _ in kept) <= 398 and max(w for _, w in kept) <= 120
+    assert max(r for r, _ in kept) <= 409 and max(w for _, w in kept) <= 120
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 15   # (who may see Setup comes with the first thing kept in it)
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there
