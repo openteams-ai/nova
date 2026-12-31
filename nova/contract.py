@@ -440,6 +440,9 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 #        ``workflows``, ``moves``, ``screens`` and ``panel`` are fields of ``RecordSpecification``. A type of spaces names no workflow and no
 #        screen specification: what such a type said is put into record specifications when Nova opens (``nova/specification_join.py``), and
 #        those two kinds are then kept for their history. A module that names them has to say ``record_specification`` instead.
+# 1.304: a permission specification names the record specification it is written for (#785): the required field ``record_specification`` of
+#        ``PermissionSpecification``, a reference to a ``RecordSpecification`` in force. It says which types need a line and changes nobody's
+#        access. One from before is given it when Nova opens (``permission_lines.name_record_specifications``).
 # 1.305: an automation that runs an organization's own action may say ``"unread": true`` (it writes an agent's answer before anybody has read it,
 #        only into a draft, which says so until a person has) and, after an agent's step, ``"as": "workflow"`` (it reads and changes what the
 #        action and the step both name; ``"tells_agent": ["Batch -> Submission.summary"]`` names each flow from what the agent may not read) (#770,
