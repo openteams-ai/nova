@@ -16,6 +16,8 @@ from dmstree import target
 from nova import remarks
 from nova.places import moves_by_place
 from nova.web.server import App, make_handler
+from specs import approve
+from test_permission_spec_link import written
 from test_workflow_editor_in_browser import Driven
 
 pytestmark = pytest.mark.integration   # a browser
@@ -173,3 +175,43 @@ def test_a_job_kept_in_a_space_or_under_another_job_is_dragged_back_to_the_space
         page.drop(f'main .otree a.ot-name[href$="{sand}"]', f'main .otree [data-place="{yard}"]')
         page.until('document.querySelector(".ot-note .ot-undo")')
         assert target(hub.records.read(*sand.split("/"))["owned_by"]) == yard
+
+
+def test_a_type_says_where_it_is_kept_and_what_names_it_and_a_record_is_made_in_a_space(hub):
+    tree_org(hub)
+
+    with opened(hub) as page:
+        def take(words: str) -> None:
+            """A field picked in "Named by", by the box's own list."""
+            page.click('.picker:has(select[name="t.title"]) > input')
+            page.type(words)
+            page.until(f"[...document.querySelectorAll('[role=listbox] [role=option]')].some((x) => x.textContent.startsWith({json.dumps(words)}))")
+            page.key("Enter")
+
+        page.fill("t.label", "Deal")
+        for name in ("customer", "site"):
+            page.press('button[value="add-field"]')
+            page.fill(f"f.{('customer', 'site').index(name)}.name", name)
+        assert page.seen('input[name="t.kept"][value="space"]') and not page.seen(".fb-kept-types")
+        page.click('input[name="t.kept"][value="record"]')
+        assert page.seen(".fb-kept-types")
+        page.click('input[name="t.kept"][value="space"]')
+        take("Site")   # typed just now, and offered
+        take("Customer")
+        said = page.run("document.querySelector('[data-fb-called]').textContent")
+        assert said == "A deal is called by its site and its customer.", said
+        page.fill("note", "what we are selling")
+        page.press('button[value="propose"]')
+        assert page.run("location.pathname") == "/define/types/Deal", page.run("document.querySelector('main').innerText.slice(0, 600)")
+        page.go("/define/types/Deal", who="amara")
+        page.press('form[action$="/approve"] button')
+        assert hub.record_type("Deal").title == "{site}, {customer}"
+        everyone = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
+        spec = written(hub, rows=[{"types": ["Deal"], "comment": "view", **everyone}])
+        approve(hub, spec, by="rana")
+        room = hub.create_record(M(hub, "rana"), "Space", {"name": "Sales", "permission_specification": {"reference": spec}})
+        page.go(f"/records/Deal/new?owned_by=Space/{room['id']}", who="rana")
+        page.fill("customer", "Sarah Martin")
+        page.fill("site", "Elm Road")
+        page.press('main form button.primary')
+        assert page.run("document.querySelector('h1').textContent").count("Elm Road, Sarah Martin") == 1

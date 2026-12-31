@@ -1244,7 +1244,7 @@ min-width:0;display:flex;flex-direction:column;gap:8px;scroll-margin-top:72px}
 fieldset.fb-field>legend,fieldset.fb-part>legend{padding:0 4px;font-weight:600;font-size:14px;color:var(--fg)}
 fieldset.fb-field[aria-invalid=true]{border-color:var(--danger)}
 fieldset.fb-chips{margin:0}fieldset.fb-chips[aria-invalid=true]{outline:2px solid var(--danger);outline-offset:4px;border-radius:var(--radius)}
-.fb-when[hidden]{display:none}.fb-when{display:flex;flex-direction:column;gap:8px}
+.fb-kept:not(:has(input[value="record"]:checked)) .fb-kept-types{display:none}.fb-when[hidden]{display:none}.fb-when{display:flex;flex-direction:column;gap:8px}
 .fb-row-actions{justify-content:flex-end}
 .fb-errors{margin:0;padding:4px 8px 4px 24px;border-radius:var(--radius);background:var(--danger-bg);color:var(--danger-fg);font-size:13px}
 .fb-more,.fb-note{margin:0;font-size:12px;overflow-wrap:anywhere}
@@ -1539,6 +1539,30 @@ document.querySelectorAll("select[data-fb-type]").forEach((sel) => {
     if (box.dataset.fbFor.split(" ").includes(sel.value)) box.hidden = false;
     else if (!box.querySelector("input:checked, option:checked:not([value=''])")) box.hidden = true;
   }));
+});
+// "Named by" offers the fields as they are written on the form, and says in a sentence what its choice means.
+document.querySelectorAll("select[data-fb-title]").forEach((sel) => {
+  const form = sel.form, said = form.querySelector("[data-fb-called]"), one = sel.dataset.one;
+  const mine = new Map();   // the option of each field's row, so a renamed field stays chosen
+  form.querySelectorAll('[name^="f."][name$=".name"]').forEach((n) => {
+    const o = [...sel.options].find((x) => x.value === n.value);
+    if (n.value && o) mine.set(n.name, o);
+  });
+  form.addEventListener("input", (ev) => {
+    const m = /^f\.(\d+)\.(name|label|type)$/.exec(ev.target.name || "");
+    if (!m) return;
+    const at = (k) => form.querySelector(`[name="f.${m[1]}.${k}"]`);
+    const key = `f.${m[1]}.name`, name = at("name").value.trim(), label = at("label"), type = at("type");
+    let o = mine.get(key);
+    if (!name || (type && type.value === "table")) { if (o) { o.remove(); mine.delete(key); } return; }
+    if (!o) { o = new Option(); sel.append(o); mine.set(key, o); }
+    o.value = name;
+    o.text = (label && label.value.trim()) || (name[0].toUpperCase() + name.slice(1).replace(/_/g, " "));
+  });
+  sel.addEventListener("change", () => {
+    const by = [...sel.selectedOptions].map((o) => "its " + o.text[0].toLowerCase() + o.text.slice(1));
+    said.textContent = by.length ? `${one[0].toUpperCase() + one.slice(1)} is called by ${by.join(" and ")}.` : "No field is picked.";
+  });
 });
 // A list's filter form: the field chosen shows its own list to pick the value from (the records, or the options), in
 // place of the box to type in; a field with none keeps the box.
@@ -2300,7 +2324,10 @@ function pickerFor(from) {
     from.dispatchEvent(new Event("change", { bubbles: true }));
     draw();
   }
-  const add = (v) => changed(several ? held().concat(v) : [v]);
+  const add = (v) => {
+    if (list && several && "inOrder" in from.dataset) { const o = [...from.options].find((x) => x.value === v); if (o) from.append(o); }   // kept in the order picked
+    changed(several ? held().concat(v) : [v]);
+  };
   function drop(v) { changed(held().filter((x) => x !== v)); input.focus(); said.textContent = nameOf(v) + ": taken off."; }
   const picker = linkPicker(input, "", "", {}, null, { label: called, over: label && label.contains(from) ? label : box,
     query: () => (asked ? input.value.trim() : ""), now: () => (asked ? undefined : from.value),

@@ -29,6 +29,7 @@ from ..definition_records import type_of
 from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from .settings_form_pages import SettingsFormPages
+from . import definitions_kept
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
 from .screen_kind import ScreenPages
@@ -941,6 +942,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         if kind == "type" and source is None and req["query"].get("as") not in ("json", "toml"):
             own = written if written is not None else schema.own_text(in_force) if in_force else ""
             doc = remarks.raw(own) if own.strip() else {}   # remarks and all: the form carries them as the keys it has no control for
+            if not did and not own.strip() and (spaces := definitions_kept.space_roots(self.hub)):
+                doc = {"owner": definitions_kept.as_owner(spaces)}   # a new type's records are kept in a space
+            req["type_fresh"] = not did and not own.strip()   # made on the empty form: it is named by its first text field
             return self._builder(req, did, doc, note=note)
         opens = written if written is not None else in_force
         if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(opens):
@@ -1164,6 +1168,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 return self._builder(req, did, doc, note=note)
         else:
             doc = doc_from_form(f, None if did else lambda label: made_id(label, lambda t: t in schema.bases() or bool(self.hub.definition_versions("type", t))))
+            req["type_fresh"] = bool(_one(f, "t.fresh"))
+            definitions_kept.read_kept(f, doc, self._parent_of(doc), definitions_kept.space_roots(self.hub), _one, _many)
             if verb == "form":
                 return self._builder(req, did, doc, note=note)
             if arg[:1].isdigit() and len(doc.get("field") or []) < _count(f, "f.n"):
@@ -1171,6 +1177,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             parent = self._parent_of(doc)
             if apply_op(doc, verb, arg, parent):
                 return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg, parent))
+            if not did and req["type_fresh"]:
+                definitions_kept.name_new(doc, parent)
             source = json_dumps(doc)
         if verb == "preview":
             return self._type_draft(req, did, source, note)
@@ -1197,13 +1205,13 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         return self.hub.record_types().get(ext) if isinstance(ext, str) else None
 
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
-        body, additions, _ = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok, focus=focus)
+        body, additions, _ = self._builder_form(did, doc, fresh=bool(req.get("type_fresh")), note=note, problems=problems, notice=notice, ok=ok, focus=focus)
         begun = self._begun(req, "type", did)
         body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
         return self._type_page(req, did, body + self._type_lines(req, did, json_dumps(doc), "type-builder"))
 
-    def _builder_form(self, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
+    def _builder_form(self, did, doc, *, fresh=False, note="", problems=None, notice="", ok=False, focus=""):
         """The type builder's form for ``doc``, the module additions beside it, and the labels of the types."""
         hub = self.hub
         in_force = self._in_force("type", did)
@@ -1216,11 +1224,14 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         parent = self._parent_of(doc)  # a type of the organization: its fields and lifecycle are inherited
         classes = [(d["id"], d.get("name") or d["id"]) for d in hub.data_classes()]
         saved = known.get(did) if did else None
-        body = render_builder(doc, written=set(saved.screens) if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
+        if doc.get("owner") == []:  # "Another record" with none picked yet
+            problems = ["owner: choose which records, under Kept in" if p.startswith("owner:") else p for p in problems or []]
+        body = render_builder(doc, fresh=fresh, written=set(saved.screens) if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
                               froms={t: hub.origin("type", t) for t in types},
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, above=schema.fields_above(doc, parent),
+                              spaces=definitions_kept.space_roots(hub), homes=definitions_kept.kept_types(hub),
                               kinds_of=lambda ups: [t for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None
                                                     and any(rt.is_a(up) for up in ups)])
         return body, additions, labels
@@ -1619,6 +1630,9 @@ def locate(problem: str, doc: dict) -> str | None:
                    str(fields[i].get("type", "string")), "default") if rest.strip().startswith("default")
                else "min_rows" if "min_rows" in rest else "max_rows" if "max_rows" in rest else "")
         return f"b-f{i}-{sub}" if sub else f"b-f{i}"
+    for k in ("owner", "title"):
+        if problem.startswith(f"{k}:"):
+            return {"owner": "b-kept", "title": "b-title"}[k]
     for k in ("id", "extends", "abstract", "label", "plural", "key", "summary"):
         if problem.startswith(f"{k}:") or k == "key" and problem.startswith("key.from:"):
             return f"b-{k}"
@@ -1664,12 +1678,12 @@ SAID_IN = {"workflow": ("the workflow", "/workflows"), "gate": ("a gate of the w
            "space": ("a specification of the space", "/records/RecordSpecification"),
            "screen": ("a screen", "/define/screens"), "text": ("", None)}
 SAID_OF = {"check": "gate", "workflow": "flow", "instead_of": "flow", "scheme": "permission", "access": "permission", "members": "permission"}
-KEY_WORDS = {"title": "How a record is named", "short_title": "How a record is named for short", "link": "Links to other records",
+KEY_WORDS = {"short_title": "How a record is named for short", "link": "Links to other records",
              "links": "Links to other records", "number": "How its records are numbered", "signature": "Signatures",
              "base": "What the rest of Nova reads of its records", "layout": "How its page is laid out", "workflow": "The workflow that walks its records",
              "assignee": "Who has a record", "due": "When a record is due", "order": "Where it sits in lists", "access": "Who reaches its records",
              "members": "Who is in one of its records", "active": "When a record counts as current", "flag_tones": "How its marks read"}
-FROM_ABOVE = ("lifecycle", "check", "screen", "screens", "scheme", "order", "owner", "assignee", "due", "signature", "workflow")
+FROM_ABOVE = ("lifecycle", "check", "screen", "screens", "scheme", "order", "assignee", "due", "signature", "workflow")
 
 
 SCREEN_OF = "Screen: "  # the start of the line of a screen written in the text
@@ -1690,8 +1704,6 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
             return "Screens shared with other record types"
         if key == "scheme":
             return f"Access scheme: {dict(classes).get(v, v)}"
-        if key == "owner":
-            return "Where its records are kept: " + ", ".join(map(str, v if isinstance(v, list) else [v]))
         if key == "part_of":
             return f"Its records are part of another, through {field_words(str(v))}"
         if key in ("assignee", "due"):
@@ -1712,7 +1724,7 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
             if k == "screen" and isinstance(src[k], list):  # a line each
                 out += [(SCREEN_OF + str(x.get("id")), "screen", of) for x in src[k] if isinstance(x, dict)]
                 continue
-            if k in TOP_FORM or k == remarks.REMARK or k == "part_of" and "owner" in src or k in ("hidden", "parent") and "owner" in src:
+            if k in TOP_FORM or k in ("owner", "title") or k == remarks.REMARK or k == "part_of" and "owner" in src or k in ("hidden", "parent") and "owner" in src:
                 continue
             if k == "unique":
                 alone = _single_keys(src[k])
@@ -1741,7 +1753,7 @@ def _type_options(types, labels) -> list[tuple[str, str]]:
 
 def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
                    parent=None, above=(), kinds_of=None, summaries=None,
-                   written=()) -> str:
+                   written=(), spaces=(), homes=(), fresh=False) -> str:
     """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
     it extends, when that is one of the organization's. ``above``: the fields it has without writing them (``schema.fields_above``), which are listed, each with a
     button to change it for this type, and may be ticked wherever a field is named. ``kinds_of``: which of ``types`` stand where
@@ -2038,7 +2050,7 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
     if above:
         where = "" if not inherited else f': {e(from_words)} comes with Nova' if parent is None else \
             f', said on <a href="/define/types/{e(urllib.parse.quote(parent.id))}">{e(from_words)}</a>'
-        form.append(f'<details class="fb-inherited"{" open" if parent is None else ""}><summary><b>'
+        form.append(f'<details class="fb-inherited"{" open" if parent is None and inherited else ""}><summary><b>'
                     + (f"Fields from {e(from_words)}" if inherited else "The field that names its owner") + '</b> '
                     f'<span class="muted">{len(above)}{where}</span></summary>'
                     '<ul class="fb-mod-fields">' + "".join(
@@ -2054,6 +2066,10 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
         form.append(f'<p class="muted">Fields a module adds ({e(", ".join(module_fields))}) are listed beside the '
                     f'form: they are kept as they are.</p>')
     form.append('<div class="actions">' + btn("add-field", "Add field", cls="secondary") + '</div>')
+    if fresh:
+        form.append('<input type="hidden" name="t.fresh" value="1">')
+    form.append(definitions_kept.kept_section(doc, did=did, parent=parent, spaces=list(spaces), homes=list(homes), labels=labels, above=above,
+                                              select=select, err=err, at=at))
     # ---- what else the text says
     def field_words(n: str) -> str:
         found = next((x for x in [*fields, *(f for f, _ in above)] if x.get("name") == n), {})

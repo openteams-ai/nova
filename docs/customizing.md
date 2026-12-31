@@ -1139,6 +1139,10 @@ A record type is its fields, and the form asks for no more (core contract 1.289)
 - **Fields**, a row each that opens to its settings: name, label, kind, choices, what it may point at, **Required**, **No two
   records may have the same**, help, and what its kind asks (decimal places, unit, a table's columns, what a new record starts
   with). A choice with no `choices` is one problem ("a choice needs choices").
+- **Its records**: **Kept in** (*A space*, which a new type starts with; *Another record*, then which types; or *No place: it is
+  part of Setup*, so it has no `owner`) and **Named by**, the fields that are a record's `title`, in the order picked. A new type
+  that names none is named by its first text field. A type based on another says what it takes from it, and writes nothing unless
+  that is changed. A title with other words than field names in it is shown, and changed in the text.
 - **What changes and why**, and **Propose**.
 
 **No two records may have the same** is `"unique": true` on the field. It holds as a key of one field in the type's `unique` list
