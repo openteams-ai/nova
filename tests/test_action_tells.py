@@ -9,9 +9,10 @@ from builders import agent_writes as agents
 from builders.agent_writes import AGENT, drafted, drafting
 from conftest import M, off_the_list, set_access
 from gates_yard import a_yard, job_flow, job_type
-from nova import actions, agent_writes
-from nova.hub import Invalid
-from test_action_asks import CLOCK
+from nova import action_says, actions, agent_writes, asks
+from nova import workflows as wfmod
+from nova.hub import Denied, Invalid
+from test_action_asks import CLOCK, act
 from test_action_changes import CHORE
 from test_own_actions import a_problem, approved, in_force, problems
 from test_reach_core import _in_force, _world
@@ -86,6 +87,38 @@ def test_what_the_definition_may_not_name_is_refused(world):
                          ({"move": {"Chore": []}}, "name the states"), ({"tells": {"everyone": True}}, "writes.tells")):
         a_problem(problems(hub, saying({}, writes=writes)), word)
     a_problem(problems(hub, saying({"moves": [{"ref": "Chore/x", "to": "closed"}]}, writes={"comments": ["Chore"]})), "writes.move does not allow")
+
+
+def test_the_record_itself_is_held_to_what_the_step_names(world):
+    hub, refs = world
+    block = actions.OwnBlock(actions.parse(saying({})), 1)
+    step = wfmod.Step(id="say", title="Say", kind="automation", action="own.say", writes=["Audit"])   # (no chores)
+    block.asks = asks.Asks(hub, block, step, refs["audit_cove"], CLOCK, act(hub, "amara"))
+    says = action_says.Says(hub.engine, {"record": refs["audit_cove"]}, step, block, note=None, mark=None, outside=False, cause=None)
+    with pytest.raises(ValueError, match="does not name"):
+        says._record(refs["sweep"], "comment on", "comment on", "comment")
+    assert says._record(refs["audit_cove"], "comment on", "comment on", "comment") == refs["audit_cove"]
+
+
+def test_whoever_set_it_going_and_may_not_comment_does_not_by_an_action(world, monkeypatch):
+    hub, refs = world
+    asked = hub.require_listed
+
+    def listed(member, action, what, words, **over):
+        if action == "comment":
+            raise Denied("not listed")
+        return asked(member, action, what, words, **over)
+    monkeypatch.setattr(hub, "require_listed", listed)
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["sweep"], "body": "Hi"}]})
+    assert st["state"] == "failed" and NOTHING_THERE in st["error"] and not comments(hub, refs["sweep"]), st
+
+
+def test_whoever_set_it_going_and_may_not_move_does_not_by_an_action(yard, monkeypatch):
+    job = a_job(yard)
+    asked = yard.may
+    monkeypatch.setattr(yard, "may", lambda member, action, what, **over: False if action == "move" else asked(member, action, what, **over))
+    st = moved(yard, job)
+    assert st["state"] == "failed" and NOTHING_THERE in st["error"] and rec(yard, job)["stage"] == "asked", st
 
 
 def test_the_step_names_the_types_it_comments_on(world):
@@ -216,7 +249,7 @@ def move_flow(**step):
 def yard(tmp_path_factory, monkeypatch):
     lifecycle = {**job_type()["lifecycle"], "transition": [{"from": ["asked"], "to": "checking"}, {"from": ["checking"], "to": "working"},
                                                           {"from": ["working"], "to": "done", "sign": "Passed"},
-                                                          {"from": ["checking"], "to": "done"}]}
+                                                          {"from": ["checking"], "to": "done"}, {"from": ["asked"], "to": "working"}]}
     job = job_type(lifecycle=lifecycle, workflow={"id": "yard-job", "when": "record.stage == 'asked' and record.paint != 'blue'"},
                    signature=[{"meaning": "Passed", "states": ["working"], "roles": ["yard-lead"]}])
     return a_yard(tmp_path_factory.getbasetemp() / "tells", monkeypatch, key="action-tells", job=job, edit=the_yard)
@@ -256,17 +289,17 @@ def test_it_moves_another_record_by_a_way_out_of_its_own_workflow(yard):
 
 
 @pytest.mark.parametrize("start, to", [
-    ("asked", "working"),     # no way out of where it is
+    ("asked", "working"),     # the type has this move, the workflow no way out for it
     ("checking", "working"),  # a decision is taken in this state
     ("working", "done"),      # a person signs for it
 ])
-def test_a_move_the_workflow_does_not_let_it_take_is_refused_without_saying_why(yard, start, to):
+def test_a_move_the_workflow_does_not_let_it_take_is_refused_without_naming_the_record(yard, start, to):
     job = a_job(yard)
     if start != "asked":
         yard.records.update("Job", job.split("/")[1], {**rec(yard, job), "stage": start})
     st = moved(yard, job, to)
     assert st["state"] == "failed" and rec(yard, job)["stage"] == start, st
-    assert "way its workflow does not let it" in st["error"] or "that move was refused" in st["error"], st
+    assert "way its workflow does not let it" in st["error"], st
     assert job.split("/")[1] not in st["error"]
 
 
@@ -332,6 +365,17 @@ def test_after_an_agents_step_what_it_comments_is_a_flow_the_step_names_and_a_re
     agents.in_force(hub, drafting({**step, "params": {"body": "{{write.body}}"}, "tells_agent": ["Batch -> Sheet.comment"]}))
     _, st = drafted(hub, "drafting", refs["sheet"], "Sheet/nobody-1")
     assert st["state"] == "failed" and "may have named" in st["error"], st
+
+
+def test_as_the_workflow_it_does_not_comment_on_a_record_an_agents_answer_named(hub):
+    refs = agents.build(hub)
+    other = agents.sheet(hub, refs)
+    code = "def run(input):\n    return {'comments': [{'ref': input['params']['body'], 'body': 'x'}]}\n"
+    approved(hub, json.dumps({"id": "gather", "title": "Gather", "record": "Sheet", "params": [{"name": "body", "type": "string"}],
+                              "writes": {"comments": ["Sheet"]}, "code": code}))
+    agents.in_force(hub, drafting({"action": "own.gather", "writes": ["Sheet"], "as": "workflow", "params": {"body": "{{write.body}}"}}))
+    _, st = drafted(hub, "drafting", refs["sheet"], other)
+    assert st["state"] == "failed" and not comments(hub, other), st
 
 
 def test_the_flows_after_an_agents_step_count_the_new_writes(world):
