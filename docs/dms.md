@@ -362,6 +362,11 @@ the documents left blank and the figures drawn (both below).
 ## Figures under text fields (version 81)
 
 A template has no figure field: whoever fills a text field decides whether a figure says something better than words.
+`dms.fill-template` needs a value for every field of the template (`""` leaves a field showing its prompt) unless `rest_later`
+("Leave the other fields for later") is on: the fields with none stay fields of the new document, named in the step's answer
+(`left`) and in the document's history. It does not apply to `answer`. A proposal that gives a fixed template only some of its
+fields without it is refused (`ACTION_CHECKS`).
+
 `dms.fill-template` and `dms.fill-document` take `figures`, `{tag: {kind, source, caption?}}` (kind `dot`, `chart` or `svg`,
 drawn by `lib/figures.py`), keyed by the tag of a text field. The picture goes in a paragraph of its own **just after the
 field** (after the field's paragraph, or after a field that holds paragraphs), in the same table cell when the field is in
