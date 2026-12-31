@@ -368,7 +368,14 @@ def linking_types(hub) -> list[str]:
 
 def linked_spaces(hub) -> list[tuple[str, object, dict]]:
     """Every space that is set up by a space specification, the deleted ones too: its reference, its type and what it says. One read of
-    the records, however many there are."""
+    the records, however many there are; in a request that only reads, once for all of it (never one that writes, where a space made or
+    changed meanwhile has to count)."""
+    if hub.db.only_reads():
+        return hub._row_once(("linked spaces",), lambda: _linked_spaces(hub))
+    return _linked_spaces(hub)
+
+
+def _linked_spaces(hub) -> list[tuple[str, object, dict]]:
     types = linking_types(hub)
     rows = hub.db.records.find({"type": {"$in": types}}, fields=["_id", "data"]) if types else []
     of = {t: hub.record_type_for_reading(t) for t in types}

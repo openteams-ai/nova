@@ -21,8 +21,8 @@ def old(hub, monkeypatch):
     """The test organization as from before, with spaces that follow several sets."""
     with monkeypatch.context() as not_yet:
         not_yet.setattr(specification_link, "join", lambda hub: False)
+        records, places = world(hub)   # (first: it puts the organization of the document tests in place of what is there)
         as_before_791(hub)
-        records, places = world(hub)
     narrow = specification(hub, "Narrow", Space={"view": ["everyone"], "create": ["everyone"], "edit": ["everyone"]})
     flows = approve(hub, draft(hub, WORKFLOWS, name="Ours"))
     for name, says in (("Narrow one", {"permission_specification": narrow}), ("Narrow two", {"permission_specification": narrow}),

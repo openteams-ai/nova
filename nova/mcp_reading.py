@@ -303,15 +303,20 @@ def _space(hub, member, a, seq):
     def closed(r):
         return not hub.may(member, "view", r) or not acting.may_see_ref(hub, member, r)
     fields, rows = specifications.fields_of(rt), []
-    chain = specifications.through_permissions(fields)
+    one = specifications.SPACE in fields   # which names the four: all five are said
+    chain = one or specifications.through_permissions(fields)
     said = [(kind, f["label"]) for kind, f in fields.items() if kind not in specifications.replaced(hub)]
-    if chain and hub.record_type(specifications.RECORDS) is not None:
+    if one:
+        said += [(k, of.label) for k in specifications.NAMES if (of := hub.record_type(k)) is not None]
+    elif chain and hub.record_type(specifications.RECORDS) is not None:
         said.insert(0, (specifications.RECORDS, hub.record_type(specifications.RECORDS).label))
     for kind, label in said:
         spec = specifications.followed(hub, kind, rec)
         row = {"specification": label}
         if not spec:
             row["name"] = "None: the usual ones hold"
+        elif spec == specifications.closed(kind):
+            row["name"] = "None in force: nobody may do anything here"
         elif closed(spec):
             row["name"] = specifications.choice(hub, member, spec) if specifications.offered(hub, spec) else "One you may not open"
         else:
