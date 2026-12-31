@@ -237,7 +237,8 @@ class _Reader:
         if t in members:
             return hub.db.members.get(rid) is not None
         try:
-            if not hub.may_read(self.member, t):
+            # (the hub's own automation reads every record, as ``search_records`` and ``face_of`` take it to: no line of a specification is of it)
+            if not visibility._sees_all(self.member) and not hub.may_read(self.member, t):
                 return False
             rec = hub.records.read(t, rid)
             if listed and hub.is_gone(rec):

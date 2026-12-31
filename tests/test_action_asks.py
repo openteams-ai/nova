@@ -405,3 +405,16 @@ def test_asked_for_the_whole_list_it_is_told_when_the_list_was_cut(world):
     assert titles(ask("records.find", {**want, "limit": 2, "whole": True})) == ["Audit of bolt", "Audit of cove"]
     assert ask("records.find", {**want, "limit": 1, "whole": True}) is None
     assert titles(ask("records.find", {**want, "limit": 1})) == ["Audit of bolt"]   # not asked: cut, as before
+
+
+def test_a_search_by_the_workflow_itself_filters_by_a_reference_as_by_any_field(world):
+    hub, refs = world
+    source = looking(asks={"Audit": ["title", "client"]})
+    by_client = {"type": "Audit", "where": {"client": refs["acme"]}, "sort": "title"}
+    ask, _ = asker(hub, refs, act(hub, None), source=source)
+    assert titles(ask("records.find", by_client)) == ["Audit of acme"]
+    with pytest.raises(sandbox.Refused, match="no client has the address"):   # one that is not there is still said
+        ask("records.find", {**by_client, "where": {"client": "Client/nobody-1"}})
+    ask, _ = asker(hub, refs, act(hub, "liam"), source=source)   # who may not open the client is told no more than before
+    with pytest.raises(sandbox.Refused, match="no client has the address"):
+        ask("records.find", by_client)
