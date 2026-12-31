@@ -272,20 +272,21 @@ def alive(hub, row: dict) -> bool:
 
 
 def waiting(hub, viewer: dict, about: str | None = None) -> list[dict]:
-    """The asks ``viewer``, a person on a page, could say yes to: all of them, or those of one page. Nothing for a chat."""
+    """The asks of ``viewer``'s own chat that they, on a page, could say yes to: all of them, or those of one page. Nothing for a chat, and
+    nobody answers what another person's chat asked: whoever says yes is the author, who then doesn't approve it."""
     if viewer.get("kind") != "person" or acting.is_model(viewer):
         return []
-    rows = hub.db.chat_asks.find({"about": about} if about else {}, sort=[("at", 1)])
+    rows = hub.db.chat_asks.find({"by": viewer["id"], **({"about": about} if about else {})}, sort=[("at", 1)])
     return [r for r in rows if alive(hub, r) and not _could(hub, viewer, r["kind"], r["args"])]
 
 
 def answer(hub, viewer: dict, aid: str, yes: bool) -> str:
-    """Yes or No, pressed on the page by a person signed in there. Returns the page to show next: the one it was about, or the
+    """Yes or No, pressed on the page by the person whose chat asked, signed in there. Returns the page to show next: the one it was about, or the
     one a kind gives for what it made."""
     if not acting.is_at_a_page(viewer):
         raise Denied("This is answered by a person who is signed in on a page of Nova's: not with a token and not by a tool.")
     row = hub.db.chat_asks.get(aid)
-    if not row or _could(hub, viewer, row["kind"], row["args"]):
+    if not row or row["by"] != viewer["id"] or _could(hub, viewer, row["kind"], row["args"]):
         raise NotFound("there is no such request")
     if not alive(hub, row):
         raise Conflict("What this was asked about has changed, or it waited too long: ask again.")

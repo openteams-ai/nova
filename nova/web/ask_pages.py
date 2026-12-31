@@ -35,7 +35,7 @@ class AskPages:
 
     def asks_of_mine(self, me) -> str:
         """A line for each thing my own chat asked that still waits."""
-        rows = [r for r in chat_asks.waiting(self.hub, me) if r["by"] == me["id"]]
+        rows = chat_asks.waiting(self.hub, me)
         lines = "".join(f'<li><a href="{e(r["about"])}">{e(chat_asks.KINDS[r["kind"]].title)}: asked in your chat, waiting for a yes</a></li>'
                         for r in rows)
         return f'<h2>Asked in your chat ({len(rows)})</h2><ul class="plain">{lines}</ul>' if rows else ""
@@ -49,8 +49,8 @@ class AskPages:
                           f'<button class="{cls}">{words}</button></form> '
                           for verb, cls, words in (("yes", "primary", "Yes, do it"), ("no", "btn secondary", "No")))
         return (f'<section class="card stack chat-ask" role="group" aria-label="Asked in a chat"><h2>{e(chat_asks.KINDS[row["kind"]].title)}: '
-                f'asked in {e(self.member_name(row["by"]))}’s chat</h2>{self._ask_told(me, row["kind"], args)}{said}'
-                f'<p class="muted">Nothing changes until somebody says yes.</p><div class="filters">{buttons}</div></section>')
+                f'asked in your chat</h2>{self._ask_told(me, row["kind"], args)}{said}'
+                f'<p class="muted">Nothing changes until you say yes. Only you see this.</p><div class="filters">{buttons}</div></section>')
 
     def _ask_told(self, me, kind: str, a: dict) -> str:
         hub, name = self.hub, self.member_name

@@ -818,9 +818,12 @@ writes the values given into a draft, after showing each with what stood there.
 
 **What waits for one yes.** What decides who may see or do something (a limit on a record, somebody's groups, a new member, a
 switch, a sponsor, a limit nobody can open) and a setting that its page changes at once are not changed by a chat. `do_it` keeps
-the request and gives the page it is about; a box there says who gains and who loses, and it holds only once a person signed in
-on that page says yes. It dies when what it was worked out from changes, when whoever's chat asked may no longer do it, or after
-14 days. What is a proposal on the page is proposed from the chat; keys, codes, invitations and exports are a link to the page.
+the request and gives the page it is about; a box there says who gains and who loses, and it holds only once the person whose chat
+asked, signed in on that page, says yes. Nobody else sees the box: whoever says yes is the author. Another space specification for a
+space, and a new space specification with the new specifications it names (`propose_change`, ids like `new:records`), wait the same way;
+a yes makes the proposal or sends the set, and another policy owner approves it. A request dies when what it was worked out from
+changes, when the person may no longer do it, or after 14 days. What is another proposal on its page is proposed from the chat;
+keys, codes, invitations and exports are a link to the page.
 
 **Reading what a page shows.** `read_page` (on `core`, for a person's chat) gives what a page gives, as this person and as a
 model may see it. `what` says which: `version` (a record's fields, now or an earlier one), `changes` (between two versions),

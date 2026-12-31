@@ -91,8 +91,9 @@ def test_it_dies_with_time_with_the_record_and_with_the_right(yard, monkeypatch)
         assert waiting(hub, who) == []
     with monkeypatch.context() as m:
         m.setattr(chat_asks, "_could", lambda h, person, kind, a: "no" if person["id"] == who else None)
-        with pytest.raises(Conflict):
-            says_yes(hub, next(p for p in ("finn", "una", "bo") if p != who), aid)
+        assert waiting(hub, who) == []
+        with pytest.raises(NotFound):
+            says_yes(hub, who, aid)
     other = task(hub, home, "Sand the hull")
     shut(hub, other)
     hub.engine.cancel(M(hub, "bo"), hub.db.runs.find_one({"record": other})["_id"], "twice")
@@ -170,6 +171,21 @@ def test_groups_and_a_new_member_wait_too(yard):  # noqa: F811
         says_yes(hub, boss, aid)
     assert hub.member("ned")["name"] == "Ned Roy" and hub.member(other)["roles"] == []
     assert "nobody changes their own groups" in chat.refused(chat.do(hub, boss, "member.groups", member=boss, groups=[]), "denied")
+
+
+def test_only_the_person_whose_chat_asked_sees_and_answers_it(yard):  # noqa: F811
+    """Another who may do the same is not shown it: they would be the author of a proposal that the asker could then approve."""
+    hub, _, sign = yard
+    asker = limiter(hub, sign)
+    other = next(m["id"] for m in hub.members("person") if m["status"] == "active" and m["id"] != asker and hub.limits_told(M(hub, m["id"]), sign).may)
+    shut(hub, sign)
+    aid, = waiting(hub, asker)
+    app = App(hub, dev=True)
+    assert waiting(hub, other) == [] and f"/asks/{aid}" in get(app, f"/records/{sign}", asker)[2] and f"/asks/{aid}" not in get(app, f"/records/{sign}", other)[2]
+    for yes in (True, False):
+        with pytest.raises(NotFound):
+            says_yes(hub, other, aid, yes)
+    assert waiting(hub, asker) == [aid]
 
 
 def test_a_setting_waits_and_a_secret_is_none_of_them(yard):  # noqa: F811
