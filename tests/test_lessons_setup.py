@@ -2,6 +2,7 @@
 recorded yet (a draft) is on no page."""
 import json
 import re
+from datetime import datetime, timezone
 
 import pytest
 
@@ -178,3 +179,51 @@ def test_whoever_is_offered_a_real_page_can_open_it(centre, who):
         if learn.may(centre, centre.member(who), x):
             code, _, _ = app.handle("GET", x.real, {"cookie": f"nova_as={who}"}, b"")
             assert code in (200, 303), (x.id, who, code)
+
+
+# ------------------------------------------------------------------------------------------------ the organization each lesson starts with
+def holds(hub) -> dict:
+    """What there is in the invented community centre."""
+    def records(kind: str) -> list[str]:
+        return sorted(r.get("name") or r.get("what") for r in hub.search_records(hub.member("david"), kind)
+                      if r.get("id") != "standard") if hub.record_type(kind) and hub.may_read(hub.member("david"), kind) else []
+
+    def versions(kind: str, did: str) -> list[str]:
+        table, key = hub.KINDS[kind]
+        return [v["status"] for v in sorted(hub.db[table].find({key: did}), key=lambda v: v["version"])]
+    return {"type": versions("type", "Repair"), "workflow": versions("workflow", "repair"), "screen": versions("screen", "report-a-repair"),
+            "holds": records("RecordSpecification"), "may": records("PermissionSpecification"), "space": records("Space"),
+            "repairs": records("Repair"), "view": bool(hub.definition_versions("view", "repairs"))}
+
+
+NOTHING = {"type": [], "workflow": [], "screen": [], "holds": [], "may": [], "space": [], "repairs": [], "view": False}
+TYPED = {**NOTHING, "type": ["active"]}
+FLOWED = {**TYPED, "workflow": ["active"]}
+SCREENED = {**FLOWED, "screen": ["active"]}
+HELD = {**SCREENED, "holds": ["Repairs"]}
+SPACED = {**HELD, "may": ["Repairs"], "space": ["Repairs"], "repairs": ["The back door does not close"]}
+STARTS = {"how-nova-fits": NOTHING, "make-a-record-type": NOTHING, "make-a-workflow": TYPED, "make-a-screen": FLOWED,
+          "approve-a-change": {**FLOWED, "screen": ["proposed"]}, "say-what-a-space-holds": SCREENED, "say-how-it-works": HELD,
+          "say-who-may": HELD, "make-a-space": {**HELD, "may": ["Repairs"]}, "start-the-work": SPACED,
+          "make-a-dashboard": {**SPACED, "workflow": ["retired", "active"]}, "all": {**SPACED, "workflow": ["retired", "active"], "view": True}}
+
+
+def test_there_is_a_start_for_each_lesson():
+    assert [name for name, _ in world.STAGES] == [x for x in STARTS if x != "all"]
+
+
+@pytest.mark.parametrize("lid", STARTS)
+def test_each_lesson_starts_with_what_the_ones_before_it_made(lid):
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, lid)
+    assert [m["id"] for m in hub.members("person", ) if "caretakers" in m["roles"]] == ["michael"]
+    assert holds(hub) == STARTS[lid]
+
+
+def test_the_safety_check_is_made_on_monday(centre):
+    """The clock of the workflow makes one Repair in the space, once for its slot."""
+    before = holds(centre)["repairs"]
+    monday = datetime(2030, 10, 7, 12, 5, tzinfo=timezone.utc)   # 8:05 at the centre
+    centre.engine.tick(monday)
+    centre.engine.tick(monday)
+    assert holds(centre)["repairs"] == sorted([*before, world.SAFETY_CHECK])

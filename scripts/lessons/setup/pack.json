@@ -1,0 +1,49 @@
+{
+  "remark": [
+    "The invented community centre of the lessons that show how Nova is set up (scripts/lessons/setup.py): its people and groups, and",
+    "nothing in Setup yet. What each lesson needs from the ones before it is made by that script. Every name in it is invented."
+  ],
+  "version": "1",
+  "base": "base",
+  "organization": {
+    "requires_core": "1",
+    "id": "maple-street",
+    "kind": "community-centre",
+    "name": "Maple Street Community Centre",
+    "jurisdiction": "",
+    "data_residency": "",
+    "timezone": "America/Toronto",
+    "escalation_role": "coordinator"
+  },
+  "groups": [
+    {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "description": "Runs the centre and sets up how its work is done."
+    },
+    {
+      "id": "staff",
+      "name": "Staff",
+      "description": "Looks after the hall, the desk and the programs."
+    },
+    {
+      "id": "caretakers",
+      "name": "Caretakers",
+      "description": "Repairs what is broken."
+    }
+  ],
+  "access": {
+    "schemes": {
+      "spaces": {
+        "view": ["everyone"],
+        "create": ["coordinator"],
+        "edit": ["coordinator"],
+        "move": ["coordinator"]
+      }
+    },
+    "organization": {
+      "policy_owner": ["coordinator"],
+      "member_admin": ["coordinator"]
+    }
+  }
+}
