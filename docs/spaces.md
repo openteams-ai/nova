@@ -79,16 +79,29 @@ share one, and two spaces can share one and differ in another:
 | **Screen specification** (`ScreenSpecification`) | for each type, the screens it is shown on, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks; what is not named is shown on the type's usual screen); and what the left panel lists inside the space ([below](#what-the-left-panel-lists-inside-a-space)) |
 | **Permission specification** (`PermissionSpecification`) | which groups may view, create, edit, move, comment on, delete and limit each type of record in the space; a type it does not name is closed to everybody there |
 
-**A new space takes a name and one pick, its permission specification** (core contract 1.309), Standard first, with under each the types
-that come with it (those the reader may open); the rest is behind **More**. That says the record specification. The **workflow
-specification** and the **screen specification** written for the same record specification come with it (core contract 1.323): where one
-of a kind is in force, it is taken; where several are, the form asks which; where none is, every type is on its usual workflow and
-screens. All three of a space are written for one record specification, or the space is refused in words that say which one isn't.
-The first workflow or screen specification for a record specification is taken up by its spaces when it is approved: its page names
-them first, those the reader may not open as a number. A second one changes no space.
+A space does not name those four one by one. It names one **space specification** (core contract 1.339), which names them:
 
-**The last three are each written for one record specification** (core contract 1.323), which their form asks for and their page names, and a
-space uses three that were written for the same one. A record specification's page lists what is written for it, with **Write one** where a kind
+| Specification | It says |
+|---|---|
+| **Space specification** (`SpaceSpecification`) | the record and permission specification, and where wanted a workflow and a screen specification, all written for that record specification, and nothing else |
+
+**A new space takes a name and one pick, its space specification,** Standard first, with under each the types that come with it (those
+the reader may open). Standard names the four Standards. A space's page shows the space specification and the four it names; the page of
+a space specification shows the four and the spaces that use it, counting those the reader may not open.
+
+- **A policy owner writes one, and another approves it.** It names what is in force, the three written for its record specification, or
+  it is refused in words that say which one isn't. What it names is not retired while it is in force.
+- **A space that is there is given another** on its page: one policy owner proposes it, beside who gains and who loses, and another
+  approves.
+- **A new version** holds for every space that uses it, from its approval: open work of whoever may not finish it goes to others.
+- **A space whose space specification is missing or retired gives nobody anything.**
+- **A workflow or screen specification is used once a space specification names it.**
+- **An organization from before** is given one for each set of four that its spaces use (Standard for the four Standards), at start and
+  on an import. What everybody may do is compared before and after; where one answer would differ nothing is changed, and the policy
+  owners are told.
+
+**The workflow, screen and permission specification are each written for one record specification** (core contract 1.323), which their form
+asks for and their page names, and a space specification names three that were written for the same one. A record specification's page lists what is written for it, with **Write one** where a kind
 has none; one the reader may not open is counted, not named. A space with no workflow or screen specification has every type on its usual
 workflow and screens, and the usual left panel.
 
@@ -236,13 +249,13 @@ What follows from them:
   changes and what it does in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
-- **Who chooses** a space's permission specification is whoever makes the space, among those in force. Afterwards it takes two policy owners
-  (above): nobody changes it by editing the space.
+- **Who chooses** a space's space specification is whoever makes the space, among those in force that they may see. Afterwards it takes two
+  policy owners: nobody changes it by editing the space.
 
 Code that makes a space (an action, an upgrade, a script) gives it the standard one: `hub.create_record(actor, "Space",
-{**hub.space_defaults("Space"), "name": "Harbour"})`. Code from before that still writes `record_specification` on a new space gets the one
-permission specification in force that is written for it; where none is or several are, it is refused and told to name the permission
-specification.
+{**hub.space_defaults("Space"), "name": "Harbour"})`. Code or a chat from before that still names a record, permission, workflow or screen
+specification on a new space gets the one space specification in force that names all of them; where none or several do, it is refused and
+told to name the space specification.
 
 **Spaces from before** named a record specification beside the permission specification. When Nova opens such an organization, or loads an
 export of one, each pair in use where the permission specification does not name the space's record specification gets a new permission
