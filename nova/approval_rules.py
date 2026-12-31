@@ -46,6 +46,10 @@ def listed(hub) -> list[tuple[str, str, Flow | None]]:
         ("Installing or upgrading a module, an overlay or a connector", reviewed(), modules),
         ("Removing a module", asked(modules), modules),
         ("Changing where a connector reaches", asked(modules), modules),
+        ("A definition that an upgrade proposes, where the organization's own stays", "Approved by a policy owner other than the one who upgraded." + alone, NOVA),
+        ("A specification or a drawing's code, into force", "Signed by a policy owner who did not write or change it." + alone, NOVA),
+        ("What is about oneself", "A switch-off is not approved by the member it is about. A group for oneself is approved only by whoever "
+         "holds the organization's key, and a way in to one's own account only by the organization's owner, each alone with a reason.", NOVA),
     ]
 
 
