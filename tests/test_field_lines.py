@@ -60,6 +60,13 @@ def test_the_limit_holds_where_the_definitions_are_read_anew(priced):
     assert not visibility.may_field(h, M(h, "sam"), h.record_type("Quote"), h.record_type("Quote").field("price"), where=b)
 
 
+def test_the_limit_holds_where_the_row_that_says_there_are_limits_is_gone(priced):
+    h, _, b = priced
+    h.db.data_classes.delete({"_id": lines.SCHEME})
+    h._defs_reset()
+    assert not visibility.may_field(h, M(h, "sam"), h.record_type("Quote"), h.record_type("Quote").field("price"), where=b)
+
+
 def test_a_group_on_neither_list_reads_no_field(priced):
     h, _, b = priced
     jo = M(h, "jo")
