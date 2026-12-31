@@ -1121,6 +1121,7 @@ its `email` field is narrowed here: write only what changes):
   of the page. In `where`, `of` is that record, so its fields can be compared with: `record.site == of.site`. The page shows
   20 lines at most (a board: 20 in each column), then **All of them** where a list's filters can say which they are. A reader
   sees only the records they may open and the fields they may read, in the counts and totals too.
+  A `list` may instead name [an action that gives a list](#an-action-that-gives-a-list).
 - **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
 
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
@@ -1292,11 +1293,38 @@ while it runs:
 | `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
 | `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or of a CSV file, or `None`; `start` and `count` give a piece |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
+| `nova.cells("Report/report-3", "file")` | the cells a workbook names, `{name: {"sheet", "cell", "kind", "value", "note"}}`, each as the workbook last worked it out (`kind`: `number`, `text`, `error` or `empty`); a name that is no one cell is `{"problem": words}` |
+| `nova.pages("Report/report-3", "file")` | how many pages the office editor lays the file out on; `None` where there is no editor or it cannot say, never a guess |
+| `nova.fields("Report/report-3", "file")` | `[{"key", "title", "state"}]`, the fields to fill in of a Word document, workbook or presentation (`state`: `filled`, `empty`, `guidance` or `marked`), read by the module that keeps documents; `None` where none reads it |
 | `nova.group("manager")` | `[{"id", "name", "kind"}]`: the people and agents in a group the definition names in `groups`, those whoever set it going may see. Their names, nothing else; it gives nobody work |
 | `nova.limited("Space/space-1")` | whether a limit on who may see holds for a record whoever set it going may read |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
+
+#### An action that gives a list
+
+`"gives": "list"` says an action only gives rows, which a screen or a view shows:
+it is refused with `writes`, `fetches`, `goes_on`, `limits_from` or a required parameter. Its `output` says the columns (1 to 8), each
+with its `label` and `type` (`string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`, `choice` or `reference`), and `run`
+returns at most 200 rows:
+
+```json
+{"id": "open-visits", "title": "Visits to make", "record": "Customer", "gives": "list",
+ "asks": {"Visit": ["title", "due", "customer"]},
+ "output": [{"name": "visit", "type": "reference", "label": "Visit"}, {"name": "due", "type": "date", "label": "Due"}],
+ "code": "def run(input, nova):\n    found = nova.records.find('Visit', {'customer': input['record']['ref']})\n    return {'rows': [{'visit': v['ref'], 'due': v['fields']['due'], 'tone': 'waiting'} for v in found]}\n"}
+```
+
+A widget names it: on a shown screen `{"widget": "list", "title": "Visits to make", "action": "own.open-visits"}`, the action given the
+record of the page; in a view `{"kind": "list", "action": "own.open-visits"}`, with no record (the view is of none, and the action says no
+`reads`). The first column names each row, a `reference` as a link by the record's name. A row may say a `tone` (`""`, `waiting`,
+`active`, `attention`, `done`, `ended`): its second column is then marked with it beside the name. The rest stand under it.
+
+It is worked out **as the person looking**, with what they may read and no more, after the page is drawn: the page stands while it works,
+and says so in a sentence when it fails or takes more than a few seconds. A row that names a record they may not open is left out, and
+nothing of what it gave is kept. A card shows the first 20 rows and the way to all of them. Words it read from outside the organization
+are said to be so under the list. Its approver reads "gives a list; changes nothing".
 
 #### Showing something worked out on a step
 

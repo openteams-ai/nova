@@ -39,6 +39,11 @@ from . import decimals
 #        for its record specification, and none where there is none. What record specifications said is written out into specifications of
 #        those two kinds when Nova opens (``nova/specification_split.py``). Code that writes ``workflows``, ``screens``, ``moves`` or ``panel``
 #        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
+# 1.328: an action may say that it only gives a list (``"gives": "list"``, #770, ``nova/list_actions.py``): its ``output`` names the columns,
+#        ``run`` returns ``{"rows": [...]}``, and a list widget of a shown screen or of a view names it (``{"widget": "list", "action": "own.x"}``,
+#        ``{"kind": "list", "action": "own.x"}``). It reads as the person looking and changes nothing. An action may ask ``nova.cells``, ``nova.pages``
+#        and ``nova.fields`` of a file; an office editor says ``pages`` in its ``EDITING`` entry, and a module reads fields in ``FILE_FIELDS``.
+#        A module with one of these says ``requires_core`` "1.328".
 # 1.329: who installs, upgrades and removes modules and connectors, approves their code and the overlay's, and approves where a connector
 #        reaches, is said by the workflow Modules and connectors (id ``modules``) in Setup (#772), with the same two gates as before. A review
 #        and a request keep the rule they were made under.
