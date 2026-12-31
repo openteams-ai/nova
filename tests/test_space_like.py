@@ -1,4 +1,4 @@
-"""A new space made like one there is (#623, phase 9): its form starts with the same specifications, and with nothing else of it."""
+"""A new space made like one there is (#623, phase 9): its form starts with the same specification, and with nothing else of it."""
 import re
 
 import pytest
@@ -12,7 +12,7 @@ from specs import approve, draft, follows, space
 from test_carried_workflow import POST
 from test_module_added_pages import _get, _post
 
-FIELDS = ("record_specification", "permission_specification")
+FIELD = "permission_specification"
 
 
 @pytest.fixture
@@ -21,19 +21,13 @@ def shed(hub):
     hub = specs.lending(hub)
     hub.by_post = approve(hub, draft(hub, RECORDS, name="By post", workflows=follows(EquipmentLoan=POST)))
     hub.shed = space(hub, "Shed", record_specification=hub.by_post)
+    hub.picked = specs.written_for(hub, hub.by_post)
     return hub
 
 
 def first(page: str) -> dict[str, str]:
-    """What the form names as the space's specifications when it opens."""
-    out = {}
-    for name in FIELDS:
-        if m := re.search(rf'<select[^>]* name="{name}".*?</select>', page, re.S):
-            out[name] = re.search(r'<option value="([^"]*)"[^>]* selected', m[0])[1]
-        else:
-            tag = re.search(rf'<input[^>]* name="{name}"[^>]*>', page)[0]
-            out[name] = re.search(r' value="([^"]*)"', tag)[1]
-    return out
+    """What the form names as the space's specification when it opens."""
+    return {FIELD: re.search(rf'<input type="radio"[^>]* name="{FIELD}" value="([^"]*)"[^>]* checked', page)[1]}
 
 
 def form(hub, who: str, like: str) -> str:
@@ -46,12 +40,12 @@ def test_the_form_starts_with_the_same_specifications_and_nothing_else(shed):
     got = _get(shed, "rana", link)
     assert "It starts with the specifications of <b>Shed</b>" in got
     says = first(got)
-    assert shed.by_post in says["record_specification"] and f"{RECORDS}/{STANDARD}" not in says["record_specification"]
+    assert says == {FIELD: shed.picked}
     assert not re.search(r'<input[^>]* name="name"[^>]* value="[^"]', got)
     code, _, body = _post(shed, "rana", "/records/Space", name="Annex", **says)
     assert code == 303, body[:400]
     annex = next(r for r in shed.records.search("Space", limit=None) if r["name"] == "Annex")
-    assert schema.ref_of(annex["record_specification"]) == shed.by_post
+    assert schema.ref_of(annex[FIELD]) == shed.picked
 
 
 def test_whoever_may_not_make_one_or_open_that_one_is_not_told(shed):
@@ -59,10 +53,10 @@ def test_whoever_may_not_make_one_or_open_that_one_is_not_told(shed):
     assert "like this one" not in _get(shed, "rana", f"/records/{SETUP_REF}")   # there is one Setup, and it follows no specification
     for other in (SETUP_REF, "Space/nowhere", "EquipmentLoan/x", "x"):
         page = form(shed, "rana", other)
-        assert "It starts with the specifications of" not in page and STANDARD in first(page)["record_specification"]
+        assert "It starts with the specifications of" not in page and STANDARD in first(page)[FIELD]
 
 
 def test_one_that_no_longer_counts_is_not_taken_over(shed):
-    shed.db.records.update({"_id": shed.shed}, {"$set": {"data.record_specification": {"reference": f"{RECORDS}/gone"}}})
-    assert STANDARD in first(form(shed, "rana", shed.shed))["record_specification"]
+    shed.db.records.update({"_id": shed.shed}, {"$set": {"data.permission_specification": {"reference": "PermissionSpecification/gone"}}})
+    assert STANDARD in first(form(shed, "rana", shed.shed))[FIELD]
     assert approved.in_force(shed, shed.by_post) and M(shed, "rana")

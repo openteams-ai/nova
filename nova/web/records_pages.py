@@ -2169,6 +2169,15 @@ class RecordPages:
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
         return plain + files
 
+    def _space_inputs(self, me, rt, seed, skip, more: str, refused: bool) -> str:
+        """The form that makes a space, where it takes a name and one pick: what has to be said, and the rest under "More", which is open
+        on a form that was refused."""
+        seed = {"resourceType": rt.id, **(seed or {})}
+        fields = [f for f in self._named_first(rt) if f["name"] not in skip]
+        first = "".join(self._form_input(rt, f, seed, me) for f in fields if f.get("required"))
+        rest = "".join(self._form_input(rt, f, seed, me) for f in fields if not f.get("required")) + more
+        return first + (f'<details class="advanced space-more"{" open" if refused else ""}><summary>More</summary>{rest}</details>' if rest else "")
+
     def _named_first(self, rt) -> list[dict]:
         """The fields of a form no screen arranges: what the record is called, then where it is kept, then the rest in the type's
         order (a type under another says its own fields first, so what it is called would come after them)."""
@@ -2193,7 +2202,7 @@ class RecordPages:
             f = {**f, "_place": True}
         elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
             f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
-        return self.specification_input(rt, f, rec, me) or self._input(f, rec, me, rt)
+        return self.space_pick(me, rt, f, rec) or self.specification_input(rt, f, rec, me) or self._input(f, rec, me, rt)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -2854,12 +2863,17 @@ class RecordPages:
         place = self._form_place(me, rt, seed, kept)
         own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""
         files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
-        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip, files=files, place=place), error)
+        limit = self.limit_at_start(me, rt, (kept or {}).get("_limit"))
         enc = ' enctype="multipart/form-data"' if files else ""
+        if rt.space and specifications.through_permissions(specifications.fields_of(rt)) and self.hub.screen_for(rt, "create", None) is None:
+            inputs, limit = self._space_inputs(me, rt, seed, skip, files + limit, error is not None), ""
+        else:
+            inputs = self._inputs(rt, seed, me, "create", skip=skip, files=files, place=place)
+        inputs = self._mark_refused(rt, inputs, error)
         verb = "Add" if rt.part_of else "Create"
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(rtype)}"{enc} class="card stack" '
                 f'id="new">{own}<p class="muted">{e(rt.summary)}{start}</p>'
-                f'{self._req_note(inputs)}{inputs}{self.limit_at_start(me, rt, (kept or {}).get("_limit"))}'
+                f'{self._req_note(inputs)}{inputs}{limit}'
                 f'<div class="filters"><button class="primary">{verb}</button>'
                 f'<a class="btn secondary" href="{cancel}" data-modal-close>Cancel</a>{back}</div></form></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body, crumbs=crumbs)

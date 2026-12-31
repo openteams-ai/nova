@@ -35,9 +35,10 @@ def sent(hub, who: str, path: str, **fields) -> str:
 def test_a_space_says_what_it_is_set_up_by_and_a_specification_which_spaces_use_it(yard):
     loans = approve(yard, draft(yard, RECORDS, name="Loans", types=offers("EquipmentLoan")))
     home, shed = space(yard), space(yard, "Shed", record_specification=loans)
+    lent = specs.written_for(yard, loans)
     said = section(_get(yard, "amara", f"/records/{shed}"), "specifications")
     assert "Only the types listed. Types: Equipment loan" in said and "Workflow specification" not in said
-    assert f'href="/records/{loans}"' in said and f'href="/records/{specifications.PERMISSIONS}/standard"' in said
+    assert f'href="/records/{loans}"' in said and f'href="/records/{lent}"' in said
     used = section(_get(yard, "amara", f"/records/{loans}"), "spaces-using")
     assert "It sets up 1 space." in used and f'href="/records/{shed}"' in used and home not in used
     standard = section(_get(yard, "amara", f"/records/{RECORDS}/standard"), "spaces-using")
@@ -111,10 +112,9 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
     homes = []
     for name in ("Yard", "Shed"):
         page = _get(hub, "rana", "/records/Space/new")
-        fields = {f["name"]: kind for kind, f in specifications.fields_of(hub.record_type("Space")).items()}
-        assert all(re.search(rf'name="{f}".*?{kind}/standard', page, re.S) for f, kind in fields.items())   # Standard is chosen already
-        homes.append(sent(hub, "rana", "/records/Space", name=name, **{
-            f: flows if kind == WORKFLOWS else f"{kind}/standard" for f, kind in fields.items()}).removeprefix("/records/"))
+        assert re.search(rf'name="permission_specification" value="{specifications.PERMISSIONS}/standard"[^>]* checked', page)   # Standard is chosen already
+        homes.append(sent(hub, "rana", "/records/Space", name=name,
+                          permission_specification=specs.written_for(hub, flows)).removeprefix("/records/"))
     assert [carried(hub, lend(hub, h)) for h in homes] == [POST] * 2
     moved("liam", approved.DRAFT)
     now = hub.records.read(*flows.split("/"))
@@ -129,4 +129,4 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
 def test_a_space_is_refused_in_the_browser_without_one(yard):
     code, _, said = _post(yard, "rana", "/records/Space", name="Shed")
     wrong = said[said.find('role="alert"'):].partition("</ul>")[0]
-    assert code == 422 and "Record specification" in wrong, wrong
+    assert code == 422 and "Permission specification" in wrong, wrong

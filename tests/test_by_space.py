@@ -381,9 +381,8 @@ def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(place
     tk = token(h, "rana")
     form, new = call(server, "GET", f"/records/{shed}?edit=1", tk)[1], call(server, "GET", "/records/Space/new", tk)[1]
     assert 'value="The shed"' in form and 'name="permission_specification"' not in form
-    key = lambda r: h.records.read(*r.split("/"))["meta"]["key"]   # noqa: E731
-    offered = re.findall(r'<option value="(PermissionSpecification/[^"]+)"( selected)?>([^<]*)</option>', new)
-    assert sorted(offered) == sorted([(lines.STANDARD, " selected", f"{key(lines.STANDARD)} Standard"), (by, "", f"{key(by)} Shed")])
+    offered = re.findall(r'value="(PermissionSpecification/[^"]+)" required( checked)?> ([^<]*)</label>', new)
+    assert offered == [(lines.STANDARD, " checked", "Standard"), (by, "", "Shed")]
     assert draft not in new
 
 
