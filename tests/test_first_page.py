@@ -103,8 +103,8 @@ def _makes(markup: str) -> list[tuple[str, bool]]:
     return [(h, bool(m)) for h, m in re.findall(r'<li><a href="([^"]+)"( data-modal)?', markup)]
 
 
-OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", True),
-           ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
+OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", True), ("/records/WorkflowSpecification/new", True),
+           ("/records/ScreenSpecification/new", True), ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
            ("/define/screens/new", False), ("/define/skills/new", False), ("/workflows/new", False), ("/define/gates/new", False),
            ("/blocks/new", False), ("/actions/new", False), ("/define/settings/new", False), ("/team/new?kind=person", True), ("/team/new?kind=agent", True), ("/team/new?kind=service", True),
            ("/settings/groups/new", True), ("/records/NovaModule#add-module", False),

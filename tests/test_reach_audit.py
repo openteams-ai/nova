@@ -389,6 +389,18 @@ FUNCTIONS = {
     ("nova/setup_space.py", "setup_space_problems"): "whether the space Setup says what Nova wrote; only that it doesn't is told",
     ("nova/setup_space.py", "_setup_tally"): "how many definitions are in each state, and how many people and groups there are, counted with the condition a list of them is read by for the "
                                             "member (``Hub._listed_where``, reach in it), of the kinds they may read; only numbers come back",
+    ("nova/specifications.py", "_for_types"): "what the specification being written said before, to tell which of its types are new to it; a refusal "
+                                               "names types only",
+    ("nova/specifications.py", "takes_on"): "which spaces name no specification of a kind yet and would come to use the first one: references, told "
+                                             "through ``spaces_told``, which counts those the reader may not open",
+    ("nova/specifications.py", "take_on"): "the first specification of its kind written into those spaces as it is approved; nothing is shown",
+    ("nova/space_choice.py", "_apply_space_permissions"): "whether the space still says what it said when the change was proposed: compared, never told",
+    ("nova/specification_split.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried",
+    ("nova/specification_split.py", "_apply"): "Nova's own, at its start: what the record specifications say, to put it into the ones written for them",
+    ("nova/specification_split.py", "_free"): "whether an address is free for a specification that is to be made; nothing of it is read",
+    ("nova/specification_split.py", "_in_force"): "the specification that takes over what a record specification said, written by Nova",
+    ("nova/specification_split.py", "_draft"): "a change that waits goes into the draft it belongs to, by Nova; its writers stay its authors",
+    ("nova/specification_split.py", "_strip"): "the record specification without what is said elsewhere from now on, written by Nova",
 }
 
 

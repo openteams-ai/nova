@@ -153,7 +153,7 @@ def test_the_view_editors_lists_say_it(dms):
 
 def test_a_record_and_a_permission_specification_say_it(dms):
     assert 'data-from="Document control"' in page(dms, "/records/RecordSpecification/new")
-    said = page(dms, "/records/RecordSpecification/standard")
+    said = page(dms, "/records/WorkflowSpecification/standard")
     assert f"<b>Control a document</b>{FROM.format('Document control')}" in said   # the workflow of a type
     said = page(dms, at(draft(dms)))
     rows = re.findall(r'data-pick-row="([^"]*)"[^>]*?( data-from="[^"]*")?><input', said)

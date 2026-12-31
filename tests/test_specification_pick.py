@@ -152,7 +152,7 @@ def test_it_is_done_in_one_start_and_the_next_changes_nothing(old, monkeypatch, 
     hub = Hub(None, database=old.db)
     for name in (*NAMES, "loan", "other"):
         setattr(hub, name, getattr(old, name))
-    assert specifications.joined(hub) and specifications.picks_one(hub) and answers(hub) == before
+    assert specifications.split(hub) and specifications.picks_one(hub) and answers(hub) == before
     n = versions(hub)
     Hub(None, database=old.db)
     assert versions(hub) == n
