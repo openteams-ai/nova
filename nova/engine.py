@@ -8733,7 +8733,8 @@ class Engine:
         else:
             run["ctx"][step.id] = answer
             run["steps"][step.id] = {"state": "done", "item": item["id"], "by": member["id"],
-                                     **{k: st[k] for k in ("about", "over", "planned") if step.subtasks and st.get(k)}}
+                                     **{k: st[k] for k in ("about", "over", "planned") if step.subtasks and st.get(k)},
+                                     **({"signed": st["signed"]} if st.get("signed") else {})}   # (the move to make, ``Hub._hold_signed``)
         if way:
             gates.mark_asked(run, way)
         self._save(run)
