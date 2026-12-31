@@ -132,6 +132,7 @@ from .people_pages import PeoplePages
 from .reporter_pages import ReporterPages
 from .space_list_pages import SpaceListPages
 from .deletion_pages import DeletionPages
+from .unread_pages import UnreadPages
 from .shipped_pages import ShippedPages
 from .view_live import ViewLive
 from .view_pages import ViewPages
@@ -234,7 +235,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
             'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
 
 
-class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, UnreadPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -395,6 +396,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.records_there_routes(R)
         self.panel_routes(R)
         self.deletion_routes(R)
+        self.unread_routes(R)
         self.shipped_routes(R)
         self.view_routes(R)
         self.revision_routes(R)
@@ -3848,7 +3850,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def step_warning(self, me, run, step) -> str:
         """What a step warns whoever does it of (``Engine.warnings``, its ``warn``), as a note above its form: its first line
         says what it is, any more are what it is about, one each (the documents still to fill). It refuses nothing."""
-        lines = self.hub.engine.warnings(me, run, step) if step is not None and getattr(step, "warn", None) else []
+        lines = self.hub.engine.warnings(me, run, step) if step is not None else []
         if not lines:
             return ""
         more = "".join(f"<li>{e(x)}</li>" for x in lines[1:])
@@ -4326,7 +4328,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
         "access.asked": "asked why someone may not open it",
-        "record.deleted": "deleted", "record.restored": "restored", "record.placed": "put in order", "record.moved": "moved to another place",
+        "record.deleted": "deleted", "record.restored": "restored", "record.read": "said what an agent wrote was read", "record.placed": "put in order", "record.moved": "moved to another place",
         "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.workflow_changed": "moved as the workflow changed", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",

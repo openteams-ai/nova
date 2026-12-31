@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting
+from . import acting, agent_writes
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -2027,6 +2027,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 state = schema.first(body, rt.lifecycle["path"])
                 if state is not None and state != was:
                     self._no_model_into_force(rt, was, state)
+                    if why := agent_writes.force_refusal(self, member, rt, before, state, by_hand=False):
+                        raise Invalid(why)
             key = (before.get("meta") or {}).get("key")
             code = self.scope_code(rt, body) if rt.key_from else rt.key
             kept = key if kin and key and code and key.rsplit("-", 1)[0] == code else None
@@ -2052,6 +2054,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 start = 1 + (self.db.record_versions.max("version", {"type": old_type, "id": rid}) or 0)
             rec = self.records.update(rtype, new_id, body, **pin) if into else \
                 self.records.create(rtype, body, key=kept, version=start, **pin)
+            if found := agent_writes.mark_of(before):
+                self.records.mark_unread(rtype, rec["id"], found)
             if carry and not into:
                 self._carry_versions(ref, new_ref)  # first: the version written next goes on from them
             if self.deleted_mark(before) and not into:   # an upgrade's: one that was deleted stays so
@@ -7655,6 +7659,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.note_view(member, ref, how="withheld" if gone and gone.get("whole") else "opened")
         return rec if raw else out
 
+    def unread_told(self, member: dict, ref: str, rec: dict | None = None) -> dict | None:
+        """What an agent wrote into the record that nobody has read (``meta.unread``), as ``member`` is told it: not to one who is shown the
+        revision in force in place of the draft it was written into. ``rec``: the record as a list or page has it."""
+        if rec is not None and not agent_writes.mark_of(rec) or "/" not in ref:
+            return None
+        live = self.records.read(*ref.split("/", 1))
+        found = agent_writes.mark_of(live)
+        if found and self.in_force_rows([live]) and not self.sees_draft(member, ref):
+            return None
+        return found
+
     def sees_draft(self, member: dict | None, ref: str) -> bool:
         """Whether the member is shown the draft of a document being revised, rather than the revision in force: they
         may write the record, or have work on it (an open step is theirs: named or claimed by them, or one they may
@@ -11322,6 +11337,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if why:
                 raise Invalid(why)
         self._move_signed(rt, t, signature)
+        if why := agent_writes.force_refusal(self, member, rt, before, new, by_hand=by_hand or signature is not None):
+            raise Invalid(why)
         if signature is None:  # a signature is a person's own act
             self._no_model_into_force(rt, old, new)
             if by_hand and not asked:
@@ -11583,6 +11600,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # what it follows already (``rt`` is the type as this record has it), wherever it is kept now: its type's, when the one it
             # carried was taken away
             follows = handed[1] if handed else (rt.workflow or {}).get("id") if hasattr(self.records, "give_workflow") else None
+            if moved:   # a person's own move into force, or their signed one, says they have read what an agent wrote
+                agent_writes.moved(self, member, rt, ref, before, moved[1], signed=_signature is not None, cause=cause)
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
                                       **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)),
@@ -13677,7 +13696,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {})})
-        unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
+        unread = agent_writes.told(self, d) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
         return meaning or f"{name}{''.join(f'; {x}' for x in checked)}{whole}", {"unread": unread} if unread else {}
 
@@ -14099,6 +14118,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         cancel = list(getattr(wf, "on_cancel", None) or [])
         for s in [*wf.steps, *cancel]:
             if not self.action_is_written(s.action):
+                if s.as_workflow:
+                    problems.append(f"step {s.id}: as: workflow is for an action of the organization's own")
                 continue
             where = f"step {s.id}"
             if any(s is c for c in cancel):
@@ -14117,6 +14138,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
             problems += [f"{where}: writes: there is no record type {t!r}" for t in s.writes if self.record_type(t) is None]
+            problems += [f"{where}: {p}" for p in agent_writes.flow_problems(self, wf, s, a)]
             problems += [f"{where}: {s.action} changes {self.records_words(t)}: name {t} in the step's writes"
                          for t in a.change if not any(self.is_a(t, named) for named in s.writes)]
             if wf.record and not self.is_a(wf.record, a.record):
@@ -14274,7 +14296,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             wf = self.check_workflow(source, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow has problems", exc.problems) from None
-        unread = web_access.unread_in(wf, self.pack)  # sends an agent's words unread: told to those who approve it
+        unread = agent_writes.told(self, wf)  # sends an agent's words unread: told to those who approve it
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
@@ -14289,7 +14311,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *self.checked_by_words("workflow", wf)])
         self._check_hand_over(wf, self._workflow_in_force(wid))
         with self._definitions_change():
-            unread = web_access.unread_in(wf, self.pack)
+            unread = agent_writes.told(self, wf)
             going, said = state_moves.before_version(self, actor, wid, row, wf, records_seen)
             self._activate("workflow", actor, wid, version, row, meaning,
                            extra={**({"unread": unread} if unread else {}), **state_moves.said_of(said)} or None)
@@ -14427,6 +14449,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"action": a, "row": row,
                         "proposed": self.db.action_versions.count({"action_id": aid, "status": "proposed"})})
         return out
+
+    def written_action(self, key: str) -> actionsmod.Action | None:
+        """The action a step names by ``key`` as its version in force has it, or None when none is in force."""
+        try:
+            return self.action(actionsmod.id_of(key))[0]
+        except NotFound:
+            return None
+
+    def mark_read(self, member: dict, ref: str, n: int | None = None) -> None:
+        """"I have read it", of what an agent wrote into a record (``nova/agent_writes.py``)."""
+        agent_writes.read(self, member, ref, n)
 
     def action_versions(self, aid: str) -> list[dict]:
         return self.db.action_versions.find({"action_id": aid}, sort=[("version", DESC)])
@@ -14586,7 +14619,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              f"{self.role_name(s.takers) if s.takers else 'a named person'}.")
             if o and set(s.context) - set(o.context):
                 notes.append(f"'{s.title}' now reads {', '.join(sorted(set(s.context) - set(o.context)))}.")
-        notes += web_access.unread_in(new, self.pack)  # what it sends from an agent's words without a person reading them
+        notes += agent_writes.told(self, new)  # what it sends from an agent's words without a person reading them
         for s in new.steps:
             o = old_steps.get(s.id)
             if s.internet_optional and (not o or not o.internet_optional):

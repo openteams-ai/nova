@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, approved
+from . import agent_writes, acting, approved
 from . import expr, gates, notices, permission_lines, schema, specifications, state_moves, visibility
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
@@ -426,7 +426,8 @@ class MovesMixin:
         as it is made, whatever a page showed. ``Engine.asks_first`` says the same of a workflow's edge."""
         kept = self.move_kept(actor, rt, ref, t)
         if any(not kept(n) for n in self.move_fields(rt, t, rec)) \
-                or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"] or self.asks_why(rt, t, rt.state_of(rec)):
+                or t["comment"] or t.get("sign") or t["to"] in rt.lifecycle["gone"] \
+                or agent_writes.mark_of(rec) and rt.is_marked(t["to"], "in_force") or self.asks_why(rt, t, rt.state_of(rec)):
             return True
         opened = self.open_step(rt, ref) if opened is None else opened
         if opened and self.step_makes_move(opened[2], t["to"]) and (

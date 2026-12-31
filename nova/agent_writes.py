@@ -1,0 +1,423 @@
+"""What an action an organization wrote itself may do with an agent's work (#770), in two keys of its step.
+
+``"unread": true``: it writes what an agent answered before a person has read it. It writes only into a draft (:func:`not_a_draft`), and the
+record then says so (``meta.unread``, :func:`mark`): written by the core alone and carried by every version, as ``meta.kept`` is. Only a person
+takes the mark off (:func:`read`, :func:`finished`, :func:`moved`); until then only a person's own move puts the record into force
+(:func:`force_refusal`).
+
+``"as": "workflow"``: after an agent's step it reads and changes what its definition and its step both name, as when the clock set it going
+(``nova/asks.py``). The agent is given nothing more by it: what the action was given is kept with the run, and a step that reads its answer is
+given only to an agent that may read all of it (:func:`answer_closed`); and writing what such an agent may not read into what it may is a flow,
+which the step names in ``tells_agent`` for the workflow's approver (:func:`flow_problems`, :func:`flows_kept`)."""
+
+from __future__ import annotations
+
+import json
+import re
+
+from . import acting, schema, visibility, web_access
+from .store import utcnow
+from .workflows import TEMPLATE
+
+SAID = "Written by an agent, not read yet"
+FLOW = re.compile(r"\s*([A-Za-z]\w*(?:\.\w+)?)\s*->\s*([A-Za-z]\w*(?:\.\w+)?)\s*")   # ``Batch -> Submission.summary``
+
+
+def mark_of(rec) -> dict | None:
+    got = ((rec or {}).get("meta") or {}).get("unread")
+    return got if isinstance(got, dict) else None
+
+
+# ------------------------------------------------------------------------------------------------------ G5: written unread
+def author(engine, run: dict, step, cause) -> str | None:
+    """Who wrote what the step's parameters carry: the agent that did the step they quote, or a model that answered it for a person.
+    None: a person did it by hand, so their own words are written."""
+    hub = engine.hub
+    ids = {s.id for s in hub.workflow_of(run)[0].steps}
+    quoted = [m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(step.params or {}, default=str))]
+    for sid in dict.fromkeys(quoted):
+        by = ((run.get("steps") or {}).get(sid) or {}).get("by") if sid in ids else None
+        member = hub.db.members.get(by) if isinstance(by, str) else None
+        if member and member.get("kind") == "agent":
+            return member.get("name") or by
+    from .asks import set_going_by
+    ev = set_going_by(hub, cause)
+    if ev is not None and (ev.get("data") or {}).get("via") == "model":
+        return f"a model acting for {(hub.db.members.get(ev['actor']) or {}).get('name') or ev['actor']}"
+    return None
+
+
+def not_a_draft(hub, rec: dict) -> str | None:
+    """Why the record is no draft an agent's unread words may be written into, in words that follow "it", or None."""
+    if hub.is_gone(rec):
+        return "was deleted"
+    rt = hub.record_type_for_reading(rec.get("resourceType"))
+    own = hub.type_for(rt, rec) if rt is not None else None
+    if own is None or not own.lifecycle:
+        return None
+    ref = f"{rec['resourceType']}/{rec['id']}"
+    at = (hub.stops_of({"kind": "automation"}, [rec]).get(ref) or {}).get("at")   # where its work waits, for a state its field has no value for
+    states = [own.state_of(rec), *([at] if at else [])]
+    for name, words in (("in_force", "is in force"), ("locked", "is locked"), ("finished", "is finished"), ("put_aside", "is put aside")):
+        if any(own.is_marked(st, name) for st in states):
+            return words
+    if any(own.is_final(st) for st in states):
+        return "is final"
+    return None
+
+
+def draft_only(hub, ref: str) -> None:
+    from .actions import KeptApart
+    rec = hub.records.read(*ref.split("/", 1))
+    if rec is not None and (why := not_a_draft(hub, rec)):
+        label = schema.mid_sentence(hub.record_type_for_reading(rec["resourceType"]).label)
+        raise KeptApart(f"an agent's answer that nobody has read is written only into a draft, and the {label} it would be written into {why}")
+
+
+def mark(hub, ref: str, *, by: str, step: str, run: str, fields: list[str], words: bool) -> None:
+    """Say on the record that an agent wrote into it and nobody has read that. ``words``: something besides its fields was written (a comment,
+    a notice, a new record), so seeing the fields alone is not reading it."""
+    store = getattr(hub.records, "mark_unread", None)
+    if store is None:
+        from .actions import KeptApart
+        raise KeptApart("an agent's answer that nobody has read is not written into a record Nova can't mark as unread")
+    had = mark_of(hub.records.read(*ref.split("/", 1))) or {}
+    store(*ref.split("/", 1), {"by": str(by)[:80], "step": str(step)[:120], "run": run, "at": utcnow(),
+                               "n": int(had.get("n") or 0) + 1,
+                               "fields": sorted({*(had.get("fields") or []), *fields}), "words": bool(words or had.get("words"))})
+
+
+def clear(hub, member: dict, ref: str, how: str, cause=None) -> None:
+    hub.records.mark_unread(*ref.split("/", 1), None)
+    hub.track.append(member, "record.read", ref, cause=cause, data={"how": how})
+
+
+def _a_person(member: dict) -> bool:
+    """A person acting themselves: never an agent, an automation, or a model acting for a person."""
+    return member.get("kind") == "person" and not acting.is_model(member) and not acting.cause()
+
+
+def _sees(hub, member: dict, rec: dict, names) -> bool:
+    ref = f"{rec['resourceType']}/{rec['id']}"
+    rt = hub.type_at(hub.record_type_for_reading(rec["resourceType"]), ref)
+    return all(visibility.may_field(hub, member, rt, f, where=ref) for n in names if (f := rt.field(n)))
+
+
+def read_refusal(hub, member: dict, ref: str) -> str | None:
+    """Why ``member`` may not say they have read what an agent wrote into ``ref``, or None."""
+    rec = hub.records.read(*ref.split("/", 1))
+    found = mark_of(rec)
+    if not found:
+        return "nothing on it waits to be read"
+    if not _a_person(member):
+        return "only a person says they have read it"
+    if why := hub.edit_refusal(member, hub.record_type_for_reading(rec["resourceType"]), ref, rec, closed=True):
+        return why
+    if not _sees(hub, member, rec, found.get("fields") or []):
+        return "some of what was written is not yours to read"
+    return None
+
+
+def read(hub, member: dict, ref: str, n: int | None = None) -> None:
+    """The button beside the mark: "I have read it". ``n``: which write they were shown; one written since is still unread."""
+    from .hub import Conflict, Denied
+    with hub.db:
+        hub.read_record(member, ref)   # (one they may not open is refused as that)
+        if why := read_refusal(hub, member, ref):
+            raise Denied(why)
+        if n is not None and mark_of(hub.records.read(*ref.split("/", 1)))["n"] != n:
+            raise Conflict("an agent wrote on it again since you opened it: read it again")
+        clear(hub, member, ref, "said so")
+
+
+def leads_into_force(engine, run: dict, step) -> bool:
+    """Whether finishing the step moves the run's record into a state marked in force, by the step's own state or a way out of it."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    rt = hub.record_type_for_reading(ref.partition("/")[0]) if rec is not None else None
+    own = hub.type_for(rt, rec) if rt is not None else None
+    if own is None or not own.lifecycle:
+        return False
+    shape = hub.workflow_of(run)[0].shape or {}
+    to = [step.state, *(x for e in shape.get("edges") or [] if e.get("from") == step.at_state for x in e.get("lands") or [e.get("to")])]
+    return any(x and own.is_marked(x, "in_force") and not own.is_marked(own.state_of(rec), "in_force") for x in to)
+
+
+def warning(engine, run: dict, step) -> list[str]:
+    """What whoever finishes work that puts an unread record into force is told first."""
+    ref = str(run.get("record") or "")
+    found = mark_of(engine.hub.records.read(*ref.split("/", 1))) if "/" in ref else None
+    if not found or not leads_into_force(engine, run, step):
+        return []
+    return [moving_words(found)]
+
+
+def moving_words(found: dict) -> str:
+    return (f"Written by an agent, not read yet: {found['by']} wrote into it at “{found['step']}”. Putting it into force says you have "
+            f"read it.")
+
+
+def finished(engine, member: dict, item: dict, run: dict, step) -> None:
+    """A person finishes work on a record: the mark goes where the work showed them what was written, or where finishing it puts the record into
+    force, which they were told first (:func:`warning`)."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    found = mark_of(rec)
+    if not found or not _a_person(member) or not _sees(hub, member, rec, found.get("fields") or []):
+        return
+    if leads_into_force(engine, run, step):
+        clear(hub, member, ref, "put it into force")
+    elif (not found.get("words") and found["at"] <= str(item.get("step_started_at") or "")
+          and any(c.startswith("record:") and hub.lists_or_none(rec["resourceType"]) in step.gives(c[7:]) for c in step.context)):
+        clear(hub, member, ref, f"finished {step.title}")
+
+
+def force_refusal(hub, member: dict, rt, before: dict, new: str, *, by_hand: bool) -> str | None:
+    """Why a record an agent wrote into that nobody has read does not go into the state ``new`` this way, or None."""
+    if not mark_of(before) or not rt.is_marked(new, "in_force") or by_hand and _a_person(member):
+        return None
+    return (f"it was written by an agent and nobody has read it yet: only a person puts it into {schema.mid_sentence(rt.state_label(new))}, "
+            f"by hand, or by saying first that they have read it")
+
+
+def moved(hub, member: dict, rt, ref: str, before: dict, new: str, *, signed: bool, cause=None) -> None:
+    """A person's own move of the record, made: into force, or signed, it says they have read it."""
+    found = mark_of(before)
+    if found and _a_person(member) and (rt.is_marked(new, "in_force") or signed and _sees(hub, member, before, found.get("fields") or [])):
+        clear(hub, member, ref, "signed it" if signed else "put it into force", cause)
+
+
+# ------------------------------------------------------------------------------------------------------ G8: as the workflow
+def reads_as_workflow(step, who: dict | None, client) -> bool:
+    """Whether the step's action reads and changes as the workflow: an agent set it going (or nobody did). A person, and a model acting for
+    one, are given what they may read."""
+    return bool(getattr(step, "as_workflow", False)) and who is not None and who.get("kind") == "agent" and not client
+
+
+def steered(engine, run: dict, step) -> bool:
+    """Whether what the step gives its action may hold an agent's answer, which could then name the record the action asks for: its parameters
+    quote a step an agent may take (or did), or what such a parameter was made from; or the run's own record holds what nobody has read."""
+    hub, ref = engine.hub, str(run.get("record") or "")
+    if "/" in ref and mark_of(hub.records.read(*ref.split("/", 1))):
+        return True
+    steps = {s.id: s for s in hub.workflow_of(run)[0].steps}
+
+    def heads(values) -> set[str]:
+        return {m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(values or {}, default=str))}
+
+    todo, seen = heads(step.params), set()
+    while todo:
+        seen.add(sid := todo.pop())
+        src = steps.get(sid)
+        by = ((run.get("steps") or {}).get(sid) or {}).get("by")
+        member = hub.db.members.get(by) if isinstance(by, str) else None
+        if sid == "input":
+            if (hub.db.members.get(run.get("started_by") or "") or {}).get("kind") == "agent":
+                return True
+        elif src is not None and src.kind != "automation":
+            if web_access.agent_may(src) or (member or {}).get("kind") == "agent":
+                return True
+        elif src is not None:
+            todo |= heads(src.params) - seen
+    return False
+
+
+def _above(hub, ref: str) -> list[str]:
+    """What the record belongs to: what it sits under in its tree, what it is a part of and where it is kept, at any level."""
+    out, todo = [], [ref]
+    while todo and len(out) <= 50:
+        t, _, rid = todo.pop().partition("/")
+        rec = hub.records.read(t, rid)
+        rt = hub.record_type_for_reading(t)
+        if rec is None or rt is None:
+            continue
+        rt = hub.type_for(rt, rec)
+        kept = rt.field((rt.owner or {}).get("field") or "")
+        for up in (hub.parent_of(rt, rec), hub.owner_of(rec), schema.ref_of(schema.first(rec, kept["path"])) if kept else None):
+            if up and "/" in up and up != ref and up not in out:
+                out.append(up)
+                todo.append(up)
+    return out
+
+
+def related(hub, ref: str, own: str) -> bool:
+    """Whether ``ref`` is the run's record ``own``, one it belongs to, or one belonging to it."""
+    return ref == own or ref in _above(hub, own) or own in _above(hub, ref)
+
+
+def agent_before(wf, step) -> bool:
+    """Whether a step an agent may take comes before ``step``."""
+    by_id, todo, seen = {s.id: s for s in wf.steps}, list(step.needs or []), set()
+    while todo:
+        sid = todo.pop()
+        if sid in seen or sid not in by_id:
+            continue
+        seen.add(sid)
+        if web_access.agent_may(by_id[sid]):
+            return True
+        todo += by_id[sid].needs or []
+    return False
+
+
+def _agents(hub) -> list[dict]:
+    return [hub.member(m["_id"]) for m in hub.db.members.find({"kind": "agent", "status": "active"}, sort=[("_id", 1)])]
+
+
+def _may(hub, agent: dict, tid: str, field: str | None = None) -> bool:
+    if not hub.may_read(agent, tid):
+        return False
+    rt = hub.record_type(tid)
+    return not field or (f := rt.field(field)) is None or visibility.may_field(hub, agent, rt, f)
+
+
+def _sources(hub, action, step) -> list[tuple[str, str | None]]:
+    """What the action may be given as the workflow: each type both name, and its fields."""
+    types = [t for t in action.asks if any(hub.is_a(t, x) or hub.is_a(x, t) for x in step.reads)]
+    return [(t, n) for t in types for n in [None, *action.asks[t]]]
+
+
+def _targets(hub, action, step, rtype: str | None) -> list[tuple[str, str | None]]:
+    """Where it may write: ``(type, field)``; a field of None: a record it makes."""
+    out = [(rtype, n) for n in [*action.set, *(["comment"] if action.comment else []), *(["notice"] if action.notice else [])] if rtype]
+    out += [(t, n) for t, names in action.change.items() for n in names]
+    return out + [(t, None) for t in action.create]
+
+
+def _name(tid: str, field: str | None) -> str:
+    return f"{tid}.{field}" if field else tid
+
+
+def _pairs(hub, sources, targets) -> dict[tuple[str, str], str]:
+    """The flows from ``sources`` to ``targets`` for some agent that may read the one and not the other, each with that agent's name."""
+    agents = _agents(hub) if sources and targets else []
+    out: dict[tuple[str, str], str] = {}
+    for agent in agents:
+        closed = {(t, n) for t, n in sources if not _may(hub, agent, t, n)}
+        closed = {(t, n) for t, n in closed if n is None or (t, None) not in closed}   # (a type it may not read, once)
+        if not closed:
+            continue
+        for tid, n in targets:
+            if _may(hub, agent, tid, None if n in ("comment", "notice") else n):
+                for source in sorted(closed, key=str):
+                    out.setdefault((_name(*source), _name(tid, n)), agent["name"])
+    return out
+
+
+def _named(step) -> set[tuple[str, str]]:
+    return {m.groups() for x in getattr(step, "tells_agent", None) or [] if (m := FLOW.fullmatch(x))}
+
+
+def _said(hub, name: str) -> str:
+    """``Batch.note`` as words: "the note of batches"; ``Batch``: "batches"."""
+    tid, _, field = name.partition(".")
+    rt = hub.record_type(tid)
+    if rt is None:
+        return name
+    if not field:
+        return schema.mid_sentence(rt.plural)
+    f = rt.field(field)
+    return f"the {schema.mid_sentence(f['label']) if f else field} of {schema.mid_sentence(rt.plural)}"
+
+
+def _flow_words(hub, pair, agent: str) -> str:
+    return f"reads {_said(hub, pair[0])}, which {agent} may not read, and writes {_said(hub, pair[1])}, which it may"
+
+
+def flow_problems(hub, wf, step, action) -> list[str]:
+    """What is wrong with ``as`` and ``tells_agent`` on an automation of the workflow."""
+    if not getattr(step, "as_workflow", False):
+        return ["tells_agent goes with as: workflow"] if getattr(step, "tells_agent", None) else []
+    problems = []
+    if not agent_before(wf, step):
+        problems.append("as: workflow is for an action that runs after a step an agent may take")
+    for x in step.tells_agent:
+        m = FLOW.fullmatch(x)
+        ends = [n.partition(".") for n in m.groups()] if m else []
+        if not ends or any(hub.record_type(t) is None or f and f not in ("comment", "notice") and hub.record_type(t).field(f) is None
+                           for t, _, f in ends):
+            problems.append(f'tells_agent: {x!r} is not written as "Type -> Type.field" of types and fields there are')
+    needed = _pairs(hub, _sources(hub, action, step), _targets(hub, action, step, wf.record))
+    for pair, agent in sorted(needed.items()):
+        if pair not in _named(step):
+            problems.append(f'{action.title} {_flow_words(hub, pair, agent)}: name it in the step\'s tells_agent as "{pair[0]} -> {pair[1]}"')
+    for other in [*wf.steps, *(wf.on_cancel or [])]:
+        if other.kind == "automation" and other.id != step.id and (web_access._holds(json.dumps(other.params, default=str), step.id)
+                                                                  or any(c.split(".")[0] == step.id for c in other.context)):
+            problems.append(f"{other.id} copies what {action.title} answered, which was read as the workflow: only the work of a step and a "
+                            f"condition may read it")
+    return problems
+
+
+def flows_kept(hub, block, step, written: dict[str, list[str]], made: list[str]) -> None:
+    """Asked again as it writes. ``written``: the records it wrote, each with what of them; ``made``: the types of those it made."""
+    from .actions import KeptApart
+    targets = [(ref.partition("/")[0], n) for ref, names in written.items() for n in names] + [(t, None) for t in made]
+    pairs = _pairs(hub, _sources(hub, block.action, step), targets)
+    for agent in _agents(hub) if block.asks.read_for else []:
+        closed = {ref.partition("/")[0] for ref in block.asks.read_for if not _opens(hub, agent, ref)}
+        for ref, names in written.items():
+            if closed and _opens(hub, agent, ref):
+                pairs.update({(source, _name(ref.partition("/")[0], n)): agent["name"] for source in closed for n in names})
+    if left := sorted(set(pairs) - _named(step)):
+        raise KeptApart(f"the action {_flow_words(hub, left[0], pairs[left[0]])}, which its step does not name (tells_agent)")
+
+
+def _opens(hub, member: dict, ref: str) -> bool:
+    from .hub import HubError
+    try:
+        return hub.may_read(member, ref.partition("/")[0]) and not (visibility.withheld(hub.read_record(member, ref)) or {}).get("whole")
+    except HubError:
+        return False
+
+
+def answer_closed(hub, member: dict, wf, step, run: dict) -> str | None:
+    """Why an agent is not given ``step``: it reads what an action answered that read as the workflow, from a record the agent may not read."""
+    held = ((run.get("ctx") or {}).get("run") or {}).get("read_for") or {}
+    for sid, given in held.items():
+        if sid == step.id or not web_access.reads(step, sid):
+            continue
+        for ref, names in given.items():
+            tid = ref.partition("/")[0]
+            if not _opens(hub, member, ref):
+                return f"it needs to read {schema.mid_sentence(hub.record_type_for_reading(tid).plural)}"
+            rec = hub.records.read(*ref.split("/", 1))
+            if rec is not None and not _sees(hub, member, rec, names):
+                return f"it needs to read all the {schema.mid_sentence(hub.record_type_for_reading(tid).plural)} fields it was worked out from"
+    return None
+
+
+# ------------------------------------------------------------------------------------------------------ for the approver
+def told(hub, wf) -> list[str]:
+    """What the workflow lets happen to an agent's words, a line each, for who approves it: a module's (``web_access.unread_in``), and the
+    steps of the organization's own actions."""
+    out = web_access.unread_in(wf, hub.pack)
+    steps = {s.id: s for s in wf.steps}
+    for s in wf.steps:
+        if s.kind != "automation" or not hub.action_is_written(s.action) or not (s.unread or getattr(s, "as_workflow", False)):
+            continue
+        a = hub.written_action(s.action)
+        if a is None:
+            continue
+        rt = hub.record_type(wf.record) if wf.record else None
+        if s.unread:
+            sources = dict.fromkeys(m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(s.params, default=str)))
+            answers = ", ".join(f"the answer of the agent doing “{steps[x].title}”" for x in sources if x in steps)
+            into = [_said(hub, _name(wf.record, n)) for n in a.set if rt]
+            into += [_said(hub, _name(t, n)) for t, names in a.change.items() for n in names]
+            into += [f"new {_said(hub, t)}" for t in a.create]
+            into += ["a comment"] if a.comment else []
+            into += ["a notice"] if a.notice else []
+            out.append(f"workflow {wf.id}: {s.title} ({a.title}) writes {answers} into {', '.join(into) or 'nothing'} before anybody "
+                       f"has read it")
+        if getattr(s, "as_workflow", False):
+            reads = "; ".join(f"{_said(hub, t)} ({', '.join(names) or 'that they are there'})"
+                              for t, names in a.asks.items() if (t, None) in _sources(hub, a, s))
+            changes = "; ".join(f"{_said(hub, t)} ({', '.join(names)})" for t, names in a.change.items())
+            out.append(f"workflow {wf.id}: {s.title} ({a.title}), after an agent's step, reads as the workflow "
+                       f"{reads or 'nothing'}" + (f" and changes {changes}" if changes else ""))
+            agents = _pairs(hub, _sources(hub, a, s), _targets(hub, a, s, wf.record))
+            for pair in sorted({*agents, *_named(s)}):
+                who = agents.get(pair)
+                out.append(f"workflow {wf.id}: {s.title} " + (_flow_words(hub, pair, who) if who else
+                           f"may write what is read from {_said(hub, pair[0])} into {_said(hub, pair[1])}"))
+    return out

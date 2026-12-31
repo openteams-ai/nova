@@ -251,7 +251,7 @@ KEYS = {
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
              "fields_from", "warn", "subtasks", "save", "screen"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
-                   "after", "to", "on_fail", "unread", "run_anyway", "refuses", "reads", "writes"},
+                   "after", "to", "on_fail", "unread", "run_anyway", "refuses", "reads", "writes", "as", "tells_agent"},
     "save": {"id", "title", "action", "params", "on_fail", "unread"},
 }
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")

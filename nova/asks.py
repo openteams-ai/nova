@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
+from . import acting, agent_writes, decimals, fetches, hooks, internet, limits, listing, schema, visibility, web_access
 from . import acting, decimals, fetches, filetext, hooks, internet, limits, listing, schema, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
@@ -81,8 +82,10 @@ class Asks:
         self.actor, self.cause, self.flow = actor, cause, flow
         self.asked = 0
         self.given: list[str] = []   # the records it was given, besides the one it works on
+        self.read_for: dict[str, set[str]] = {}   # each record it was given, with the fields of it, for who is then given its answer
         self.limits: set[str] = set()   # the limits on seeing them that held then
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
+        self.steered = False   # what it was given may hold an agent's answer, which could name what it asks for (``agent_writes.steered``)
         self.keeping: str | None = None   # what it would keep for the next time, as JSON
         self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
         self.read, self.wrote = 0, 0   # the bytes of the files it was given, and of those it put in records
@@ -116,7 +119,7 @@ class Asks:
     def _reader(self):
         """Who is asked for: the member whose act set the action going (as the model holds them, when one acted for them), else the automation."""
         who, client = self._who()
-        if who is None:
+        if who is None or agent_writes.reads_as_workflow(self.step, who, client):
             yield self.actor
         elif client:
             with acting.acting_for(self.hub, who, client) as mine:
@@ -145,7 +148,9 @@ class Asks:
             return None
         hub, ref = self.hub, f"{face['resourceType']}/{face['id']}"
         rt = hub.record_type(face["resourceType"])
+        self._not_named(ref, rt)
         self.outside = self.outside or bool(((face.get("meta") or {}).get("kept") or {}).get("fetched"))
+        self.read_for.setdefault(ref, set()).update(fields)
         if ref != self.ref and ref not in self.given:
             self.given.append(ref)
             self.limits |= limits.holding(hub, ref)
@@ -158,6 +163,13 @@ class Asks:
             if hub.in_force_rows([face]):   # (being revised while a version of it is in use)
                 self.apart = "whose draft its readers are not shown yet"
         return given_as(hub, rt, ref, face, fields)
+
+    def _not_named(self, ref: str, rt) -> None:
+        """As the workflow, after an agent's answer reached the action: only the record it works on, those it belongs to and those belonging to
+        it. Any other might be one the answer named."""
+        if self.steered and getattr(self.step, "as_workflow", False) and ref != self.ref and not agent_writes.related(self.hub, ref, self.ref):
+            raise Refused(f"it asks for {schema.a_an(schema.mid_sentence(rt.label))} that an agent's answer may have named: as the workflow it is "
+                          f"given only the record it works on, those that record belongs to and those belonging to it")
 
     def kept(self) -> bool:
         """Whether what it was given may be read by whoever reads the record it works on: what it says may be kept there then."""
@@ -193,7 +205,7 @@ class Asks:
         if f is None or f["name"] not in fields or f["type"] != "attachment":
             raise Refused(f"it asks for the file in {str(field)!r} of {schema.a_an(schema.mid_sentence(rt.label))}, which its definition does not name (asks)")
         face = self._read(member, rt, rid)
-        if self._give(face, []) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
+        if self._give(face, [f["name"]]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
         if member.get("kind") == "automation":
             got = self.hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
@@ -234,7 +246,7 @@ class Asks:
         if f is None or f["type"] != "attachment":
             raise Refused(f"{name!r} of {schema.a_an(schema.mid_sentence(rt.label))} holds no file")
         face = self._read(member, rt, rid)
-        if self._give(face, []) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
+        if self._give(face, [name]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
         size = (hub.db.file_meta(held["blob"]) or {}).get("size") or 0
         if size > MAX_FILE_BYTES:
@@ -293,6 +305,8 @@ class Asks:
         for name in values:
             if name not in self.a.change[named]:
                 raise Refused(f"it would change {name} of {schema.a_an(schema.mid_sentence(rt.label))}, which its definition does not name (writes.change)")
+        if member.get("kind") == "automation":
+            self._not_named(f"{rt.id}/{rid}", rt)
         if self._read(member, rt, rid) is None:
             raise Refused(f"there is no {rt.id}/{rid} it may change")
         ref, rec = f"{rt.id}/{rid}", hub.records.read(rt.id, rid)

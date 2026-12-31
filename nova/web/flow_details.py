@@ -407,6 +407,8 @@ class FlowDetails:
             extra.append(f"While it runs, it may ask Nova for {_list([self.hub.records_words(t) for t in a['reads']])}")
         if a.get("writes"):
             extra.append(f"It may change {_list([self.hub.records_words(t) for t in a['writes']])}")
+        if a.get("as") == "workflow":
+            extra.append("It reads and changes what it and this step name as the workflow, not only what the agent may read")
         if a.get("refuses"):
             extra.append("If it fails, the answer is refused in its words, and the work stays open")
         item = {"k": f"{n}. {title}", "t": " ".join(parts), "id": a.get("id"), "s": self._action_id(a)}
@@ -414,8 +416,10 @@ class FlowDetails:
             item["tag"] = "for each"
         if a.get("unread"):
             item["tag"] = "unread"
-        item["more"] = "\n".join(extra + ([("This sends the agent's words as they are, with no person reading them first. "
-                                            "It is allowed only on an action its module lists for it.") ] if a.get("unread") else []))
+        unread = ("This writes the agent's answer before anybody has read it, only into a draft, which says so until a person has."
+                  if str(a.get("action") or "").startswith("own.") else
+                  "This sends the agent's words as they are, with no person reading them first. It is allowed only on an action its module lists for it.")
+        item["more"] = "\n".join(extra + ([unread] if a.get("unread") else []))
         if not item["more"]:
             del item["more"]
         else:

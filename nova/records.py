@@ -306,6 +306,12 @@ class LocalRecordStore:
         (``update``). No new version: the record's words are the same."""
         return bool(self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"data.meta.kept": dict(mark)}}))
 
+    def mark_unread(self, rtype: str, rid: str, mark: dict | None) -> bool:
+        """Say that an agent wrote into a record and nobody has read it (``meta.unread``, ``nova/agent_writes.py``), or take that off (None).
+        Only the core calls this, as :meth:`mark_kept`; every later version carries it. No new version."""
+        ops = {"$set": {"data.meta.unread": dict(mark)}} if mark else {"$unset": {"data.meta.unread": ""}}
+        return bool(self.db.records.update({"_id": f"{rtype}/{rid}"}, ops))
+
     def set_deleted(self, rtype: str, rid: str, mark: dict | None) -> bool:
         """Mark a record as deleted (``meta.deleted``: ``{at, by, why}``), or take the mark off (None: restored). Only the core
         calls this (``Hub.delete_record``, ``Hub.restore_record``). No new version: nothing the record says changes, and
@@ -434,6 +440,7 @@ class LocalRecordStore:
             asked = row.get("reporter") or reporter
             marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
             drafts = ((row.get("data") or {}).get("meta") or {}).get("agent")
+            unread = ((row.get("data") or {}).get("meta") or {}).get("unread")
             deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
             if rank is _AS_IT_IS:
                 rank = ((row.get("data") or {}).get("meta") or {}).get("rank")
@@ -445,6 +452,7 @@ class LocalRecordStore:
                                                                       **({"reporter": asked} if asked else {}),
                                                                       **({"agent": drafts} if drafts else {}),
                                                                       **({"kept": marked} if marked else {}),
+                                                                      **({"unread": unread} if unread else {}),
                                                                       **({"rank": rank} if rank else {}),
                                                                       **({"then_workflow": then} if then and then != follows else {}),
                                                                       **({"deleted": deleted} if deleted else {})}}

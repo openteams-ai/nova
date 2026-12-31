@@ -3639,6 +3639,28 @@ function editor(root, boot) {
       a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "Whoever approves this workflow reads them here." }) : null,
       a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
   }
+  // under "More", for an action of the organization's own that runs after a step an agent may take (``nova/agent_writes.py``)
+  function afterAgent(s, type, owner) {
+    if (!owner || owner === wf.start || !String(s.action || "").startsWith("own.")) return null;
+    const todo = [type === "do" ? owner.from : owner.id], seen = new Set();
+    let agent = false;
+    while (todo.length && !agent) {
+      const id = todo.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const st = stateById(id);
+      agent = !!st && st.work.some((w) => w !== s && w.kind === "task" && (w.skill || w.block));
+      wf.edge.filter((e) => e.to === id).forEach((e) => todo.push(e.from));
+    }
+    if (!agent) return null;
+    const sw = (label, k, on, help) => el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: s[k] === on,
+      onchange: (ev) => { if (ev.target.checked) s[k] = on; else delete s[k]; if (k === "as") delete s.tells_agent; changed(true); } }), label, el("small", {}, help));
+    return [type === "do" ? sw("Write the agent's answer before anybody has read it", "unread", true,
+        "Only into a draft, which says it was not read until a person has.") : null,
+      sw("Read and change as the workflow", "as", "workflow", "What the action and this step both name, not only what the agent may read."),
+      s.as ? csv("What the agent may not read but may be told", s, "tells_agent",
+        { placeholder: "e.g. Batch -> Submission.summary", help: "Whoever approves this workflow reads each one." }) : null];
+  }
   function paramsEditor(s, b) {
     if (!s.params) { s.params = {}; unset.add(s); }
     const rows = b.inputs.map((f) => {
@@ -4440,10 +4462,10 @@ function editor(root, boot) {
         workGates(s, kind)));
     }
     const odd = !!who && (who.open || due.open || (!!asked && asked.open));
-    put(F.more(!!s.when || odd || !!(single && single.querySelector("input").value),
+    put(F.more(!!s.when || odd || !!s.unread || !!s.as || !!(single && single.querySelector("input").value),
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "It runs on this way only when this holds." : "Skipped when this does not hold." }),
-      who ? [who.more, due.more] : null, asked ? asked.more : null, single,
+      who ? [who.more, due.more] : null, asked ? asked.more : null, single, afterAgent(s, type, owner),
       text("Id", s, "id", { onchange: (v) => renameStep(s, v), help: "Later work reads its answers by it." })));
     return { title: (type === "do" ? "Automation " : "Work ") + stepTitle(s), where,
       remove: { label: type === "do" ? "Remove automation" : "Remove work", run: () => removeIn(entry) } };

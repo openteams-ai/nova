@@ -434,6 +434,10 @@ class Step:
     params: dict = field(default_factory=dict)
     reads: list[str] = field(default_factory=list)   # an automation's action that asks Nova while it runs: the record types it may ask for here
     writes: list[str] = field(default_factory=list)   # and those it may change here, besides what it sets on its own record
+    # after an agent's step: the action reads and changes what it and the step both name, as the workflow (``nova/agent_writes.py``), and
+    # ``tells_agent`` names each flow from what the agent may not read to what it may (``Batch -> Submission.summary``)
+    as_workflow: bool = False
+    tells_agent: list[str] = field(default_factory=list)
     persons_only: bool = False
     # a person's step: who may take it, as gates (``nova/gates.py``), whichever words its workflow says it in; the two facts
     # above, ``persons_only`` and ``not_by``, are what they come to. ``own_gates``: those it is written with
@@ -800,6 +804,8 @@ def parse(source: str, catalog=None) -> Workflow:
             internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True, refuses=raw.get("refuses") is True, answers=raw.get("answers") or None,
             reads=[str(t) for t in raw["reads"]] if isinstance(raw.get("reads"), list) else [],
             writes=[str(t) for t in raw["writes"]] if isinstance(raw.get("writes"), list) else [],
+            as_workflow=raw.get("as") == "workflow",
+            tells_agent=[str(t) for t in raw["tells_agent"]] if isinstance(raw.get("tells_agent"), list) else [],
             subtasks=raw.get("subtasks") or None, follows=[str(x) for x in raw.get("follows") or []])
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more
@@ -861,6 +867,11 @@ def parse(source: str, catalog=None) -> Workflow:
             problems.append(f"{where}: reads is the list of the record types its action may ask Nova for while it runs, on an automation with an action")
         if "writes" in raw and (kind != "automation" or not step.action or not isinstance(raw["writes"], list) or not all(isinstance(t, str) and t for t in raw["writes"])):
             problems.append(f"{where}: writes is the list of the record types its action may change while it runs, on an automation with an action")
+        if "as" in raw and (kind != "automation" or not step.action or raw["as"] != "workflow"):
+            problems.append(f"{where}: as is \"workflow\", on an automation with an action of the organization's own (it reads and changes "
+                            f"what the action and the step name, after an agent's step)")
+        if "tells_agent" in raw and (not step.as_workflow or not isinstance(raw["tells_agent"], list) or not all(isinstance(t, str) for t in raw["tells_agent"])):
+            problems.append(f"{where}: tells_agent is the list of flows such as \"Batch -> Submission.summary\", beside as: workflow")
         step.requires_links, more = _requires_links(raw.get("requires_links"), where)
         problems += more
         for need in step.requires_links:

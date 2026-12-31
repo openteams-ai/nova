@@ -2564,7 +2564,7 @@ class RecordPages:
             return f'<div class="muted small">{e(schema.clip(str(said), 160))}</div>' if said else ""
         rows = "".join(
             "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
+            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.unread_label(me, ref_of(r), r)}{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
             + "".join(f"<td>{cell(c, r)}</td>" for c in columns) + "".join(f"<td>{says(r)}</td>" for _, says in more)
@@ -3430,7 +3430,7 @@ class RecordPages:
         look = (f'<details class="peek"><summary><span class="visually-hidden">Read this {e(self._lower(rt.label))} here'
                 f'</span></summary>{self.record_words_html(r)}</details>') if peek else ""
         return self.held_row(f'{self.key_tag_of(r, name, seen=True)}<a href="{e(self.record_href(ref))}">'
-                             f'{keep_dates(self.held_name(rt, r, name, state))}</a>{flag}{more}{look}', self._when_of(rt, r), state)
+                             f'{keep_dates(self.held_name(rt, r, name, state))}</a>{flag}{self.unread_label(self.reader(), ref, r)}{more}{look}', self._when_of(rt, r), state)
 
     def _part_rows(self, me, rt, recs, on: dict, within: str) -> str:
         """Records of one type as the rows of a list. ``on``, ``within``: which limits hold for them, and the record they are listed on
@@ -4469,6 +4469,8 @@ class RecordPages:
                          f'You can read it, but its work and actions have stopped.'
                          + (f' <a href="/modules/{e(owning)}">Put it right</a>.' if hub.is_policy_owner(me) else "")
                          + '</p></div>')
+        if not editing and not gone_whole and (unread := self.unread_note(me, face, ref)):
+            notes.insert(0, unread)   # before all else of what it says: nobody has read it
         if (gone_note := self.deleted_note(me, rt, rec, ref)) and not editing:
             notes.insert(0, gone_note)
         elif not editing and not retired and may_write and (offered := self.offered_note(ref)):

@@ -218,6 +218,10 @@ def move(hub, actor: dict, groups: list[Group], mapping: dict, key, change: dict
     if not going:
         return 0
     refs, worked = sorted(going), 0
+    unread = [r["_id"] for r in hub.db.records.find({"_id": {"$in": refs}, "data.meta.unread": {"$exists": True}}, fields=["_id"])]
+    if waiting := [ref for ref in unread if going[ref][0].then.is_marked(going[ref][1], "in_force")]:
+        raise Invalid(f"{len(waiting)} of these records would be put into force with what an agent wrote into them that nobody has read: "
+                      f"have a person read them first, or leave them where they are")
     with hub.db:
         for i in range(0, len(refs), CHUNK):
             part = refs[i:i + CHUNK]

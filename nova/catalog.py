@@ -19,7 +19,7 @@ import logging
 import re
 import threading
 
-from . import acting
+from . import acting, agent_writes
 from . import agent_screens
 from . import any_record
 from . import definitions, drawings, gates, hooks, ids, pictures, remarks, settings_forms
@@ -32,6 +32,7 @@ from . import approved, permission_lines, setup_flow, specification_join, specif
 from . import state_moves, type_changes
 from . import views as viewmod
 from . import views_history, views_query, views_rows, web_access, who_changes
+from . import views_history, views_query, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .setup_flow import RULES
@@ -3604,7 +3605,7 @@ class CatalogMixin:
                                   f"built on it is proposed together with one built on each of them")
             out = []
             for item, x in sorted(zip(items, got, strict=True), key=lambda p: self.TOGETHER.index(p[1]["kind"])):
-                unread = (web_access.unread_in(self._parsed_workflow(x["source"]), self.pack)
+                unread = (agent_writes.told(self, self._parsed_workflow(x["source"]))
                           if x["kind"] == "workflow" else [])
                 new = self._propose(x["kind"], actor, x["id"], x["source"], note, based_on=item.get("based_on"),
                                     extra={**(item.get("extra") or {}), **({"unread": unread} if unread else {})},

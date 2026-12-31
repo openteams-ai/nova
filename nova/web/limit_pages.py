@@ -134,12 +134,16 @@ class LimitPages:
                 w["limits"] = (on, refs[id(w)], within)
 
     def row_lock(self, w: dict, r: dict) -> str:
-        """The lock beside a row or card of a widget (``widget_locks``)."""
-        if "limits" not in w:
+        """What stands beside a row or card of a widget: the lock (``widget_locks``), and the label of one an agent wrote into that nobody
+        has read (``unread_pages``)."""
+        if w.get("source") != "records" or not r.get("id"):
             return ""
-        on, above, within = w["limits"]
         ref = f"{r.get('resourceType') or w['type']}/{r['id']}"
-        return self.lock_beside(on, ref, above.get(ref, within))
+        label = self.unread_label(self.reader(), ref, r)
+        if "limits" not in w:
+            return label
+        on, above, within = w["limits"]
+        return label + self.lock_beside(on, ref, above.get(ref, within))
 
     # ------------------------------------------------------------------------------------------ the panel
     def page_limits(self, req, rtype, rid, *, asked: dict | None = None, error: Exception | None = None, look: bool = False):

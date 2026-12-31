@@ -1053,14 +1053,24 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
                             f"outside words ({wid} is not that)")
     for w, e, a in unreads:
         where = f"automation {a.get('id') or '?'}"
-        extra = sorted(set(a) - {"id", "title", "kind", "action", "params", "unread", "on_fail"})
+        action = a.get("action")
+        own = isinstance(action, str) and action.startswith("own.")   # the organization's own: its approver reads what it writes (``agent_writes.told``)
+        extra = sorted(set(a) - {"id", "title", "kind", "action", "params", "unread", "on_fail"}
+                       - ({"reads", "writes", "as", "tells_agent"} if own else set()))
         if extra:
             problems.append(f"{where}: unread = true takes id, title, action, params and on_fail, not "
                             f"{', '.join(extra)}")
         if a.get("kind", "automation") != "automation":
             problems.append(f"{where}: unread = true is for an automation")
-        action = a.get("action")
         spec = unread_ok.get(action) if isinstance(action, str) else None
+        if own:
+            params = a.get("params")
+            spec = {"params": list(params) if isinstance(params, dict) else []}
+            # (what it answers may be the agent's words as they are, so nothing takes them on from there)
+            aid = str(a.get("id") or "")
+            if aid and (any(reads(s, aid) for s in [*steps, *(wf.on_cancel or [])]) or wf.new_record and _holds(json.dumps(wf.new_record, default=str), aid)
+                        or any(e2.get("when") and aid in _paths(e2["when"]) for e2 in shape.get("edges", []))):
+                problems.append(f"{where}: says unread = true, so nothing reads what it answered: it writes into the record")
         if spec is None:
             built = getattr(pack, "built", None) or []
             problems.append(f"{where}: unread = true is only for an action its module lists in UNREAD; "
@@ -1115,6 +1125,8 @@ def unread_in(wf, pack=None) -> list[str]:
         marks += [a for a in e.get("do") or [] if isinstance(a, dict) and a.get("unread") is True]
     for a in marks:
         action = str(a.get("action") or "")
+        if action.startswith("own."):
+            continue   # said with the type and the field it writes, which only the organization knows (``agent_writes.told``)
         words = (table.get(action) or {}).get("words") or "sends what the agent wrote, without a person reading it"
         out.append(f"workflow {wf.id}: {a.get('title') or a.get('id')} ({action}): {words}")
     return out

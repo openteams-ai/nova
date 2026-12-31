@@ -14,7 +14,7 @@ import html
 import re
 import textwrap
 
-from .. import schema
+from .. import agent_writes, schema
 from .. import states as statesmod
 from ..store import RUNS_NEWEST
 from ..visibility import Viewer
@@ -111,6 +111,9 @@ class WorkPanel:
         as the page shows it, ``{field:time}`` a time's hour and minute, ``{field:notice}`` how long from now until
         that time, in hours ("20 hours' notice"). Empty when the type says nothing."""
         text = t.get("confirm") or ""
+        if (found := agent_writes.mark_of(rec)) and rt.is_marked(t["to"], "in_force"):   # told before the move is made
+            said = agent_writes.moving_words(found)
+            return f"{said} {self.move_confirm(rt, t, {**rec, 'meta': {}})}".strip() if text else said
         if not text:
             return ""
         from datetime import datetime

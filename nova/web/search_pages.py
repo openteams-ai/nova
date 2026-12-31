@@ -82,14 +82,14 @@ class SearchPages:
                 if rec:
                     rtype, rid = found["ref"].split("/", 1)
                     first, rec = found["ref"], {**rec, "resourceType": rtype, "id": rid}
-                    row(*self._record_row(rec), self.lock_beside(self.limits_on(me, [rec]), first))
+                    row(*self._record_row(rec), self.unread_label(me, first, rec) + self.lock_beside(self.limits_on(me, [rec]), first))
             for m in self._search_people(me, q, SUGGESTED):
                 row(self.member_href(m), m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
             recs = self._search_records(me, q, SUGGESTED)
             on = self.limits_on(me, recs)
             for r in recs:
                 if (ref := f'{r["resourceType"]}/{r["id"]}') != first:
-                    row(*self._record_row(r), self.lock_beside(on, ref))
+                    row(*self._record_row(r), self.unread_label(me, ref, r) + self.lock_beside(on, ref))
             for r in self._search_work(me, q, SUGGESTED, scan=100):
                 row(self.run_href(r), self.hub.run_title(me, r), "Work")
         body = "".join(rows) + (f'<a class="all" href="/search?q={html.escape(q, quote=True)}">'

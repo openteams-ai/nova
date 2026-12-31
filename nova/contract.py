@@ -433,6 +433,14 @@ CORE_CONTRACT = "1.307"  # 1.1: a decimal field (exact text) and a table field (
 # 1.302: an action describes a file and Nova writes it (#770, ``nova/file_forms.py``): ``{"name": "x.docx", "document": {"title", "blocks"}}`` and
 #        ``{"name": "x.xlsx", "sheet": {"name", "header", "rows"}}`` where a file field takes ``{"name", "bytes"}``; ``nova.table(ref, field, n)`` gives the
 #        rows of a table of a Word file or of a sheet of an Excel one.
+# 1.303: a record specification says, for each type, its workflow and its screens, and what the left panel lists (#785):
+#        ``workflows``, ``moves``, ``screens`` and ``panel`` are fields of ``RecordSpecification``. A type of spaces names no workflow and no
+#        screen specification: what such a type said is put into record specifications when Nova opens (``nova/specification_join.py``), and
+#        those two kinds are then kept for their history. A module that names them has to say ``record_specification`` instead.
+# 1.305: an automation that runs an organization's own action may say ``"unread": true`` (it writes an agent's answer before anybody has read it,
+#        only into a draft, which says so until a person has) and, after an agent's step, ``"as": "workflow"`` (it reads and changes what the
+#        action and the step both name; ``"tells_agent": ["Batch -> Submission.summary"]`` names each flow from what the agent may not read) (#770,
+#        ``nova/agent_writes.py``).
 # 1.307: a form of settings made in the browser is a definition of kind ``settings`` (#770, ``nova/settings_forms.py``), which a module or a
 #        connector may ship in ``settings/<id>.json``; a settings field may be ``long``, ``amount``, ``date`` or ``group``.
 NAMESPACE = "ca.nova.core"

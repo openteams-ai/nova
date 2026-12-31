@@ -32,7 +32,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
-from . import field_lines
+from . import agent_writes, field_lines
 from . import actions as actionsmod
 from . import asks as asksmod
 from . import acting
@@ -2526,6 +2526,9 @@ class Engine:
             if came is None and rt.lifecycle:
                 was = hub.records.read(*ref.split("/", 1))
                 came = schema.first(was, rt.lifecycle["path"]) if was is not None else None
+            found = agent_writes.mark_of(hub.records.read(*ref.split("/", 1)))
+            if found and rt.is_marked(step.state, "in_force"):
+                raise ValueError("it was written by an agent and nobody has read it yet: only a person puts it into force")
             run["at"], run["came"] = step.state, came
             hub.db.runs.set(run["id"], {"at": step.state, "came": came})
             wf = hub.workflow_of(run)[0]
@@ -2984,6 +2987,9 @@ class Engine:
         the track says so. Returns the event's number: what it caused follows from it."""
         run = self.run(run_id)  # the action may have changed the run (e.g. started a child)
         run["ctx"][step.id] = output
+        if (given := extra.pop("read_for", None)) is not None:   # (kept with the run, never on the track: it names records)
+            held = run["ctx"].setdefault("run", {}).setdefault("read_for", {})
+            held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **given}.items()}
         if extra.get("outside") and step.id not in (said := run["ctx"].setdefault("run", {}).setdefault("outside", [])):
             said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
@@ -4317,6 +4323,7 @@ class Engine:
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
+        block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
         # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
         block.asks.outside = bool(a.fetches or (rec.get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
@@ -4403,11 +4410,19 @@ class Engine:
         mark = (lambda ref: _mark_fetched(self, ref, a.title)) if outside else (lambda ref: None)
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
+        unread = bool(step.unread) and a.key.startswith(actionsmod.PREFIX)   # it writes an agent's words nobody has read
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"), block.asks.wrote if block.asks is not None else 0)
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
-            changed = []
+            changed, written, made_types = [], {}, []
+            by = agent_writes.author(self, run, step, cause) if unread else None
+            says = {"by": by, "step": step.title or a.title, "run": run["id"]}
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
+                if unread:
+                    agent_writes.draft_only(self.hub, ref)
+                if by:   # before the write, so that nothing the write sets going finds it unmarked
+                    agent_writes.mark(self.hub, ref, **says, fields=list(new), words=False)
+                written[ref] = list(new)
                 held = limits.holding(self.hub, ref)
                 sets = {f["path"]: actionsmod.kept_value(self.hub, actor, rt, f, v) for n, v in new.items() if (f := rt.field(n))}
                 why = {"_why": f"Written by the action {a.title}"} if any(rt.field(n)["type"] == "attachment" for n in new) else {}
@@ -4416,6 +4431,14 @@ class Engine:
                 mark(ref)
                 changed.append(rt.id)
             before = limits.holding(self.hub, str(run["record"]))
+            own = [*((res.get("output") or {}).get("set") or {}), *(["comment"] if writes["comment"] else []), *(["notice"] if writes["notice"] else [])]
+            if own:
+                written[str(run["record"])] = [*written.get(str(run["record"]), ()), *own]
+                if unread:
+                    agent_writes.draft_only(self.hub, str(run["record"]))
+                if by:
+                    agent_writes.mark(self.hub, str(run["record"]), **says, fields=list((res.get("output") or {}).get("set") or {}),
+                                      words=bool(writes["comment"] or writes["notice"]))
             if writes["set"]:
                 # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
                 now = self.hub.records.read(*str(run["record"]).split("/", 1)) or {}
@@ -4435,13 +4458,21 @@ class Engine:
                 for f in ct.fields:
                     if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
                         made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
-                mark(as_run(act_record_create, made)["reference"])
+                new_ref = as_run(act_record_create, made)["reference"]
+                mark(new_ref)
+                made_types.append(made["type"])
+                if unread:   # (a workflow that starts on it may have moved it already)
+                    agent_writes.draft_only(self.hub, new_ref)
+                if by:
+                    agent_writes.mark(self.hub, new_ref, **says, fields=[], words=True)
             if writes["comment"]:
                 as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"], **({"fetched": True} if outside else {})})
             if writes["notice"]:
                 if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
                 as_run(_tell_whoever_has, {**writes["notice"], **({"fetched": a.title} if outside else {})})
+            if step.as_workflow and block.asks is not None:
+                agent_writes.flows_kept(self.hub, block, step, written, made_types)
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
@@ -4456,6 +4487,11 @@ class Engine:
             extra["log"] = log
         if outside:   # what it gives back is from outside to whatever later reads it (``_step_done``)
             extra["outside"] = True
+        if step.as_workflow and block.asks is not None:   # who may be given its answer (``agent_writes.answer_closed``)
+            given = {ref: sorted(names) for ref, names in block.asks.read_for.items()}
+            if a.reads:
+                given[str(run["record"])] = sorted({*given.get(str(run["record"]), ()), *a.reads})
+            extra["read_for"] = given
         return writes["output"], extra
 
     def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:
@@ -5601,6 +5637,8 @@ class Engine:
                 for dc in sorted(step_classes(wf, wf.step(ref), held, on=True)):
                     if not hub.reads_given(member, dc, step):
                         yield self._reason(member, wf, ref, "it reads '{}', which holds " + f"{dc} data")
+        if is_agent and (why := agent_writes.answer_closed(hub, member, wf, step, run)):
+            yield why
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)
         if out_of_reach:
             # work about a record under a scope the member is not in: no exception for whom it is assigned to (a
@@ -5720,6 +5758,8 @@ class Engine:
             return False
         sponsor = self.hub.db.members.get(m["sponsor"]) if m.get("sponsor") else None
         wf = self.hub.workflow_of(run)[0] if run else None
+        if wf and agent_writes.answer_closed(self.hub, m, wf, step, run):
+            return False
         needs = step.schemes | (
             visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)) if wf else set())
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
@@ -6963,18 +7003,19 @@ class Engine:
         ``provider:`` is, whose words are a line or a list of lines): shown in its dialog, never refusing it, and not part
         of what a decision signs. [] when it names none or its provider says nothing; a provider that is not running, or
         fails, is said in words, as what could not be checked."""
+        unread = agent_writes.warning(self, run, step)
         if not step.warn:
-            return []
+            return unread
         hub = self.hub
         fn = CORE_PROVIDERS.get(step.warn) or (hub.pack.providers.get(step.warn) if hub.pack else None)
         if fn is None:
-            return [f"This could not be checked: {hub.provider_missing(step.warn)}."]
+            return [*unread, f"This could not be checked: {hub.provider_missing(step.warn)}."]
         try:
             got = fn(self, run, step, member)
         except Exception as exc:  # noqa: BLE001 - a warning that cannot be worked out says so, and refuses nothing
-            return [f"This could not be checked: {exc}."]
+            return [*unread, f"This could not be checked: {exc}."]
         lines = [got] if isinstance(got, str) else got if isinstance(got, list) else []
-        return [str(x).strip() for x in lines if str(x or "").strip()][:self.MAX_WARNINGS]
+        return unread + [str(x).strip() for x in lines if str(x or "").strip()][:self.MAX_WARNINGS]
 
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
         if shownmod.is_shown(run):
@@ -7983,6 +8024,7 @@ class Engine:
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
             self._require_links(run, step)
+            agent_writes.finished(self, member, item, run, step)
             if acting.is_model(member) and (why := self._into_force(run, step, values)):
                 raise Invalid(self.cant(step, why))
             if item["status"] == "open":  # Done on an open item takes it first, on the record: nobody presses
@@ -8117,6 +8159,7 @@ class Engine:
                     **taken(guard, hub=hub)) or [])
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
+            agent_writes.finished(self, member, item, run, step)
             refused = self._refused_move(run, step, values, member)
             if refused:  # as a task's finish: the move it makes would be refused after it, so nothing is signed
                 raise Invalid(self.cant(step, refused))

@@ -1320,6 +1320,31 @@ action that isn't there, or leaves out a type the action needs, is refused when 
   read, and what it printed is not shown.
 - It never signs, approves, decides, moves a record or takes a way out. A workflow's edges do that.
 
+**Writing an agent's answer before anybody has read it.** Where an agent reads words from outside, what it writes waits for a person
+([above](#internet-access-an-agent-that-reads-words-from-outside-the-organization)). An automation on that way out that runs your own action may say otherwise:
+
+```json
+{"id": "keep", "title": "Keep the draft", "action": "own.keep-draft", "unread": true, "params": {"body": "{{write.body}}"}}
+```
+
+- Whoever approves the workflow reads a line saying which answer is written into which field, before anybody has read it.
+- It writes only into a draft: not a record that is in force, locked, finished or put aside. Nothing reads what the action answers.
+- The record then says **Written by an agent, not read yet**, with the agent, the step and the time, and lists show **Not read yet**.
+- It goes when a person who may edit the record presses **I have read it**, finishes work that shows them what was written, or puts the
+  record into force or signs a move of it themselves. No agent, automation or chat takes it off.
+- While it is there, only a person's own move puts the record into force, and they are told first.
+
+**Reading as the workflow, after an agent's step.** Set going by an agent, an action is given only what the agent may read. A step may say
+`"as": "workflow"`: the action is then given, and changes, what both its definition and the step name, as when the clock set it going.
+
+- The agent is given nothing more. A later step of an agent that reads this step's answer goes only to an agent that may read all the action
+  read. No automation copies the answer on; the work of a step and a condition may read it.
+- Writing what an agent may not read into what it may is refused unless the step names the flow, and whoever approves the workflow reads it:
+  `"tells_agent": ["Batch -> Submission.summary"]`.
+- Where an agent's answer is passed to the action, it is given only the record it works on, those that record belongs to and those belonging
+  to it, so that the answer can't name another.
+- A person who sets it going is given what they may read, as without it.
+
 #### Files
 
 **Reading one.** `nova.file(ref, field)` gives the bytes of a file field the definition names: in `reads` for the record the action works on (`input["record"]["fields"]`

@@ -15,6 +15,7 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
+from . import actions, agent_writes, blocks, gates, remarks, schema
 from . import actions, blocks, gates, remarks, schema, settings_forms, web_access
 from .catalog import DEFINITIONS
 from .db import utcnow
@@ -125,7 +126,7 @@ class DefinitionDraftsMixin:
                     {"$set": {"status": "proposed", "source": self._written(source), "note": note, "created_at": utcnow(), "drafted_at": row["created_at"],
                               **({"rules": self.rules_by_state()} if self._by_setup_flow(kind, row) else {})}}):
                 raise Invalid("it was changed a moment ago: look at it again, then send it")
-            unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []   # told to those who approve it
+            unread = agent_writes.told(self, d) if kind == "workflow" else []   # told to those who approve it
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **({"unread": unread} if unread else {})})
             self._tell_of_proposal(kind, actor, did, version, note, seq, row["source"])
