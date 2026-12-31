@@ -63,7 +63,8 @@ def tokenize(src: str) -> list[tuple[str, str]]:
     while pos < len(src):
         m = TOKEN.match(src, pos)
         if not m or m.end() == pos:
-            raise ExprError(f"cannot read the condition near {src[pos:pos + 12]!r}")
+            said = next((f"write {word}, not {sign}" for sign, word in (("||", "or"), ("&&", "and")) if src[pos:].lstrip().startswith(sign)), "")
+            raise ExprError(f"cannot read the condition near {src[pos:pos + 12]!r}" + (f": {said}" if said else ""))
         kind = m.lastgroup
         if kind == "date":
             raise ExprError(f"a date is written in quotes: '{m.group(kind)}'")

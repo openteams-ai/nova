@@ -79,7 +79,10 @@ VIEW = (
     ["A view is a title and widgets. Saving it puts it in force at once. A view of a space lists what is kept there (source records).",
      "widget: title, kind (count, table, list, board, chart, line, tree, timeline, calendar), source \"records\", type, where (a condition over "
      "record and today), columns [field names], sort, descending, group_by (board and chart; a state is \"status\").",
-     "In a condition of a view, a state of a workflow is \"<workflow>/<state>\", as records give it: record.status == \"item-way/open\"."],
+     "where takes ==, !=, <, >, in [..], and, or, not (never && or ||). record is open: not finished.",
+     "A state is written as its id or as '<workflow>/<state>'; what a record reads as its state is right to copy.",
+     "Sum by stage, open ones only: {\"kind\": \"chart\", \"group_by\": \"status\", \"measure\": \"sum(amount)\", "
+     "\"where\": \"record is open and record.status != 'order-way/held'\"}."],
     {"id": "open-items", "title": "Open items", "widget": [{"kind": "table", "title": "Open", "source": "records", "type": "Item",
                                                             "columns": ["title", "due"], "sort": "due"}]})
 

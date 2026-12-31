@@ -1,11 +1,12 @@
 """``<workflow>/<state>`` names that workflow's state where the records are known by the state's id too, and a state that no
 workflow has is refused (#768)."""
 import json
+import re
 
 import pytest
 
 from conftest import M, tree_org
-from nova import listing, query, state_keys, views
+from nova import expr, listing, mcp_shapes, query, state_keys, views
 from nova.hub import Invalid
 from nova.workflows import DefinitionError
 from specs import WORKFLOWS, approve, draft, follows, space
@@ -149,3 +150,30 @@ def test_a_workflow_s_own_state_in_a_column_of_cases(own_shop):
         {"when": "record.status == 'sales-flow/won'", "say": "sold"}, {"say": "other"}]}]}), hub))
     cell = table["columns"][1]["path"]
     assert {table["value"](r, "customer"): table["value"](r, cell) for r in table["rows"]} == {"Roy": "sold", "Gagnon": "other"}
+
+
+@pytest.mark.parametrize("sign, word", [("||", "or"), ("&&", "and")])
+def test_the_refusal_of_a_condition_says_the_word_to_write(sign, word):
+    with pytest.raises(expr.ExprError, match=re.escape(f"write {word}, not {sign}")):
+        expr.Parser(f"record.status == 'won' {sign} record is open").parse()
+
+
+def test_the_example_a_chat_is_given_works(shop):
+    hub, _ = shop
+    said = mcp_shapes.VIEW[0][-1]
+    widget = json.loads(said[said.index("{"):said.rindex("}") + 1].replace("sum(amount)", "sum(value)").replace("order-way/held", "deal-way/lead"))
+    deal(hub, shop[1], "Gagnon", value=7)
+    chart, = drawn(hub, "rana", {**widget, "where": "record is open"})
+    assert chart["counts"] == {"Lead": 12}
+    chart, = drawn(hub, "rana", widget)
+    assert chart["counts"] == {}
+
+
+def test_the_states_by_id_are_worked_out_once_in_a_request(shop, monkeypatch):
+    hub, _ = shop
+    asked = []
+    real = state_keys.by_id
+    monkeypatch.setattr(state_keys, "by_id", lambda hub, tids, member=None: asked.append(member) or real(hub, tids, member))
+    with hub.definitions_read_once(request=True):
+        drawn(hub, "rana", *({"kind": "count", "where": f"record.status == 'sold-{i}'"} for i in range(6)))
+    assert len([m for m in asked if m]) == 1

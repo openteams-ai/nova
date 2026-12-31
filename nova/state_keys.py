@@ -110,7 +110,7 @@ class Flows:
         bare = {t: rt for t, rt in self.types.items() if not rt.lifecycle}
         if not bare or not any(g["type"] in bare for g in specifications.workflows_given(hub)):
             return
-        spaces = [s for t in sorted(hub.space_types()) if hub.may_read(member, t) for s in hub.search_records(member, t, limit=None)]
+        spaces = _open_spaces(hub, member)
         for t, rt in bare.items():
             for wid in sorted({w for s in spaces if (w := specifications.workflow_of(hub, rt, s))}):
                 if own := followed(hub, rt, wid):
@@ -198,7 +198,7 @@ class Flows:
         ids = [t for t in ([rt.id for rt in types] if types is not None else self.types) if t in self.types]
         if not wid or not ids:
             return []
-        names = self.hub._row_once(("states by id", id(self.member), tuple(ids)), lambda: by_id(self.hub, ids, self.member)[0])
+        names = told_by_id(self.hub, self.member, ids)[0]
         out = []
         for w, states in names.items():
             if w.lower() == wid:
@@ -275,7 +275,7 @@ def by_id(hub, tids, member: dict | None = None) -> tuple[dict[str, list[str]], 
     given = specifications.workflows_given(hub)
     spaces = None
     if member is not None and any(g["type"] in tids for g in given):
-        spaces = [s for t in sorted(hub.space_types()) if hub.may_read(member, t) for s in hub.search_records(member, t, limit=None)]
+        spaces = _open_spaces(hub, member)
     out: dict[str, dict] = {}
     apart: dict[str, dict] = {}
     for t in tids:
@@ -299,6 +299,18 @@ def by_id(hub, tids, member: dict | None = None) -> tuple[dict[str, list[str]], 
             elif now.lifecycle:
                 out.setdefault(wid, {}).update(dict.fromkeys(now.states()))
     return {w: list(states) for w, states in out.items()}, {w: list(states) for w, states in apart.items()}
+
+
+def _open_spaces(hub, member) -> list:
+    """The spaces ``member`` may open, read once in a request for each reader (who is kept beside them, so that no other has
+    their ``id``)."""
+    return hub._row_once(("open spaces", id(member)), lambda: (member, [
+        s for t in sorted(hub.space_types()) if hub.may_read(member, t) for s in hub.search_records(member, t, limit=None)]))[1]
+
+
+def told_by_id(hub, member, tids) -> tuple:
+    """``by_id`` for ``member``, worked out once in a request for each reader and types."""
+    return hub._row_once(("states by id", id(member), tuple(tids)), lambda: (member, by_id(hub, tids, member)))[1]
 
 
 def _unqualified(text: str, paths: list[str], names: dict) -> str:
@@ -472,8 +484,8 @@ def word_problems(hub, member, tid: str, condition: str) -> list[str]:
     if not words:
         return []
     kin = [t for t in hub.family(rt.id) if hub.record_type(t) is not None and hub.may_read(member, t)]
-    flows = Flows(hub, member, kin)
-    names, apart = by_id(hub, kin, member)
+    flows = of(hub, member, rt)
+    names, apart = told_by_id(hub, member, kin)
     listed = {s.lower() for t in kin for s in listed_before(hub, hub.record_type(t))}
     plain = {s for t in kin if (k := hub.record_type(t)).lifecycle and not k.states_by for s in k.states()}
     plain.update(s for ss in names.values() for s in ss)
