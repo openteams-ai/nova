@@ -29,7 +29,7 @@ def tools(obj, read: dict, write: dict, change: dict) -> list[dict]:
          "inputSchema": obj({"of": of}), "annotations": {**read, "title": "What can be done here"}, "_call": ("doable", None)},
         one(doable.DO, "do_it", "Do it", "Do one of the actions what_can_be_done lists for do_it.", write, ["action"]),
         one(doable.REMOVE, "remove_it", "Remove it",
-            "Stop or remove: one of the actions what_can_be_done lists for remove_it. Ask the person first.", change, ["action", "of"])]
+            "Stop or remove: one of the actions what_can_be_done lists for remove_it. Ask the person first.", change, ["action"])]
 
 
 def _run_of(hub, member: dict, said: str) -> dict | None:
@@ -108,8 +108,13 @@ def run(hub, member: dict, what: str, a: dict) -> dict:
                 raise NotFound(NO_WORK)
         else:
             thing = _record(hub, member, said)
+            hub.read_record(member, thing)   # refused as opening it is, before anything is asked
     out = entry.run(hub, member, thing, given)
-    if "question" in out:
-        return {"done": False, **out, "_text": out["question"]}
+    if "question" in out:   # the page asks first: nothing is done until the answer comes back
+        then = f" Ask the person; if they agree, call again with the same arguments and confirm {out['confirm']!r}." if "confirm" in out else ""
+        return {"done": False, **out, "_text": out["question"] + then}
+    if "link" in out:   # a person's own to press, on the page
+        said = out.pop("said")
+        return {"done": False, **out, "_text": f"{said} {out['link']}"}
     words = out.pop("said", "done")
     return {"done": True, **out, "_text": words[:1].upper() + words[1:]}

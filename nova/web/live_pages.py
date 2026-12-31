@@ -501,15 +501,13 @@ class LivePages:
                        for m in self.live.history(c)[1:])   # (the first is that it was written, which the thread says)
         return f'<details class="c-history"><summary>History</summary><ul class="plain">{rows}</ul></details>' if rows else ""
 
-    DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
-
     def _delete_form(self, me, x, action: str, nxt: str = "") -> str:
         """The Delete button on a comment or reply, for the person who wrote it (never an agent's, nor a workflow's note:
         the server refuses those in words as well)."""
         if me.get("kind") != "person" or x.get("by") != me["id"] or x.get("agent") or x.get("run") or x.get("suggestion"):
             return ""
         return (f'<form method="post" action="{action}" class="inline c-delete">{nxt}<button class="subtle" '
-                f'data-confirm="{e(self.DELETE_ASK)}" data-confirm-label="Delete" data-confirm-danger>Delete</button></form>')
+                f'data-confirm="{e(self.live.DELETE_ASK)}" data-confirm-label="Delete" data-confirm-danger>Delete</button></form>')
 
     FETCHED_NOTE = "Written by an action that fetches from the web: it may hold words written outside the organization."
     OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the organization: check what it says before "

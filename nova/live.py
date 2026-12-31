@@ -621,6 +621,7 @@ class Live:
         return mentions_of(self.hub)
 
     DELETED_WORDS = "This comment was deleted"
+    DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
 
     @classmethod
     def shown(cls, c: dict) -> dict | None:
@@ -890,15 +891,8 @@ class Live:
         x = next((r for r in c["replies"] if r["id"] == rid), None) if rid else c
         if x is None or x.get("deleted"):
             raise NotFound("there is no such comment")
-        if x.get("agent") or (self.hub.db.members.get(x["by"]) or {}).get("kind") == "agent" or member.get("kind") == "agent":
-            raise Denied("an agent's comment is part of the record of its work, so it is not deleted")
-        if x["by"] != member["id"]:
-            raise Denied("only the person who wrote a comment may delete it")
-        if not rid and c.get("run"):
-            raise Denied("a note written with a move (a send-back or a decline) is part of the record of that decision, "
-                         "so it is not deleted")
-        if x.get("suggestion"):
-            raise Denied("a suggested change is part of the record of the page, so it is not deleted")
+        if why := self.delete_refusal(member, c, x, rid):
+            raise Denied(why)
         gone = {"deleted": True, "deleted_by": member["id"], "deleted_at": utcnow()}
         with self.db:
             if rid:
@@ -908,6 +902,18 @@ class Live:
                 self.db.live_comments.set(cid, gone)
             self.hub.track.append(member, "comment.deleted", ref, data={"comment": cid, **({"reply": rid} if rid else {})})
             self.mentions.deleted(ref, cid, rid or cid, by=x["by"])
+
+    def delete_refusal(self, member: dict, c: dict, x: dict, rid: str = "") -> str | None:
+        """Why ``member`` may not delete ``x``, the comment ``c`` or (with ``rid``) its reply, or None."""
+        if x.get("agent") or (self.hub.db.members.get(x["by"]) or {}).get("kind") == "agent" or member.get("kind") == "agent":
+            return "an agent's comment is part of the record of its work, so it is not deleted"
+        if x["by"] != member["id"]:
+            return "only the person who wrote a comment may delete it"
+        if not rid and c.get("run"):
+            return "a note written with a move (a send-back or a decline) is part of the record of that decision, so it is not deleted"
+        if x.get("suggestion"):
+            return "a suggested change is part of the record of the page, so it is not deleted"
+        return None
 
     @staticmethod
     def anchored(c: dict, plain: str) -> bool:

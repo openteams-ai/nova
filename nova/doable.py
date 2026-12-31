@@ -20,7 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field as dataclass_field
 
-from . import acting, schema, visibility
+from . import acting, doable_more as more, schema, visibility
+from .doable_more import Need
 from .hub import HubError, Invalid
 
 RECORD, SPACE, DEFINITION, WORK, ORGANIZATION = "record", "space", "definition", "work", "organization"
@@ -62,14 +63,6 @@ NOT_LISTED = {
     "api_live_caret": "says where somebody's caret is",
     "api_live_leave": "says somebody left an open editor",
 }
-
-
-@dataclass(frozen=True)
-class Need:
-    name: str
-    kind: str          # "record", "space", "version", "text", "ids", "values", "step"
-    words: str
-    required: bool = True
 
 
 @dataclass(frozen=True)
@@ -305,11 +298,17 @@ ENTRIES = (
     _e("picture.draw", "Draw", "Draw or change a picture.", RECORD, "post_draw", tool("draw_picture"), "create_record"),
     # comments
     _e("comment.add", "Comment", "Comment on a record.", RECORD, "post_comment", tool("add_comment"), "live.comment"),
-    _e("comment.answer", "Reply or resolve", "Reply to a comment, resolve or reopen it.", RECORD,
-       "post_comment_verb:reply post_comment_verb:resolve post_comment_verb:reopen", later(3), "live.reply"),
-    _e("comment.delete", "Delete a comment", "Delete a comment or a reply.", RECORD, "post_comment_verb:delete post_reply_delete", later(3), "live.delete"),
-    _e("comment.suggestion", "Accept or reject", "Take or turn down a suggested edit.", RECORD,
-       "post_suggestion:accept post_suggestion:reject", later(3), "live.decide_suggestion"),
+    _e("comment.reply", "Reply", "Reply to a comment.", RECORD, "post_comment_verb:reply", tool("add_comment"), "live.reply"),
+    _e("comment.resolve", "Resolve", "Resolve a comment.", RECORD, "post_comment_verb:resolve", DO, "live.resolve",
+       needs=(more.COMMENT,), may=more.may_resolve(True), run=more.resolve(True)),
+    _e("comment.reopen", "Reopen", "Open a resolved comment again.", RECORD, "post_comment_verb:reopen", DO, "live.resolve",
+       needs=(more.COMMENT,), may=more.may_resolve(False), run=more.resolve(False)),
+    _e("comment.delete", "Delete a comment", "Delete a comment or reply of your own.", RECORD, "post_comment_verb:delete post_reply_delete",
+       REMOVE, "live.delete", needs=(more.COMMENT, more.CONFIRM), may=more.may_delete_comment, run=more.delete_comment),
+    _e("comment.accept", "Accept", "Take a suggested edit: the record is changed.", RECORD, "post_suggestion:accept", DO,
+       "live.decide_suggestion", needs=(more.SUGGESTION,), may=more.may_suggestion(True), run=more.suggestion(True)),
+    _e("comment.reject", "Reject", "Turn down a suggested edit.", RECORD, "post_suggestion:reject", DO,
+       "live.decide_suggestion", needs=(more.SUGGESTION,), may=more.may_suggestion(False), run=more.suggestion(False)),
     # work
     _e("work.start", "Start", "Start a workflow.", WORK, "api_start post_start_any", tool("start_{workflow}"), "engine.start"),
     _e("work.cancel", "Cancel this work", "Stop a piece of work. It cannot be undone.", WORK, "post_cancel api_cancel", REMOVE,

@@ -10,7 +10,7 @@ from __future__ import annotations
 from . import acting, visibility
 from .hub import Denied
 from .live import live_of
-from .mentions import mentioned_ids, mentions_of
+from .mentions import framed_model, framed_outside, mentioned_ids, mentions_of
 
 MOST = 50           # threads given of a record, the latest
 TELL = 10           # people one comment tells
@@ -68,25 +68,40 @@ def add(hub, member: dict, a: dict, seq: int) -> dict:
             "_text": f"commented on {ref}" + (f" and told {', '.join(who)}" if who else "") + f": {at}"}
 
 
-def read(hub, member: dict, ref: str) -> dict:
-    """The threads on ``ref``, as an agent is given them: a model's words and those from outside framed, and no thread on a
-    field the caller may not read."""
-    def who(mid):
-        row = hub.db.members.get(mid)
-        return row["name"] if row else hub.actor_words(mid) or mid
+def visible(hub, member: dict, ref: str) -> tuple[list[dict], set[str]]:
+    """The threads on ``ref`` the caller is given, none on a field they may not read, and the names and paths of those fields."""
     rec = hub.read_record(member, ref)
     gone = visibility.withheld(rec)
     if gone and gone.get("whole"):
         raise Denied(gone["note"])
     rt = hub.record_type_for_reading(ref.split("/", 1)[0])
     hidden = {x for f in visibility.hidden_fields(hub, member, rt, where=ref) for x in (f["name"], f["path"])}
-    cs = [c for c in live_of(hub).comments(member, ref) if not (c.get("field") and c["field"] in hidden)]
+    return [c for c in live_of(hub).comments(member, ref) if not (c.get("field") and c["field"] in hidden)], hidden
+
+
+def _suggested(r: dict) -> dict:
+    """A reply's suggested change, its words framed as the reply's are."""
+    frame = framed_outside if r.get("outside") else framed_model if r.get("model") else str
+    s = r["suggestion"]
+    return {"field": s["field"], "replaces": frame(s["find"]), "with": frame(s["text"]), "status": s["status"],
+            **({"of_a_file": True} if s.get("file") else {})}
+
+
+def read(hub, member: dict, ref: str) -> dict:
+    """The threads on ``ref``, as an agent is given them: a model's words and those from outside framed, and no thread on a
+    field the caller may not read."""
+    def who(mid):
+        row = hub.db.members.get(mid)
+        return row["name"] if row else hub.actor_words(mid) or mid
+    cs, hidden = visible(hub, member, ref)
     out = []
     for c in cs[-MOST:]:
         t = mentions_of(hub).thread(ref, c["id"], member)
         out.append({"id": c["id"], "by": who(c["by"]), "at": c["at"], "words": t["body"],
                     **({"on": c["quote"]} if c.get("quote") else {}), **({"resolved": True} if c.get("resolved") else {}),
-                    "replies": [{"by": who(r["by"]), "at": r["at"], "words": r["body"]} for r in t["replies"]],
+                    "replies": [{"id": f"{c['id']}/{r['id']}", "by": who(r["by"]), "at": r["at"], "words": r["body"],
+                                 **({"suggests": _suggested(r)} if (s := r.get("suggestion")) and s["field"] not in hidden else {})}
+                                for r in t["replies"]],
                     **({"earlier_replies": t["left_out"]} if t.get("left_out") else {})})
     return {"ref": ref, "comments": out, **({"earlier": len(cs) - MOST} if len(cs) > MOST else {}),
             "_text": f"{len(out)} comment(s) on {ref}"}
