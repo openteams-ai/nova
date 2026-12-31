@@ -63,6 +63,9 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/doable_more.py", "_rec"): "the record's state and its type, to work out whether the chat's person may do one thing to it: the answer is that or nothing, "
+                                     "and each asks the record's own rule for the person",
+    ("nova/web/records_pages.py", "_withdraw_ask"): "the state alone, to tell the Retire move of the page that is open; nothing of the record is shown",
     ("nova/agent_writes.py", "restore_marks"): "the marks already on a record the caller has just written or made are read, so those it brings "
                                                 "only add to them; nothing comes back",
     ("nova/agent_writes.py", "unread_in_force"): "asked of a record the caller has just written or made: the state alone is compared, and the "

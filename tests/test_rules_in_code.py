@@ -47,7 +47,7 @@ KNOWN = {
     "hub.py:request_switch_off": (1, SELF), "hub.py:approve_switch_off": (4, SELF), "hub.py:withdraw_switch_off": (1, SELF),
     "people.py:member_field_refusal": (2, SELF), "people.py:_check_member_write": (1, SELF),
     "hub.py:_check_writer": (1, "stays: an agent does not change what it may do itself"),
-    "pull_back.py:take_back": (1, RECORD), "live.py:delete": (1, RECORD),
+    "pull_back.py:take_back": (1, RECORD), "live.py:delete_refusal": (1, RECORD),
     "hub.py:_dependents_plan": (1, "stays: an agent's sponsor is another, switched-on person (#773)"),
     "hub.py:recover_policy_owner": (1, "stays: the server holder's way back is only for an organization that lost its second"),
     "hub.py:_keep_a_policy_owner": (1, WORDS), "setup_flow.py:setup_flow_problems": (1, WORDS),
