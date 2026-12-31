@@ -466,7 +466,7 @@ class LivePages:
                           f'{"" if closed else self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
                           for r in c["replies"])
         state = next(x for x in COMMENT_SHAPE["states"] if x["id"] == self.live.state_of(c))
-        loz = f'<span class="loz {self.TONE_CLASS[state["tone"]]}">{e(state["label"])}</span>'
+        loz = f'<span class="loz {self.TONE_CLASS.get(state["tone"], "default")}">{e(state["label"])}</span>'
         moves = state["out"] if not closed and self.live.may_move(me, ref, c, may_write) else []
         act = "".join(f'<form method="post" action="{url}/comments/{e(c["id"])}/{x}" class="inline">{nxt}'
                       f'<button class="subtle">{e(COMMENT_EDGES[x]["label"])}</button></form>' for x in moves)

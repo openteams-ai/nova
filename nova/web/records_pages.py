@@ -3308,7 +3308,7 @@ class RecordPages:
         declares none for it falls back to common, generic state words, and a state it does not know is grey."""
         declared = ((getattr(rt, "lifecycle", None) or {}).get("tones") or {}).get(str(st))
         if declared:
-            return self.TONE_CLASS[declared]
+            return self.TONE_CLASS.get(declared, "default")   # (one from before the check of tones)
         s = str(st).lower()
         return ("success" if s in self.SETTLED else
                 "removed" if s in self.UNDONE else
