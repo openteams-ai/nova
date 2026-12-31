@@ -25,7 +25,7 @@ class SpaceSetupPages:
         elif chain and self.hub.record_type(specifications.RECORDS) is not None:   # which the permission specification names; the three are written for it
             said.insert(0, (specifications.RECORDS, self.hub.record_type(specifications.RECORDS).label))
         rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(label)}:</b> {self._in_the_space(me, kind, specifications.followed(self.hub, kind, rec))}'
-                       f'{self._other_permissions(me, ref) if kind == specifications.PERMISSIONS and not one else ""}</li>'
+                       f'{self._other_permissions(me, ref) if kind == (specifications.SPACE if one else specifications.PERMISSIONS) else ""}</li>'
                        for kind, label in said)
         return (f'<section class="children specifications" aria-labelledby="specs-h"><h2 id="specs-h">How it works</h2>'
                 f'<ul class="{"plain space-five" if one else "plain"}">{rows}</ul>{self._starts_here(me, ref)}{self._chain(me, rec) if chain else ""}{self._no_line_yet(me, rec) if chain else ""}'
@@ -191,6 +191,10 @@ class SpaceSetupPages:
         rt = hub.record_type(ref.partition("/")[0])
         told = "".join(f"<li><b>{e(specifications.KINDS[k].label)}:</b> {self._named_for(me, new)} instead of {self._named_for(me, old)}.</li>"
                        for k, (new, old) in (p.get("also") or {}).items())
+        if hub.names_one(ref):
+            told = "".join(f"<li><b>{e(specifications.KINDS[k].label)}:</b> {self._named_for(me, new)} instead of {self._named_for(me, old)}.</li>"
+                           for k in specifications.NAMES
+                           if (new := specifications.followed(hub, k, now)) != (old := specifications.followed(hub, k, was)))
         choice = state_moves.choice_of_rows(p.get("records"))
         groups = state_moves.of_space(hub, ref, was, now)
         records = self._records_there(me, groups, None if choice is None else choice["move"], (choice or {}).get("map") or {},

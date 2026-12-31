@@ -26,12 +26,33 @@ class SpaceChoiceMixin:
             return permission_lines.usual(self)
         return specifications.followed(self, permission_lines.TYPE, self.records.read(*ref.split("/", 1)))
 
+    def names_one(self, ref: str) -> bool:
+        """Whether the space ``ref`` names a space specification, which is then what another is proposed for."""
+        return ref != ORGANIZATION and (rt := self.record_type(ref.partition("/")[0])) is not None \
+            and specifications.SPACE in specifications.fields_of(rt)
+
+    def followed_choice(self, ref: str) -> str:
+        """What a change for ``ref`` is another of: its space specification, else the permission specification it follows."""
+        if not self.names_one(ref):
+            return self.permissions_followed(ref)
+        rtype, _, rid = ref.partition("/")
+        return specifications.named(self.record_type(rtype), self.records.read(rtype, rid), specifications.SPACE) or ""
+
+    def lines_of_choice(self, ref: str, to: str) -> str:
+        """The permission specification that holds with the choice ``to``."""
+        if not to.startswith(specifications.SPACE + "/"):
+            return to
+        rtype = ref.partition("/")[0]
+        return specifications.through(self, self.record_type(rtype), {"resourceType": rtype, "space_specification": {"reference": to}},
+                                      permission_lines.TYPE)
+
     def _space_to_change(self, ref: str) -> tuple:
-        """The space, its type and the field that names its permission specification; Invalid for anything else."""
+        """The space, its type and the field that names its space or permission specification; Invalid for anything else."""
         from .hub import Invalid
         rtype, _, rid = ref.partition("/")
         rt, rec = self.record_type(rtype), self.records.read(rtype, rid) if rid else None
-        f = specifications.fields_of(rt).get(permission_lines.TYPE) if rt is not None else None
+        fields = specifications.fields_of(rt) if rt is not None else {}
+        f = fields.get(specifications.SPACE) or fields.get(permission_lines.TYPE)
         if f is None or rec is None or self.deleted_mark(rec) is not None:
             raise Invalid("there is no such space now")
         return rt, rec, f
@@ -46,6 +67,12 @@ class SpaceChoiceMixin:
         fields = specifications.fields_of(rt)
         was = {"resourceType": rt.id, **{g["path"].split(".")[0]: rec[g["path"].split(".")[0]] for g in fields.values() if g["path"].split(".")[0] in rec}}
         now = schema.put(was, f["path"], {"reference": to})
+        if specifications.SPACE in fields:
+            if not to.startswith(specifications.SPACE + "/") or specifications.says(self, to) is None:
+                raise Invalid(f"{f['label']}: choose one that is in force")
+            if problems := specifications.fits(self, rt, now):
+                raise Invalid("; ".join(problems))
+            return was, now
         of = lambda data: specifications.followed(self, specifications.RECORDS, data)   # noqa: E731
         for kind in specifications.REPLACED if specifications.split(self) else ():
             if (g := fields.get(kind)) is None:
@@ -81,12 +108,15 @@ class SpaceChoiceMixin:
         if ref != ORGANIZATION:
             self.read_record(actor, ref, raw=True)   # refused as opening it is
         self._may_follow(ref, to)
-        was, what = self.permissions_followed(ref), _what(ref)
+        was, what = self.followed_choice(ref), _what(ref)
+        one = self.names_one(ref)
+        if one and self.kept_from(actor, to):
+            raise Invalid("choose a space specification that is in force")
         payload, others = {"to": to, "was": was}, {}
         if ref != ORGANIZATION:
             before, after = self.space_setup(ref, to, also)
             rt = self._space_to_change(ref)[0]
-            others = {k: [specifications.named(rt, after, k) or "", specifications.named(rt, before, k) or ""]
+            others = {} if one else {k: [specifications.named(rt, after, k) or "", specifications.named(rt, before, k) or ""]
                       for k in specifications.REPLACED if k in specifications.fields_of(rt)}
             others = {k: v for k, v in others.items() if v[0] != v[1]}
         if to == was and not others:
@@ -100,9 +130,10 @@ class SpaceChoiceMixin:
                 state_moves.refuse_unmapped(self, actor, groups, picked or {}, _key)
             payload["records"] = state_moves.rows_of_choice(groups, move, picked or {})
         about = ("who may do what " if to != was else "how things work ") + what[0].removeprefix("who may do what ")
+        sort = "space " if one else "permission " if to != was else ""
         return self._policy_propose(actor, KIND, ref, payload, note, f"A change to {about} waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed that {what[1]} another "
-                                    f"{'permission ' if to != was else ''}specification. "
+                                    f"{sort}specification. "
                                     f"{self.approver_of(RULES, True)} approves it, on that specification's page.", f"/records/{to}")
 
     def _may_follow(self, ref: str, to: str) -> None:
@@ -113,9 +144,10 @@ class SpaceChoiceMixin:
             types, why = [self._space_to_change(ref)[0]], "nobody could open the space"
         if not types:
             raise Invalid("nothing is kept in a space here, so every record goes by Standard")
-        if to.partition("/")[0] != permission_lines.TYPE or specifications.says(self, to) is None:
-            raise Invalid("choose a permission specification that is in force")
-        if not any(permission_lines.opens(self, to, rt) for rt in types):
+        one = self.names_one(ref)
+        if to.partition("/")[0] != (specifications.SPACE if one else permission_lines.TYPE) or specifications.says(self, to) is None:
+            raise Invalid(f"choose a {'space' if one else 'permission'} specification that is in force")
+        if not any(permission_lines.opens(self, self.lines_of_choice(ref, to) if one else to, rt) for rt in types):
             raise Invalid(f"it lets nobody view {' or '.join(schema.a_an(schema.mid_sentence(rt.label)) for rt in types)}: {why}")
 
     def _space_permissions_words(self, row: dict) -> dict:
@@ -136,8 +168,9 @@ class SpaceChoiceMixin:
         if not permission_lines.holds(self, actor, "editor"):
             raise Denied(f"which permission specification is followed is approved by {self.policy_owners_words()}, in person")
         self._may_follow(ref, to)
-        if self.permissions_followed(ref) != was:
-            raise Invalid("another permission specification is followed since this was proposed: propose it again")
+        if self.followed_choice(ref) != was:
+            raise Invalid("another specification is followed since this was proposed: propose it again")
+        one, old_lines = self.names_one(ref), self.permissions_followed(ref)
         if ref != ORGANIZATION:
             rt = self._space_to_change(ref)[0]
             held = self.records.read(*ref.split("/", 1))
@@ -156,11 +189,14 @@ class SpaceChoiceMixin:
         self._defs_reset()
         self._request_forgets()
         if groups and choice["move"]:
+            flows_ = specifications.followed(self, specifications.WORKFLOWS, after) if one \
+                else specifications.named(rt, after, specifications.WORKFLOWS)
             state_moves.move(self, actor, groups, choice["map"], _key,
-                             {"specification": specifications.named(rt, after, specifications.WORKFLOWS) or f"{specifications.WORKFLOWS}/none",
+                             {"specification": flows_ or f"{specifications.WORKFLOWS}/none",
                               "version": row["version"]}, cause)
         self.reach_sweep(actor, f"who may do what {_what(ref)[0]} was changed")
-        self.lists_changed(self.kept_there(ref), permission_lines.in_force(self, was), permission_lines.in_force(self, to), cause)
+        self.lists_changed(self.kept_there(ref), permission_lines.in_force(self, old_lines),
+                           permission_lines.in_force(self, self.lines_of_choice(ref, to)), cause)
 
     def kept_there(self, ref: str) -> dict:
         """The rows of everything the space ``ref`` holds, or of the records in no space (:data:`ORGANIZATION`), as a filter."""

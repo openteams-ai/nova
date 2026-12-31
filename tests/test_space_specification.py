@@ -7,7 +7,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import approved, mcp, schema, specifications
+from nova import approved, mcp, schema, space_choice, specifications
 from nova.hub import Denied, HubError, Invalid
 from specs import RECORDS, SCREENS, WORKFLOWS, approve
 from test_by_space import NOVA, specification
@@ -223,3 +223,41 @@ def test_an_older_chat_that_names_a_permission_specification_is_taken_the_same_w
     assert not out.get("isError"), out
     made_, = [r for r in yard.records.search("Space", limit=None) if r["name"] == "CRM"]
     assert made_[FIELD] == {"reference": f"{SPEC}/standard"}
+
+
+def test_at_its_approval_open_work_of_whoever_may_not_finish_it_goes_to_others(yard, monkeypatch):
+    narrow = specification(yard, "Narrow", Sketch={"view": ["workshop-front-desk"]}, Space={"view": ["workshop-front-desk"]})
+    ref = made(yard)
+    here = space(yard, ref)
+    told = []
+    monkeypatch.setattr(yard, "lists_changed", lambda covers, was, now, *a: told.append((covers, was, now)))
+    swept = []
+    monkeypatch.setattr(yard, "reach_sweep", lambda actor, why: swept.append(why))
+    yard.move_record(M(yard, "rana"), ref, approved.DRAFT)
+    yard.update_record(M(yard, "rana"), ref, {"permission_specification": {"reference": narrow}})
+    yard.move_record(M(yard, "rana"), ref, approved.REVIEW)
+    assert told == swept == []
+    yard.approve_record(M(yard, "amara"), ref, approved.IN_FORCE)
+    assert swept == ["who may do what was changed"]
+    lines = lambda r: specifications.says(yard, r)["lines"]   # noqa: E731
+    assert told == [(yard.kept_there(here), lines(f"{PERMS}/standard"), lines(narrow))]
+
+
+def test_a_space_that_is_there_is_given_another_by_one_policy_owner_and_approved_by_another(yard):
+    narrow = specification(yard, "Narrow", Space={"view": ["workshop-front-desk"], "create": ["workshop-front-desk"]},
+                           Sketch={"view": ["workshop-front-desk"]})
+    ref = made(yard, permission_specification=narrow)
+    at = space(yard, made(yard, name="Open"))
+    was = yard.followed_choice(at)
+    page = _get(yard, "rana", f"/records/{at}")
+    assert "Change what this space uses" in page and "Standard (as now)" not in page
+    assert "Who gains and who loses" in _get(yard, "rana", f"/settings/permissions/of/{at}")
+    yard.propose_space_permissions(M(yard, "rana"), at, ref)
+    version = lambda: yard.policy_pending(space_choice.KIND, at)["version"]   # noqa: E731
+    assert yard.followed_choice(at) == was and specifications.followed(yard, PERMS, yard.records.read(*at.split("/"))) == f"{PERMS}/standard"
+    with pytest.raises((Invalid, Denied)):
+        yard.approve_policy(M(yard, "rana"), space_choice.KIND, at, version())
+    assert "Sales" in _get(yard, "amara", f"/records/{ref}")
+    yard.approve_policy(M(yard, "amara"), space_choice.KIND, at, version())
+    yard._request_forgets()
+    assert yard.followed_choice(at) == ref and specifications.followed(yard, PERMS, yard.records.read(*at.split("/"))) == narrow

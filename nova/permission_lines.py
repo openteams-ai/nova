@@ -1110,11 +1110,31 @@ def _new_version(hub, ref: str, was: list[dict], exits: dict[str, list[str]] | N
         hub.lists_changed(Reach(hub, None).going_by(ref), was or now, now, exits=exits)
 
 
+def _space_counts(hub, move, actor: dict, ref: str, to: str, *args, **how):
+    """A space specification that moves: where a space follows another permission specification from then on, the open work there of whoever
+    may not finish it goes to others, and credentials that reach further than who gave them end."""
+    from . import specifications
+    with hub._definitions_change(), flows.watched(hub, actor):
+        was = specifications.permissions_of(hub, ref)
+        out = move(hub, actor, ref, to, *args, **how)
+        if to in (approved.IN_FORCE, approved.RETIRED):
+            hub._request_forgets()
+            hub.reach_sweep(actor, "who may do what was changed")
+            now = specifications.permissions_of(hub, ref)
+            for space, old in was.items():
+                if now.get(space) != old and getattr(hub, "engine", None) is not None:
+                    hub.lists_changed(hub.kept_there(space), in_force(hub, old), in_force(hub, now[space]))
+        return out
+
+
 def counts_whole(move):
     """``Hub._move_record``, where the record is a specification: approved or retired, its lists are written in the same transaction, as those of
-    a change to a definition are, and whoever's credentials reach further than who gave them loses them."""
+    a change to a definition are, and whoever's credentials reach further than who gave them loses them. A space specification says which
+    permission specification its spaces follow, so it counts the same way."""
     @functools.wraps(move)
     def made(hub, actor: dict, ref: str, to: str, *args, **how):
+        if ref.partition("/")[0] == "SpaceSpecification":   # (``specifications.SPACE``)
+            return _space_counts(hub, move, actor, ref, to, *args, **how)
         if ref.partition("/")[0] != TYPE:
             return move(hub, actor, ref, to, *args, **how)
         with hub._definitions_change(), flows.watched(hub, actor):

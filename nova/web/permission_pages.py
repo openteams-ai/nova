@@ -473,7 +473,7 @@ class PermissionPages:
             told = self.hub.record_type(ref.partition("/")[0]) is not None and not self._record_closed(me, ref)
             which = f'<p>{f"The space is {self.record_link(ref)}." if told else "It is a space you may not open."}</p>'
         was, to = row["payload"]["was"], row["payload"]["to"]
-        said = lambda r: (specifications.says(self.hub, r) or {}).get("lines") or []   # noqa: E731
+        said = lambda r: (specifications.says(self.hub, self.hub.lines_of_choice(ref, r)) or {}).get("lines") or []   # noqa: E731
         rows = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(to)))
         return which + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") \
             + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to)) + self.space_setup_changes(me, row)
@@ -488,13 +488,16 @@ class PermissionPages:
         space = None if whole else hub.read_record(me, ref)
         name = "Records in no space" if whole else hub.short_title(space)
         rt = None if whole else hub.record_type(ref.partition("/")[0])
-        was, chosen = hub.permissions_followed(ref), (kept or {}).get("to")
-        now_also = {} if whole else {k: specifications.named(rt, space, k) for k in specifications.REPLACED}
-        said = lambda r: (specifications.says(hub, r) or {}).get("lines") or []   # noqa: E731
-        offered = sorted(specifications.in_force_of(hub, permission_lines.TYPE), key=lambda r: r != was)
+        one = hub.names_one(ref)
+        was, chosen = hub.followed_choice(ref), (kept or {}).get("to")
+        now_also = {} if whole or one else {k: specifications.named(rt, space, k) for k in specifications.REPLACED}
+        said = lambda r: (specifications.says(hub, hub.lines_of_choice(ref, r)) or {}).get("lines") or []   # noqa: E731
+        sort = specifications.SPACE if one else permission_lines.TYPE
+        offered = sorted((r for r in specifications.in_force_of(hub, sort) if not (one and hub.kept_from(me, r))), key=lambda r: r != was)
         rows = ""
         for r in offered:
-            beside = "" if whole else self._then(me, rt, r, {**now_also, **((kept or {}).get("also") or {})})
+            beside = "" if whole else self._types_with(me, schema.ref_of(specifications.says(hub, r).get("record_specification"))) if one \
+                else self._then(me, rt, r, {**now_also, **((kept or {}).get("also") or {})})
             if r == was and "<select" not in beside:   # nothing else to choose with the one followed now
                 continue
             then = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(r)))
@@ -510,7 +513,7 @@ class PermissionPages:
                 + (" So does whoever makes a space." if whole else "") + "</p>"
                 + (f'<fieldset class="choices options"><legend>From then on</legend>{rows}</fieldset>{NOTE}'
                    f'<div class="filters"><button class="primary">Propose this change</button>' if rows else
-                   f'<p>There is no other one in force. <a href="/records/{permission_lines.TYPE}/new">Write one</a>.</p><div class="filters">')
+                   f'<p>There is no other one in force. <a href="/records/{sort}/new">Write one</a>.</p><div class="filters">')
                 + f'<a class="btn secondary" href="{e(self.record_href(was if whole else ref))}" data-modal-close>Cancel</a></div>'
                 '<p class="muted">Another policy owner approves it.</p></form></div>')
         return self.layout(req, f"{'Who may do what with records in no space' if whole else 'What this space uses'}", body,

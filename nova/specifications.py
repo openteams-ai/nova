@@ -374,6 +374,11 @@ def linked_spaces(hub) -> list[tuple[str, object, dict]]:
     return [(r["_id"], of[t], r["data"]) for r in rows if (t := r["_id"].partition("/")[0]) in of]
 
 
+def permissions_of(hub, ref: str) -> dict[str, str]:
+    """The permission specification of each space that names the space specification ``ref``, by the space."""
+    return {s: through(hub, rt, data, PERMISSIONS) for s, rt, data in linked_spaces(hub) if named(rt, data, SPACE) == ref}
+
+
 def named(rt, rec: dict | None, kind: str) -> str | None:
     """The specification of a kind that the space ``rec`` names, or None."""
     f = fields_of(rt).get(kind)
