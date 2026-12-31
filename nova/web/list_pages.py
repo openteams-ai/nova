@@ -16,7 +16,7 @@ from .. import list_actions, visibility
 from ..hub import NotFound
 
 FIRST = 20   # the rows a card shows
-NOT_ALL = "Some records may not be shown."
+NOT_ALL = "Some records may not be shown."   # (a record's page and a view's say it under their lists themselves)
 
 
 def e(s) -> str:
@@ -55,7 +55,7 @@ class ListPages:
             out += f"<p class='col-rest'><a href=\"{e(all_at)}\">All of it</a></p>"
         if got["outside"]:
             out += f"<p class='muted small'>Holds words from outside the organization: {e(got['outside'])}.</p>"
-        return out + f"<p class='muted small'>{NOT_ALL}</p>"
+        return out
 
     def _listed_row(self, columns: list[dict], row: dict) -> str:
         """The first column names the row. A row that says a ``tone`` has its second beside the name, marked with it; the rest are under them."""
@@ -79,7 +79,8 @@ class ListPages:
         if part in ("first", "all"):
             return self._listed_rows(req["me"], key, ref, all_at=address if part == "first" else "")
         return self.layout(req, title, f"<div class='section' data-listed><div data-listed-rows><p class='muted' role='status'>Working it out.</p>"
-                                       f"<p><a href=\"{e(address + ('&' if '?' in address else '?') + 'part=all')}\">Show it</a></p></div></div>",
+                                       f"<p><a href=\"{e(address + ('&' if '?' in address else '?') + 'part=all')}\">Show it</a></p></div></div>"
+                                       f"<p class='muted small'>{NOT_ALL}</p>",
                            crumbs=crumbs)
 
     def page_listed_screen(self, req, sid, key):
