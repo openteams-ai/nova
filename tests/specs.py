@@ -184,3 +184,16 @@ def send(hub, who: str, path: str, fields: dict) -> str:
 
 def held(hub, ref: str) -> dict:
     return hub.records.read(*ref.split("/"))
+
+
+THREE = ("permission_specification", "workflow_specification", "screen_specification")
+
+
+def as_before_791(hub):
+    """The type of spaces as it was when a space named its permission, workflow and screen specification."""
+    doc = remarks.raw(hub._active_row("type", "Space")["source"])
+    at = next(i for i, f in enumerate(doc["field"]) if f["name"] == "space_specification")
+    doc["field"][at:at + 1] = [{"name": n, "label": n.replace("_", " ").capitalize(), "type": "reference",
+                               "target": [f"{n.split('_')[0].capitalize()}Specification"], **({"required": True} if n == THREE[0] else {})}
+                              for n in THREE]
+    in_force(hub, ("type", doc))
