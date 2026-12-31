@@ -13,13 +13,18 @@ from nova.hub import Denied, Invalid
 from nova.web.definitions_pages import TOP_FORM, _remark_first
 from nova.workflows import DefinitionError
 
-from conftest import M, say_access
+from conftest import M, _said
 from test_web import _textarea, call, server, token  # noqa: F401 (server: a fixture)
 from type_desk import Desk, controls, filled
 
 ROOT = Path(__file__).parent.parent
 
 NOTE = {"id": "SiteNote", "label": "Site note", "key": "SN", "field": [{"name": "title", "required": True}]}
+
+
+def name_in_standard(hub, tid: str, lists: dict) -> None:
+    """A new type is in no line (#791): the line that names it is added to Standard."""
+    _said(hub, lambda rows: [*rows, {"types": [tid], **lists}])
 
 
 def _in_force(hub, doc):
@@ -41,7 +46,7 @@ def test_a_type_that_names_no_scheme_is_closed_until_a_list_names_somebody(hub):
     with pytest.raises(Denied):
         hub.create_record(M(hub, "rana"), "SiteNote", {"title": "Gate latch"})
     group = next(g for g in hub.roles_of("rana") if not hub.role_agents_only(g))
-    say_access(hub, rt.scheme, {"view": [group], "create": [group]})
+    name_in_standard(hub, "SiteNote", {"view": [group], "create": [group]})
     made = hub.create_record(M(hub, "rana"), "SiteNote", {"title": "Gate latch"})
     assert hub.read_record(M(hub, "rana"), f"SiteNote/{made['id']}")["title"] == "Gate latch"
     outside = [m for m in members if group not in hub.roles_of(m["id"])]
@@ -200,6 +205,6 @@ def test_a_type_that_names_no_scheme_says_on_its_page_what_is_still_to_be_said(h
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]
     assert "no states until a workflow" in page and "says who." in page and "/define/types/SiteNote/access" not in page
     group = next(g for g in hub.roles_of("rana") if not hub.role_agents_only(g))
-    say_access(hub, "type-SiteNote", {"view": [group]})
+    name_in_standard(hub, "SiteNote", {"view": [group]})
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]
     assert "no states until a workflow" in page and "Nobody may see or make" not in page
