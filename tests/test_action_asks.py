@@ -364,3 +364,39 @@ def test_the_editor_the_approval_and_the_workflow_say_what_it_may_ask_for(world)
     assert "While it runs, it may ask Nova for audits" in details
     new = hub.check_action(looking(asks={"Audit": ["title", "notes"]}))
     assert "What it may ask Nova for while it runs changes. Until now: audits: title." in hub.action_impact_of(hub.action("look")[0], new)
+
+
+# ------------------------------------------------------------------------------------------------ who holds a group
+WHO = "def run(input, nova):\n    return {}\n"
+
+
+def asking_who(groups, code=WHO):
+    return looking(groups=groups, code=code)
+
+
+def test_it_names_who_is_in_a_group_its_definition_names_and_nothing_else_of_them(world, monkeypatch):
+    hub, refs = world
+    group = M(hub, "liam")["roles"][0]
+    holders = {m["id"] for m in hub.active_holders(group) if m["kind"] in ("person", "agent")}
+    source = asking_who([group])
+    got = asker(hub, refs, None, source=source)[0]("group", {"id": group})
+    assert {m["id"] for m in got} == holders and all(set(m) == {"id", "name", "kind"} for m in got)
+    off_the_list(hub, monkeypatch, {"Person", "Agent"}, "jo")
+    seen = asker(hub, refs, act(hub, "jo"), source=source)[0]("group", {"id": group})
+    assert {m["id"] for m in seen} <= {"jo"}
+
+
+def test_a_group_it_names_is_there_and_its_approver_reads_which(world):
+    hub, _ = world
+    group = M(hub, "liam")["roles"][0]
+    a_problem(problems(hub, asking_who(["nobody-such"])), "there is no group 'nobody-such'")
+    a_problem(problems(hub, asking_who([group], "def run(input, nova):\n    nova.group('other')\n    return {}\n")), "which is not in groups")
+    a = actions.parse(asking_who([group]))
+    signs, said = hub._signs("action", {"version": 1, "action_id": "look", "source": a.source}, a)
+    assert "the names of who is in" in signs and said["groups"] == [group]
+
+
+def test_it_asks_only_after_a_group_its_definition_names(world):
+    hub, refs = world
+    with pytest.raises(sandbox.Refused, match="which its definition does not name"):
+        asker(hub, refs, None, source=asking_who([M(hub, "liam")["roles"][0]]))[0]("group", {"id": "another"})

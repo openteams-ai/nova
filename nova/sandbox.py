@@ -396,12 +396,14 @@ def main():
                 return ask("file", ref=ref, field=field)
             def table(ref, field, n=1):
                 return ask("table", ref=ref, field=field, n=n)
+            def group(id):
+                return ask("group", id=id)
             def later(minutes, words):
                 return ask("later", minutes=minutes, words=words)
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, later=later))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, later=later, group=group))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)

@@ -53,6 +53,7 @@ PREFIX = "own."
 WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes`` may say
 MAX_CREATES = 20
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
+MAX_GROUPS = 10   # the groups whose people it may name
 ORGANIZATION_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")   # ``<group>.<field>`` of a settings form
 TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
 BYTE_KINDS = {**TEXT_KINDS, "docx": office_write.DOCX, "xlsx": office_write.XLSX, "txt": "text/plain", "pdf": "application/pdf",   # and of one written as bytes
@@ -101,6 +102,7 @@ class Action:
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
+    groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
     code: str = ""
     source: str = ""
 
@@ -122,6 +124,10 @@ class Action:
         """What it may ask for while it runs, for its approver."""
         return "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
                          for t, names in sorted(self.asks.items()) if (rt := hub.record_type(t)) is not None)
+
+    def groups_in_words(self, hub) -> str:
+        """The groups whose people it may name, for its approver."""
+        return ", ".join(hub._role_name(g) for g in self.groups)
 
     def fetches_in_words(self) -> list[str]:
         """Each place it may fetch from, and why, for its approver."""
@@ -269,7 +275,10 @@ def parse(source: str) -> Action:
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
+               groups=_names(doc.get("groups"), "groups", problems),
                goes_on=doc.get("goes_on") is True, code=code, source=source)
+    if len(a.groups) > MAX_GROUPS:
+        problems.append(f"groups: at most {MAX_GROUPS}")
     if len(a.organization) > MAX_ORGANIZATION:
         problems.append(f"organization: at most {MAX_ORGANIZATION} settings")
     problems += [f'organization: {name!r} is not a setting written as "group.field"' for name in a.organization if not ORGANIZATION_NAME.fullmatch(name)]
@@ -279,7 +288,7 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on)) if on and not takes_nova(a.code)]:
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
@@ -426,7 +435,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n"), "nova.later": ()}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n"), "nova.later": (), "nova.group": ("id",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -449,6 +458,10 @@ def undeclared_asks(hub, a: Action) -> list[str]:
         if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and (takes := CALLED.get(ast.unparse(n.func)))):
             continue
         given = {**dict(zip(takes, n.args)), **{k.arg: k.value for k in n.keywords}}
+        if n.func.attr == "group":
+            if isinstance(named := given.get("id"), ast.Constant) and named.value not in a.groups:
+                problems.append(f"code: line {n.lineno}: it asks who is in the group {named.value!r}, which is not in groups")
+            continue
         if n.func.attr == "fetch":
             pid = _const_key(n.args[0]) if n.args else None
             if pid is not None and pid not in {p["id"] for p in a.fetches}:
@@ -543,6 +556,8 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
         names = [p["name"] for p in specs]
         problems += [f"{key}: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
     problems += [f"organization: {why}" for name in a.organization if (why := unnameable(hub, name))]
+    there = {r["id"] for r in hub.roles()} if a.groups else set()
+    problems += [f"groups: there is no group {g!r}" for g in a.groups if g not in there]
     flows = class_flows(hub, a, rt)
     problems += flows["refused"]
     if problems:

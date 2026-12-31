@@ -7,6 +7,7 @@
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
+    nova.group("sbir-lead")                                               [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
 
@@ -39,7 +40,6 @@ from __future__ import annotations
 
 import json
 from contextlib import contextmanager
-
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -366,8 +366,8 @@ class Asks:
         if place is None:
             raise Refused(f"it fetches {str(id)[:48]!r}, which its definition does not name (fetches)")
         address = fetches.address(place, values or {}, coerce(self.a.settings, {}))
-        if not web_access.server_allows():   # the server's own key, over whatever was approved
         send = fetches.sent(place, values or {}, coerce(self.a.settings, {})) if place.get("send") else None
+        if not web_access.server_allows():   # the server's own key, over whatever was approved
             raise Refused(f"this server does not reach the internet ({web_access.ENV} is not 1): {place['id']} is not fetched")
         if not hub.db.action_versions.exists({"action_id": self.a.id, "status": "active"}):
             raise Refused(f"{self.a.title} is not an approved action any more: it fetches nothing")
@@ -440,6 +440,23 @@ class Asks:
             raise Refused(f"what it keeps for the next time is at most {MAX_KEPT // 1024} KiB")
         self.keeping = text
 
+    def group(self, member: dict, id=None) -> list[dict]:
+        """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
+        (the clock: every one). Their name and which they are, and nothing else of them. It gives nobody work."""
+        hub = self.hub
+        if id not in self.a.groups:
+            raise Refused(f"it asks who is in {str(id)[:48]!r}, which its definition does not name (groups)")
+        out = []
+        for m in hub.active_holders(id):
+            if m["kind"] not in ("person", "agent"):
+                continue
+            if member.get("kind") != "automation" and m["id"] != member["id"]:
+                ref = hub.member_ref_of(m)
+                if not hub.may_read(member, ref.partition("/")[0]) or self._read(member, hub.record_type(ref.partition("/")[0]), ref.partition("/")[2]) is None:
+                    continue
+            out.append({"id": m["id"], "name": m["name"], "kind": m["kind"]})
+        return sorted(out, key=lambda m: (m["name"].casefold(), m["id"]))
+
     def later(self, member: dict, minutes=None, words=None) -> dict:
         """Not done: its step stays open and it runs again in ``minutes``. Answers with what ``run`` may return when it writes nothing."""
         if not self.a.goes_on:
@@ -460,7 +477,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later}
+CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group}
 
 
 def _filter(value) -> str:

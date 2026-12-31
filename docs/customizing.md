@@ -1272,6 +1272,8 @@ def run(input, nova):
 | `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
 | `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
 | `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
+| `groups` | the groups whose people it may ask the names of |
+| `goes_on` | `true`: it may [go on later](#going-on-later) |
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
 | `organization` | the [organization's settings](#the-organizations-settings) it is given, each as `group.field` |
@@ -1288,9 +1290,18 @@ while it runs:
 | `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
 | `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or `None` |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
+| `nova.group("manager")` | `[{"id", "name", "kind"}]`: the people and agents in a group the definition names in `groups`, those whoever set it going may see. Their names, nothing else; it gives nobody work |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
+
+#### Going on later
+
+An action with `"goes_on": true` need not finish at once. It calls `nova.later(5, "40 of 300 read")` and returns: its step stays open, the words and the
+time it goes on are shown on the run and in the record's history of work, and Nova runs it again then, as the same step of the same run. Each go is one
+transaction: what it wrote is written, and what it kept with `nova.keep` is there with `nova.kept`. Its `output` counts only at the last go. Each go runs
+as whoever set the first one going, and only while they may still do what they did then; an action no longer approved, and work that was stopped, don't
+go on. A step goes on at most 1,000 times and 14 days, then fails.
 
 A file is written as `{"name": "hours.csv", "text": "..."}`, `{"name": "report.docx", "bytes": ...}`, or a Word or Excel file by its blocks or rows ([files](#files)).
 
