@@ -75,7 +75,7 @@ def test_one_press_proposes_the_workflow_and_the_line_and_one_approval_puts_both
     assert "gets a line: Equipment loans follow the Lend equipment workflow." in page and ">Approve and sign<" in page
     assert NONE not in page   # named by this very change
     assert "<h3>Spaces it changes</h3>" in page and "<h3>What it does</h3>" in page   # what the specification's own page tells its approver
-    assert "equipment-loan not in force" not in page
+    assert "equipment-loan not in force" not in page and "What it reaches" not in page   # no second count beside the specification's
     assert [x["href"] for x in hub.waiting_approvals(M(hub, "amara"))] == [f"/define/together/{tid}"]   # once, as one
     told = [(n["assignee"], n["output"]["where"]) for n in hub.db.items.find({"kind": "notice", "status": "open"})]
     assert sorted(told) == [("amara", f"/define/together/{tid}"), ("rana", f"/define/together/{tid}")]   # and told of it once

@@ -465,8 +465,10 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         elif unfit:
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
+        # (what a workflow proposed with its line reaches is said under the specification; on its own it reaches nothing yet)
+        reaching = [(kind, did) for kind, did, _ in parts if not (named and (kind, did) == ("workflow", named["workflow"]))]
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self.views_note(gone)}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, bool(stop))}')
+                f'{drawn}{self.views_note(gone)}{self.reach_note(me, reaching)}{self._decide_together(me, tid, bool(stop))}')
 
     def _named_line(self, me: dict, named: dict, rows: list[tuple[str, dict]]) -> str:
         """The line of a workflow specification that is proposed with a workflow: what it says, and the spaces that use it."""
