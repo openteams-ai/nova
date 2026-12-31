@@ -10941,6 +10941,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         wid = schema.starts_workflow(rt, rec)
         if not wid or self._governed(rt, rec):
             return
+        by = self.db.runs.get(parent) if parent else None
+        if by and by["workflow_id"] == wid and not by["record"] and self.workflow_of(by)[0].makes:
+            return  # until it has its record a run does only its ``start.makes`` step: what that makes of its own is this run's
         try:
             self.workflow(wid)
             if self.record_workflow(rt) != wid:

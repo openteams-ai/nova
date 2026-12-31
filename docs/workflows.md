@@ -205,8 +205,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   form lands on that record's page, once it is made and when they may read it, instead of back where they were.
   `"makes": "<id>"` is for a workflow about a record that is started with none, by the clock or by hand: it names the first of those
   automations, whose answer holds the `reference` of the record it made, and the run is about that record from then on. When the answer
-  has no `reference`, or says `"made": false`, nothing is to be done and the run ends there. A run that is started on a record passes it over. The type
-  can name the workflow as the one that makes it (`made_by`) and as its own (`workflow`); the action then makes the record with `start_workflow=False`.
+  has no `reference`, or says `"made": false`, nothing is to be done and the run ends there. A run that is started on a record passes it over. The record that
+  step makes is that run's: where the type's usual workflow, or the one the space's specification gives it, is this one, no second run starts
+  about it. The type can name the workflow as the one that makes it (`made_by`) and as its own (`workflow`).
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
   `done`...), `phase`, `help`, `work` and `terminal` (the work on its record is finished there, below). Its id is a value of the
   record type's state field; its label and tone are what the record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words

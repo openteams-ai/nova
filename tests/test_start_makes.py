@@ -3,11 +3,13 @@ whose only work was to make the record."""
 from datetime import datetime
 
 import pytest
+import specs
 from conftest import M, give_workflow_to, notices_told
+from specs import WORKFLOWS, approve, draft, follows, space
 from test_subtasks import TYPE, answer, edge, open_work, state, status, task
 from test_web import token
 
-from nova.hub import Denied, Invalid
+from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App
 
 DAY = datetime(2026, 12, 1, 9, 0)
@@ -129,6 +131,37 @@ def test_a_run_nova_starts_on_a_record_there_is_passes_it_over(day):
         day.engine.start(M(day, "amara"), "pieces-flow", record=ref)
     assert day.engine.start_on(day.workflow("pieces-flow")[0]) == []
     assert run["record"] == ref and run["steps"]["open"]["state"] == "skipped" and writeups(day) == [ref] and TOLD == [ref] and open_work(day, run) == ["piece"]
+
+
+# ------------------------------------------------------------------------------------------------ what a ``record.create`` makes there
+OWN = next(line for line in TYPE.splitlines(True) if line.startswith("workflow = "))
+OTHER = ('id = "other-flow"\ntitle = "Another way"\nrecord = "Writeup"\n[start]\nto = "draft"\n'
+         + state("draft", task("look", script=False)) + state("review") + edge("seen", "draft", "review"))
+
+
+@pytest.mark.parametrize("usual, given", [(True, None), (False, "pieces-flow"), (True, "pieces-flow"), (False, None), (True, "other-flow")],
+                         ids=["its own", "the space's", "both", "neither", "the space gives another"])
+def test_the_record_the_clock_s_run_makes_with_record_create_is_that_run_s(hub, usual, given):
+    hub.authz.write([("group:document-controller", "member", member_ref("rana"))])
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    kept = 'owner = ["Space"]\n' + TYPE.replace(OWN, "")
+    hub.approve(amara, "type", "Writeup", hub.propose("type", rana, (OWN if usual else "") + kept, "the day's")["version"])
+    hub.pack.actions["test.open"] = act_open
+    hub.pack.actions["test.told"] = lambda *a: None
+    for wid, flow in (("pieces-flow", FLOW), ("other-flow", OTHER)):   # the type and the specification name it before it makes by record.create
+        hub.approve_workflow(amara, wid, hub.propose_workflow(rana, flow, "the day's")["version"])
+    by = {"workflow_specification": approve(hub, draft(hub, WORKFLOWS, workflows=follows(Writeup=given)))} if given else {}
+    at = space(hub, **by)
+    create = f'action = "record.create"\nparams = {{ type = "Writeup", data = {{ title = "Weekly", owned_by = "{at}" }} }}\n'
+    hub.approve_workflow(amara, "pieces-flow", hub.propose_workflow(rana, FLOW.replace('action = "test.open"\n', create), "made by Nova")["version"])
+    hub.engine.tick(DAY)
+    (ref,) = writeups(hub)
+    (run,) = runs(hub)
+    assert run["record"] == ref and run["status"] == "running" and run["steps"]["open"]["state"] == "done" and open_work(hub, run) == ["piece"]
+    follows_now = given or ("pieces-flow" if usual else None)
+    assert hub.records.read(*ref.split("/"))["meta"].get("workflow") == follows_now
+    others = [r["workflow_id"] for r in hub.engine.runs(record=ref) if r["id"] != run["id"]]
+    assert others == (["other-flow"] if given == "other-flow" else [])
 
 
 @pytest.mark.parametrize("was, now, says", [
