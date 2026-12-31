@@ -215,6 +215,27 @@ def test_a_group_is_proposed_as_on_the_page(yard):  # noqa: F811
     assert not hub.policy_waiting()
 
 
+def test_a_new_group_is_for_whoever_the_chat_says_as_on_the_page(yard):  # noqa: F811
+    hub, _, _ = yard
+    owners = [m["id"] for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(M(hub, m["id"]))]
+    owner, mate = owners[0], plain(hub)
+    assert set(chat.offered(hub, owner)["group.new"]["needs"][3]["choices"]) == {"anyone", "people", "agents"}
+    assert chat.do(hub, owner, "group.new", name="Riggers", who_can="robots")["isError"]
+    refused = chat.do(hub, owner, "group.new", name="Riggers", who_can="agents", people=[mate])
+    assert refused["isError"] and "only agents can be in this group" in refused["content"][0]["text"]
+    for name, who, words in (("Riggers", "people", "Only people may be in it"), ("Bots", "agents", "Only agents and services can be in it"),
+                             ("Crewmates", None, "An agent or a service may be put in it too")):
+        ok(chat.do(hub, owner, "group.new", name=name, **({"who_can": who} if who else {}), **({"people": [mate]} if who != "agents" else {})))
+        row = next(r for r in hub.policy_waiting("group") if r["payload"]["name"] == name)
+        assert any(words in line for line in hub.policy_words(row)["lines"])
+        assert words in get(App(hub, dev=True), "/settings/access?by=group", owner)[2]
+    row = next(r for r in hub.policy_waiting("group") if r["payload"]["name"] == "Riggers")
+    hub.approve_policy(M(hub, owners[1]), "group", row["key"], row["version"])
+    assert hub.role_people_only(row["key"]) and row["key"] in M(hub, mate)["roles"]
+    with acting.acting_for(hub, M(hub, mate), "desk-model") as held:
+        assert row["key"] not in held["roles"]   # a group for people only is not their chat's
+
+
 def test_a_limit_nobody_can_open_is_only_a_link_and_the_chat_is_not_told_there_is_one(yard, monkeypatch):  # noqa: F811
     hub, _, ref = yard
     owner = next(m["id"] for m in hub.members("person") if hub.is_organization_owner(M(hub, m["id"])))

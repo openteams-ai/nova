@@ -727,11 +727,17 @@ def withdraw_policy(hub, member, thing, given):
     return {"said": "the change is withdrawn"}
 
 
+WHO_IN_A_GROUP = {"anyone": "people, and agents too", "people": "only people, never an agent or a service",
+                  "agents": "only agents and services, never a person"}   # the choices of the page's form
+
+
 def may_group(hub, member, thing):
-    return may_settings_of(hub, member, thing)
+    return {"who_can": WHO_IN_A_GROUP} if _owns_policy(hub, member) else None
 
 
 def new_group(hub, member, thing, given):
     people = _people(hub, member, _many(given.get("people")), None)
-    hub.propose_group(member, str(given["name"]), str(given.get("description") or ""), people, note=str(given.get("note") or ""))
+    who = _one(given.get("who_can") or "anyone", "who_can", WHO_IN_A_GROUP)
+    hub.propose_group(member, str(given["name"]), str(given.get("description") or ""), people, people_only=who == "people",
+                      agents_only=who == "agents", note=str(given.get("note") or ""))
     return {"said": "the group is proposed; it holds once it is approved in Nova"}
