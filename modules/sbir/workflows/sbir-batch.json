@@ -427,7 +427,8 @@
         {
           "id": "stop",
           "title": "Stop asking SBIR.gov for this batch",
-          "action": "sbir.stop-collecting"
+          "action": "sbir.stop-collecting",
+          "when": "record.snapshot == null"
         }
       ]
     },

@@ -481,7 +481,7 @@ def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_t
     assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"sbir-batches", "sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("sbir.")}
-    assert sbir == {"sbir.open-batch", "sbir.load-export", "sbir.stop-collecting", "sbir.keep-review",
+    assert sbir == {"sbir.open-batch", "sbir.load-export", "sbir.keep-review",
                     "sbir.accept-batch", "sbir.use-template", "sbir.new-template", "sbir.tell", "sbir.write-summary", "sbir.write-draft",
                     "sbir.fill-document", "sbir.close-fill", "sbir.write-profile", "sbir.supersede-profile",
                     "sbir.write-table", "sbir.read-assignees", "sbir.pick-research", "sbir.write-research",

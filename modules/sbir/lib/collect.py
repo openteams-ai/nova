@@ -390,20 +390,3 @@ def act_open_batch(engine, run, step, params, actor):
                                                   "parent": {"reference": month["topics"]}}, run_id=run.get("id"), start_workflow=False)
     ref = f"SbirBatch/{made['id']}"
     return {"reference": ref, "made": True, "summary": f"Opened the batch for {label}."}
-
-
-def act_stop_collecting(engine, run, step, params, actor):
-    """``sbir.stop-collecting``: the batch's ``unread`` edge (the wait ended with nothing read, or with an error). The clock's
-    collection works on a draft batch with no snapshot and no error, so a batch with none of those is given a true one: it
-    stops asking, and a page that comes in late can no longer write topics on a batch the lead is about to load or close."""
-    hub, cf = engine.hub, _lb().config
-    ref = str(run.get("record") or "")
-    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
-    if not batch:
-        raise ValueError("sbir.stop-collecting: the run is about a batch")
-    _forget(hub, batch)
-    if batch.get("fetch_error") or batch.get("snapshot"):
-        return {"summary": "Nothing more is asked of SBIR.gov for this batch."}
-    hub.update_record(actor, ref, {**batch, "fetch_error": (
-        f"Nova did not finish reading SBIR.gov within 3 days, so it has stopped asking. {GET_THE_EXPORT}")})
-    return {"summary": "Stopped asking SBIR.gov: the batch waits for an export."}

@@ -1,0 +1,21 @@
+{
+  "remark": [
+    "The batch's unread edge: the wait ended with nothing read, or with an error. The clock's collection works on a draft batch with no snapshot and no error,",
+    "so a batch with none of those is given a true one: it stops asking, and a page that comes in late can no longer write topics on a batch the lead is about to",
+    "load or close. An action may not read a file field, so the step runs it only when the batch has no snapshot."
+  ],
+  "id": "sbir.stop-collecting",
+  "title": "Stop asking SBIR.gov for this batch",
+  "summary": "A batch nothing was read for within the wait waits for an export instead.",
+  "record": "SbirBatch",
+  "reads": ["fetch_error"],
+  "writes": {
+    "set": ["fetch_error"]
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

@@ -32,8 +32,7 @@ def _act(part, name):
 
 
 ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-export": _act("collect", "act_load_export"),
-           "sbir.stop-collecting": _act("collect", "act_stop_collecting"),
-           "sbir.write-draft": _act("pages", "act_write_draft"),
+          "sbir.write-draft": _act("pages", "act_write_draft"),
            "sbir.keep-review": _act("pages", "act_keep_review"),
            "sbir.pick-research": _act("research", "act_pick_research"),
            "sbir.write-research": _act("research", "act_write_research"),
@@ -62,7 +61,6 @@ ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-expo
 ACTION_PARAMS = {
     "sbir.open-batch": [],
     "sbir.load-export": [],
-    "sbir.stop-collecting": [],
     "sbir.write-draft": [
         {"name": "title", "label": "Headline", "type": "string", "help": "a headline for the review, {{<step>.title}}"},
         {"name": "body", "label": "Review", "type": "text", "required": True, "help": "the analyst's review in words, {{<step>.body}}; nothing is written when it is empty"},

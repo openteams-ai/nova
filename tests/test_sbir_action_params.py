@@ -10,7 +10,7 @@ from nova import pack as packmod
 
 MODULE = Path(__file__).resolve().parents[1] / "modules" / "sbir"
 EXPECTED = {
-    "sbir.open-batch": [], "sbir.load-export": [], "sbir.stop-collecting": [],
+    "sbir.open-batch": [], "sbir.load-export": [],
     "sbir.write-draft": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
     "sbir.keep-review": ["title", "body", "assessments", "gaps", "agent", "person", "outside", "blank"],
     "sbir.fill-document": ["fields", "rows", "gaps", "notes", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
