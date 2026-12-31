@@ -8614,7 +8614,7 @@ ul.dash-links a{font-weight:500}
 @media (max-width:720px){.dash-grid{display:flex;flex-direction:column;align-items:stretch}.dash-cell{grid-column:auto!important;grid-row:auto!important}}
 
 .dz-bar{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:0 0 12px}
-.dz-grow{flex:1}
+.dz-grow{flex:1}.dz-hist{display:inline-flex;gap:8px}
 .dz-mode{display:inline-flex;border-radius:var(--radius-md);box-shadow:inset 0 0 0 1px var(--control-border);overflow:hidden}
 .dz-mode button{border-radius:0;box-shadow:none;background:transparent}
 .dz-mode button[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg)}
@@ -8665,7 +8665,7 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 .dz-w[hidden]{display:none}
 .dz-canvas.ordered{background-image:none;padding:8px 8px 1px}
 .dz-w.locked .dz-grip{display:none}
-.dz-readonly .dz-palette,.dz-readonly #dz-tab-add,.dz-readonly #dz-undo,.dz-readonly #dz-redo{display:none}
+.dz-readonly .dz-palette,.dz-readonly #dz-tab-add,.dz-readonly .dz-hist{display:none}
 @media (min-width:761px){.dz-readonly .dz-main{grid-template-columns:minmax(0,1fr)}}
 .dz-w.locked .dz-head{cursor:default}.dz-w.locked{background:var(--sunken)}
 .dz-mark{height:4px;margin:-8px 0 4px;border-radius:2px;background:var(--brand)}
@@ -8708,7 +8708,7 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 .dz-code textarea{min-height:28em}
 .dz-foot{margin-top:16px}
 .dz{container:dzpage/inline-size}
-@container dzpage (max-width:1099px){.dz-main{grid-template-columns:minmax(0,1fr)}
+@container dzpage (max-width:699px){.dz-main{grid-template-columns:minmax(0,1fr)}
   .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
   button.dz-kind{flex:0 0 auto}}
 @media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}

@@ -371,5 +371,5 @@ def test_the_canvas_has_room_and_the_second_column_starts_closed(hub, width):
         ready(tab)
         canvas, closed, above = tab.run(ROOM)
         page = tab.run('document.getElementById("screen-editor").clientWidth')
-        assert closed and above == (page < 1100), (canvas, closed, above, page)
+        assert closed and above == (page < 700), (canvas, closed, above, page)
         assert canvas >= (560 if width == 1440 else 400), (canvas, page)

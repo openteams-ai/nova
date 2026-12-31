@@ -474,3 +474,17 @@ def test_the_checks_of_a_start_are_chosen_under_more_in_its_popup(hub):
         shut(page)
         said = model(page)["trigger"]
         assert said["start_check"] == said["start_note_check"] and "may-start" in said["start_check"]
+
+
+def test_the_places_a_record_may_be_made_in_are_asked_for_when_the_start_is_opened(hub):
+    tree_org(hub)
+    with editing(hub, window=(1440, 900)) as page:
+        page.until(READY)
+        assert not page.run("'places' in JSON.parse(document.getElementById('wf-boot').textContent).catalog")
+        asked = "performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/workflows/places')).length"
+        assert page.run(asked) == 0
+        page.click(pick("start"))
+        page.click("dialog.sp [data-key='schedule event:schedule'] + span")
+        option(page, "dialog.sp [data-k=type] select", "Customer")
+        page.until("!!document.querySelector('dialog.sp [data-k=data]')")
+        assert page.run(asked) == 1
