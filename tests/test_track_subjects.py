@@ -136,7 +136,7 @@ def test_what_the_events_answered_is_read_for_all_of_them_at_once(yard, monkeypa
     assert len(took) == 12 and said.count("<a href=\"/items/") == 12
 
     def ask(evs):
-        with h.db.reads_once():
+        with h.definitions_read_once(), h.db.reads_once():   # as a page's request reads
             App(h)._events(evs, rana)
     few, many = _queries(h, monkeypatch, lambda: ask(page[:2])), _queries(h, monkeypatch, lambda: ask(page))
     assert many.total() <= few.total() + 2, {k: (few[k], n) for k, n in many.items() if n > few[k]}
@@ -148,7 +148,7 @@ def test_a_reader_s_events_are_read_ahead_as_they_are_looked_through(yard, monke
     _worked_on(h, at, 12)
 
     def ask(limit):
-        with h.db.reads_once():
+        with h.definitions_read_once(), h.db.reads_once():   # as a page's request reads
             Viewer(h, M(h, "jo")).latest(limit, actor="sam")
     few, many = _queries(h, monkeypatch, lambda: ask(2)), _queries(h, monkeypatch, lambda: ask(24))
     assert many.total() <= few.total() + 2, {k: (few[k], n) for k, n in many.items() if n > few[k]}
