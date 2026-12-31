@@ -52,6 +52,7 @@ from . import field_lines
 from . import markup
 from . import ot
 from . import schema
+from . import space_starts
 from .actions import PREFIX as OWN
 from .actions import asked_schemes, id_of
 from .notices import STEP as HIDDEN_STEP   # how a step is named to somebody it is kept from
@@ -1241,6 +1242,8 @@ def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
         return False
     if run.get("record") and kept_by_reach(hub, me, run["record"], reach):
         return False  # work about a record out of reach is not theirs to see, even where it is addressed to them
+    if space_starts.kept(hub, me, run, reach):
+        return False
     if of_kind_unread(hub, me, item, run, reach):
         return False
     if item["kind"] == "notice":
@@ -1274,7 +1277,7 @@ def may_see_run(hub, me: dict, run: dict, reach=None) -> bool:
     they are for, and are seen by them (and by whoever started them) and by no one else. Any other work is listed to
     whoever reaches its record: what a member may not read of it is left out of its page, not the whole of it."""
     ref = run.get("record")
-    if ref and kept_by_reach(hub, me, ref, reach or hub.reach(me)):
+    if ref and kept_by_reach(hub, me, ref, reach or hub.reach(me)) or space_starts.kept(hub, me, run, reach):
         return False
     return run.get("version") != 0 or involved_in_run(hub, me, run)
 
@@ -1818,6 +1821,8 @@ class Viewer:
             if held and all(self._shut([ref]) for ref in held):
                 return True
         run_id = self._run_of(ev)
+        if run_id and space_starts.unmade(run := self.run(run_id)) and self.reach().limit_kept_from(run["space"]):
+            return True
         named = [subject, self._row_on(subject).get("recipient"), (self.run(run_id) or {}).get("record") if run_id else None,
                  *(v for k, v in data.items() if k in self.EVENT_REF_KEYS or self._a_ref(v) and schema.REF_TEXT.fullmatch(v)),
                  *(d.get("record") for d in (data.get("signed"), data.get("attested")) if isinstance(d, dict))]
@@ -1958,6 +1963,8 @@ class Viewer:
         if any(self._of_a_type_not_read(ref) for ref in self.event_refs(ev, of_run=False)):
             return False
         reach = self.reach()
+        if ev.get("run_id") and space_starts.kept(self.hub, self.me, self.run(ev["run_id"]), reach):
+            return False
         if reach.sees_all:
             return True
         if ev.get("action") == "file.added" and ev.get("actor") != self.me.get("id"):   # it names the file alone: told with a record that has it

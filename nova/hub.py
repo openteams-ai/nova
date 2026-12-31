@@ -32,6 +32,7 @@ from . import approved
 from . import blocks as blockmod
 from . import clock
 from . import codes
+from . import space_starts
 from . import field_lines
 from . import filetext
 from . import frames
@@ -10973,6 +10974,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rtype = rt.id   # (asked for by the id it had before a module renamed it: one of the type it is now)
         specifications.refuse_said_elsewhere(self, rt, data)
         data = specifications.picked(self, rt, data) if rt.space else data
+        data = space_starts.place(self, rt, data, run_id) if run_id else data
         if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
@@ -13853,6 +13855,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
         problems += [p for p in context_actions.problems(self, wf) if p not in problems]
         problems += self.setup_use_problems(wf)
+        problems += space_starts.definition_problems(self, wf)
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)

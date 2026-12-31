@@ -265,7 +265,7 @@ from . import remarks
 from . import expr
 from . import person_paths
 from . import schema
-from . import specifications, state_keys
+from . import space_starts, specifications, state_keys
 from . import views_access
 from . import views_calendar
 from . import views_query
@@ -1795,7 +1795,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record"), reach):
                 continue  # out of reach: not listed, not counted, whoever it is addressed to
-            if of_kind_unread(hub, member, it, run, reach):
+            if of_kind_unread(hub, member, it, run, reach) or space_starts.kept(hub, member, run, reach):
                 continue
             on = hub.ref_told(member, run["record"], reach)
             if w["workflow"] and run["workflow_id"] != w["workflow"] or w["type"] and not walks(hub, on, run["workflow_id"], w["type"]):

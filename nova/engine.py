@@ -56,7 +56,7 @@ from . import schema
 from . import agent_screens
 from . import screens as screensmod
 from . import context_actions, shown as shownmod
-from . import specifications
+from . import space_starts, specifications
 from . import visibility
 from . import sources as srcs
 from . import scratch as pad
@@ -1351,7 +1351,7 @@ def _run_doc(**fields) -> dict:
     doc = {"id": None, "n": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
            "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
-           "deadline_at": None, "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
+           "deadline_at": None, "deadline_missed_at": None, "space": None, "of": None, "created_at": utcnow(), "updated_at": utcnow()}
     doc.update(fields)
     doc["_id"] = doc["id"]
     doc["refs"] = run_refs(doc)
@@ -1633,8 +1633,10 @@ class Engine:
               cause: int | None = None, via_automation: bool = False, parent: str | None = None,
               allow_duplicate: bool = False, on_create: bool = False, previous: str | None = None,
               origin: dict | None = None, at_state: str | None = None, before: dict | None = None,
-              carry: dict | None = None, began: str | None = None, along: str | None = None) -> dict:
-        """``began``: whose work it is that this run goes on with (a record that comes from another workflow): who is kept off a step
+              carry: dict | None = None, began: str | None = None, along: str | None = None, space: str | None = None) -> dict:
+        """``space``: the space a run of a workflow that starts in each space that uses it (``trigger.in_spaces``) is set in, until it has
+        its record; refused where that space does not use it, and by hand where the starter may not make its record there.
+        ``began``: whose work it is that this run goes on with (a record that comes from another workflow): who is kept off a step
         for having started it (``not_by``) is them, not ``actor``, who only moved the record.
         ``carry``: with ``at_state``, what the steps of that state already gave in the run this one takes over from,
         ``{step id: (the step's state, its output)}``: those steps are done here, and not asked again.
@@ -1665,6 +1667,7 @@ class Engine:
         subject, make = None, None
         if record and wf.makes and not via_automation:
             raise Invalid(f"{wf.title} makes {schema.a_an(hub._label_of(wf.record))} as it starts; it is not started on one there is")
+        space = self._start_space(actor, wf, record, space, via_automation)
         if wf.record and (record or not wf.makes):
             if record and "/" in record and not hub.is_a(record.split("/")[0], wf.record) and wf.new_record:
                 # started on what the record will be about (a person): the run makes its record, then works it
@@ -1757,7 +1760,7 @@ class Engine:
         ctx = {"run": {"id": run_id, "record": record, "subject": subject, "started_by": began or actor["id"],
                        "start_state": start_state, **({"previous": previous} if previous else {}),
                        "workflow": wid, "parent": parent, **({"origin": origin} if origin else {}),
-                       **({"before": before} if before else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
+                       **({"before": before} if before else {}), **({"space": space} if space else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
                        "today": self.now().date().isoformat()},
                "input": values}
         with hub.db:  # checked in the transaction that starts it: two people pressing at once start one
@@ -1767,7 +1770,7 @@ class Engine:
                 if why := self.where_refusal(wf, record):  # not for this record at all, before "already open for it"
                     raise Invalid(why)
             self._refuse_duplicate(wf, record, values, by_hand=not via_automation and cause is None,
-                                   confirmed=allow_duplicate, subject=subject)
+                                   confirmed=allow_duplicate, subject=subject, space=space)
             if make is not None:  # the record is made in the same step: refused, nothing is left behind
                 record = self._make_record(wf, row, run_id, make, subject, ctx, cause)
                 ctx["run"]["record"] = record
@@ -1777,6 +1780,7 @@ class Engine:
             hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"],
                                         title=title,
                                         record=record, subject=subject, ctx=ctx, started_by=began or actor["id"],
+                                        **({"space": space, "of": wf.record} if space else {}),
                                         steps={s.id: {"state": "skipped" if record and s.id == wf.makes else "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,
                                    data={"workflow": wid, "version": row["version"], "title": title, "input": values,
@@ -1788,6 +1792,22 @@ class Engine:
                 self._take_up_at(run_id, wf, at_state, actor, carry, along)
             self.advance(run_id, seq)
         return self.run(run_id)
+
+    def _start_space(self, actor: dict, wf, record: str | None, space: str | None, via_automation: bool) -> str | None:
+        """The space a start is set in: of a workflow that starts in each space that uses it and is given no record, the one that is named;
+        else none. By hand it is one the starter may make its record in; whichever way it is one that uses the workflow."""
+        from .hub import Invalid
+        if not wf.in_spaces or record:
+            if space:
+                raise Invalid(f"{wf.title} is not started in a space")
+            return None
+        if not space:
+            raise Invalid(f"{wf.title} makes its record in a space: say which, or start it from that space's page")
+        # (one refusal, whatever holds: it says nothing of a space the starter may not open)
+        if space not in space_starts.spaces(self.hub, wf) or not via_automation and not space_starts.may_start_in(self.hub, actor, wf, space):
+            raise Invalid(f"{wf.title} is not started there: pick a space that uses it and that you may make "
+                          f"{schema.a_an(schema.mid_sentence(self.hub._label_of(wf.record)))} in")
+        return space
 
     def guard_refusal(self, wf, actor: dict, record: str | None) -> str | None:
         """Why a record's page does not offer ``wf`` to ``actor``, or None: a workflow that says ``trigger.offer_by_guard``
@@ -2911,7 +2931,8 @@ class Engine:
     def _why_told(self, run: dict, words: str, step=None) -> dict:
         """What went wrong, as a piece of a notice (``nova/notices.py``) for whoever may see the step and open the run's record and each record
         that is named in its input and in what its steps made: an error quotes what it was working on."""
-        refs = [r for r in (run.get("record"), *visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")], True)) if "/" in str(r or "")]
+        said = [(step.params if step is not None and space_starts.unmade(run) else None)]   # (what it was to make it from, too)
+        refs = [r for r in (run.get("record") or run.get("space"), *visibility.refs_named(self.hub, said, True), *visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")], True)) if "/" in str(r or "")]
         return notices.when(words, opens=list(dict.fromkeys(refs)), **({"step": step.id} if step else {}))
 
     def _why_failed(self, run: dict, exc: Exception, wf, step) -> dict:
@@ -3001,6 +3022,26 @@ class Engine:
         hub.track.append(actor, "action.ran", f"step:{fid}", run_id=run["id"], cause=cause,
                          data={"step": fid, "action": None, "params": {}, "output": {}, "failed": step.id})
 
+    def _ended_unmade(self, run: dict, wf, step, actor: dict, exc: Exception, cause: int) -> None:
+        """A run that was set in a space could not make its record: it ends as failed, and those who manage the space are told why."""
+        self.stop(actor, run["id"], f"it could not make its {schema.mid_sentence(self.hub._label_of(wf.record))}", cause)
+        self.hub.db.runs.set(run["id"], {"failed": True})
+        self.tell_space(run, wf.title, step, self._why_failed(run, exc, wf, step), cause)
+
+    def tell_space(self, run: dict, title: str, step, why: dict, cause: int) -> None:
+        """One notice to each person who manages the space of a run (who may edit it) and may see the run: that ``title`` did not start
+        there, and why. Where that is nobody, whoever covers is told."""
+        hub = self.hub
+        rec = hub.records.read(*run["space"].split("/", 1))
+        text = [f"{title} could not start in {hub.title(rec)}", why]
+        sees = self._sees(run)
+        managers = [m["_id"] for m in hub.db.members.find({"status": "active", "kind": "person"}, sort=[("_id", 1)], fields=["status", "kind"])
+                    if hub.may(hub.member(m["_id"]), "edit", run["space"]) and sees(m["_id"])]
+        for mid in managers:
+            self._notice(run, step, text, assignee=mid, cause=cause, priority="urgent")
+        if not managers:
+            self.alert(run, step, text, role=hub.organization.get("escalation_role"), cause=cause, priority="urgent")
+
     @staticmethod
     def _waiting_on(wf, failed: str) -> set[str]:
         """Every step that waits, directly or through others, on the failed one."""
@@ -3048,6 +3089,9 @@ class Engine:
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
         if rec is None or not hub.is_a(ref.split("/", 1)[0], wf.record):
             raise ValueError(f"it answered with {ref}, which is not {schema.a_an(hub._label_of(wf.record))} there is")
+        if now.get("space") and space_starts.space_of(hub, rec) != now["space"]:
+            raise ValueError(f"the {schema.mid_sentence(hub._label_of(wf.record))} it made is not in the space this work was started in: "
+                             f"nothing was kept of it")
         self._refuse_second_owner_run(wf, ref)
         lc, subject = hub.record_type(ref.split("/", 1)[0]).lifecycle, hub.subject_of(rec)
         now["ctx"]["run"].update(record=ref, subject=subject, start_state=schema.first(rec, lc["path"]) if lc else None)
@@ -3072,6 +3116,9 @@ class Engine:
                                           **{k: v for k, v in more.items() if k in (
                                               "attempt", "interrupted", "action_version", "code_sha256", "log",
                                               "traceback")}})
+        if space_starts.unmade(run) and step.id == wf.makes:   # no record: there is nothing to go on with
+            self._ended_unmade(run, wf, step, actor, exc, seq)
+            return seq
         self._failed(run, step, exc, seq)
         if over:
             self._fail_over(run, wf, step, actor, seq)
@@ -4766,7 +4813,7 @@ class Engine:
     # into it. The item's ``history`` says who did which step, and when.
     STEP_KINDS = ("task", "gate", "wait")
 
-    def open_duplicate(self, wf, record: str | None, values: dict, subject: str | None = None) -> dict | None:
+    def open_duplicate(self, wf, record: str | None, values: dict, subject: str | None = None, space: str | None = None) -> dict | None:
         """The open run of ``wf`` that already has the value its ``trigger.one_open_per`` names, if any."""
         key = getattr(wf, "one_open_per", None)
         if not key:
@@ -4781,7 +4828,7 @@ class Engine:
             value = value.get("reference") or None
         if value in (None, "", []):
             return None
-        flt = {"workflow_id": wf.id, "status": "running", path: value}
+        flt = {"workflow_id": wf.id, "status": "running", path: value, **({"space": space} if space else {})}
         within = getattr(wf, "one_open_within", None)
         if within:  # only the same submission twice: a run started a moment ago
             since = clock.real() - timedelta(seconds=wfmod.duration_seconds(within))  # as created_at
@@ -4800,14 +4847,14 @@ class Engine:
         return None
 
     def _refuse_duplicate(self, wf, record, values, *, by_hand: bool, confirmed: bool,
-                          subject: str | None = None) -> None:
+                          subject: str | None = None, space: str | None = None) -> None:
         """``trigger.one_open_per``: a run started by hand while another open one has the same value is refused,
         unless the trigger allows another and the starter confirmed it. An event or a schedule always starts its run
         (a request that came in is never dropped)."""
         from .hub import Duplicate
         if not by_hand:
             return
-        other = self.open_duplicate(wf, record, values, subject)
+        other = self.open_duplicate(wf, record, values, subject, space)
         if other is None or (confirmed and wf.allow_duplicate):
             return
         raise Duplicate(f"{wf.title} is already open for this", other, wf.allow_duplicate)
@@ -5452,6 +5499,9 @@ class Engine:
         may not open it, so it goes to somebody who may."""
         hub, record = self.hub, run["record"] if "record" in run else (self.hub.db.runs.get(run["id"]) or {}).get("record")
         refs = [r for r in dict.fromkeys((record, about)) if r and hub.record_type_for_reading(str(r).partition("/")[0])]
+        whole = run if "space" in run else self.hub.db.runs.get(run["id"])
+        if space_starts.unmade(whole):
+            return lambda mid: not space_starts.kept(hub, hub.member(mid), whole) and not any(kept_by_reach(hub, hub.member(mid), r) for r in refs)
         return lambda mid: not refs or not any(kept_by_reach(hub, hub.member(mid), r) for r in refs)
 
     def _has_record(self, run: dict) -> str | None:
@@ -5841,6 +5891,9 @@ class Engine:
                         yield self._reason(member, wf, ref, "it reads '{}', which holds " + f"{dc} data")
         if is_agent and (why := agent_writes.answer_closed(hub, member, wf, step, run)):
             yield why
+        if space_starts.kept(hub, member, run, reach):
+            yield space_starts.NOT_YOURS
+            return
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)
         if out_of_reach:
             # work about a record under a scope the member is not in: no exception for whom it is assigned to (a
@@ -6047,6 +6100,8 @@ class Engine:
                     item["kind"] in ("task", "gate") and member["id"] in (item["assignee"], item.get("claimed_by"))
                     and not reach.limit_kept_from(run["record"])):
                 continue  # about a record out of reach: not listed, but for work of theirs it holds them off from
+            if space_starts.kept(self.hub, member, run, reach):
+                continue
             ok, why = self.eligibility(member, item, reach)
             if include_ineligible and not ok and visibility.of_kind_unread(self.hub, member, item, run, reach):
                 continue
@@ -6070,6 +6125,8 @@ class Engine:
             run = self.run(item["run_id"])
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):
                 continue  # work about a record out of their reach is not on the board they see
+            if member is not None and space_starts.kept(self.hub, member, run, reach):
+                continue
             if member is not None and visibility.of_kind_unread(self.hub, member, item, run, reach):
                 continue
             if theirs and not self.open_to(member, item, run, reach):
@@ -6084,8 +6141,8 @@ class Engine:
         release, take over, a move on the board). Nothing for the hub's own automation or work they reach."""
         from .hub import Denied
         run = self.run(item["run_id"])
-        if run["record"] and kept_by_reach(self.hub, member, run["record"]):
-            raise Denied("this item is not yours to open")
+        if run["record"] and kept_by_reach(self.hub, member, run["record"]) or space_starts.kept(self.hub, member, run):
+            raise Denied(space_starts.NOT_YOURS)
 
     def _require_exit(self, member: dict, item: dict, step, outcome) -> None:
         """A member who may take the work takes the way out it chose only if the groups that take that exit (its own
@@ -8960,6 +9017,32 @@ class Engine:
                                     role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         hub.db.set_setting("tick_failed", {**failed, key: {"n": n, "words": words, "notice": notice}})
 
+    def _tick_spaces(self, wf, slot: str | None, last: dict) -> list[str]:
+        """The clock's part of a workflow that starts in each space that uses it: one run for each such space, each slot remembered by the
+        workflow and the space. A space that the clock sees using it for the first time (also one that uses it again) is given the slot that
+        has come round by then, if one has, as done: it starts with the next one."""
+        hub, started = self.hub, []
+        keys = {f"{wf.id}@{space}": space for space in space_starts.spaces(hub, wf)}
+        gone = [k for k in last if k.startswith(f"{wf.id}@") and k not in keys]
+        for k in gone:
+            del last[k]
+        new = [k for k in keys if k not in last]
+        last.update({k: slot or "" for k in new})
+        if gone or new:
+            hub.db.set_setting("schedule_last", last)
+        actor = self.automation_actor_for(wf)
+        for k, space in keys.items():
+            if not slot or last[k] == slot:
+                continue
+            last[k] = slot
+            hub.db.set_setting("schedule_last", last)
+            seq = hub.track.append(actor, "schedule.fired", f"workflow:{wf.id}", data={"slot": slot})
+            try:
+                started.append(self.start(actor, wf.id, cause=seq, via_automation=True, space=space)["id"])
+            except Exception as exc:  # noqa: BLE001 - the others go on
+                hub.track.append(actor, "trigger.failed", space, cause=seq, data={"error": str(exc), "workflow": wf.id})
+        return started
+
     def _tick_ok(self, tid: str) -> None:
         """A module's clock work ran: what it had failed is cleared, and the notice it raised is done."""
         hub, key = self.hub, tid.replace(".", ":")
@@ -8984,6 +9067,9 @@ class Engine:
         for w in hub.workflows():
             wf = w["workflow"]
             slot = _slot(wf.schedule, now) if wf.schedule else None
+            if wf.in_spaces:
+                started += self._tick_spaces(wf, slot, last)
+                continue
             if not slot or last.get(wf.id) == slot:
                 continue
             last[wf.id] = slot

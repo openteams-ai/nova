@@ -501,6 +501,8 @@ CORE_CONTRACT = "1.326"  # 1.1: a decimal field (exact text) and a table field (
 #        work) while a record is there (#768), in place of the lifecycle's keys of those names. It only narrows what the permission
 #        specification gives. A type as read has both as ``{state: [rule]}``, and a record passes every rule. A module whose workflows say
 #        either says ``requires_core`` "1.320".
+# 1.324: a workflow with a schedule may say ``trigger.in_spaces``: true (with a ``record`` and a ``start`` that makes it): the clock starts one run in each space that uses it (in which the type follows this workflow and is offered), the record is made in that space, and until it is made only whoever may see work of that type there sees the run (``nova/space_starts.py``). ``run.space`` reads that space.
+
 # 1.326: a record moved to another space whose workflow doesn't take it up as it is, is taken up in the state whoever moves it says (#768): ``Hub.place(states=)``, the question's ``states`` (key, choices, the one of the same id and name), ``states`` of the tool ``move_to_place``, ``_states`` of an API write. Without it such a move is refused. Everyone's view of record specifications is not closed.
 # 1.326: a record moved to another space whose workflow doesn't take it up as it is, is taken up in the state whoever moves it says (#768): ``Hub.place(states=)``, the question's ``states`` (key, choices, the one of the same id and name; else only the start and states no gate, condition or work to be done stands before), ``states`` of the tool ``move_to_place``, ``_states`` of an API write. Without it such a move is refused. Everyone's view of record specifications is not closed.
 NAMESPACE = "ca.nova.core"

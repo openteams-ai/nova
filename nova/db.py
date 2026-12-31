@@ -236,10 +236,12 @@ SHAPES = {
                                      "base_version problems state diff untrusted at updated_at proposal version note"),
     # work. A run's ``at`` is the stop it keeps where its record's status has no value for it, ``came`` where it was
     # before it (a stop, else the record's status); its ``laps``, each time it went back round a loop to such a stop
-    # (``Engine._go_round``): seq, at, to, steps, ctx, reset. ``n``: its number in the order runs were made, which breaks
+    # (``Engine._go_round``): seq, at, to, steps, ctx, reset. ``space`` and ``of``: of a run started in a space (nova/space_starts.py), that
+    # space and the type of record it is to make there; ``failed``: it ended without its record. ``n``: its number in the order runs were made, which breaks
     # a tie of ``created_at`` (whole seconds: a move's review and its notice to followers share one; store.RUNS_NEWEST)
     "runs": ("id", "id n workflow_id version title record subject status ctx steps started_by root_event item refs "
-                   "waits_on resting jobs picks at came laps deadline_at deadline_missed_at created_at updated_at"),
+                   "waits_on resting jobs picks at came laps deadline_at deadline_missed_at created_at updated_at "
+                   "space of failed"),
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting waiting_steps resting internet_seen sources_seen parts_seen "

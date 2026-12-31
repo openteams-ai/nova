@@ -578,6 +578,7 @@ class Workflow:
     when: str | None = None          # trigger.when: a condition over ``event`` (and ``record`` for record events)
     schedule: str | None = None
     for_each: str | None = None      # a record type: one run per matching record when the schedule fires
+    in_spaces: bool = False          # trigger.in_spaces: the schedule starts one run in each space that uses it (nova/space_starts.py)
     where: str | None = None         # trigger.where: a condition over ``record`` (and ``scope``) for for_each, or an event
     ends_when_not: bool = False      # trigger.ends_when_not: an untouched run is withdrawn once its record leaves ``where``
     where_says: str | None = None    # trigger.where_says: the words a start refused by ``where`` gives
@@ -706,6 +707,17 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("trigger.allow_duplicate: true or false")
     if trig.get("allow_duplicate") is True and not one:
         problems.append("trigger.allow_duplicate: lets a starter start another run anyway; it needs one_open_per")
+    if "in_spaces" in trig and not isinstance(trig["in_spaces"], bool):
+        problems.append("trigger.in_spaces: true or false")
+    elif trig.get("in_spaces"):
+        made = isinstance(doc.get("start"), dict) and doc["start"].get("makes")
+        if not (trig.get("schedule") and doc.get("record") and made):
+            problems.append("trigger.in_spaces: the clock starts it in each space that uses it, so it needs a schedule, a record, and a start "
+                            "that makes that record (\"makes\")")
+        if trig.get("for_each"):
+            problems.append("trigger.in_spaces: for_each starts one run for each record, in_spaces one for each space: keep one of them")
+        if trig.get("event"):
+            problems.append("trigger.in_spaces: an event names no space to start in: keep the event or in_spaces")
     if trig.get("for_each") and not trig.get("schedule"):
         problems.append("trigger.for_each: needs a schedule (one run per record each time it fires)")
     if trig.get("where") and not trig.get("for_each") and not (doc.get("record") and not trig.get("schedule")):
@@ -1153,7 +1165,7 @@ def parse(source: str, catalog=None) -> Workflow:
     wf = Workflow(id=wid, title=str(doc.get("title", "")), summary=str(doc.get("summary", "")).strip(),
                   record=doc.get("record"), event=trig.get("event"),
                   inputs=inputs, steps=steps, source=source, when=trig.get("when"), schedule=trig.get("schedule"),
-                  for_each=trig.get("for_each"), where=trig.get("where"),
+                  in_spaces=trig.get("in_spaces") is True, for_each=trig.get("for_each"), where=trig.get("where"),
                   ends_when_not=trig.get("ends_when_not") is True, start_guard=start_guard or None,
                   offer_by_guard=trig.get("offer_by_guard") is True, start_note=start_note or None,
                   start_check=checks["start_check"], start_note_check=checks["start_note_check"],

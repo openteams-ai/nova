@@ -287,7 +287,7 @@ WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "e
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
                  "cancel_by", "start", "state", "edge"},
-    "trigger": {"event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
+    "trigger": {"event", "when", "schedule", "in_spaces", "for_each", "where", "one_open_per", "allow_duplicate",
                 "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard", "start_note", "start_check",
                 "start_note_check"},
     "start": {"to", "label", "do", "open", "makes", "gates"},
