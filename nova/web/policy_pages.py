@@ -183,8 +183,7 @@ class PolicyPages:
         g = hub.declared_groups().get(key)
         if g is None:
             raise NotFound("this organization has no such settings")
-        now = hub.organization.get(key)
-        now = now if isinstance(now, dict) else {}
+        now = hub.group_values(key)
         # (the search opens at a field's input, or at its row for whoever has no form)
         at = lambda f: "" if self._owner(req["me"]) else f' id="{settings_fields.declared(g, f).id}"'
         by, text = hub.setting_said_by(key), hub._setting_text

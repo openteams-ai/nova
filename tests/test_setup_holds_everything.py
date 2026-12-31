@@ -138,7 +138,8 @@ def test_the_settings_are_in_the_menu_under_everybodys_name(org, who):
     page = opened(org, who, "/settings/organization")[2]
     menu = re.search(r'<details class="[^"]*avatar-menu[^"]*".*?</details>|<div class="[^"]*avatar-menu.*?</div>\s*</div>', page, re.S)[0]
     assert '<a role="menuitem" href="/settings"' in menu
-    assert "Settings" not in re.sub(r"<[^>]+>", " ", re.search(r'<aside id="side".*?</aside>|<aside\b.*?</aside>', page, re.S)[0]).split()
+    side = re.search(r'<aside id="side".*?</aside>|<aside\b.*?</aside>', page, re.S)[0].replace("Settings pages", "")   # (a kind of definition)
+    assert "Settings" not in re.sub(r"<[^>]+>", " ", side).split()
 
 
 OLD = [("/workflows?q=job", "/records/WorkflowDefinition?q=job"), ("/define/types?q=ves&sort=name", "/records/TypeDefinition?q=ves&sort=name"),

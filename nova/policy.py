@@ -215,7 +215,7 @@ class PolicyMixin:
             if "values" in p:
                 g = self.declared_groups().get(key) or {"label": key, "fields": []}   # (a form retired since: nothing of it is named)
                 names = {f["name"]: f for f in g["fields"]}
-                cur = now if isinstance(now, dict) else {}
+                cur = self.group_values(key)
                 said = self.setting_value_text
                 lines = [f"{names[n]['label']}: {said(names[n], v) or 'nothing'} (was {said(names[n], cur.get(n)) or 'nothing'})"
                          for n, v in p["values"].items() if n in names]
@@ -459,7 +459,7 @@ class PolicyMixin:
         values = self.clean_setting(key, given)
         now = self.organization.get(key)
         if key in self.declared_groups():
-            cur = now if isinstance(now, dict) else {}
+            cur = self.group_values(key)
             values = {n: v for n, v in values.items() if not _same(cur.get(n), v) and not (v in ("", None, []) and n not in cur)}
             if not values:
                 raise Invalid("those are the settings as they are: there is nothing to propose")
@@ -499,7 +499,7 @@ class PolicyMixin:
         from .hub import Invalid
         key, p = row["key"], row["payload"]
         local = dict(self.db.get_setting("organization_local", {}) or {})
-        before = self.organization.get(key)
+        before = self.group_values(key) if key in self.declared_groups() else self.organization.get(key)
         if key in self.declared_groups():
             values = self.clean_setting(key, p["values"])  # the group may have changed since it was proposed
             local[key] = {**(local.get(key) if isinstance(local.get(key), dict) else {}), **values}

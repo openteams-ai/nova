@@ -65,7 +65,7 @@ def test_it_is_in_force_only_once_a_second_policy_owner_approves_it(hub):
     assert any("Everybody here can read these settings" in n for n in notes), notes
     hub.approve(M(hub, "amara"), "settings", "purchasing", v)
     assert hub.declared_groups()["purchasing"]["label"] == "Purchasing"
-    assert hub.organization["purchasing"] == {"limit": "500.00"}
+    assert hub.group_values("purchasing") == {"limit": "500.00"}
     assert hub.definition_ref("settings", "purchasing") == "SettingsDefinition/purchasing"
 
 
@@ -194,7 +194,7 @@ def test_the_form_makes_one_with_no_text_written(hub):
         {"name": "hours_a_week", "label": "Hours a week", "kind": "number", "default": "12"},
         {"name": "where", "label": "Where", "kind": "choice", "required": True, "choices": ["upstairs", "downstairs"]}]
     hub.approve(M(hub, "amara"), "settings", "room_booking", row["version"])
-    assert hub.organization["room_booking"] == {"hours_a_week": 12}
+    assert hub.group_values("room_booking") == {"hours_a_week": 12}
     assert "Hours a week" in page(app, "rana", "/define/settings/room_booking")
 
 
@@ -208,7 +208,7 @@ def test_an_export_carries_it_and_its_values(hub, tmp_path, monkeypatch, target)
     again = restore(path, monkeypatch, tmp_path, target())
     assert again.verify()["ok"], again.verify()["problems"]
     assert again.declared_groups()["purchasing"]["label"] == "Purchasing"
-    assert again.organization["purchasing"] == {"limit": "500.00", "since": "2027-01-31"}
+    assert again.group_values("purchasing") == {"limit": "500.00", "since": "2027-01-31"}
 
 
 def test_a_module_ships_one_in_its_settings_folder(loans_hub, mods):  # noqa: F811

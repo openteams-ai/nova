@@ -4774,13 +4774,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The organization as its pack says, with what its policy owners changed since on the organization settings page."""
         base = self.db.get_setting("organization", {}) or {}
         local = self.db.get_setting("organization_local", {}) or {}
-        out, groups = {**base, **local}, self.declared_groups()
+        out, groups = {**base, **local}, self.file_groups()
         for k, v in local.items():
             if k in groups and isinstance(v, dict) and isinstance(base.get(k), dict):
                 out[k] = {**base[k], **v}  # a declared group: what a policy owner changed, on top of the rest of the overlay's table
-        for k, g in groups.items():   # a form made here may say what a field holds until somebody changes it
-            if begins := {f["name"]: f["default"] for f in g["fields"] if "default" in f}:
-                out[k] = {**begins, **(out[k] if isinstance(out.get(k), dict) else {})}
         return out
 
     practice = organization  # the older name, for a module's or an overlay's code written before the word changed
@@ -4827,8 +4824,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def declared_groups(self) -> dict[str, dict]:
         """The settings groups by key (``{"<group>": {key, label, description, fields}}``): those the overlay and the modules declare, and the
         forms of settings in force that were made here (``nova/settings_forms.py``). A declared one holds where both have the id."""
-        said = {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
+        said = self.file_groups()
         return {**said, **{k: g for k, g in self.setting_forms().items() if k not in said}}
+
+    def file_groups(self) -> dict[str, dict]:
+        """Those the overlay's and the modules' files declare: no read."""
+        return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
+
+    def group_values(self, key: str) -> dict:
+        """What a settings group holds: what the organization keeps, over what a form made here says each field begins with. (Asked here and
+        not of ``organization``, which everything reads all day.)"""
+        g = self.declared_groups().get(key)
+        begins = {f["name"]: f["default"] for f in (g or {}).get("fields", []) if "default" in f}
+        kept = self.organization.get(key)
+        return {**begins, **(kept if isinstance(kept, dict) else {})}
 
     def setting_forms(self) -> dict[str, dict]:
         """The forms of settings in force, each as a group, read once until a definition changes."""

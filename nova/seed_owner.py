@@ -282,7 +282,7 @@ def _hand_settings(hub, mid: str, people: set[str], cause: int) -> list[str]:
     """The owner takes the place of ``people`` in the settings that name a person. Returns which."""
     now, local, changed = hub.organization, dict(hub.db.get_setting("organization_local", {}) or {}), {}
     for key, group in hub.declared_groups().items():
-        cur = now.get(key) if isinstance(now.get(key), dict) else {}
+        cur = hub.group_values(key)
         for f in group["fields"]:
             was = cur.get(f["name"])
             if f.get("kind") == "person" and isinstance(was, str) and was.removeprefix("member:") in people:

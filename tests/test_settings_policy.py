@@ -71,7 +71,7 @@ def test_a_declared_setting_is_proposed_and_approved_and_leaves_the_rest_of_the_
     row = hub.propose_setting(una, "dock", {"lead": "bo", "berths": "12", "tags": "a, b\nc", "open": "1", "tide": "neap"})
     assert hub.organization["dock"]["lead"] == "una"  # not yet
     words = hub.policy_words(row)
-    assert words["title"] == "Change the Dock work settings" and any("Lead: bo (was una)" in x for x in words["lines"])
+    assert words["title"] == "Change the Dock work settings" and any(f"Lead: {hub.member_name_of('bo')} (was {hub.member_name_of('una')})" in x for x in words["lines"])
     with pytest.raises(Denied):
         hub.approve_policy(una, "setting", "dock", row["version"])
     hub.approve_policy(finn, "setting", "dock", row["version"])

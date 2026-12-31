@@ -105,8 +105,8 @@ class SettingsPages:
 
     def _declared_now(self, group: dict) -> str:
         """How much of a group of the organization's own settings says something."""
-        now = self.hub.organization.get(group["key"])
-        said = sum(bool(isinstance(now, dict) and self.hub._setting_text(now.get(f["name"]))) for f in group["fields"])
+        now = self.hub.group_values(group["key"])
+        said = sum(bool(self.hub._setting_text(now.get(f["name"]))) for f in group["fields"])
         return f"{said} of {len(group['fields'])} filled in" if said else "nothing filled in yet"
 
     def page_settings_all(self, req):

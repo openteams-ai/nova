@@ -565,8 +565,7 @@ def organization_values(hub, a: Action) -> dict:
         if why := unnameable(hub, name):
             raise ActionRefused(f"{a.title} is not run: {why}")
         group, _, at = name.partition(".")
-        table = hub.organization.get(group)
-        out.setdefault(group, {})[at] = table.get(at) if isinstance(table, dict) else None
+        out.setdefault(group, {})[at] = hub.group_values(group).get(at)
     return out
 
 
