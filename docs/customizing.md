@@ -1366,6 +1366,17 @@ strangers wrote, or an agent that read them. It is then treated as a module's `O
 marked, and the workflow has to lead an agent's answer to a person. Nova refuses the workflow without it when what the action
 reads is written by an action that fetches from the internet, or made of what one wrote.
 
+**For an agent, as the workflow.** A task may say `"as": "workflow"` beside such a context, and name in `tells_agent` each type
+and field that reaches the agent beyond what it may open itself: `"tells_agent": ["Order", "Order.note"]` (a type it may not
+read at all, and each field asked of it). An agent doing the step is then given what the action reads as the workflow reads it;
+a person is given what they may read, as before. The workflow is not approved while a field its agents may not read is not
+named, and a field closed later is not given until a new version names it. A limit a person set on a record is never lifted,
+and what not everybody who reads the work may read is still not given. The approver reads what the agent is given that it may
+not open itself, and whether it has internet access. What the agent answers counts as worked out from all it was given: an
+action of your own that would write it where more people may read is refused, a later agent's step that reads it is given only
+to an agent that may read those records, and of Nova's own automations only a change of the run's record or a comment on it may
+copy it.
+
 If the action fails, a person's step is shown without it and says so; an agent's work waits. The workflow's approver reads what
 each such action may read, and the action's page lists the steps it is shown on.
 

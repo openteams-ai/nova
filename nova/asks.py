@@ -639,14 +639,18 @@ SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pag
 class Shows(Asks):
     """What an action asks while it works out a step: answered for ``member``, who does the step, and only to read."""
 
-    def __init__(self, hub, block, ref: str, member: dict):
-        step = SimpleNamespace(reads=list(block.action.asks), as_workflow=False)
+    def __init__(self, hub, block, ref: str, member: dict, *, doer: dict | None = None, steered: bool = False):
+        """``doer``: the agent it is worked out for, where ``member`` is the workflow (``context_actions.as_workflow``)."""
+        step = SimpleNamespace(reads=list(block.action.asks), as_workflow=doer is not None)
         super().__init__(hub, block, step, ref, member, None)
+        self.doer, self.steered = doer, steered
         self.strangers = False   # it was given a record that holds words from outside
 
     def __call__(self, what: str, given: dict):
         if what not in SHOWING:
             raise Refused(f"an action that shows a step only reads: it may not ask {str(what)[:40]!r}")
+        if what == "group" and self.doer is not None:   # who is in a group is no flow a step can name: as the agent itself
+            return Asks.group(self, self.doer, **given)
         return super().__call__(what, given)
 
     @contextmanager

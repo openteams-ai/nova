@@ -14649,7 +14649,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for s in wf.steps if s.through for p in through.problems(self, wf, s)]
         for s in wfmod.acting(wf):
             if not self.action_is_written(s.action):
-                if s.as_workflow:
+                if s.as_workflow and s.kind == "automation":
                     problems.append(f"step {s.id}: as: workflow is for an action of the organization's own")
                 continue
             where = f"step {s.id}"

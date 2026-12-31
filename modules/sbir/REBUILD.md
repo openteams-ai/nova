@@ -23,7 +23,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G1 | An action writes a Word or Excel file, or a new version of one. It may write only csv, md, html or json text. | A call that makes a file from bytes, or document-writing calls (fill fields, put a table) | build |
 | G2 | An action reads a file field as bytes (the export a person attached, a template). It gets the words only (`nova.text`), and `reads` refuses a file field. | The same call as G1, reading | build |
 | G3 | An action reads the organization's settings (`organization.sbir`). It has only the `settings` written in its own definition. | Settings named in the definition (#770 lists this) | build |
-| G4 | An agent's step is shown something worked out (`context: ["provider:..."]`), in sections and parts, marked as strangers' words. | **Built** (core 1.315): a step names an organization's own action, `context: ["action:own.<id>"]`, which says `outside` when its words are strangers' (`nova/context_actions.py`). It reads as whoever does the step, so what a provider read as the workflow has to be readable by them. An earlier agent's answer, and what an automation made of it, is marked for a later agent's step. | built |
+| G4 | An agent's step is shown something worked out (`context: ["provider:..."]`), in sections and parts, marked as strangers' words. | **Built** (core 1.315): a step names an organization's own action, `context: ["action:own.<id>"]`, which says `outside` when its words are strangers' (`nova/context_actions.py`). It reads as whoever does the step; a task that says `as: workflow` with `tells_agent` gives an agent what the workflow reads, each type and field named. An earlier agent's answer, and what an automation made of it, is marked for a later agent's step. | built |
 | G5 | An agent's answer is written before a person reads it (`"unread": true`). | **Built** for an organization's own action: only into a draft, and the record says so until a person has read it. An action's own `save` script is not built. | decided |
 | G6 | An agent's answer is checked and refused with words (skill guards), against what it read and searched. | **Built** (core 1.299): a skill's `check: own.<id>`, an action that only answers `{"ok", "message"}` (`nova/gates.py`). | built |
 | G7 | A workflow refuses a start and says why (`start_guard`, `start_note`). | **Built** (core 1.299): `trigger.start_check` and `trigger.start_note_check` name such an action. | built |
@@ -47,13 +47,13 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `made_by`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
 | Space field `holds_templates` | 10 | yes | |
 | workflows sbir-page-changed, sbir-solicitation-page | 200 | yes | |
-| workflow sbir-solicitation | 156 | no | G4 (the agent may not read the profile's record) |
+| workflow sbir-solicitation | 156 | yes, with own/write-profile, supersede-profile, solicitation-text, check-profile | |
 | workflow sbir-batch | 1101 | no | G1 to G8, G11 |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
 | view sbir-batches | 50 | no | workflow sbir-batch |
 | view sbir-month | 180 | yes, saved on its page | |
 | view sbir-submissions | 83 | yes, saved on its page | a chat cannot set whom a view is for |
-| view sbir-solicitations | 21 | no | workflow sbir-solicitation (it counts by state); then saved on its page |
+| view sbir-solicitations | 21 | yes, saved on its page | a chat cannot set whom a view is for |
 | skills (8) | 512 | yes | their answers are checked only with G6 |
 | scheme `sbir`, settings form `sbir` | module.json | by the overlay file | G14 |
 | agents and their skills | overlay | yes, as a page does | |
@@ -192,9 +192,11 @@ finished without them.
    A solicitation's profile is written and superseded as an organization's own too (`own/write-profile`, `own/supersede-profile`,
    `tests/test_sbir_profile_own.py`, which runs the module's tests of the profile with them). The module does not run them yet. The
    workflow's steps change with them: the write says `as: workflow` and `writes: SbirSolicitation` and passes no `outside`; after the
-   supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. The guard is `own/check-profile`, a skill's `check: check-profile`, held to the module's by a test. There
-   is no own provider: the analyst agent may not read the profile's record, which the module's provider reads for it, and a
-   context action reads as whoever does the step (G4). `sbir-solicitation` itself is still not in (G4). It differs in this:
+   supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. The guard is `own/check-profile`, a skill's `check: check-profile`, held to the module's by a test. The provider is
+   `own/solicitation-text`, in a task that says `as: workflow`, for the analyst agent may not read the profile's record. So
+   `sbir-solicitation` goes in (`builders/sbir_own.py`), and the module's tests of it run on the organization without the module
+   but three, which ask what the module's provider cuts to the reading model's window (G15). It differs in this:
+   - the whole text is shown (at most 200,000 characters and 50 pages of a PDF), not cut to what the model holds (G15);
    - the profile is marked **Written by an agent, not read yet** until the lead signs the approval on a page (or presses "I have
      read it"); an approval not signed on a page leaves it, and a newer profile with a comment on it then cannot supersede an
      older one (the step fails in words);

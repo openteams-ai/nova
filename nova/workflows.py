@@ -932,11 +932,13 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
             problems.append(f"{where}: reads is the list of the record types its action may ask Nova for while it runs, on an automation with an action")
         if "writes" in raw and (kind != "automation" or not step.action or not isinstance(raw["writes"], list) or not all(isinstance(t, str) and t for t in raw["writes"])):
             problems.append(f"{where}: writes is the list of the record types its action may change while it runs, on an automation with an action")
-        if "as" in raw and (kind != "automation" or not step.action or raw["as"] != "workflow"):
+        shown_by_own = kind == "task" and any(str(c).startswith("action:") for c in step.context)   # (``nova/context_actions.py``)
+        if "as" in raw and (not shown_by_own and (kind != "automation" or not step.action) or raw["as"] != "workflow"):
             problems.append(f"{where}: as is \"workflow\", on an automation with an action of the organization's own (it reads and changes "
-                            f"what the action and the step name, after an agent's step)")
+                            f"what the action and the step name, after an agent's step), or on a task whose context names one")
         if "tells_agent" in raw and (not step.as_workflow or not isinstance(raw["tells_agent"], list) or not all(isinstance(t, str) for t in raw["tells_agent"])):
-            problems.append(f"{where}: tells_agent is the list of flows such as \"Batch -> Submission.summary\", beside as: workflow")
+            problems.append(f"{where}: tells_agent is beside as: workflow, the list of flows such as \"Batch -> Submission.summary\" (on a task, "
+                            f"of what an agent is given, such as \"Batch.note\")")
         if "through" in raw:
             step.through = _through(raw["through"], step, where, problems) if raw.get("unread") is True and kind == "automation" else None
             if step.through is None and not (raw.get("unread") is True and kind == "automation"):

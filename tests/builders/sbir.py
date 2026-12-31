@@ -86,6 +86,10 @@ def _files_of_the_module():
     return packmod.load_module(str(sbir_own.MODULE)).module
 
 
+def _files_of_the_module_standins() -> dict:
+    return dict(getattr(packmod.load_module(str(sbir_own.MODULE)).module, "STANDINS", {}))
+
+
 def _lib(hub):
     """The document control module's lib/ (Word writer, fields, office files)."""
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib
@@ -297,6 +301,8 @@ def use_standin(hub) -> None:
     real = getattr(src.connect_site, "real", src.connect_site)
     src.connect_site = lambda hub, cfg, actor=None: StandinSite(hub)
     src.connect_site.real = real   # for a test of the module's own client
+    if sbir_own.ON:   # the stand-in models are the test's, not the organization's: the module's own answer for its skills
+        hub.models._standins = {**_files_of_the_module_standins(), **hub.pack.standins}
 
 
 def make(hub) -> None:

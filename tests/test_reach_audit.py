@@ -109,6 +109,7 @@ FUNCTIONS = {
     ("nova/agent_writes.py", "leads_into_force"): "the record's state alone is compared, a yes or no",
     ("nova/agent_writes.py", "as_work_starts"): "a number, a time, a run and a hash of the marked fields are kept on the work's item; nothing is told",
     ("nova/agent_writes.py", "signed"): "a person's decision on the record they were shown: whether they may open it and see the marked fields is asked before the mark goes; nothing is told",
+    ("nova/context_actions.py", "_record"): "the run's record, for whether it holds what nobody has read, a yes or no; nothing is told",
     ("nova/agent_writes.py", "warning"): "told to whoever finishes work on the record: who wrote and at which step, nothing of the record's values",
     ("nova/agent_writes.py", "finished"): "compared for the person finishing the work, after asking whether they see what was written; nothing is told",
     ("nova/agent_writes.py", "steered"): "a yes or no: whether the run's record holds what nobody has read",

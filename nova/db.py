@@ -248,7 +248,7 @@ SHAPES = {
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting waiting_steps resting internet_seen sources_seen parts_seen "
-                    "asked_again agent_draft typed_aside hands given frames_given says marked"),   # ``given``: the record this notice gave its person; ``says``: what it says (nova/notices.py); ``marked``: what was unread on the record as the step began (nova/agent_writes.py)
+                    "asked_again agent_draft typed_aside hands given frames_given says marked read_as_workflow"),   # ``given``: the record this notice gave its person; ``says``: what it says (nova/notices.py); ``marked``: what was unread on the record as the step began (nova/agent_writes.py); ``read_as_workflow``: what an agent was given that it may not open itself (nova/context_actions.py)
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
     # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``

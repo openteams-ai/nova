@@ -7841,7 +7841,7 @@ class Engine:
             elif c.startswith("file:"):
                 data[c] = self._file_context(member, run, step, c[5:])
             elif c.startswith(context_actions.PREFIX):
-                if (got := context_actions.shown(self, run, step, member, c)) is not None:
+                if (got := context_actions.shown(self, run, step, member, c, item)) is not None:
                     data[c] = got
             elif c.startswith("provider:"):
                 name = c[9:]
@@ -8978,6 +8978,7 @@ class Engine:
         self.close_overdue_notices(self.automation_actor(run) if hub.is_web_agent(member) else member, seq,
                                    item_id=item["id"])
         run = self.run(run["id"])
+        context_actions.count_read(self, run, step, item)   # what an agent was given as the workflow counts as read by this step
         # ``by_name``: who did it as their name then, for text a later step writes ("2026-11-30, Paul Mercer: approved")
         answer = {**values, "by": member["id"], "by_kind": member["kind"], "by_name": member.get("name") or member["id"],
                   "event": seq,

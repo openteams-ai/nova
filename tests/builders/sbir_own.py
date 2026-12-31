@@ -57,6 +57,49 @@ def own_action(aid: str) -> str:
     return remarks.dumps({**doc, "code": (MODULE / "own" / f"{aid}.py").read_text(encoding="utf-8")})
 
 
+# the parts of pack.py that are written as actions of an organization's own (modules/sbir/own/), with what names them: the
+# workflow's steps and context, and a skill's check
+PROFILE = ("write-profile", "supersede-profile", "check-profile", "solicitation-text")
+
+
+def own_solicitation(doc: dict, context: bool = True, supersede: bool = True) -> dict:
+    """The workflow of a solicitation's profile with its code replaced by the organization's own: its two automations, the step that
+    then writes the older profiles and, with ``context``, what the analyst is shown (as the workflow reads it). Without
+    ``supersede``, those two steps are left out: the workflow as it is first approved, to give the type the status its search names."""
+    for state in doc["state"] if context else []:
+        for work in state.get("work", []):
+            if work.get("context") == ["provider:sbir-solicitation"]:
+                work.update(context=["action:own.solicitation-text"], **{"as": "workflow"},
+                            tells_agent=["SbirSolicitation", "SbirSolicitation.solicitation_number", "SbirSolicitation.file"])
+    for edge in doc["edge"]:
+        for step in list(edge.get("do", [])):
+            if step["action"] in ("sbir.write-profile", "own.write-profile"):
+                step["params"].pop("outside", None)
+                step.update(action="own.write-profile", writes=["SbirSolicitation"], **{"as": "workflow"})
+            if step["action"] in ("sbir.supersede-profile", "own.supersede-profile") and not supersede:
+                edge["do"].remove(step)
+            elif step["action"] in ("sbir.supersede-profile", "own.supersede-profile"):
+                step.update(action="own.supersede-profile", reads=["SbirSolicitation"], writes=["SbirSolicitation"])
+                edge["do"].append({"id": "older", "title": "Supersede each", "action": "record.update", "after": ["supersede"],
+                                   "for_each": "{{supersede.older}}",
+                                   "params": {"ref": "{{each}}", "set": {"status": "superseded", "superseded_by": {"reference": "{{run.record}}"}}}})
+    return doc
+
+
+def _workflows() -> dict[str, str]:
+    out = _files("workflows")
+    out["sbir-solicitation"] = remarks.dumps(own_solicitation(remarks.raw(out["sbir-solicitation"])))
+    return out
+
+
+def _own_parts(hub) -> None:
+    """The actions of ``modules/sbir/own`` that stand for pack.py's code, and the skill that names one as its check."""
+    for name in PROFILE:
+        _until_stuck({f"action {name}": (name, own_action(name).replace(f'"sbir.{name}"', f'"{name}"'))}, lambda x: _action(hub, x))
+    skill = (MODULE / "skills" / "sbir-solicitation.md").read_text(encoding="utf-8").replace("\nid: sbir-solicitation\n", "\nid: sbir-solicitation\ncheck: check-profile\n")
+    _until_stuck({"skill sbir-solicitation": ("sbir-solicitation", skill)}, lambda x: _skill(hub, x))
+
+
 def _renamed(text: str) -> str:
     for aid in _actions():
         text = text.replace(f'"sbir.{aid}"', f'"own.{aid}"')
@@ -197,7 +240,15 @@ def make_own(hub) -> None:
                 REFUSED.pop(key, None)
     for key, text in _actions().items():
         _until_stuck({f"action {key}": (key, text)}, lambda x: _action(hub, x))
-    _until_stuck({f"workflow {i}": ("workflow", i, t) for i, t in _files("workflows").items()},
+    _own_parts(hub)
+    first = remarks.raw(_files("workflows")["sbir-solicitation"])
+    _until_stuck({"workflow sbir-solicitation without superseding": ("workflow", "sbir-solicitation",
+                                                                    remarks.dumps(own_solicitation(first, supersede=False)))},
+                 lambda x: _through_chat(hub, [x]))
+    supersede = own_action("supersede-profile").replace('"sbir.supersede-profile"', '"supersede-profile"')
+    # again: its search names the status the workflow has just given the type
+    _until_stuck({"action supersede-profile": ("supersede-profile", supersede)}, lambda x: _action(hub, x))
+    _until_stuck({f"workflow {i}": ("workflow", i, t) for i, t in _workflows().items()},
                  lambda x: _through_chat(hub, [x]))
     for tid, text in _files("types").items():   # a type whose workflow has gone in names it now, in a second change
         doc = remarks.raw(text)
@@ -211,7 +262,7 @@ def make_own(hub) -> None:
                 kept.pop(left, None)
         _through_chat(hub, [("type", tid, remarks.dumps(kept))])
         PARTIAL[key].remove("workflow")
-    again = {f"workflow {i}": ("workflow", i, t) for i, t in _files("workflows").items() if f"workflow {i}" in REFUSED}
+    again = {f"workflow {i}": ("workflow", i, t) for i, t in _workflows().items() if f"workflow {i}" in REFUSED}
     _until_stuck(again, lambda x: _through_chat(hub, [x]))
     _until_stuck({f"view {i}": ("view", i, t) for i, t in _files("views").items()}, lambda x: _view(hub, x))
     have = [s for s in skills if f"skill {s}" not in REFUSED]

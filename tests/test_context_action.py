@@ -9,7 +9,7 @@ import pytest
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, SKILL, drafting, item
 from conftest import M, off_the_list, set_access
-from nova import actions, context_actions, gates, keep, visibility, web_access
+from nova import actions, context_actions, flows, gates, keep, visibility, web_access
 from nova.hub import Invalid, ProviderMissing
 from nova.web.server import App, make_handler
 from test_own_actions import a_problem, approved, in_force
@@ -331,3 +331,126 @@ def test_the_editor_s_context_box_says_such_an_action_by_its_title(made):
         go(page, pick("work:looking:look"))
         said = page.run("document.querySelector('dialog.sp').innerText")
     assert "What is open" in said and "action:own.show" not in said
+
+
+# ------------------------------------------------------------------------------------------------ as the workflow, for an agent
+OWN_SLIP = """def run(input, nova):
+    mine = input['record']['fields']
+    return {'sections': [{'title': 'This slip', 'text': str(mine['note']) + ' / ' + str(mine['wage'])}]}
+"""
+
+
+def shut(monkeypatch, hub):
+    """The slip's wage is closed to the agent: its groups do not read that scheme."""
+    allowed = hub.allowed
+    monkeypatch.setattr(hub, "allowed", lambda m, act, obj: False if m["id"] == AGENT and obj == ("scheme", "workshop-visits") else allowed(m, act, obj))
+
+
+def as_workflow(tells, **over):
+    return looking(**{"as": "workflow", "tells_agent": tells, **over})
+
+
+@pytest.fixture
+def slip(made):
+    hub, refs = made
+    approved(hub, showing(asks={}, code=OWN_SLIP))
+    return hub, refs
+
+
+def test_an_agent_is_given_what_the_workflow_reads_and_the_step_names(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    a_problem(refused(hub, as_workflow([])), "may not read the wage of slips")
+    run = started(hub, refs, as_workflow(["Slip.wage"]))
+    assert shown(hub, run, AGENT)["sections"][0]["text"] == "Fix the gate / Thirty"
+    assert shown(hub, run, "amara")["sections"][0]["text"] == "Fix the gate / Thirty"
+
+
+def test_without_the_key_the_field_stays_closed(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    assert shown(hub, started(hub, refs), AGENT)["sections"][0]["text"] == "Fix the gate / None"
+
+
+def test_a_field_closed_after_the_approval_is_not_given(slip, monkeypatch):
+    hub, refs = slip
+    run = started(hub, refs, as_workflow([]))
+    assert shown(hub, run, AGENT)["sections"][0]["text"] == "Fix the gate / Thirty"
+    shut(monkeypatch, hub)
+    with pytest.raises(ProviderMissing, match="wage of slips.*tells_agent"):
+        view(hub, run, AGENT)
+    assert shown(hub, run, "amara")["sections"][0]["text"] == "Fix the gate / Thirty"
+
+
+def test_a_name_that_is_nothing_the_actions_read_is_refused(slip):
+    hub, _ = slip
+    a_problem(refused(hub, as_workflow(["Slip.title"])), "is nothing its actions read")
+    a_problem(refused(hub, looking(tells_agent=["Slip.wage"])), "tells_agent is beside as: workflow")
+    a_problem(refused(hub, looking(context=[], **{"as": "workflow"})), "or on a task whose context names one")
+
+
+def test_the_approver_reads_what_the_agent_is_given_and_that_it_has_the_internet(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    started(hub, refs, as_workflow(["Slip.wage"]))
+    wf = hub.workflow("look")[0]
+    said = " ".join(hub.checked_by_words("workflow", wf))
+    assert "the agent is given the wage of slips, which" in said and "may not open itself" in said and "internet" not in said
+    assert "the workflow may, for an agent" in said
+    monkeypatch.setattr(hub, "is_web_agent", lambda member: True)
+    assert "it has internet access" in " ".join(hub.checked_by_words("workflow", wf))
+
+
+def test_a_limit_on_a_record_is_not_lifted_by_working_as_the_workflow(made):
+    """The action finds audits that a limit keeps from the agent: naming the type does not open them."""
+    hub, refs = made
+    run = started(hub, refs, as_workflow(["Audit", "Audit.title"]))
+    with pytest.raises(ProviderMissing, match="a limit keeps from"):
+        view(hub, run, AGENT)
+
+
+TITLE = json.dumps({"id": "note-it", "title": "Note it", "record": "Slip", "params": [{"name": "body", "type": "string"}],
+                    "writes": {"set": ["title"]}, "code": "def run(input):\n    return {'set': {'title': input['params']['body']}}\n"})
+
+
+def test_the_answer_does_not_go_where_more_people_read_than_may_what_it_was_given(slip, monkeypatch):
+    """The wage is read by fewer than the slip's title: an action that would write the agent's answer there is refused, as one
+    that had read the wage as the workflow is."""
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    approved(hub, TITLE)
+    doc = json.loads(as_workflow(["Slip.wage"], then_a_person=True))
+    doc["edge"][0]["do"] = [{"id": "copy", "title": "Copy it", "action": "own.note-it", "params": {"body": "{{look.ok}}"}}]
+    run = started(hub, refs, json.dumps(doc))
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"], "checked": M(hub, "amara")["roles"]})
+    hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "Thirty"})
+    step = hub.engine.run(run["id"])["steps"]["copy"]
+    assert step["state"] == "failed" and "which others may see" in step["error"]
+    assert hub.records.read(*refs["slip"].split("/"))["title"] == "Slip"
+
+
+def test_no_automation_of_nova_s_copies_the_answer_elsewhere(slip, monkeypatch):
+    hub, _ = slip
+    shut(monkeypatch, hub)
+
+    def copying(action, params):
+        doc = json.loads(as_workflow(["Slip.wage"], then_a_person=True))
+        doc["edge"][0]["do"] = [{"id": "copy", "title": "Copy it", "action": action, "params": params}]
+        return json.dumps(doc)
+    for action, params in (("record.create", {"type": "Audit", "data": {"title": "{{look.ok}}"}}),
+                           ("record.update", {"ref": "Slip/another", "set": {"title": "{{look.ok}}"}})):
+        a_problem(refused(hub, copying(action, params)), "copies what was answered")
+    try:
+        hub.propose_workflow(M(hub, "jo"), copying("record.comment", {"body": "{{look.ok}}", "by": "amara"}), "x")
+    except Invalid as e:
+        raise AssertionError(e.problems) from None
+
+
+def test_what_the_agent_was_given_counts_as_read_by_the_step(slip, monkeypatch):
+    hub, refs = slip
+    shut(monkeypatch, hub)
+    run = started(hub, refs, as_workflow(["Slip.wage"]))
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"]})
+    hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "yes"})
+    held = hub.engine.run(run["id"])["ctx"]["run"]
+    assert held["read_by"]["look"] == held["read_for"]["look"] == {refs["slip"]: ["note", "wage"]}

@@ -20,9 +20,12 @@ to say so when what it reads is written by an action that fetches from the inter
 
 from __future__ import annotations
 
+import json
 import re
+from functools import partial
+from types import SimpleNamespace
 
-from . import acting, actions as actionsmod, decimals, field_lines, limits, web_access
+from . import acting, actions as actionsmod, agent_writes, decimals, field_lines, limits, web_access
 from .fields import coerce
 
 PREFIX = "action:"
@@ -162,6 +165,8 @@ def problems(hub, wf) -> list[str]:
     """Why a step of the workflow may not be shown what an action it names works out."""
     out, held = [], None
     for s in wf.steps:
+        if as_workflow(s):
+            out += flow_problems(hub, wf, s)
         for c in entries(s):
             where = f"step {s.id}: context {c!r}"
             key = key_in(c)
@@ -205,10 +210,22 @@ def asking(hub, aid: str) -> list[tuple[str, str, str]]:
             for row in hub.workflows() for s in row["workflow"].steps if entry in s.context]
 
 
+def _record(hub, ref: str) -> dict | None:
+    return hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+
+
 def said_to_approver(hub, wf) -> list[str]:
     """What the workflow's approver reads of each action that shows a step: what it may read."""
     out = []
     for s in wf.steps:
+        if as_workflow(s):
+            _, closed = _closed_to_agents(hub, wf, s)
+            for name in sorted({*closed, *s.tells_agent}):
+                who = closed.get(name)
+                online = bool(who) and any(hub.is_web_agent(x) for x in who)
+                out.append(f"the step “{s.title}” reads as the workflow: the agent is given {_words(hub, [name])}"
+                           + (f", which {', '.join(x['name'] for x in who[:3])} may not open itself" if who else ", should it be one it may not open itself")
+                           + ("; it has internet access" if online else ""))
         for c in entries(s):
             if not (got := in_force(hub, key_in(c))):
                 continue
@@ -221,7 +238,8 @@ def said_to_approver(hub, wf) -> list[str]:
                 f"the organization's settings {a.organization_in_words(hub)}" if a.organization else "",
                 f"the names of who is in {a.groups_in_words(hub)}" if a.groups else "") if x) or "no record"
             out.append(f"the step “{s.title}” is shown what the action “{a.title}” works out, which may read {reads}, each only as far as "
-                       f"whoever does the step may" + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
+                       f"{'the workflow may, for an agent' if as_workflow(s) else 'whoever does the step may'}"
+                       + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
     return out
 
 
@@ -321,6 +339,105 @@ def _without(line: str) -> dict:
     return {"sections": [], "parts": [], "not_shown": line}
 
 
+# ------------------------------------------------------------------------------------------------ as the workflow, for an agent
+def as_workflow(step) -> bool:
+    """A task that says ``as: workflow``: an agent is given what its actions work out as the workflow reads it, what it may not open
+    itself named in ``tells_agent``."""
+    return step.kind == "task" and bool(getattr(step, "as_workflow", False))
+
+
+def _covered(hub, name: str, tells) -> bool:
+    """Whether ``tells`` names ``name`` (``Type`` or ``Type.field``), by its own type or one above it."""
+    tid, _, field = name.partition(".")
+    return any(f == field and hub.is_a(tid, t) for t, _, f in (x.partition(".") for x in tells))
+
+
+def _words(hub, names) -> str:
+    return ", ".join(agent_writes._said(hub, n) for n in sorted(names))
+
+
+def _closed_to_agents(hub, wf, step) -> tuple[set[str], dict[str, list[dict]]]:
+    """``(all the step's actions may read, {name: the active agents who may not})``, as ``tells_agent`` names them."""
+    every: set[str] = set()
+    closed: dict[str, list[dict]] = {}
+    # those who could be given the step as their skills stand; whoever takes it is asked again, of the records themselves
+    agents = [a for a in agent_writes._agents(hub) if step.skill in (a.get("profile") or {}).get("skills", [])]
+    for c in entries(step):
+        if not (got := in_force(hub, key_in(c))):
+            continue
+        for t, n in agent_writes._sources(hub, got[0], SimpleNamespace(reads=list(got[0].asks)), wf.record):
+            every.add(agent_writes._name(t, n))
+            if who := [a for a in agents if not agent_writes._may(hub, a, t, n)]:
+                closed.setdefault(agent_writes._name(t, n), who)
+    return every, closed
+
+
+def flow_problems(hub, wf, step) -> list[str]:
+    """What is wrong with ``as: workflow`` on a task: a type or field some agent may not read is not named; a name that is none of what
+    its actions read; and an automation that would copy the agent's answer to where nothing asks again who may read it."""
+    where, out = f"step {step.id}", []
+    every, closed = _closed_to_agents(hub, wf, step)
+    out += [f"{where}: tells_agent: {x!r} is nothing its actions read" for x in step.tells_agent
+            if not any(_covered(hub, n, [x]) for n in every)]
+    for name, who in sorted(closed.items()):
+        if not _covered(hub, name, step.tells_agent):
+            out.append(f"{where}: {who[0]['name']} may not read {_words(hub, [name])}, which its action reads: name it in the step's "
+                       f"tells_agent as \"{name}\"")
+    # its answer, followed through the actions that quote it: an own action's writes are asked of what was read, as are a write on the
+    # run's own record; nothing else is
+    steps = [s for s in [*wf.steps, *(wf.on_cancel or [])] if s.kind == "automation"]
+    todo, seen = [step.id], set()
+    while todo:
+        sid = todo.pop()
+        for s in steps:
+            if s.id in seen or not (web_access._holds(json.dumps(s.params, default=str), sid) or web_access.reads(s, sid)):
+                continue
+            seen.add(s.id)
+            if hub.action_is_written(s.action):
+                todo.append(s.id)
+            elif not (s.action in ("record.update", "record.comment") and str((s.params or {}).get("ref") or "{{run.record}}") == "{{run.record}}"):
+                out.append(f"{where}: {s.id} copies what was answered, which may hold what the agent was given as the workflow: only an action "
+                           f"of the organization's own, or a change of the run's own record or a comment on it, may take it")
+    return out
+
+
+def _limited(hub, member: dict, given: dict) -> str | None:
+    """The type of a record of ``given`` that a limit keeps from the agent: naming a type in ``tells_agent`` never lifts a limit a person set."""
+    return next((ref.partition("/")[0] for ref in given if limits.holding(hub, ref) and not agent_writes._opens(hub, member, ref)), None)
+
+
+def _not_told(hub, step, member: dict, given: dict) -> list[str]:
+    """What of ``given`` (``{ref: fields}``) the agent may not read and ``tells_agent`` does not name."""
+    needed: set[str] = set()
+    for ref, names in given.items():
+        tid = ref.partition("/")[0]
+        if agent_writes._opens(hub, member, ref):
+            needed.update(agent_writes._closed(hub, member, ref, names))
+        else:
+            needed |= {tid, *(f"{tid}.{n}" for n in names if not agent_writes._may(hub, member, tid, n))}
+    return sorted(n for n in needed if not _covered(hub, n, step.tells_agent))
+
+
+def _keep_read(engine, item: dict, given: dict) -> None:
+    row = engine.hub.db.items.get(item["id"]) or {}
+    held = {r: set(names) for r, names in row.get("read_as_workflow") or []}
+    for ref, names in given.items():
+        held.setdefault(ref, set()).update(names)
+    engine.hub.db.items.set(item["id"], {"read_as_workflow": [[r, sorted(n)] for r, n in sorted(held.items())]})
+
+
+def count_read(engine, run: dict, step, item: dict) -> None:
+    """As a step is answered: what its agent was given as the workflow counts as read by it (``read_by``, asked at each write of an
+    action that quotes it; ``read_for``, asked of who is given a later step that reads the answer)."""
+    if not as_workflow(step):
+        return
+    held = (engine.hub.db.items.get(item["id"]) or {}).get("read_as_workflow")
+    for key in ("read_by", "read_for") if held else ():
+        at = run["ctx"].setdefault("run", {}).setdefault(key, {}).setdefault(step.id, {})
+        for ref, names in held:
+            at[ref] = sorted({*at.get(ref, ()), *names})
+
+
 def worked_out(engine, a, version: int, ref: str, member: dict, answering, **run):
     """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
     ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
@@ -345,7 +462,7 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, **run
     return got, answers, record, block
 
 
-def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | None:
+def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict | None = None) -> dict | None:
     """What ``member``, a person or an agent, is shown of the step's ``entry``; None for anybody else (nothing is worked out as the
     workflow). A failing action leaves a line in its place; an agent's work then waits (``ProviderMissing``)."""
     from . import asks as asksmod   # (it reads through ``visibility``, which reads this)
@@ -359,7 +476,13 @@ def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | No
             raise _Bad("not in force")
         a, version = got
         ref = str(run.get("record") or "")
-        answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows)
+        flows = as_workflow(step) and member.get("kind") == "agent" and item is not None
+        if flows:   # only as the workflow reads it, and only what the step names beyond what the agent may read
+            answer, answers, record, block = worked_out(
+                engine, a, version, ref, engine.automation_actor(run), partial(asksmod.Shows, doer=member,
+                                                                               steered=bool(agent_writes.mark_of(_record(hub, ref)))))
+        else:
+            answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows)
         out = held(answer)
     except Exception:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
         line = f"“{got[0].title if got else key}” could not be worked out, so this step is shown without it."
@@ -367,6 +490,18 @@ def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | No
             from .hub import ProviderMissing
             raise ProviderMissing(line) from None
         return _without(line)
+    if flows:
+        given = {r: set(names) for r, names in answers.read_for.items()}
+        if a.reads and record:
+            given.setdefault(ref, set()).update(a.reads)
+        from .hub import ProviderMissing
+        if tid := _limited(hub, member, given):
+            raise ProviderMissing(f"“{a.title}” reads {_words(hub, [tid])} that a limit keeps from {member['name']}, which nothing a step says lifts, "
+                                  f"so this step is shown without it.")
+        if left := _not_told(hub, step, member, given):
+            raise ProviderMissing(f"“{a.title}” reads {_words(hub, left)}, which {member['name']} may not read and the step does not name "
+                                  f"(tells_agent), so this step is shown without it.")
+        _keep_read(engine, item, given)
     for read in [*([ref] if record else []), *block.given]:
         hub.note_view(member, read, how="shown on a work item")
     if acting.reads_as_model(member):
