@@ -151,7 +151,7 @@ class StateMovePages:
                 where = (f'<label class="mv-to"><span>Goes to<span class="visually-hidden">, from {e(was)}</span></span>'
                          f'<select name="to:{e(name(g))}">{opts}</select></label>')
             else:
-                where = f'<span class="mv-to">{"Goes to <b>" + e(words.get(to, to)) + "</b>" if to else "Stays as it is"}</span>'
+                where = f'<span class="mv-to">{"Goes to <b>" + e(words.get(to, "a state it has not")) + "</b>" if to else "Stays as it is"}</span>'
             out.append(f'<li class="mv-row">{head}{where}</li>')
         rows_html = f'<ul class="mv-rows">{"".join(out)}</ul>'
         tail = ""

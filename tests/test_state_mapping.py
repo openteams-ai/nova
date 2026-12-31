@@ -286,3 +286,17 @@ def test_a_workflow_the_reader_may_not_open_is_not_named(yard, monkeypatch):
     monkeypatch.setattr(app, "_shut_definition", lambda *a: True)
     words = bare(app._event_words(ev, amara, raw=False))
     assert "a state of it, in a workflow you may not open" in words and "Keep a yard note" not in words
+
+
+def test_an_edit_of_a_specification_keeps_what_it_says_of_the_records(yard):
+    hub, _, office = yard
+    made(hub, office, "Office rota")
+    spec = approve(hub, draft(hub, WORKFLOWS, name="Office", workflows=[]))
+    hub.update_record(M(hub, "rana"), office, {"workflow_specification": {"reference": spec}})
+    change(hub, spec, workflows=follows(Document="yard-flow"))
+    post(hub, "amara", f"/records/{spec}/records-there", records="leave")
+    said = hub.read_record(M(hub, "amara"), spec)["moves"]
+    form = page(hub, f"/records/{spec}?edit=1", "liam")
+    assert said and 'name="moves' not in form
+    app = App(hub, dev=True)
+    assert app._from_form(hub.record_type(WORKFLOWS), {"name": "Office"}, partial=True, before=hub.read_record(M(hub, "liam"), spec)).get("moves") is None

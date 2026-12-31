@@ -55,8 +55,9 @@ class SpecificationLines:
         return drawn[0](me, f, rec or {}) if drawn else ""
 
     def _moves_kept(self, me: dict, f: dict, rec: dict) -> str:
-        return "<span hidden>" + "".join(f'<input type="hidden" name="{e(f["path"])}.{i}.{c}" value="{e(str(r.get(c) or ""))}">'
-                                         for i, r in enumerate(rec.get(f["name"]) or []) for c in ("type", "from", "to")) + "</span>"
+        """Nothing of the rows is in the form, and so nothing of them is changed by it (``_from_form``): what becomes of the records is said
+        in its own section of the page."""
+        return "<span hidden></span>"
 
     def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
         """What one says, on its page. ``draft``: it is a change of the one in force."""
