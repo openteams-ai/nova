@@ -768,7 +768,7 @@ class OwnersMixin:
     def space_defaults(self, space_type: str) -> dict:
         """What code that makes a space of the type gives it beside its name and its people: Nova's own first specifications
         (``specifications.standards``), by which it works as the organization's types say. A space is not made without any."""
-        return specifications.standards(self.record_type(space_type))
+        return specifications.standards(self, self.record_type(space_type))
 
     def outline_kinds(self, space_type: str) -> list[str]:
         """The concrete types whose records a space holds, at any depth: those that name the space type (or a type

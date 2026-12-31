@@ -1,16 +1,18 @@
 """Specifications: what a space is set up by, as records that spaces share (#577). Jira's schemes, as records.
 
-A specification says one thing about how a space works, for as many spaces as point at it: which types of record it offers (a
+A specification says one thing about how a space works, for as many spaces as point at it: which types of record it holds (a
 ``RecordSpecification``), which workflow each type follows in it (a ``WorkflowSpecification``), which shared screens each type is shown
-on (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``, ``nova/permission_lines.py``). Each kind
-is a type of its own and a row of :data:`KINDS`. A space points at its permission specification (below); what it names itself, a space
-may share with another or differ in. A kind that is added is a row there and a field on the space's type: nothing else here names one,
-and :func:`keep` gives it to the spaces there are.
+on and what the left panel lists (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``,
+``nova/permission_lines.py``). Each kind is a type of its own and a row of :data:`KINDS`. A space points at the three that are written for a
+record specification (``nova/written_for.py``; #785), and the record specification is the one its permission specification names. A workflow
+or screen specification it names none of means the usual: every type on its usual workflow, on its usual screens, the usual left panel.
+A kind that is added is a row there and a field on the space's type: nothing else here names one.
 
-* **A record specification says, for each type, its workflow and its screens, and what the left panel lists** (#785). The workflow and
-  screen specifications said it before: they are still read where a type of spaces names them, which is an organization that is not
-  upgraded (``nova/specification_join.py``). :func:`joined` says which of the two it is, :func:`holding` which record says it for a
-  space, and :func:`said_for` what that record says.
+* **An organization is in one of three states** while it has not been upgraded. :func:`unjoined`: a type of spaces names a record specification
+  beside a workflow and a screen specification (``nova/specification_join.py`` reads those two into the first). :func:`joined`: record
+  specifications say workflows, screens and the left panel (``nova/specification_split.py`` writes them out again). :func:`split`: as
+  above, and as every organization that begins now. :func:`holding` says which record says it for a space, and :func:`said_for` what
+  that record says, in each of the three.
 
 * **Which one a space uses** is answered in one place: :func:`followed`, for a space, for a record kept anywhere in one
   (:func:`space_of`), and for a record in no space, which follows the kind's default (:func:`default`). What that one says now is
@@ -35,7 +37,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import approved, permission_lines, remarks, schema, setup_space, space_panel
+from . import approved, permission_lines, remarks, schema, setup_space, space_panel, written_for
 from . import screens as screensmod
 
 SCHEME = "specifications"
@@ -46,8 +48,11 @@ EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 PERMISSIONS = permission_lines.TYPE
-REPLACED = (WORKFLOWS, SCREENS)   # the two a record specification says now: kept for their history, and for what is not upgraded
-REPLACED_WHY = "a record specification says this now"
+REPLACED = (WORKFLOWS, SCREENS)   # the two that, where an organization is :func:`joined`, a record specification says in their place
+REPLACED_WHY = "a record specification says this here until the organization is upgraded"
+OWN_FIELDS = ("workflows", "moves", "screens", "panel")   # what a record specification says where it says the two
+SAID_ELSEWHERE = ("A record specification says only which types a space holds. Workflows are said by a workflow specification written for "
+                  "it, screens and the left panel by a screen specification written for it")
 
 
 @dataclass(frozen=True)
@@ -70,7 +75,7 @@ class Kind:
     told: bool = False   # what is wrong with one depends on what its writer may open: ``problems`` takes them too, while it is being written
     asked: bool = True   # whoever edits a space may give it another; else its choice is settled when it is made, and no edit changes it
 
-    def source(self, key: str | None = None, in_setup: bool = True, flow=None) -> str:
+    def source(self, key: str | None = None, in_setup: bool = True, flow=None, without: tuple = ()) -> str:
         """The text of the type, in the one layout every definition is written in. ``in_setup``: its records are kept in the space Setup
         (``nova/setup_space.py``), unless the organization has none; ``flow``: the workflow they go by there."""
         return remarks.dumps({
@@ -84,7 +89,7 @@ class Kind:
                 {"name": approved.STATUS, "type": "string", "label": "Status"},
                 {"name": "name", "type": "string", "label": "Name", "required": True, "max_length": 100},
                 {"name": "about", "type": "text", "label": "What it is for", "max_length": 1000},
-                *self.fields],
+                *(f for f in self.fields if f["name"] not in without)],
             "lifecycle": approved.lifecycle(APPROVED, flow=flow),
             "signature": approved.signature(APPROVED, flow),
         })
@@ -111,12 +116,29 @@ def _records_standard(hub) -> dict:
     return {**out, "panel": [dict(r) for r in space_panel.STANDARD]} if joined(hub) else out
 
 
+def _for_types(hub, kind: str, rec: dict, fields: tuple, rows_problems) -> list[str]:
+    """What is wrong with a workflow or screen specification beside what its rows say (``rows_problems``): the record specification it is
+    written for, and a row for a type that one doesn't list and no version of it named before."""
+    if not split(hub):
+        return rows_problems
+    out = written_for.problems(hub, kind, rec) or written_for.settled_problems(hub, kind, rec)
+    out += rows_problems
+    records = written_for.linked(rec)
+    if not out and records and written_for.linkable(hub, kind):
+        ref = f"{kind}/{rec.get('id')}"
+        stored = hub.records.read(*ref.split("/", 1)) if rec.get("id") else None
+        had = {r["type"] for x in (stored, says(hub, ref) if stored else None) if x for f in fields for r in _rows(x, f)}
+        named_ = [r["type"] for f in fields for r in _rows(rec, f)]
+        out += [f"{label(hub, t)}: the record specification doesn't list this type"
+                for t in written_for.newly_unlisted(hub, records, named_, had)]
+    return out
+
+
 def _records_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     """Each type is one a space may hold, and each workflow, screen and line of the left panel is one that can be followed there."""
     out = _types_problems(hub, rec)
     if not joined(hub):
-        said = [f for f in (*WORKFLOW_FIELDS, *SCREEN_FIELDS) if rec.get(f["name"])]
-        return out + ([f"{said[0]['label']}: spaces here name a workflow specification and a screen specification, which say this"] if said else [])
+        return out + ([SAID_ELSEWHERE] if any(rec.get(n) for n in OWN_FIELDS) else [])
     return out + _not_offered(hub, rec) + _workflows_problems(hub, rec) + _screens_problems(hub, rec, writer)
 
 
@@ -224,9 +246,14 @@ SCREEN_FIELDS = (
                 {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
     space_panel.FIELD,
 )
+def _standard_of(hub, about: str) -> dict:
+    """What Nova's own first workflow or screen specification says: nothing for any type, written for the record specification Standard."""
+    return {"about": about, **({written_for.LINK: {"reference": written_for.STANDARD_RECORDS}} if split(hub) else {})}
+
+
 KINDS: dict[str, Kind] = {k.type: k for k in (
     Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification",
-         "Which types of record a space offers, the workflow and the screens of each there, and what the left panel lists.", (
+         "Which types of record a space holds.", (
         {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
          "labels": {EVERY: "Every type a space may hold", LISTED: "Only the types listed"}},
         {"name": "types", "type": "table", "label": "Types", "max_rows": MAX_ROWS,
@@ -236,13 +263,17 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
         *SCREEN_FIELDS,
     ), _records_problems, lambda hub: _records_standard(hub), 920, icon="offered", told=True),
     Kind(WORKFLOWS, ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
+        written_for.FIELD,
         *WORKFLOW_FIELDS,
-    ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow",
+    ), lambda hub, rec: _for_types(hub, WORKFLOWS, rec, ("workflows",), _workflows_problems(hub, rec)),
+         lambda hub: _standard_of(hub, "Every type of record on its usual workflow."), 921, "Every type on its usual workflow",
          "followed"),
     Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification",
          "Which screens each type of record is shown on in a space, and what the left panel lists inside it.", (
+        written_for.FIELD,
         *SCREEN_FIELDS,
-    ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens.", "panel": [dict(r) for r in space_panel.STANDARD]}, 922,
+    ), lambda hub, rec, writer=None: _for_types(hub, SCREENS, rec, ("screens",), _screens_problems(hub, rec, writer)),
+         lambda hub: {**_standard_of(hub, "Every type of record on its usual screens."), "panel": [dict(r) for r in space_panel.STANDARD]}, 922,
          "Every type on its usual screens", "shown", told=True),
     Kind(PERMISSIONS, ("PSPEC", "PSPC", "PSPX"), "Permission specification", "Who may do what with each type of record.",
          permission_lines.FIELDS, permission_lines.problems, lambda hub: {"about": permission_lines.MADE, "lines": permission_lines.standard(hub)},
@@ -264,11 +295,15 @@ def named(rt, rec: dict | None, kind: str) -> str | None:
     return schema.ref_of(schema.first(rec, f["path"])) if f else None
 
 
-def settled(rt, f: dict, rec: dict | None) -> str:
+def settled(hub, rt, f: dict, rec: dict | None) -> str:
     """Why no edit of the space ``rec`` changes what its field ``f`` says, or "": who may do what there is chosen when it is made, and
     changing it is for a policy owner, with the approval of another (``Kind.asked``)."""
     kind = KINDS.get(f["target"][0]) if rt.space and f["type"] == "reference" and len(f["target"]) == 1 else None
-    if kind is None or kind.asked or not rec or not schema.ref_of(schema.first(rec, f["path"])):
+    if kind is None or not rec:
+        return ""
+    if kind.type in REPLACED and split(hub):   # one that names none is on the usual, and naming one changes that
+        return f"{f['label']}: what a space is set up by is not changed by editing the space"
+    if kind.asked or not schema.ref_of(schema.first(rec, f["path"])):
         return ""
     return f"{f['label']}: who may do what in a space is not changed by editing the space"
 
@@ -312,12 +347,17 @@ def default(hub, kind: str) -> str:
 def followed(hub, kind: str, rec: dict | None) -> str:
     """The specification of a kind that holds for ``rec``, a space or a record of any type, by reference: the one the space it is kept
     in names, else the kind's default. A space that names a permission specification and no record specification follows the one that
-    the permission specification is written for (#785). The one place that says which; :func:`says` gives what it says now."""
+    the permission specification is written for (#785). "" for a space that names no workflow or screen specification: it is on the
+    usual. The one place that says which; :func:`says` gives what it says now."""
     space = space_of(hub, rec)
     if kind == RECORDS and space is not None and through_permissions(fields_of(hub.record_type(space["resourceType"]))):
         return permission_lines.records_named(hub).get(followed(hub, PERMISSIONS, space)) or default(hub, kind)
-    return (space is not None and named(hub.record_type(space["resourceType"]), space, kind)) or (
-        permission_lines.usual_for(hub, rec["resourceType"]) if rec and kind == PERMISSIONS else default(hub, kind))
+    if space is not None:
+        if ref := named(hub.record_type(space["resourceType"]), space, kind):
+            return ref
+        if kind in REPLACED and split(hub):
+            return ""
+    return permission_lines.usual_for(hub, rec["resourceType"]) if rec and kind == PERMISSIONS else default(hub, kind)
 
 
 def through_permissions(fields: dict) -> bool:
@@ -365,9 +405,24 @@ def picked(hub, rt, data: dict, space: dict | None = None) -> dict:
     return data
 
 
+def unjoined(hub) -> bool:
+    """Whether a type of spaces here names a record specification beside a workflow or a screen specification: the organization is from
+    before record specifications said those two (``nova/specification_join.py``)."""
+    return any(RECORDS in (fields := fields_of(hub.record_type(t))) and any(k in fields for k in REPLACED) for t in hub.space_types())
+
+
+def split(hub) -> bool:
+    """Whether workflows, screens and the left panel are said by specifications of their own here, each written for a record specification:
+    the type of the record specifications has no field for them."""
+    if unjoined(hub):
+        return False
+    rt = hub.record_type(RECORDS)
+    return rt is None or not any(rt.field(n) for n in OWN_FIELDS)
+
+
 def joined(hub) -> bool:
-    """Whether record specifications say workflows, screens and the left panel here: no type of spaces names the two that did."""
-    return not any(k in fields_of(hub.record_type(t)) for t in hub.space_types() for k in REPLACED)
+    """Whether record specifications say workflows, screens and the left panel here (``nova/specification_split.py`` writes them out)."""
+    return not unjoined(hub) and not split(hub)
 
 
 def replaced(hub) -> frozenset[str]:
@@ -393,17 +448,21 @@ def said_for(hub, part: str, rec: dict | None) -> dict:
 
 def says(hub, ref: str) -> dict | None:
     """What the specification ``ref`` says now: the record as it was last approved, never a draft of its next version, or None when none
-    of it is in force. Read once for a request."""
+    of it is in force, or there is none (""). Read once for a request."""
+    if not ref:
+        return None
+
     def read():
         got = approved.in_force(hub, ref)
         return got[0]["data"] if got else None
     return hub._row_once(("specification", ref), read)
 
 
-def standards(rt) -> dict:
+def standards(hub, rt) -> dict:
     """What a new space of ``rt`` starts with: Nova's own first specification of each kind it names, by field. For a form, which a person
-    may change, and for code that makes a space."""
-    return {f["name"]: {"reference": f"{k}/{STANDARD}"} for k, f in fields_of(rt).items()}
+    may change, and for code that makes a space. Not a workflow or screen specification: that goes by the space's record specification
+    (:func:`filled`)."""
+    return {f["name"]: {"reference": f"{k}/{STANDARD}"} for k, f in fields_of(rt).items() if k not in REPLACED or unjoined(hub)}
 
 
 def to_come(hub, ref: str) -> bool:
@@ -471,7 +530,7 @@ def changes(hub, kind: str, was: dict, now: dict) -> tuple[list[str], list[str]]
 
 
 def _own_fields(hub, kind: str) -> list[dict]:
-    names = [f["name"] for f in KINDS[kind].fields]
+    names = [f["name"] for f in KINDS[kind].fields if f["name"] != written_for.LINK]   # (which the page names by itself)
     return [f for f in hub.record_type(kind).fields if f["name"] in names]
 
 
@@ -526,18 +585,100 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
         if same and state in (None, approved.DRAFT, approved.RETIRED):
             return []
         return kind.problems(hub, rec, *([member] if kind.told and state in (None, approved.DRAFT) else []))
-    out = []
+    out, anew, split_ = [], False, split(hub)
     for k, f in fields_of(rt).items():
         ref, was = (schema.ref_of(schema.first(r, f["path"])) if r is not None else None for r in (rec, before))
-        if ref != was and (why := settled(rt, f, before)):
+        anew = anew or ref != was and k in (PERMISSIONS, *REPLACED)
+        if ref != was and (why := settled(hub, rt, f, before)):
             out.append(why)
+        elif ref and ref != was and k in REPLACED and joined(hub):
+            out.append(f"{f['label']}: {REPLACED_WHY}")
         elif not ref or ref == was or to_come(hub, ref):
             continue
         elif approved.in_force(hub, ref) is None:
             out.append(f"{f['label']}: it is not in force: a space follows one that was approved")
         elif k == PERMISSIONS and not permission_lines.opens(hub, ref, rt):
             out.append(f"{f['label']}: it lets nobody view {schema.a_an(schema.mid_sentence(rt.label))}, so nobody could open this one")
+    return out + (fits(hub, rt, rec) if anew and split_ and not out else [])
+
+
+def refuse_said_elsewhere(hub, rt, data: dict) -> None:
+    """A write of a record specification that says a workflow, a screen or the left panel where other specifications say them, from code of
+    before (an action, a chat, an overlay, an import file): refused, in words that say which says it."""
+    from .hub import Invalid
+    if rt.id == RECORDS and split(hub) and any(data.get(n) for n in OWN_FIELDS):
+        raise Invalid(SAID_ELSEWHERE)
+
+
+# ------------------------------------------------------------------------------------------------ the three of a space
+def _records_of(hub, rt, data: dict) -> str:
+    """The record specification of a space of ``rt`` that says ``data``."""
+    return followed(hub, RECORDS, {**data, "resourceType": rt.id})
+
+
+def fits(hub, rt, data: dict) -> list[str]:
+    """Why the workflow or screen specification that a space names doesn't fit it, or nothing: each is written for the record specification
+    of the space, which is the one its permission specification names."""
+    out, fields = [], fields_of(rt)
+    for k in REPLACED:
+        ref = named(rt, data, k)
+        if ref and written_for.linked(says(hub, ref)) != _records_of(hub, rt, data):
+            out.append(f"{fields[k]['label']}: it is not written for the record specification that the permission specification names")
     return out
+
+
+def only_one(hub, rt, data: dict, ref: str) -> bool:
+    """Whether ``ref`` is what Nova writes into a new space of ``rt`` that says ``data`` and names none of its kind: the one workflow or
+    screen specification in force that is written for its record specification."""
+    kind = ref.partition("/")[0]
+    return rt.space and kind in REPLACED and kind in fields_of(rt) and split(hub) \
+        and written_for.written_against(hub, kind, _records_of(hub, rt, data)) == [ref]
+
+
+def filled(hub, rt, data: dict) -> dict:
+    """A new space of ``rt``, with the workflow and the screen specification where it names none and exactly one in force is written for
+    its record specification. Several: refused, for only whoever makes the space says which. None: it stays on the usual."""
+    from .hub import Invalid
+    fields = fields_of(rt)
+    if PERMISSIONS not in fields or not split(hub):
+        return data
+    for k in REPLACED:
+        if (f := fields.get(k)) is None or schema.ref_of(schema.first(data, f["path"])):
+            continue
+        found = written_for.written_against(hub, k, _records_of(hub, rt, data))
+        if len(found) > 1:
+            raise Invalid(f"{rt.label}: name the {schema.mid_sentence(KINDS[k].label)}: several in force are written for its record specification")
+        if found:
+            data = schema.put(data, f["path"], {"reference": found[0]})
+    return data
+
+
+def takes_on(hub, ref: str, data: dict) -> list[str]:
+    """The spaces that come to use the workflow or screen specification ``ref`` when it, saying ``data``, is put into force: where it is the
+    first of its kind for its record specification, those of that record specification that name none, deleted ones too."""
+    kind = ref.partition("/")[0]
+    records = written_for.linked(data)
+    if kind not in REPLACED or not records or not split(hub) or approved.in_force(hub, ref) is not None \
+            or any(r != ref for r in written_for.written_against(hub, kind, records)):
+        return []
+    out = []
+    for row in hub.db.records.find({"type": {"$in": sorted(hub.space_types())}}, fields=["_id", "data"]):
+        rt = hub.record_type(row["data"]["resourceType"])
+        if kind in fields_of(rt) and not named(rt, row["data"], kind) and _records_of(hub, rt, row["data"]) == records:
+            out.append(row["_id"])
+    return sorted(out)
+
+
+def take_on(hub, actor: dict, ref: str, spaces: list[str]) -> None:
+    """``ref`` written into each of the spaces of :func:`takes_on`, in the transaction that puts it into force."""
+    kind = ref.partition("/")[0]
+    for space_ref in spaces:
+        tid, _, rid = space_ref.partition("/")
+        rt = hub.record_type(tid)
+        f = fields_of(rt)[kind]
+        now = hub.records.update(tid, rid, schema.put(hub.records.read(tid, rid), f["path"], {"reference": ref}))
+        hub._write_version(rt, now, approved.HUB, None, comment=f"The first {schema.mid_sentence(KINDS[kind].label)} for its record specification was approved")
+        hub.track.append(approved.HUB, "record.updated", space_ref, data={"changed": [f["path"].split(".")[0]], "approved_by": actor["id"]})
 
 
 # ------------------------------------------------------------------------------------------------ what a space follows
@@ -739,7 +880,8 @@ def tell(hub, exc: Exception, member: dict | None) -> None:
 def used(hub) -> list[Kind]:
     """The kinds that spaces here are set up by."""
     have = {k for t in hub.space_types() for k in fields_of(hub.record_type(t))}
-    have |= {RECORDS} if PERMISSIONS in have else set()   # (which the permission specification of a space names)
+    if PERMISSIONS in have:   # (which the permission specification of a space names, and what is written for that one)
+        have |= {RECORDS, *(REPLACED if split(hub) else ())}
     return [k for k in KINDS.values() if k.type in have]
 
 
@@ -772,7 +914,7 @@ def _say_the_panel(hub) -> None:
     is what holds where nothing is said, so nothing changes for a space. Not one that the organization changed, or is changing."""
     ref, name = f"{SCREENS}/{STANDARD}", space_panel.FIELD["name"]
     said, now = says(hub, ref), hub.records.read(SCREENS, STANDARD)
-    if said is None or now.get(approved.STATUS) != approved.IN_FORCE or any(lists(SCREENS, said).values()) or hub.record_type(SCREENS).field(name) is None:
+    if said is None or now.get(approved.STATUS) != approved.IN_FORCE or said.get("screens") or said.get(name) or hub.record_type(SCREENS).field(name) is None:
         return
     approved.put_again(hub, ref, {name: KINDS[SCREENS].standard(hub)[name]}, "Says what the left panel lists in a space, as it did")
     hub._request_forgets()
@@ -801,8 +943,11 @@ def follow_flow(hub) -> None:
 
 
 def source_here(hub, k: Kind, key: str) -> str:
-    """The text of a kind's type for this organization, by its workflow for what is kept in Setup."""
-    return k.source(key, hub.setup_type() is not None, hub.setup_flow())
+    """The text of a kind's type for this organization, by its workflow for what is kept in Setup: with the fields it has in the state the
+    organization is in, until it is upgraded."""
+    split_ = split(hub)
+    without = OWN_FIELDS if k.type == RECORDS and split_ else (written_for.LINK,) if k.type in REPLACED and not split_ else ()
+    return k.source(key, hub.setup_type() is not None, hub.setup_flow(), without)
 
 
 def free_key(hub, k: Kind, taken=()) -> str | None:
@@ -815,7 +960,7 @@ def _give(hub, rt) -> None:
     """Every space of ``rt`` that names no specification of a kind is given Nova's own first one: a version and an event, as any change
     is, and no work begins on it: nothing it does changes. The one that changed longest ago comes first, so a list, which has the newest
     on top, keeps its order."""
-    fields = {k: f for k, f in fields_of(rt).items() if hub.records.read(k, STANDARD) is not None}
+    fields = {k: f for k, f in fields_of(rt).items() if (k not in REPLACED or unjoined(hub)) and hub.records.read(k, STANDARD) is not None}
     lacking = lambda r: {k: f for k, f in fields.items() if not schema.first(r, f["path"])}   # noqa: E731
     for rec in reversed(hub.records.search(rt.id, limit=None, aside=True)) if fields else ():
         if not lacking(rec):

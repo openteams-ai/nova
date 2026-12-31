@@ -13,7 +13,8 @@ from test_module_added_pages import _at
 from test_type_form_roundtrip import _Posted
 
 RECORDS = "RecordSpecification"
-WORKFLOWS = SCREENS = RECORDS   # a record specification says each type's workflow and screens (#785)
+WORKFLOWS, SCREENS = "WorkflowSpecification", "ScreenSpecification"   # each written for a record specification (#785)
+STD = f"{RECORDS}/standard"
 HOME = {"owner": ["Space"]}
 NOTE = {"id": "LoanNote", "label": "Loan note", "plural": "Loan notes", "scheme": "workshop-service", "title": "{words}", "owner": ["EquipmentLoan"],
         "field": [{"name": "words", "label": "Words", "required": True}]}
@@ -31,6 +32,8 @@ def lending(hub):
 
 def draft(hub, kind: str, who: str = "liam", **says) -> str:
     offers = {"offers": "listed" if "types" in says else "every"} if kind == RECORDS else {}
+    if kind in (WORKFLOWS, SCREENS) and hub.record_type(kind).field("record_specification") is not None:
+        says = {"record_specification": {"reference": STD}, **says}
     return f"{kind}/{hub.create_record(M(hub, who), kind, {'name': 'Yard', **offers, **says})['id']}"
 
 

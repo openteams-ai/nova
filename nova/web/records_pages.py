@@ -2194,7 +2194,7 @@ class RecordPages:
             return ""
         if (rec or {}).get("id") and self._is_moved_field(rt, f):
             return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
-        if (rec or {}).get("id") and specifications.settled(rt, f, rec):
+        if (rec or {}).get("id") and specifications.settled(self.hub, rt, f, rec):
             return ""   # nor is who may do what in a space there is
         if rt.owner and f["path"] == rt.owner["path"] and not (rec or {}).get("resourceType"):
             f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for, which not every space takes
@@ -2910,7 +2910,7 @@ class RecordPages:
         for a field the member may not write."""
         if kept is not None:
             return seed
-        for name, ref in specifications.standards(rt).items():   # a space starts with Nova's own: kept, or another is picked
+        for name, ref in specifications.standards(self.hub, rt).items():   # a space starts with Nova's own: kept, or another is picked
             if schema.first(seed or {}, path := rt.field(name)["path"]) in (None, "") and not q.get(name) \
                     and visibility.may_field(self.hub, me, rt, rt.field(name), write=True) and specifications.says(self.hub, ref["reference"]):
                 seed = schema.put({"resourceType": rt.id, **(seed or {})}, path, ref)

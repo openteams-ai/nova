@@ -46,7 +46,7 @@ import logging
 import threading
 from types import SimpleNamespace
 
-from . import acting, approved, field_lines, remarks, schema
+from . import acting, approved, field_lines, remarks, schema, written_for
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 
 log = logging.getLogger(__name__)
@@ -71,11 +71,10 @@ CHANGED_IN_PLACE = "A type is new, or has a new name, or what it was made from c
 CHANGE_THERE = f"Who may do what with records is changed in the permission specification Standard now: /records/{STANDARD}"
 KEPT = "Kept in step with the organization's record types and access lists"
 
-LINK = "record_specification"
-RECORD_SPECS = "RecordSpecification"   # (``specifications.RECORDS``, which imports this module)
-STANDARD_RECORDS = f"{RECORD_SPECS}/standard"
+LINK, RECORD_SPECS, STANDARD_RECORDS = written_for.LINK, written_for.RECORD_SPECS, written_for.STANDARD_RECORDS   # (shared with the two other kinds)
+linked, types_of, unlisted = written_for.linked, written_for.types_of, written_for.unlisted
 NAMED = "Upgrade: names the record specification whose types its lines are for. Who may do what does not change."
-FIELDS = ({"name": LINK, "type": "reference", "target": [RECORD_SPECS], "label": "Record specification", "help": "the types it has a line for"},
+FIELDS = (written_for.FIELD,
           {"name": "lines", "type": "json", "label": "Who may do what", "show": False, "help": "a line for the types that share their lists; "
            "a type that is not named is closed to everybody"},)
 
@@ -143,16 +142,7 @@ def copy_of(hub, ref: str, records: str | None = None) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------ the record specification it is written for
 def linkable(hub) -> bool:
-    """Whether specifications here name a record specification: they are used here, and the type has the field (not one the organization
-    changed)."""
-    from . import specifications
-    rt = hub.record_type(TYPE)
-    return rt is not None and rt.field(LINK) is not None and any(TYPE in specifications.fields_of(hub.record_type(t)) for t in hub.space_types())
-
-
-def linked(rec: dict | None) -> str | None:
-    """The record specification that ``rec`` names."""
-    return schema.ref_of((rec or {}).get(LINK))
+    return written_for.linkable(hub, TYPE)
 
 
 def records_named(hub) -> dict[str, str]:
@@ -165,29 +155,7 @@ def records_named(hub) -> dict[str, str]:
 
 def written_against(hub, records: str) -> list[str]:
     """The permission specifications in force that name the record specification ``records``."""
-    from . import specifications
-    return [r for r in specifications.in_force_of(hub, TYPE) if linked(specifications.says(hub, r)) == records]
-
-
-def types_of(hub, said: dict) -> list[str]:
-    """The types of a record specification that says ``said``, in its order; where it offers every type, those it lists come first."""
-    from . import specifications
-    live = hub.record_types()
-    listed = [r["type"] for r in said.get("types") or [] if isinstance(r, dict) and r.get("type") in live]
-    if said.get("offers") != specifications.LISTED:
-        listed += sorted((t for t in hub.kept_in_spaces() if t not in listed and t in live), key=lambda t: (live[t].label.casefold(), t))
-    return list(dict.fromkeys(listed))
-
-
-def unlisted(hub, said: dict):
-    """Asks of a type whether a record specification that says ``said`` does not list it: one that is chosen for a space, or is gone, and
-    neither it nor a kind of it is offered. What only comes along with other records (a part of one) is never listed, and is not asked; nor
-    are the spaces themselves, which are what follows the specification."""
-    from . import specifications
-    types, live = hub.record_types_for_reading(), hub.record_types()
-    above = lambda ids: {x for i in ids if i in types for x in (i, *types[i].ancestors)}   # noqa: E731
-    used, chosen = above(specifications.offers_of(hub, said)), above(hub.kept_in_spaces()) - above(hub.space_types())
-    return lambda t: t not in used and (t in chosen or t not in live)
+    return written_for.written_against(hub, TYPE, records)
 
 
 def name_record_specifications(hub) -> None:
@@ -212,7 +180,7 @@ def _to_name(hub, ref: str) -> str | None:
     from . import specifications
     if ref == STANDARD:
         return STANDARD_RECORDS
-    if not specifications.joined(hub):   # what spaces name is still to change (nova/specification_join.py)
+    if specifications.unjoined(hub):   # what spaces name is still to change (nova/specification_join.py)
         return None
     named_ = set()
     for space in specifications.spaces_using(hub, ref, gone_too=True):   # (a deleted one may come back)
@@ -265,13 +233,7 @@ def problems(hub, rec: dict) -> list[str]:
         return ["each line names the types it is about"]
     may, groups, out = nameable(hub, ref), set(hub.group_names()), []
     records = linked(rec)
-    if linkable(hub):
-        if records is None:
-            out.append("say which record specification it is written for")
-        elif standard_ and records != STANDARD_RECORDS:
-            out.append("Standard is written for the record specification Standard: it is about every type")
-        elif approved.in_force(hub, records) is None:
-            out.append("Record specification: it is not in force: name one that was approved")
+    out += written_for.problems(hub, TYPE, rec)
     held_ = in_force(hub, ref) if standard_ else []
     if standard_:   # what it names already stays sayable: a type or a group that is gone since
         groups |= {g for line in held_ for a in ACTS if isinstance(line.get(a), list) for g in line[a]}
@@ -315,12 +277,10 @@ def problems(hub, rec: dict) -> list[str]:
 def _newly_unlisted(hub, ref: str, records: str, named_: list) -> list[str]:
     """Of the types a draft names, those its record specification doesn't list and no version of it named before: a line that is there for
     one stays."""
-    from . import specifications
-    left = unlisted(hub, specifications.says(hub, records))
     stored = hub.records.read(*ref.split("/", 1))
     before = [(stored or {}).get("lines") or [], in_force(hub, ref), *(x["lines"] for x in earlier(hub, ref, []).values())]
     had = {t for lines in before for line in lines for t in line.get("types") or []}
-    return [t for t in dict.fromkeys(named_) if isinstance(t, str) and t not in had and left(t)]
+    return written_for.newly_unlisted(hub, records, named_, had)
 
 
 def _closed_to_everyone(hub, was: list[dict], now: list[dict]) -> list[str]:

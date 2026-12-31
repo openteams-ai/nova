@@ -33,7 +33,13 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.323: a workflow specification and a screen specification are each written for one record specification (``record_specification``, #785), and
+#        a record specification says only which types a space holds. A type of spaces declares ``workflow_specification`` and
+#        ``screen_specification`` beside ``permission_specification``, neither required; a new space is given the one in force that is written
+#        for its record specification, and none where there is none. What record specifications said is written out into specifications of
+#        those two kinds when Nova opens (``nova/specification_split.py``). Code that writes ``workflows``, ``screens``, ``moves`` or ``panel``
+#        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
+CORE_CONTRACT = "1.323"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

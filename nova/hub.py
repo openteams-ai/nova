@@ -4323,7 +4323,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(connector.id)
             if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
-            was_joined, was_one = specifications.joined(self), specifications.picks_one(self)
+            was_unjoined, was_one = specifications.unjoined(self), specifications.picks_one(self)
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4358,7 +4358,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
             self.module_problems.pop(new.id, None)
             self._defs_reset()
-            if not was_joined and specifications.joined(self):   # what spaces name there would be left behind (nova/specification_join.py)
+            if was_unjoined and not specifications.unjoined(self):   # what spaces name there would be left behind (nova/specification_join.py)
                 raise Invalid("this version takes the workflow and screen specifications out of spaces, and what they say is not in the "
                               "record specifications yet: the track says why, and Nova puts it there when it next opens and can")
             if not was_one and specifications.picks_one(self):   # (nova/specification_pick.py)
@@ -9737,7 +9737,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             t, _, tid = to.partition("/")
             if to in had or t in members or to == SETUP_REF or not self.record_type(t):   # (Setup is always there: Nova put it so)
                 continue
-            ok = self.may_read(member, t) or t in specifications.KINDS and specifications.offered(self, to)   # (named to whoever makes a space)
+            ok = self.may_read(member, t) or t in specifications.KINDS and (specifications.offered(self, to)   # (named to whoever makes a space)
+                                                                            or before is None and specifications.only_one(self, rt, rec, to))
             if ok:
                 there = self.records.read(t, tid)
                 seen = self.redact(member, there) if there else None
@@ -9826,7 +9827,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Why ``member`` may not change the field ``f`` of the record as it stands (``rec``) by its ``change_by``, or None:
         the one question a save and a list that offers the field to be changed both ask."""
         by = f.get("change_by")
-        if why := specifications.settled(rt, f, rec):
+        if why := specifications.settled(self, rt, f, rec):
             return why
         if not by:
             return None
@@ -10959,6 +10960,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
         rtype = rt.id   # (asked for by the id it had before a module renamed it: one of the type it is now)
+        specifications.refuse_said_elsewhere(self, rt, data)
         data = specifications.picked(self, rt, data) if rt.space else data
         if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
@@ -10973,7 +10975,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
                 data = schema.put(data, kf["path"], member["id"])  # whichever way it was made: the form, the API, a tool
         data = self.references_held(rt, data)  # its references held as {reference}, whoever wrote them
-        data = specifications.names_what_is_to_come(self, rt, data) if rt.space else data
+        data = specifications.filled(self, rt, specifications.names_what_is_to_come(self, rt, data)) if rt.space else data
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
         # where the workflow it will follow has states of its own, the record is made by the type as it has them (``takes_states``)
@@ -11489,6 +11491,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
         data = limitsmod.not_said_in(rt, data)
+        specifications.refuse_said_elsewhere(self, rt, data)
         if rt.space and specifications.OLD_FIELD in data:
             data = specifications.picked(self, rt, data, self.records.read(rtype, rid))
         words = self._file_words(rt, data)  # a file's words, read before the transaction

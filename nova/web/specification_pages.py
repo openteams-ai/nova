@@ -23,7 +23,7 @@ class SpecificationPages:
             return self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.default_section(me, rt.id, rec["id"])
         fields = specifications.fields_of(rt)
         chain = specifications.through_permissions(fields)
-        said = [(kind, f["label"]) for kind, f in fields.items()]
+        said = [(kind, f["label"]) for kind, f in fields.items() if kind not in specifications.replaced(self.hub)]
         if chain and self.hub.record_type(specifications.RECORDS) is not None:   # which the permission specification names
             said.append((specifications.RECORDS, self.hub.record_type(specifications.RECORDS).label))
         rows = "".join(f'<li data-kind="{e(kind)}"><b>{e(label)}:</b> {self._specification(me, specifications.followed(self.hub, kind, rec))}'
@@ -90,7 +90,10 @@ class SpecificationPages:
         return f'<p class="muted">{e(", ".join(types[:TYPES]))}{more}</p>' if types else ""
 
     def _specification(self, me: dict, ref: str) -> str:
-        """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it."""
+        """One of them on the space's page: its name, and what it says in the version the space follows, for who may open it. "": it names
+        none, so the usual holds."""
+        if not ref:
+            return "None: every type is on its usual workflow and screens"
         if self._record_closed(me, ref):   # only what kind it is; one that says who may do what is told by its name (``specifications.offered``)
             return e(specifications.choice(self.hub, me, ref)) if specifications.offered(self.hub, ref) else self.record_link(ref)
         said = specifications.says(self.hub, ref)

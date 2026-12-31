@@ -547,8 +547,12 @@ class MovesMixin:
             going = None
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS):
                 going = state_moves.of_line_change(self, actor, ref, after, old, to)
+            # the first workflow or screen specification for its record specification is written into the spaces that have none (#785)
+            takes = specifications.takes_on(self, ref, after) if to == approved.IN_FORCE and rtype in specifications.REPLACED else []
             out = self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
+            if takes:
+                specifications.take_on(self, actor, ref, takes)
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS) and to == approved.DRAFT and out.get(state_moves.MOVES):
                 out = self.update_record(actor, ref, {state_moves.MOVES: None}, comment="What was said of the records was said of the change before")
             if going:   # in the transaction that puts it in force: all of them, or it is not

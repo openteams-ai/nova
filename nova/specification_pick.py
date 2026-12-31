@@ -34,7 +34,7 @@ def join(hub) -> bool:
     """Upgrade an organization whose types of spaces still name a record specification. Whether a space names one specification now.
     Idempotent; never raises."""
     try:
-        if not hub.pack or specs.picks_one(hub) or not specs.joined(hub) or hub.db.in_transaction():
+        if not hub.pack or specs.picks_one(hub) or specs.unjoined(hub) or hub.db.in_transaction():
             return specs.picks_one(hub)   # (before the two others are read into record specifications, that says why not)
         if why := cannot(hub):
             raise Differs(why)

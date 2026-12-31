@@ -10,10 +10,10 @@
     "2: the type SpacePicture, a picture of what a space holds (#511)."
   ],
   "module": {
-    "requires_core": "1.309",
+    "requires_core": "1.323",
     "id": "spaces",
     "name": "Spaces",
-    "version": "11",
+    "version": "12",
     "starts_with": {
       "schemes": {
         "spaces": {
@@ -25,6 +25,7 @@
       }
     },
     "changes": [
+      "12: a space names its workflow specification and its screen specification beside its permission specification, all three written for one record specification (#785). The two are not required: a space that names none has every type on its usual workflow and screens. Needs core 1.323.",
       "11: a space names one specification, its permission specification, which is written for a record specification (#785). The field for the record specification is gone. Nobody may do more, or less, than before, and each space keeps its types, workflows, screens and left panel: where its permission specification did not name its record specification, Nova writes one that does when it opens. Needs core 1.309.",
       "10: a space names two specifications (#785): its record specification says the workflow and the screens of each type and what the left panel lists, which a workflow specification and a screen specification said. Those two fields are gone. What a space follows is the same: Nova puts what they said into record specifications when it opens. Needs core 1.303.",
       "9: who may see a private space is said where it is said for any other record: Who may see this, on its page (#682). The fields Private, Also open to and Groups that may see it are gone from a space's form, and neither the API, a tool nor an import takes them. Each space that was private stays limited to the same people and groups, so nobody sees more, or less, than before, and no work goes back to anybody. A new space can be made private in its form, as before. Needs core 1.238.",

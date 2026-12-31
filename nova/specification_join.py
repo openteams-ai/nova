@@ -45,8 +45,8 @@ class Differs(Exception):
 def join(hub) -> bool:
     """Upgrade an organization whose types of spaces still name a workflow or a screen specification. Whether it says them in its record
     specifications now. Idempotent; never raises."""
-    if specs.joined(hub) or hub.db.in_transaction():   # (inside another change it waits for the next start: it is undone by itself or not at all)
-        return specs.joined(hub)
+    if not specs.unjoined(hub) or hub.db.in_transaction():   # (inside another change it waits for the next start: it is undone by itself or not at all)
+        return not specs.unjoined(hub)
     try:
         if why := cannot(hub):
             raise Differs(why)

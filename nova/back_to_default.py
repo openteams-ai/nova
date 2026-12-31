@@ -41,7 +41,7 @@ class BackToDefaultMixin:
         if rt is None:
             return None
         if did in specifications.KINDS:
-            return specifications.KINDS[did].source(rt.key, self.setup_type() is not None, self.setup_flow())
+            return specifications.source_here(self, specifications.KINDS[did], rt.key)
         if did == self.view_type():
             return view_records.type_source(did, rt.data_class, rt.key)
         if kind := people.kind_of_type(rt):

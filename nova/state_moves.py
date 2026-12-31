@@ -116,12 +116,15 @@ def of_specification(hub, ref: str, data: dict) -> list[Group]:
     if not lines:
         return []
     held: dict = {}
+    takes = set(specifications.takes_on(hub, ref, data))   # spaces that have none and come to use it when it is approved (#785)
 
     def uses(row) -> bool:
         rt = hub.record_type(row["type"])
         owner = hub.direct_owner(row["data"], rt)
         if owner not in held:
-            held[owner] = specifications.holding(hub, specifications.WORKFLOWS, row["data"]) == ref
+            space = specifications.space_of(hub, row["data"]) if takes else None
+            held[owner] = specifications.holding(hub, specifications.WORKFLOWS, row["data"]) == ref \
+                or space is not None and f"{space['resourceType']}/{space['id']}" in takes
         return held[owner]
 
     rows = [r for r in _rows(hub, {"type": {"$in": sorted(lines)}}) if r.get("workflow") and r["workflow"] != lines[r["type"]] and uses(r)]
