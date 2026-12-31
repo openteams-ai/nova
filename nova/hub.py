@@ -3921,7 +3921,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if kind == "view":
             return self._view_brought_by(did)
         table, col = self.KINDS[kind]
-        row = self.db[table].find_one({col: did}, sort=[("version", ASC)])
+        row = self._row_once(("first", kind, did), lambda: self.db[table].find_one({col: did}, sort=[("version", ASC)]))
         return None if row is None else (row["module"] or "")
 
     def _check_source(self, kind: str, did: str, source: str) -> None:

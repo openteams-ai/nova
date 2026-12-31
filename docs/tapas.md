@@ -157,6 +157,8 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 **The tools.**
 - `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions (the JSON text, with
   its remarks). `read_definition` without an `id` says how one of that kind is written (`writing`, with an `example` or a specification's `fields`: `nova/mcp_shapes.py`), and its JSON schema. Of actions, both also know those Nova and its installed modules bring: the list says whose each is, and reading one gives its parameters (those the workflow editor's form is drawn from), what a later step may read of its answer, and an example step.
+- The list of tools is worked out anew for each message, from the database as it is then, so a change of groups, of a specification or of
+  a definition is in the next one. Those who ask for the same list at once have it worked out once, by work begun after each asked.
 - `check_change` takes `kind`, `id`, and one of `ops` (structural operations, such as add a field or a state, where the
   kind has them), `edits` (`{"old", "new"}`: a passage of the text to replace, written there once) or `text` (a whole
   definition), and optionally `based_on` (a version still waiting). It stores nothing and answers with the

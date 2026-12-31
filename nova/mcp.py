@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import itertools
 import json
 import re
 import secrets
@@ -1519,6 +1520,35 @@ def read_resource(hub, sid: str, member: dict, uri: str) -> dict:
 
 
 # ================================================================================================ the protocol
+class _Together:
+    """Several asking for the same thing at once have it worked out once for them, and only by work begun after each asked: what
+    changed before somebody asked is in what they are given. Nothing is kept once nobody is waiting."""
+
+    def __init__(self):
+        self._lock, self._asked, self._ticket = threading.Lock(), {}, itertools.count()
+
+    def get(self, key, work):
+        with self._lock:
+            came = next(self._ticket)
+            one = self._asked.setdefault(key, {"turn": threading.Lock(), "waiting": 0, "began": -1, "got": None})
+            one["waiting"] += 1
+        try:
+            with one["turn"]:
+                if one["began"] < came:
+                    began = next(self._ticket)
+                    one["got"] = work()
+                    one["began"] = began
+                return one["got"]
+        finally:
+            with self._lock:
+                one["waiting"] -= 1
+                if not one["waiting"]:
+                    del self._asked[key]
+
+
+_LISTS = _Together()   # the lists of tools being worked out now
+
+
 class Sessions:
     """Which tool list each session was last shown, to say when it changed, and what its client said it was (for
     the track). Nothing else is kept."""
@@ -1585,7 +1615,12 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
     opened = opened or {}
 
     def of(who: dict) -> list[dict]:
-        return all_tools(hub, who, opened) if sid == ALL else tools(hub, sid, who)
+        def work_out() -> list[dict]:
+            # it writes nothing and asks the same few rows thousands of times: each is read once for it
+            with hub.definitions_read_once(), hub.db.reads_once():
+                return all_tools(hub, who, opened) if sid == ALL else tools(hub, sid, who)
+        same = json.dumps([sid, who, acting.client_for(who.get("id")), sorted(opened)], sort_keys=True, default=str)
+        return _LISTS.get((id(hub), same), work_out)
 
     def mine() -> list[dict]:
         if not cache:

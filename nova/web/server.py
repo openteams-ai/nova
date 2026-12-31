@@ -515,7 +515,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             if own:
                 return own["handle"](self, method, raw_path, headers, body)
             if path.startswith("/mcp/"):  # MCP servers, with a member's token (mcp_pages, mcp.py)
-                with self.hub.definitions_kept():
+                with self.hub.definitions_read_once(request=True):
                     return self.handle_mcp(method, raw_path, headers, body)
             if path == oidc_mcp.METADATA_PATH:  # who signs people in to them: asked before there is a token
                 return self.mcp_metadata(method)
