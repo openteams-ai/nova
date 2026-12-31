@@ -59,7 +59,6 @@ def test_a_space_s_page_shows_what_comes_of_it(yard):
     said = section(_get(yard, "rana", f"/records/{shed}"), "specifications")
     assert said.index(f'href="/records/{yard.lent}"') < said.index(f'href="/records/{yard.loans}"')
     assert re.search(r'<th scope="row">Equipment loans</th><td><b>[^<]+</b></td><td>The usual ones</td>', said)
-    only = {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")}
-    say_access(yard, specifications.SCHEME, only)
-    closed = section(_get(yard, "noor", f"/records/{shed}"), "specifications")
+    say_access(yard, specifications.SCHEME, {k: ["workshop-billing"] for k in ("view", "create", "edit", "delete", "move")})
+    closed = section(_get(yard, "rana", f"/records/{shed}"), "specifications")   # who works on loans, and may not open specifications
     assert "Record specification you may not open" in closed and "<table" not in closed and "Equipment loans" not in closed
