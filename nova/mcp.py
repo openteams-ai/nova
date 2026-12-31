@@ -920,7 +920,39 @@ def all_tools(hub, member: dict, opened) -> list[dict]:
 
 
 def listed(ts: list[dict]) -> list[dict]:
-    return [{k: v for k, v in t.items() if not k.startswith("_")} for t in ts]
+    """The tools as a chat is given them: the list goes to its model with every message, so what only a check needs is left out. A call
+    is checked against the whole schema (``check_args``), and one refused says why in words."""
+    return [_listed(t) for t in ts]
+
+
+def _listed(tool: dict) -> dict:
+    out = {k: v for k, v in tool.items() if not k.startswith("_")}
+    notes = out.get("annotations")
+    if notes and out.get("title") and notes.get("title") == out["title"]:
+        out["annotations"] = {k: v for k, v in notes.items() if k != "title"}
+    if "inputSchema" in out:
+        out["inputSchema"] = _short(out["inputSchema"])
+    return out
+
+
+def _short(s):
+    """A schema without the bounds ``maxLength``, ``pattern`` and ``additionalProperties: false``, here and in what it holds. The names under
+    ``properties`` are arguments, whatever they are called."""
+    if isinstance(s, list):
+        return [_short(x) for x in s]
+    if not isinstance(s, dict):
+        return s
+    out = {}
+    for k, v in s.items():
+        if k in ("maxLength", "pattern") or (k == "additionalProperties" and v is False):
+            continue
+        if k == "properties":
+            out[k] = {name: _short(p) for name, p in v.items()}
+        elif k in ("items", "additionalProperties", "anyOf", "oneOf", "allOf"):
+            out[k] = _short(v)
+        else:
+            out[k] = v   # (words, choices and defaults as they are)
+    return out
 
 
 def fingerprint(ts: list[dict]) -> str:
