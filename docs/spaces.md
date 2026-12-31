@@ -13,11 +13,12 @@ Who may do what with anything kept in a space is said by the permission specific
 
 ## How a space is put together
 
-![Record types, workflows, screens and groups go into a record specification and a permission specification, and a space uses the two to hold its records](pictures/space-model.svg)
+![Record types, workflows, screens and groups go into four specifications; a space specification names the four, and a space picks it](pictures/space-model.svg)
 
 A record gets its fields from its type, its states and moves from the workflow it follows, the way it is shown from its screens, and who
-may do what with it from the permissions. The last three are the space's to say, in its specifications, so the same type can work differently in two spaces.
-Several spaces can use the same ones.
+may do what with it from the permissions. The last three are the space's to say: it picks one space specification, which names a record
+specification (the types it holds) and the workflow, screen and permission specification written for that one. So the same type can work
+differently in two spaces, and several spaces can use the same specification.
 
 ## Private spaces
 
