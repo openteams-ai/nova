@@ -33,6 +33,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import agent_writes, field_lines
+from . import action_says as actionsays
 from . import actions as actionsmod
 from . import asks as asksmod
 from . import acting
@@ -4418,19 +4419,19 @@ class Engine:
             raise actionsmod.KeptApart("the action was given what another record says, which is limited to some people, and would write on the record it works "
                                        "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
 
-    def _own_change_kept(self, run: dict, block, ref: str, before: set[str]) -> None:
+    def _own_change_kept(self, run: dict, block, ref: str, before: set[str], doing: str = "change") -> None:
         """A record an own action changed says only what whoever may see it could have read where the action did, as one it makes does
         (``_own_scope_kept``): the same permission specification holds for it, and every limit on what the action was given. It stays under
-        its own limits too (``before``)."""
+        its own limits too (``before``). ``doing``: what is done to it, in the refusal's words."""
         hub = self.hub
         what = schema.a_an(schema.mid_sentence(hub.record_type(ref.partition("/")[0]).label))
         if block.asks.apart:
-            raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would change {what}, which others may see")
+            raise actionsmod.KeptApart(f"the action was given a record {block.asks.apart}, and would {doing} {what}, which others may see")
         if hub.reach(None).follows(ref) != block.follows:
-            raise actionsmod.KeptApart(f"the action would change {what} where another permission specification holds than for the record it works on")
+            raise actionsmod.KeptApart(f"the action would {doing} {what} where another permission specification holds than for the record it works on")
         given = [str(run["record"]), *block.given]
         if limits.missing(hub, {*before, *block.limits, *block.given_limits, *limits.holding(hub, *given)}, on=ref):
-            raise actionsmod.KeptApart(f"the action was given what a record limited to some people says, and would change {what}, which others may see")
+            raise actionsmod.KeptApart(f"the action was given what a record limited to some people says, and would {doing} {what}, which others may see")
 
     def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
         """What an own action read where one permission specification holds stays under that one: its approver was shown who reads each
@@ -4491,6 +4492,17 @@ class Engine:
                 if found := agent_writes.carried(self.hub, taken):
                     unread, by = True, by or found["by"]
             says = {"by": by, "step": step.title or a.title, "run": run["id"]}
+            if writes["moves"] and unread:
+                raise actionsmod.KeptApart("an action moves no record when what it writes holds an agent's words nobody has read")
+
+            def note(ref: str, names: list, *, words: bool) -> None:
+                written[ref] = [*written.get(ref, ()), *(names or ["notice"])]
+                if unread:
+                    agent_writes.draft_only(self.hub, ref)
+                if by:
+                    agent_writes.mark(self.hub, ref, **says, fields=[n for n in names if n != "comment"], words=words)
+
+            other = actionsays.Says(self, run, step, block, note=note, mark=mark, outside=outside, cause=cause)
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
                 if unread:
                     agent_writes.draft_only(self.hub, ref)
@@ -4551,6 +4563,9 @@ class Engine:
                 if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")
                 as_run(_tell_whoever_has, {**writes["notice"], **({"fetched": a.title} if outside else {})})
+            other.comments(writes["comments"])
+            left = other.notices(writes["notices"])
+            moved_types = other.moves(writes["moves"], lambda name, p: as_run(act_record_update, p, actionsays.step_for(step, p["ref"])))
             if step.as_workflow and block.asks is not None:
                 agent_writes.flows_kept(self.hub, run, block, step, written, made_refs)
             if block.asks is not None:
@@ -4570,9 +4585,22 @@ class Engine:
         if step.as_workflow and block.asks is not None:   # who may be given its answer (``agent_writes.answer_closed``)
             given = agent_writes.given_to(self.hub, run, block)
             extra["read_for"] = given
+        extra["writes"] |= {**({"comments": len(writes["comments"])} if writes["comments"] else {}), **({"tells": True} if writes["notices"] else {}),
+                            **({"move": moved_types} if moved_types else {})}
+        # over every go of one that goes on
+        before_later = ((self.run(run["id"]).get("steps") or {}).get(step.id) or {}).get("later") or {}
+        made = [*before_later.get("made", ()), *made_refs]
+        untold = before_later.get("untold", 0) + len(left)
+        output = dict(writes["output"])
         if later:
+            later |= {**({"made": made} if made else {}), **({"untold": untold} if untold else {})}   # (a count: no name is kept)
             extra["later"] = later
-        return writes["output"], extra
+        else:
+            if a.create and not any(p["name"] == "made" for p in a.output):
+                output["made"] = made
+            if untold:   # how many, and neither who nor why
+                output["summary"] = ". ".join(filter(None, [str(output.get("summary") or "").strip().rstrip("."), actionsays.left_words(untold)]))
+        return output, extra
 
     # ------------------------------------------------------------------ an action that goes on later (``goes_on``)
     def _later(self, run: dict, step, block, going: tuple, cause, told: bool) -> dict:

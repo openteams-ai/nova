@@ -1,0 +1,300 @@
+"""What an action says and does about other records (#770, nova/action_says.py): comments on them, notices to a named group or person, moves of
+them, and the references of what it made. The audits are those of tests/test_reach_core.py (Acme is limited to its people, Cove is open); the
+moves are of the yard's jobs (tests/gates_yard.py), walked by their own workflow."""
+import json
+
+import pytest
+
+from conftest import M, set_access
+from gates_yard import a_yard, job_flow, job_type
+from nova import actions, agent_writes
+from nova.hub import Invalid
+from test_action_asks import CLOCK
+from test_action_changes import CHORE
+from test_own_actions import a_problem, approved, in_force, problems
+from test_reach_core import _in_force, _world
+
+OWNED = CHORE.replace('name = "sheet"\ntype = "attachment"', 'name = "owner"\ntype = "member"')
+NOTHING_THERE = "or one that is not there"
+
+
+def saying(answer: dict, **over):
+    """An action on an audit that reads its title, asks for chores and answers ``answer``."""
+    code = ("def run(input, nova):\n    found = nova.records.find('Chore', sort='title')\n"
+            f"    return {answer!r}\n")
+    doc = {"id": "say", "title": "Say it", "record": "Audit", "reads": ["title"], "asks": {"Chore": ["title", "owner"]},
+           "writes": {"comments": ["Chore", "Audit"], "tells": {"groups": ["workshop-assistant"], "people": ["owner"]}}, "code": code}
+    doc.update(over)
+    return json.dumps(doc)
+
+
+def flow(wid, writes=("Chore", "Audit"), record="Audit", aid="say", then=(), **step):
+    first = {"id": "say", "title": "Say", "action": f"own.{aid}", "on_fail": "failed", "reads": ["Chore"], "writes": list(writes), **step}
+    return json.dumps({"id": wid, "title": "Say", "record": record, "trigger": {}, "start": {"to": "done", "do": [first, *then]},
+                       "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]})
+
+
+@pytest.fixture
+def world(hub):
+    refs = _world(hub)
+    _in_force(hub, OWNED)
+    amara = M(hub, "amara")
+    for k, who in (("sweep", "noor"), ("paint", "liam")):
+        refs[k] = f"Chore/{hub.create_record(amara, 'Chore', {'title': k.capitalize(), 'owner': who})['id']}"
+    return hub, refs
+
+
+def ran(hub, refs, answer, who="amara", on="audit_cove", source=None, **step):
+    """The step of a run that ``who`` (None: the clock) set going with this answer."""
+    approved(hub, source or saying(answer))
+    wid = f"say-{len(hub.db.workflow_versions.distinct('workflow_id'))}"
+    in_force(hub, flow(wid, **step))
+    set_access(hub, wid, start=M(hub, "liam")["roles"])
+    run = hub.engine.start(M(hub, who) if who else CLOCK, wid, record=refs[on], via_automation=not who)
+    run = hub.engine.run(run["id"])
+    return run, run["steps"]["say"]
+
+
+def comments(hub, ref):
+    return hub.db.live_comments.find({"ref": ref})
+
+
+def told(hub, run):
+    return sorted(i["assignee"] for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}))
+
+
+def rec(hub, ref):
+    return hub.records.read(*ref.split("/", 1))
+
+
+# ------------------------------------------------------------------------------------------------------ what the approver reads
+def test_the_approver_reads_each_in_words_and_signs_it():
+    a = actions.parse(saying({}, writes={"comments": ["Chore"], "tells": {"groups": ["boss"], "people": ["owner"]}, "move": {"Job": ["checking"]}}))
+    words = a.writes_in_words()
+    for said in ("comments on any Chore its step lets it", "tells the people in boss", "tells the people named in owner", "moves any Job its step lets it to checking"):
+        assert said in words
+    assert a.declared_writes() == {"set": [], "create": [], "comment": False, "comments": ["Chore"], "tells": {"groups": ["boss"], "people": ["owner"]},
+                                   "move": {"Job": ["checking"]}}
+
+
+def test_what_the_definition_may_not_name_is_refused(world):
+    hub, refs = world
+    for writes, word in (({"comments": ["Nothing"]}, "no record type 'Nothing'"), ({"tells": {"groups": ["nobody-here"]}}, "no group 'nobody-here'"),
+                         ({"tells": {"people": ["title"]}}, "'title' is no person field"), ({"move": {"Chore": ["gone"]}}, "no state 'gone'"),
+                         ({"move": {"Chore": []}}, "name the states"), ({"tells": {"everyone": True}}, "writes.tells")):
+        a_problem(problems(hub, saying({}, writes=writes)), word)
+    a_problem(problems(hub, saying({"moves": [{"ref": "Chore/x", "to": "closed"}]}, writes={"comments": ["Chore"]})), "writes.move does not allow")
+
+
+def test_the_step_names_the_types_it_comments_on(world):
+    hub, refs = world
+    approved(hub, saying({}))
+    with pytest.raises(Invalid) as e:
+        in_force(hub, flow("say-none", writes=("Audit",)))
+    a_problem(e.value.problems, "comments on")
+
+
+# ------------------------------------------------------------------------------------------------------ comments
+@pytest.mark.parametrize("who", ["amara", None])
+def test_it_comments_on_other_records_in_nobodys_name_and_mentions_nobody(world, who):
+    hub, refs = world
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["sweep"], "body": "@liam look"}, {"ref": refs["paint"], "body": "Done"}]}, who)
+    assert st["state"] == "done", st
+    (one,) = comments(hub, refs["sweep"])
+    assert (one["body"], one["mentions"], one["run"]) == ("@liam look", [], run["id"])
+    assert one["by"] == hub.engine.automation_actor(run)["id"] and len(comments(hub, refs["paint"])) == 1
+
+
+def test_a_record_whoever_set_it_going_may_not_open_reads_as_one_that_is_not_there(world):
+    hub, refs = world
+    said = []
+    for ref in (refs["audit_acme"], "Audit/nobody-1"):
+        run, st = ran(hub, refs, {"comments": [{"ref": ref, "body": "Hello"}]}, "liam")
+        assert st["state"] == "failed" and NOTHING_THERE in st["error"], st
+        said.append(st["error"])
+    assert said[0] == said[1] and not comments(hub, refs["audit_acme"])
+
+
+def test_what_was_read_under_a_limit_is_not_commented_outside_it_and_one_refused_keeps_nothing(world):
+    hub, refs = world
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["audit_acme"], "body": "Fine"}, {"ref": refs["sweep"], "body": "From Acme"}]}, on="audit_acme")
+    assert st["state"] == "failed" and "limited to some people" in st["error"], st
+    assert not comments(hub, refs["sweep"]) and not comments(hub, refs["audit_acme"])
+
+
+def test_a_type_the_definition_does_not_name_is_refused(world):
+    hub, refs = world
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["plain"], "body": "Hi"}]})
+    assert st["state"] == "failed" and "did not declare" in st["error"], st
+
+
+def test_an_unread_record_is_marked_and_a_closed_one_takes_no_agents_words(world):
+    hub, refs = world
+    agent_writes.mark(hub, refs["audit_cove"], by="Scribe", step="Write", run="r-0", fields=["title"], words=False)
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["sweep"], "body": "Seen"}]})
+    assert st["state"] == "done" and agent_writes.mark_of(rec(hub, refs["sweep"]))["by"] == "Scribe", st
+    hub.move_record(M(hub, "amara"), refs["paint"], "closed", verdict="ok")
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["paint"], "body": "Seen"}]})
+    assert st["state"] == "failed" and "only into a draft" in st["error"], st
+
+
+# ------------------------------------------------------------------------------------------------------ notices
+def test_a_group_and_a_person_named_in_a_field_are_told_of_a_record(world):
+    hub, refs = world
+    run, st = ran(hub, refs, {"notices": [{"to": {"person": "noor"}, "text": ["Yours: ", {"key": refs["sweep"]}], "ref": refs["sweep"]}]})
+    assert st["state"] == "done" and told(hub, run) == ["noor"], st
+    run, st = ran(hub, refs, {"notices": [{"to": {"group": "workshop-assistant"}, "text": "Look", "ref": refs["audit_cove"]}]})
+    assert st["state"] == "done" and told(hub, run) == sorted(m["id"] for m in hub.active_holders("workshop-assistant", persons_only=True)), st
+
+
+def test_a_person_who_may_not_open_it_is_left_out_and_only_how_many_is_said(world):
+    hub, refs = world
+    run, st = ran(hub, refs, {"notices": [{"to": {"person": "liam"}, "text": "Look", "ref": refs["audit_acme"]},
+                                          {"to": {"person": "noor"}, "text": "Look", "ref": refs["audit_acme"]}]},
+                  on="audit_acme", source=saying({"notices": [{"to": {"person": "liam"}, "text": "Look", "ref": refs["audit_acme"]},
+                                                              {"to": {"person": "noor"}, "text": "Look", "ref": refs["audit_acme"]}]},
+                                                 asks={"Chore": ["title", "owner"]}))
+    assert st["state"] == "done" and told(hub, run) == ["noor"], st   # noor is let in by their group; liam is not in Acme
+    assert run["ctx"]["say"]["summary"] == "1 person was not told"
+
+
+@pytest.mark.parametrize("notice, word", [
+    ({"to": {"person": "amara"}}, "in no person field it read"),
+    ({"to": {"group": "somebody"}}, "did not declare"),
+    ({"ref": "plain"}, "not given"),
+    ({"text": ["See ", {"key": "plain"}]}, "not given"),
+])
+def test_a_notice_names_only_what_was_read_and_given(world, notice, word):
+    hub, refs = world
+    said = {"to": {"person": "noor"}, "text": "Look", "ref": refs["sweep"], **notice}
+    if said["ref"] == "plain":
+        said["ref"] = refs["plain"]
+    if isinstance(said["text"], list):
+        said["text"] = ["See ", {"key": refs["plain"]}]
+    run, st = ran(hub, refs, {"notices": [said]})
+    assert st["state"] == "failed" and word in st["error"] and not told(hub, run), st
+
+
+def test_at_most_twenty(world):
+    hub, refs = world
+    run, st = ran(hub, refs, {"comments": [{"ref": refs["sweep"], "body": "x"}] * 21})
+    assert st["state"] == "failed" and "at most 20" in st["error"] and not comments(hub, refs["sweep"]), st
+
+
+# ------------------------------------------------------------------------------------------------------ what it made
+def test_a_later_step_is_given_the_references_of_what_it_made_in_their_order(world):
+    hub, refs = world
+    made = [{"type": "Chore", "data": {"title": t}} for t in ("One", "Two")]
+    run, st = ran(hub, refs, {"create": made}, writes=("Chore",),
+                  source=saying({"create": made}, writes={"create": ["Chore"]}),
+                  then=[{"id": "note", "title": "Note", "action": "record.update", "params": {"set": {"title": "{{say.made}}"}}}])
+    assert st["state"] == "done", st
+    assert [rec(hub, r)["title"] for r in run["ctx"]["say"]["made"]] == ["One", "Two"]
+    assert all(r in str(rec(hub, refs["audit_cove"])["title"]) for r in run["ctx"]["say"]["made"])
+
+
+# ------------------------------------------------------------------------------------------------------ moves
+def the_yard(doc):
+    doc["access"]["workflows"]["move-it"] = {"start": ["yard-lead"]}
+
+
+def moving(to="checking", states=("checking", "working", "done")):
+    code = f"def run(input):\n    return {{'moves': [{{'ref': input['params']['ref'], 'to': {to!r}}}]}}\n"
+    return json.dumps({"id": "move", "title": "Move it", "record": "Holder", "params": [{"name": "ref", "type": "string"}],
+                       "writes": {"move": {"Job": list(states)}}, "code": code})
+
+
+def move_flow(**step):
+    first = {"id": "go", "title": "Go", "action": "own.move", "on_fail": "failed", "writes": ["Job"], "params": {"ref": "{{input.ref}}"}, **step}
+    return {"id": "move-it", "title": "Move it", "record": "Holder", "inputs": [{"name": "ref", "type": "string"}], "trigger": {}, "start": {"to": "done", "do": [first]},
+            "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]}
+
+
+@pytest.fixture
+def yard(tmp_path_factory, monkeypatch):
+    lifecycle = {**job_type()["lifecycle"], "transition": [{"from": ["asked"], "to": "checking"}, {"from": ["checking"], "to": "working"},
+                                                          {"from": ["working"], "to": "done", "sign": "Passed"}]}
+    job = job_type(lifecycle=lifecycle, workflow={"id": "yard-job", "when": "record.stage == 'asked' and record.paint != 'blue'"},
+                   signature=[{"meaning": "Passed", "states": ["working"], "roles": ["yard-lead"]}])
+    return a_yard(tmp_path_factory.getbasetemp() / "tells", monkeypatch, key="action-tells", job=job, edit=the_yard)
+
+
+def yard_use(hub, flow_doc):
+    out = hub.propose_workflow(M(hub, "una"), json.dumps(flow_doc))
+    hub.approve_workflow(M(hub, "finn"), flow_doc["id"], out["version"])
+
+
+def moved(hub, job, to="checking", **source):
+    """A run that moves ``job`` (a reference), set going by the yard lead."""
+    aid = hub.propose_action(M(hub, "una"), moving(to, **source))["version"]
+    hub.approve_action(M(hub, "finn"), "move", aid)
+    yard_use(hub, move_flow())
+    holder = rec(hub, job)["holder"]["reference"]
+    run = hub.engine.start(M(hub, "una"), "move-it", record=holder, inputs={"ref": job})
+    return hub.engine.run(run["id"])["steps"]["go"]
+
+
+def a_job(hub, **data):
+    mel = M(hub, "mel")
+    holder = hub.create_record(mel, "Holder", {"name": "Ida Rafuse", "berth": "C14", "phone": "902 555 0142"})
+    made = hub.create_record(mel, "Job", {"holder": {"reference": f"Holder/{holder['id']}"}, "what": "Antifoul the hull", "stage": "asked",
+                                          "paint": "blue", **data})
+    return f"Job/{made['id']}"
+
+
+def test_it_moves_another_record_by_a_way_out_of_its_own_workflow(yard):
+    job = a_job(yard)
+    st = moved(yard, job)
+    assert st["state"] == "done" and rec(yard, job)["stage"] == "checking", st
+
+
+@pytest.mark.parametrize("start, to", [
+    ("asked", "working"),     # no way out of where it is
+    ("checking", "working"),  # a decision is taken in this state
+    ("working", "done"),      # a person signs for it
+])
+def test_a_move_the_workflow_does_not_let_it_take_is_refused_without_saying_why(yard, start, to):
+    job = a_job(yard)
+    if start != "asked":
+        yard.records.update("Job", job.split("/")[1], {**rec(yard, job), "stage": start})
+    st = moved(yard, job, to)
+    assert st["state"] == "failed" and rec(yard, job)["stage"] == start, st
+    assert "way its workflow does not let it" in st["error"] or "that move was refused" in st["error"], st
+    assert job.split("/")[1] not in st["error"]
+
+
+def test_the_gates_of_the_way_are_asked(yard):
+    yard_use(yard, job_flow([{"gate": "field-value", "field": "due", "is": "filled"}], on="ask"))
+    job = a_job(yard)
+    st = moved(yard, job)
+    assert st["state"] == "failed" and st["error"].endswith("that move was refused") and rec(yard, job)["stage"] == "asked", st
+    st = moved(yard, a_job(yard, due="2027-01-04"))
+    assert st["state"] == "done", st
+
+
+def test_a_step_that_writes_unread_words_moves_nothing(yard):
+    out = yard.propose_action(M(yard, "una"), moving())["version"]
+    yard.approve_action(M(yard, "finn"), "move", out)
+    with pytest.raises(Invalid) as e:
+        yard_use(yard, move_flow(unread=True))
+    a_problem(e.value.problems, "no record is moved by an agent's words")
+
+
+def test_what_nobody_has_read_moves_nothing(yard):
+    job = a_job(yard)
+    holder = rec(yard, job)["holder"]["reference"]
+    agent_writes.mark(yard, holder, by="Scribe", step="Write", run="r-0", fields=["name"], words=False)
+    doc = json.loads(moving())
+    out = yard.propose_action(M(yard, "una"), json.dumps({**doc, "reads": ["name"]}))["version"]
+    yard.approve_action(M(yard, "finn"), "move", out)
+    yard_use(yard, move_flow())
+    run = yard.engine.start(M(yard, "una"), "move-it", record=holder, inputs={"ref": job})
+    st = yard.engine.run(run["id"])["steps"]["go"]
+    assert st["state"] == "failed" and "nobody has read" in st["error"] and rec(yard, job)["stage"] == "asked", st
+
+
+def test_the_flows_after_an_agents_step_count_the_new_writes(world):
+    hub, refs = world
+    a = actions.parse(saying({}, writes={"comments": ["Chore"], "tells": {"groups": ["workshop-assistant"]}, "move": {"Chore": ["closed"]}}))
+    step = type("S", (), {"reads": ["Chore"]})
+    assert set(agent_writes._targets(hub, a, step, "Audit")) == {("Chore", "comment"), ("Chore", "status"), ("Audit", "notice")}

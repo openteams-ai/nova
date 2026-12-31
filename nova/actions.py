@@ -26,7 +26,8 @@ somebody's click with what they may read, from the clock with what the step name
 sealing its process off further changes nothing in it.
 
 No power of its own. What it reads and writes is what its definition names, which is what its approver signed, and a value goes only where
-the people who read it may read (``class_flows``, ``Engine._own_writes_kept``). It never moves a record, signs, approves or decides.
+the people who read it may read (``class_flows``, ``Engine._own_writes_kept``). It moves only the records and into the states its definition names (``writes.move``), as a workflow's own write would, and never signs,
+approves or decides.
 
 Only a person proposes one and a different policy owner approves it (``Hub.propose_action``, ``approve_action``); what the approver signs
 names the version, the code's hash and the writes it declares. A module's comes with the approval of the module. This module holds what is
@@ -50,7 +51,8 @@ from .workflows import DefinitionError
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
 BROUGHT = re.compile(r"[a-z][a-z0-9-]*\.[a-z][a-z0-9-]{0,47}")   # the id of one a module or a connector brings: ``<module>.<name>``
 PREFIX = "own."
-WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes`` may say
+WRITE_KEYS = ("set", "create", "comment", "notice", "change", "comments", "tells", "move")  # what ``writes`` may say
+MAX_SAID = 20   # the comments, the notices and the moves of other records one answer may give, each
 MAX_CREATES = 20
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
 MAX_GROUPS = 10   # the groups whose people it may name
@@ -100,6 +102,10 @@ class Action:
     comment: bool = False
     notice: bool = False   # it may tell whoever has the record
     outside: str = ""   # what its words from outside the organization are and who wrote them, for one that shows a step (``nova/context_actions.py``)
+    comments: list[str] = field(default_factory=list)   # the record types it may comment on, besides its own record
+    tell_groups: list[str] = field(default_factory=list)   # the groups it may tell (``writes.tells``)
+    tell_people: list[str] = field(default_factory=list)   # the person fields whose people it may tell
+    move: dict[str, list[str]] = field(default_factory=dict)   # the records it may move, and into which states
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
@@ -121,7 +127,10 @@ class Action:
     def declared_writes(self) -> dict:
         """What it may write, as the approver signs it."""
         return {"set": sorted(self.set), "create": sorted(self.create), "comment": self.comment,
-                **({"notice": True} if self.notice else {}), **({"change": {t: sorted(names) for t, names in sorted(self.change.items())}} if self.change else {})}
+                **({"notice": True} if self.notice else {}), **({"change": {t: sorted(names) for t, names in sorted(self.change.items())}} if self.change else {}),
+                **({"comments": sorted(self.comments)} if self.comments else {}),
+                **({"tells": {"groups": sorted(self.tell_groups), "people": sorted(self.tell_people)}} if self.tell_groups or self.tell_people else {}),
+                **({"move": {t: sorted(to) for t, to in sorted(self.move.items())}} if self.move else {})}
 
     def asks_in_words(self, hub) -> str:
         """What it may ask for while it runs, for its approver."""
@@ -174,6 +183,10 @@ class Action:
             said.append(f"it may put a file in {', '.join(puts)}")
         return "; ".join(said)
 
+    def writes_any(self) -> bool:
+        """Whether it declares anything it may write, tell or move: what a gate, a check and one that shows a step may not."""
+        return any((self.set, self.create, self.change, self.comment, self.notice, self.comments, self.tell_groups, self.tell_people, self.move))
+
     def writes_in_words(self) -> str:
         said = []
         if self.set:
@@ -185,6 +198,12 @@ class Action:
             said.append("comments on the record")
         if self.notice:
             said.append("tells whoever has the record")
+        said += [f"comments on any {t} its step lets it" for t in sorted(self.comments)]
+        if self.tell_groups:
+            said.append("tells the people in " + ", ".join(sorted(self.tell_groups)) + " of a record it was given, each who may open it")
+        if self.tell_people:
+            said.append("tells the people named in " + ", ".join(sorted(self.tell_people)) + " of a record it was given, each who may open it")
+        said += [f"moves any {t} its step lets it to {', '.join(sorted(to))}" for t, to in sorted(self.move.items())]
         return "; ".join(said) or "writes nothing"
 
 
@@ -266,6 +285,10 @@ def parse(source: str) -> Action:
         if k not in WRITE_KEYS:
             problems.append(f"writes.{k}: not something an action may write (one of {', '.join(WRITE_KEYS)})")
     problems += [f"writes.{k}: true or false" for k in ("comment", "notice") if not isinstance(writes.get(k, False), bool)]
+    tells = writes.get("tells") or {}
+    if not isinstance(tells, dict) or set(tells) - {"groups", "people"}:
+        problems.append('writes.tells: {"groups": [...], "people": [person fields]}')
+        tells = {}
     code = doc.get("code", "")
     if not isinstance(code, str):
         problems.append("code: the action's Python, as text")
@@ -282,7 +305,10 @@ def parse(source: str) -> Action:
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
-               groups=_names(doc.get("groups"), "groups", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
+               groups=_names(doc.get("groups"), "groups", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
+               tell_groups=_names(tells.get("groups"), "writes.tells.groups", problems),
+               tell_people=_names(tells.get("people"), "writes.tells.people", problems),
+               move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
                goes_on=doc.get("goes_on") is True, outside=str(outside).strip(), code=code, source=source)
     if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
@@ -441,6 +467,10 @@ def undeclared_access(a: Action) -> list[str]:
                 say(v.lineno, "it writes a comment, which writes.comment does not allow (set it to true)")
             elif name == "notice" and not a.notice and not (isinstance(v, ast.Constant) and not v.value):
                 say(v.lineno, "it tells whoever has the record, which writes.notice does not allow (set it to true)")
+            elif (key_ := {"comments": "comments", "notices": "tells", "moves": "move"}.get(name)) and not (
+                    a.tell_groups or a.tell_people if name == "notices" else a.comments if name == "comments" else a.move) \
+                    and not (isinstance(v, (ast.List, ast.Tuple)) and not v.elts):
+                say(v.lineno, f"it answers with {name}, which writes.{key_} does not allow (name what there)")
     return problems
 
 
@@ -559,6 +589,27 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
                 problems.append(f"{where}: {name} of {schema.a_an(at.label)} is not {'offered to' if where == 'asks' else 'changed by'} an action: {kept[name]}")
         if where != "asks" and not wants:
             problems.append(f"{where}: name the fields of {at.label} it changes")
+    for where, t in [*(("writes.comments", t) for t in a.comments), *(("writes.move", t) for t in a.move)]:
+        at = hub.record_type(t)
+        if at is None:
+            problems.append(f"{where}: there is no record type {t!r}")
+        elif t in hub.types_not_automated():
+            problems.append(f"{where}: no action {'comments on' if where == 'writes.comments' else 'moves'} definitions ({t})")
+        elif where == "writes.move":
+            if not a.move[t]:
+                problems.append(f"{where}: name the states {schema.a_an(at.label)} is moved to")
+            for state in a.move[t]:
+                ways = [x for x in (at.lifecycle or {}).get("transition", ()) if x["to"] == state]
+                if state not in (at.states() if at.lifecycle else ()):
+                    problems.append(f"{where}: {at.label} has no state {state!r}")
+                elif ways and all(x.get("sign") for x in ways):
+                    problems.append(f"{where}: a person signs for {schema.a_an(at.label)} to be {schema.mid_sentence(at.state_label(state))}: no action moves it there")
+    there_are = {r["id"] for r in hub.roles()} if a.tell_groups else set()
+    problems += [f"writes.tells: there is no group {g!r}" for g in a.tell_groups if g not in there_are]
+    for name in a.tell_people:
+        named = [(rt, a.reads), *((hub.record_type(t), names) for t, names in a.asks.items())]
+        if not any(at is not None and name in names and (f := at.field(name)) is not None and f["type"] == "member" for at, names in named):
+            problems.append(f"writes.tells: {name!r} is no person field it reads: name one of the record it works on (in reads) or of a type it asks for (in asks)")
     if a.comment and not any(p["name"] == "by" and p["type"] == "member" for p in a.params):
         problems.append("writes.comment: a comment is written by someone: add a parameter named by of type member")
     problems += [*undeclared_access(a), *undeclared_asks(hub, a), *wrong_files(a)]
@@ -684,6 +735,14 @@ def _targets(hub, a: Action, rt) -> dict:
             targets |= {f"change {n} of {schema.a_an(schema.mid_sentence(at.label))}": (field_lines.guards(hub, at, f), False, True) for n in names if (f := at.field(n))}
     if a.comment:
         targets["comment"] = ({rt.scheme}, False, False)
+    for t in a.comments:
+        for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
+            targets[f"comment on {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True)
+    for t in a.move:
+        for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
+            targets[f"move {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True)
+    if a.tell_groups or a.tell_people:
+        targets["tell people"] = ({rt.scheme}, False, True)
     if a.goes_on:
         targets["say how far it is"] = ({rt.scheme}, False, False)
     if a.notice:
@@ -711,7 +770,7 @@ def _flows(rt, sources: list[tuple], targets: dict, word=str) -> tuple[list, lis
 
 
 # ------------------------------------------------------------------------------------------------------ running
-WRITE_WORDS = ("set", "create", "comment", "notice", "output")  # what the code may return: a closed set, grown by adding keys
+WRITE_WORDS = ("set", "create", "comment", "notice", "output", "comments", "notices", "moves")  # what the code may return: a closed set, grown by adding keys
 RUNNERS = ("local",)
 
 
@@ -941,7 +1000,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         out_create.append({"type": item["type"], "data": data, **({"limits_from": source} if source else {})})
     if why := too_much_written(files):
         raise ValueError(why)
-    if has_bytes([answer.get("comment"), answer.get("notice"), answer.get("output")]):
+    if has_bytes([answer.get("comment"), answer.get("notice"), answer.get("output"), answer.get("comments"), answer.get("notices"), answer.get("moves")]):
         raise ValueError("the action gave a file's bytes where words go: a file is written in a file field")
     comment = answer.get("comment")
     if comment not in (None, "") and not isinstance(comment, str):
@@ -963,4 +1022,59 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         output = coerce(a.output, answer.get("output") or {}) if a.output else {}
     except FieldError as exc:
         raise ValueError(f"the action's output has problems: {'; '.join(exc.problems)}") from None
-    return {"set": out_set, "create": out_create, "comment": comment or None, "notice": notice or None, "output": output}
+    return {"set": out_set, "create": out_create, "comment": comment or None, "notice": notice or None, "output": output,
+            "comments": _comments(hub, a, answer), "notices": _notices(a, answer), "moves": _moves(hub, a, answer)}
+
+
+def _listed(a: Action, answer: dict, key: str, shape: tuple, declared, how: str) -> list[dict]:
+    """``answer[key]``: at most :data:`MAX_SAID` tables, each of exactly the keys ``shape``."""
+    got = answer.get(key) or []
+    if not isinstance(got, list) or not all(isinstance(x, dict) and set(x) == set(shape) for x in got):
+        raise ValueError(f"{key}: a list, each {how}")
+    if got and not declared:
+        raise ValueError(f"the action answered with {key}, which it did not declare")
+    if len(got) > MAX_SAID:
+        raise ValueError(f"the action gave {len(got)} {key}; at most {MAX_SAID}")
+    return got
+
+
+def _named_type(hub, types, ref, doing: str) -> str:
+    """The type of ``types`` the record ``ref`` is one of, or ValueError."""
+    t = ref.partition("/")[0] if isinstance(ref, str) and "/" in ref else ""
+    if named := next((x for x in types if t and hub.record_type(t) is not None and hub.is_a(t, x)), None):
+        return named
+    raise ValueError(f"the action would {doing} a record of a type it did not declare")
+
+
+def _comments(hub, a: Action, answer: dict) -> list[dict]:
+    got = _listed(a, answer, "comments", ("ref", "body"), a.comments, '{"ref": "Type/id", "body": words}')
+    for c in got:
+        _named_type(hub, a.comments, c["ref"], "comment on")
+        if not isinstance(c["body"], str) or not c["body"].strip() or len(c["body"]) > MAX_COMMENT:
+            raise ValueError(f"comments: a body is 1 to {MAX_COMMENT} characters of text")
+    return got
+
+
+def _notices(a: Action, answer: dict) -> list[dict]:
+    got = _listed(a, answer, "notices", ("to", "text", "ref"), a.tell_groups or a.tell_people, '{"to": {"group": id} or {"person": id}, "text": words, "ref": "Type/id"}')
+    for n in got:
+        to = n["to"]
+        if not (isinstance(to, dict) and len(to) == 1 and set(to) <= {"group", "person"} and all(isinstance(v, str) and v for v in to.values())):
+            raise ValueError('notices: "to" is {"group": id} or {"person": id}')
+        if "group" in to and to["group"] not in a.tell_groups:
+            raise ValueError("the action would tell a group it did not declare (writes.tells.groups)")
+        if "person" in to and not a.tell_people:
+            raise ValueError("the action would tell a person, and names no person field (writes.tells.people)")
+        if not _notice_text(n["text"]) or not isinstance(n["ref"], str) or "/" not in n["ref"]:
+            raise ValueError('notices: "text" is words, or a list of words and records by name, and "ref" a record')
+    return got
+
+
+def _moves(hub, a: Action, answer: dict) -> list[dict]:
+    got = _listed(a, answer, "moves", ("ref", "to"), a.move, '{"ref": "Type/id", "to": state}')
+    for m in got:
+        if m["to"] not in a.move[_named_type(hub, a.move, m["ref"], "move")]:
+            raise ValueError("the action would move a record to a state it did not declare (writes.move)")
+    if len({m["ref"] for m in got}) != len(got):
+        raise ValueError("moves: a record is moved once in an answer")
+    return got

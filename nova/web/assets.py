@@ -3887,7 +3887,8 @@ function editor(root, boot) {
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
       toggle, unread,
       a && (a.asks || []).length ? checks("May ask Nova for, while it runs", s, "reads", a.asks, { help: "Whoever approves this workflow reads them here." }) : null,
-      a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
+      a && a.also ? el("small", { class: "muted", "data-k": "also" }, `It ${a.also}.`) : null,
+      a && (a.changes || []).length ? checks(a.also ? "May change, comment on or move" : "May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
   }
   // under "More", for an action of the organization's own that runs after a step an agent may take (``nova/agent_writes.py``)
   function afterAgent(s, type, owner) {

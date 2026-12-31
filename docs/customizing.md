@@ -1271,7 +1271,7 @@ def run(input, nova):
 | `reads` | the fields of its record it is given |
 | `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
 | `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
-| `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
+| `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type), `comments` (types of record it comments on), `tells` (the groups and the person fields whose people it tells), `move` (the states it moves other records to, by type): see [other records](#other-records-comments-notices-and-moves) |
 | `groups` | the groups whose people it may ask the names of |
 | `limits_from` | spaces, as `Type/id`, whose limits a space it makes may take |
 | `goes_on` | `true`: it may [go on later](#going-on-later) |
@@ -1280,7 +1280,7 @@ def run(input, nova):
 | `organization` | the [organization's settings](#the-organizations-settings) it is given, each as `group.field` |
 
 **What the code is given.** `input` has `params`, `settings`, `organization` (when the definition names any), `today`, `now` and `record` (`ref`, `key`, `type`, `state`, `finished`: whether the work on it is finished, and `fields`). It
-returns a table with any of `set`, `create`, `comment`, `notice` and `output`. When it is written `run(input, nova)` it can ask Nova
+returns a table with any of `set`, `create`, `comment`, `notice`, `comments`, `notices`, `moves` and `output`. When it is written `run(input, nova)` it can ask Nova
 while it runs:
 
 | Call | What it gives |
@@ -1325,6 +1325,34 @@ reads is written by an action that fetches from the internet, or made of what on
 
 If the action fails, a person's step is shown without it and says so; an agent's work waits. The workflow's approver reads what
 each such action may read, and the action's page lists the steps it is shown on.
+
+#### Other records: comments, notices and moves
+
+```json
+"writes": {"comments": ["Order"], "tells": {"groups": ["manager"], "people": ["owner"]}, "move": {"Task": ["done"]}}
+```
+
+```python
+return {"comments": [{"ref": order, "body": "Counted."}],
+        "notices": [{"to": {"group": "manager"}, "text": [{"key": order}, " is late"], "ref": order},
+                    {"to": {"person": task["fields"]["owner"]}, "text": "Your task is done", "ref": task["ref"]}],
+        "moves": [{"ref": task["ref"], "to": "done"}]}
+```
+
+At most 20 of each. The approver of the action reads each in words, and everything is kept or nothing.
+
+- **The same rules as a change.** What it read goes only where a change of another record could take it: the same permission
+  specification, every limit, no value kept in another scheme. A record that is commented on or moved is of a type the step names
+  in `writes`, and whoever set the action going may open it and may comment on it, or move it. Where the clock or an agent set it going
+  and the step says `"as": "workflow"`, the workflow does.
+- **A comment** is the workflow's, in nobody's name, and mentions nobody.
+- **A notice** is of a record the action was given, and its words name only such records. It goes to a group it names, or to a
+  person found in a person field it named and was given. A person who may not open the record, or everything the action was given, is
+  left out, and the step says how many were left out.
+- **A move** takes a way out that the record's own workflow has from where it is, with its gates asked, as a workflow's own write
+  of a state does. It never makes a move a person signs for, never passes a decision, and is not made by an agent's words that
+  nobody has read. It does not move the record the action works on.
+- **What it made.** With `writes.create`, later steps read the references of the records it made as `{{<step>.made}}`.
 
 #### A space it makes
 

@@ -14183,6 +14183,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{where}: {p}" for p in agent_writes.flow_problems(self, wf, s, a)]
             problems += [f"{where}: {s.action} changes {self.records_words(t)}: name {t} in the step's writes"
                          for t in a.change if not any(self.is_a(t, named) for named in s.writes)]
+            problems += [f"{where}: {s.action} {does} {self.records_words(t)}: name {t} in the step's writes"
+                         for does, types in (("comments on", a.comments), ("moves", a.move))
+                         for t in types if not any(self.is_a(t, named) for named in s.writes)]
+            if s.unread and a.move:
+                problems.append(f"{where}: {s.action} moves records, and no record is moved by an agent's words nobody has read (unread)")
             if wf.record and not self.is_a(wf.record, a.record):
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
             elif not wf.record:

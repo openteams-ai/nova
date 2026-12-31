@@ -46,7 +46,7 @@ def entries(step) -> list[str]:
 
 def unfit(a) -> str | None:
     """Why the action ``a`` cannot work out what a step is shown, or None."""
-    if a.set or a.create or a.change or a.comment or a.notice:
+    if a.writes_any():
         return f"it declares writes ({a.writes_in_words()}), and one that shows a step only answers"
     if a.fetches:
         return "it declares fetches from the internet, and one that shows a step only answers"

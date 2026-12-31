@@ -33,9 +33,6 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-# 1.304: a permission specification names the record specification it is written for (#785): the required field ``record_specification`` of
-#        ``PermissionSpecification``, a reference to a ``RecordSpecification`` in force. It says which types need a line and changes nobody's
-#        access. One from before is given it when Nova opens (``permission_lines.name_record_specifications``).
 CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
@@ -447,8 +444,17 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 #        only into a draft, which says so until a person has) and, after an agent's step, ``"as": "workflow"`` (it reads and changes what the
 #        action and the step both name; ``"tells_agent": ["Batch -> Submission.summary"]`` names each flow from what the agent may not read) (#770,
 #        ``nova/agent_writes.py``).
+# 1.306: an action may comment on other records and tell a named group or person (#770, ``nova/action_says.py``). ``writes.comments`` names the record types, which the
+#        calling step names in its ``writes``; ``writes.tells`` the groups and the person fields it reads whose people it may tell. It answers ``comments`` (``[{ref, body}]``)
+#        and ``notices`` (``[{to: {group} or {person}, text, ref}]``), at most 20 of each.
 # 1.307: a form of settings made in the browser is a definition of kind ``settings`` (#770, ``nova/settings_forms.py``), which a module or a
 #        connector may ship in ``settings/<id>.json``; a settings field may be ``long``, ``amount``, ``date`` or ``group``.
+# 1.308: an edge out of a state that holds no work and isn't finished, or one with ``by_hand``, is taken by hand (#768): whoever may move the
+#        record does it, the work open there is closed, and its automations run. An edge may say ``stamp``, ``confirm``, ``comment`` and,
+#        taken by hand, ``sign``. A state may say ``uncounted`` (work that ended there was never done),
+#        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
+#        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
+#        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308".
 # 1.310: an action that says ``"goes_on": true`` may not be done at once (#770): ``nova.later(minutes, words)`` keeps its step open and Nova runs it
 #        again then, at most 1,000 times and 14 days for one step. A module with one says ``requires_core`` "1.310".
 #        A place in ``fetches`` may be a form (``"send"``: the fields it is sent, fixed or ``{value}``), which Nova reads and posts; an answer that says
@@ -463,12 +469,9 @@ CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (
 #        records follow or a space gives it (#768, ``state_keys.viewed``): to group by, show, sort and compare with. A condition's
 #        word for a state is the state it names, as a search takes it.
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
-# 1.308: an edge out of a state that holds no work and isn't finished, or one with ``by_hand``, is taken by hand (#768): whoever may move the
-#        record does it, the work open there is closed, and its automations run. An edge may say ``stamp``, ``confirm``, ``comment`` and,
-#        taken by hand, ``sign``. A state may say ``uncounted`` (work that ended there was never done),
-#        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
-#        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
-#        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308".
+# 1.314: an action may move other records (#770): ``writes.move`` (``{"Task": ["done"]}``, types the calling step names in its ``writes``), answered as ``moves``
+#        (``[{ref, to}]``), each a way out of the record's own workflow with its gates asked, never one a person signs for. An action that declares ``writes.create`` gives
+#        back ``made``, the references of the records it made, for later steps (``{{<step>.made}}``).
 # 1.315: an organization's own action may work out what a step is shown (#770, ``nova/context_actions.py``): ``"context": ["action:own.<id>"]``. It only
 #        answers, in ``sections`` of words, rows and parts, as whoever does the step may read; ``"outside"`` in its definition says its words are strangers'.
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".

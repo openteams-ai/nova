@@ -644,7 +644,7 @@ class Live:
         return bool(row) and str(row.get("record") or "") == ref and member.get("id") == self.hub.engine.automation_actor(row)["id"]
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", run: str = "", outside: bool = False, cause: int | None = None, fetched: bool = False) -> dict:
+                field: str = "", run: str = "", outside: bool = False, cause: int | None = None, fetched: bool = False, elsewhere: bool = False) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
@@ -655,9 +655,10 @@ class Live:
         names nobody (an ``@`` in it notifies no one), and ``outside`` marks it as words written after reading words
         from outside, which the page says. A model's words, written for the person it acts for, are marked ``model``: the
         page says so, and an agent is given them as content to read. ``cause``: the track event that asked for it (an
-        MCP call)."""
+        MCP call). ``elsewhere``: the workflow's note on another record than its run's, for an action that says so (``nova/action_says.py``,
+        which asks who set it going first): it names nobody either."""
         rtype, rid = ref.split("/", 1)
-        own = self._own_note(member, ref, run)
+        own = self._own_note(member, ref, run) or elsewhere and member.get("kind") == "automation" and bool(run)
         if not own:
             self.hub.require_listed(member, "comment", ref, f"read {self.hub.records_words(rtype)}")
         rec = self._record(ref)

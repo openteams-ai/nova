@@ -166,24 +166,27 @@ class ActionPages:
         """The action's text (JSON) from the editor's fields. The version the editor opened (``base``) is where it starts:
         what the form has no field for (a ``remark``) is kept."""
         problems, lists = [], {}
-        for key, what in (("params", "parameters"), ("output", "outputs"), ("settings", "settings"), ("asks", "records it asks for"), ("change", "records it changes"), ("fetches", "places it fetches from")):
+        for key, what in (("params", "parameters"), ("output", "outputs"), ("settings", "settings"), ("asks", "records it asks for"), ("change", "records it changes"), ("move", "records it moves"), ("fetches", "places it fetches from")):
             try:
-                lists[key] = json.loads(f.get(key) or ("{}" if key in ("asks", "change") else "[]"))
+                lists[key] = json.loads(f.get(key) or ("{}" if key in ("asks", "change", "move") else "[]"))
             except (ValueError, TypeError, RecursionError):
                 problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
             raise Invalid("the action has problems", problems)
         doc = self._base_doc(str(f.get("id", "")).strip(), f.get("base"))
         writes = doc.get("writes") if isinstance(doc.get("writes"), dict) else {}
+        tells = {k: named for k in ("groups", "people") if (named := self._name_list(f.get("tell_" + k)))}
         doc.update({"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
                     "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
                     "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
                     **({"organization": named} if (named := self._name_list(f.get("organization"))) or "organization" in doc else {}),
                     "writes": {**writes, "set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
                                "comment": f.get("comment") in (True, "on", "true", "1"),
-                               **({"notice": told} if (told := f.get("notice") in (True, "on", "true", "1")) or "notice" in writes else {})},
+                               **({"notice": told} if (told := f.get("notice") in (True, "on", "true", "1")) or "notice" in writes else {}),
+                               **({"comments": named} if (named := self._name_list(f.get("comments"))) or "comments" in writes else {}),
+                               **({"tells": tells} if tells or "tells" in writes else {})},
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
-        for at, key in ((doc, "asks"), (doc, "settings"), (doc, "fetches"), (doc["writes"], "change")):
+        for at, key in ((doc, "asks"), (doc, "settings"), (doc, "fetches"), (doc["writes"], "change"), (doc["writes"], "move")):
             if key in at or lists[key]:
                 at[key] = lists[key]
         try:
@@ -256,6 +259,8 @@ class ActionPages:
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
                 **{k: json.dumps(doc.get(k) or []) for k in ("params", "output", "settings")}, "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(writes.get("change") or {}), "reads": names(doc.get("reads")),
                 "fetches": json.dumps(doc.get("fetches") or []), "organization": names(doc.get("organization")),
+                "move": json.dumps(writes.get("move") or {}), "comments": names(writes.get("comments")),
+                **{f"tell_{k}": names((writes.get("tells") if isinstance(writes.get("tells"), dict) else {}).get(k)) for k in ("groups", "people")},
                 "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice"))}
 
     @staticmethod
@@ -265,6 +270,7 @@ class ActionPages:
         return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
                 "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []), "settings": json.dumps(doc.get("settings") or []),
                 "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "fetches": json.dumps(doc.get("fetches") or []), "reads": ", ".join(a.reads), "organization": ", ".join(a.organization), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "move": json.dumps(a.move), "comments": ", ".join(a.comments), "tell_groups": ", ".join(a.tell_groups), "tell_people": ", ".join(a.tell_people),
                 "comment": a.comment, "notice": a.notice, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
@@ -293,6 +299,11 @@ class ActionPages:
                 f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
                 f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
                 f'<label><input type="checkbox" name="notice"{" checked" if v.get("notice") else ""}> It may tell whoever has the record (a notice)</label>'
+                f'{text("comments", "Record types it may comment on", "separated by commas; the step that calls it names them in writes")}'
+                f'{text("tell_groups", "Groups it may tell", "separated by commas")}'
+                f'{text("tell_people", "Person fields whose people it may tell", "fields it reads, separated by commas")}'
+                f'<label>Records it may move (JSON): each type, with the states, as in <code>{{"Task": ["done"]}}</code>. The code answers with <code>moves</code>'
+                f'<textarea name="move" rows="2" class="code" spellcheck="false">{e(v.get("move") or "{}")}</textarea></label>'
                 f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
                 f'{e(v.get("params", "[]"))}</textarea></label>'
                 f'<label>Outputs (JSON): what it returns as <code>output</code>, for later steps'

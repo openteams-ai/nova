@@ -348,6 +348,10 @@ def _targets(hub, action, step, rtype: str | None) -> list[tuple[str, str | None
     """Where it may write: ``(type, field)``; a field of None: a record it makes."""
     out = [(rtype, n) for n in [*action.set, *(["comment"] if action.comment else []), *(["notice"] if action.notice else [])] if rtype]
     out += [(t, n) for t, names in action.change.items() for n in names]
+    out += [(t, "comment") for t in action.comments]
+    out += [(t, rt.lifecycle["field"]) for t in action.move if (rt := hub.record_type(t)) is not None and rt.lifecycle]
+    if rtype and (action.tell_groups or action.tell_people) and (rtype, "notice") not in out:
+        out.append((rtype, "notice"))
     return out + [(t, None) for t in action.create]
 
 
@@ -500,7 +504,8 @@ def told(hub, wf) -> list[str]:
             into += [_said(hub, _name(t, n)) for t, names in a.change.items() for n in names]
             into += [f"new {_said(hub, t)}" for t in a.create]
             into += ["a comment"] if a.comment else []
-            into += ["a notice"] if a.notice else []
+            into += [f"a comment on {_said(hub, t)}" for t in a.comments]
+            into += ["a notice"] if a.notice or a.tell_groups or a.tell_people else []
             out.append(f"workflow {wf.id}: {s.title} ({a.title}) writes {answers} into {', '.join(into) or 'nothing'} before anybody "
                        f"has read it")
         if getattr(s, "as_workflow", False):
