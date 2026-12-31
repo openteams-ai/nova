@@ -50,7 +50,7 @@ class PermissionPages:
                         f'aria-label="Change {e(self._types_words(line["types"]))}">Change</a>')
             rows += (f'<li class="spec-may" id="line-{n}"><div class="spec-may-of"><h3>{e(self._types_words(line["types"]))}</h3>{last}</div><dl>'
                      + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
-                     + "</dl>" + self._line_fields(me, rec, lines, n, at if writes and not own else "") + "</li>")   # (the line's own lists, then its fields)
+                     + "</dl>" + self._line_fields(me, rec, lines, n, at if writes and line.get("lists") != permission_lines.SCHEME else "") + "</li>")   # (the line's own lists, then its fields)
         table = f'<ul class="spec-lines permission-lines">{rows}</ul>' if rows else "<p>It names no type yet.</p>"
         said = f'<p class="muted">It holds {self._where_standard_holds()}.</p>' if standard else ""
         made = ('<p class="muted">Who may make a record in a space is what Create says there, and no other list is asked. Whoever is on Limit may limit one '

@@ -366,6 +366,7 @@ def test_a_limit_said_on_its_page_holds_at_once_in_a_space_on_it_and_in_none(two
             ref(h.create_record(NOVA, "Rate", {"title": "In no space", "price": 7222}))]
     assert all(reads(h, "sam", x, "price") for x in refs)
     h.move_record(M(h, "rana"), lines.STANDARD, approved.DRAFT)
+    assert "Limit a field" in _get(h, "rana", f"/records/{lines.STANDARD}")
     for t in ("Quote", "Rate"):
         n = next(i for i, x in enumerate(h.records.read(*lines.STANDARD.split("/"))["lines"]) if t in x["types"])
         assert post(h, "rana", "/settings/permissions/standard/field", n=str(n), field=f"{t}.price", view=DESK, change_as="1")[0] == 303
