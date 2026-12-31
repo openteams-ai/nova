@@ -3,6 +3,7 @@ read again, and a CSV list imported after its question. Each done once, refused 
 import test_doable_everyday as chat
 from conftest import M, private
 from dmstree import pdf, read
+from nova.hub import Denied
 from tasks_yard import space
 from test_dms_drop_revision import dms, released  # noqa: F401 - the fixture
 from test_doable import call, ok, refused, yard  # noqa: F401 - the fixture
@@ -77,9 +78,13 @@ def test_a_list_is_imported_only_once_its_question_is_answered(yard):  # noqa: F
     assert res["isError"] and "Refit" not in res["content"][0]["text"], res
 
 
-def test_whoever_may_not_attach_is_not_sent_to_the_page_to_attach(dms):  # noqa: F811
+def test_whoever_may_not_attach_is_not_sent_to_the_page_to_attach(dms, monkeypatch):  # noqa: F811
     hub = dms
     d = draft(hub)
-    hub.add_member(M(hub, "amara"), {"id": "ned", "name": "Ned Roy", "kind": "person", "roles": []})
-    res = attach(hub, "ned", d)
+
+    def no(member, ref, what):
+        raise Denied(f"{member['name']} may not {what}")
+
+    monkeypatch.setattr(hub, "require_writer", no)
+    res = attach(hub, "sam", d)
     assert res["isError"] and "Attach the file there" not in res["content"][0]["text"], res
