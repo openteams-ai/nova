@@ -1,6 +1,6 @@
 {
   "remark": "Made by scripts/lessons/record.py: never edited by hand.",
-  "lesson": "d983ed39b269fe01",
+  "lesson": "4f1e19e1079d0f91",
   "asked": [
     {
       "step": 0,
@@ -593,8 +593,8 @@
         "<label>Name<input name=\"name\" required maxlength=\"100\" value=\"\"></label>",
         "<label>Record specification<select name=\"record_specification\">",
         "<option value=\"RecordSpecification/standard\" selected data-line=\"Every type of record a space may hold.\">Standard</option>",
-        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\">Repairs (draft: approved together with this one)</option></select></label>",
-        "<p class=\"muted\">The types it has a line for.</p>",
+        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\">Repairs (draft)</option></select></label>",
+        "<p class=\"muted\">The types it has a line for. A draft is approved together with this one.</p>",
         "<label>What it is for<textarea name=\"about\" maxlength=\"1000\" rows=\"3\"></textarea></label>",
         "<label>Copy the lines of<select name=\"like\">",
         "<option value=\"PermissionSpecification/standard\" selected data-line=\"Who may do what in the spaces that follow it, and with records in no space\">Standard</option></select></label>",

@@ -1,6 +1,6 @@
 {
   "remark": "Made by scripts/lessons/record.py: never edited by hand.",
-  "lesson": "723187a1651b4dd8",
+  "lesson": "87a3140c544b594f",
   "asked": [
     {
       "step": 0,
@@ -599,8 +599,8 @@
         "<label><span>Record specification</span>",
         "<select name=\"record_specification\" data-redraws required>",
         "<option value=\"RecordSpecification/standard\" selected>Standard</option>",
-        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\">Repairs (draft: approved together with this one)</option></select></label></div>",
-        "<p class=\"muted\">The types it has a line for. It does not change once it has been approved.</p>",
+        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\">Repairs (draft)</option></select></label></div>",
+        "<p class=\"muted\">The types it has a line for. It does not change once it has been approved. A draft is approved together with this one.</p>",
         "<button class=\"btn subtle spec-redraw\" name=\"_redraw\" value=\"1\" formnovalidate>Show its types</button>",
         "<details><summary>Copy the lines of another</summary>",
         "<p class=\"muted\">For the types both have. What is filled in below is replaced.</p>",
@@ -658,8 +658,8 @@
         "<label><span>Record specification</span>",
         "<select name=\"record_specification\" data-redraws required>",
         "<option value=\"RecordSpecification/standard\">Standard</option>",
-        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\" selected>Repairs (draft: approved together with this one)</option></select></label></div>",
-        "<p class=\"muted\">The types it has a line for. It does not change once it has been approved.</p>",
+        "<option value=\"RecordSpecification/a94e7bcfcbed3c846d49\" selected>Repairs (draft)</option></select></label></div>",
+        "<p class=\"muted\">The types it has a line for. It does not change once it has been approved. A draft is approved together with this one.</p>",
         "<button class=\"btn subtle spec-redraw\" name=\"_redraw\" value=\"1\" formnovalidate>Show its types</button>",
         "<details><summary>Copy the lines of another</summary>",
         "<p class=\"muted\">For the types both have. What is filled in below is replaced.</p>",
