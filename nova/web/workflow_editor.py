@@ -168,7 +168,7 @@ def source_of(form: dict) -> str:
 _KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from", "terminal", *states.MARK_KEYS}
 _SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
          "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
-         "nothing leads out of it": "terminal", "the work is finished there": "terminal", "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id",
+         "nothing leads out of it": "terminal", "the work is finished there": "terminal", "an id ": "id", "an edge's id": "id", "give every state its id": "id", "give it its id": "id", "two ": "id",
          "field ": "fields", "there is no gate": "gates"}
 _NO_RECORD = ": state moves the run's record; the workflow is about none"
 

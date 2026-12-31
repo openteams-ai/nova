@@ -779,7 +779,8 @@ def _automations(table: dict, where: str, problems: list[str]) -> list:
     if not isinstance(do, list):
         problems.append(f"{where}: do is a list of automations ([[{'start' if where == 'start' else 'edge'}.do]])")
         return []
-    return list(do)
+    return [{**a, "id": _given_id(f"{where}: automation \"{a.get('title') or a.get('action') or i}\"", a, str(a.get("title") or a.get("action") or i),
+                                  problems)} if isinstance(a, dict) and not a.get("id") else a for i, a in enumerate(do, 1)]
 
 
 def _saved(w: dict, where: str, outs: list, in_turn: bool, known, problems: list[str]) -> dict | None:
@@ -887,6 +888,16 @@ def _plain_id(what: str, sid, problems: list[str]) -> None:
                         f"itself)")
 
 
+def _given_id(what: str, table: dict, words: str, problems: list[str], sid: str = "") -> str:
+    """The id of ``table``, or, where it was written without one, a stand-in made of ``words``, and the words that say which it is and
+    what to add. (What follows is read with the stand-in, so that nothing more is said of the id that is missing.)"""
+    if table.get("id"):
+        return str(table["id"])
+    stand_in = sid or re.sub(r"[^a-z0-9]+", "-", words.lower()).strip("-") or "it"
+    problems.append(f"{what}: give it its id (an id is lower-case letters, digits and dashes), such as \"id\": \"{stand_in}\"")
+    return stand_in
+
+
 def moved_first(wf) -> set:
     """The ways out whose automations run after the record has moved: the order of a version that was in force before the
     record moved once they had run. Every other way with automations moves the record after them."""
@@ -947,12 +958,19 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     if not isinstance(start, dict) or not start.get("to") and not acts_only:
         problems.append("start: say which state a record enters in ([start] to = \"<state>\")")
         start = {"to": None}
-    state_ids = [str(s.get("id", "")) for s in raw_states]
+    nameless = {}   # position -> the stand-in of a state written without an id
+    raw_states = list(raw_states)
+    for i, st in enumerate(raw_states):
+        if not st.get("id"):
+            nameless[i] = re.sub(r"[^a-z0-9]+", "-", str(st.get("label") or "").lower()).strip("-") or f"state-{i + 1}"
+            raw_states[i] = {**st, "id": nameless[i]}
+    state_ids = [str(s["id"]) for s in raw_states]
     known = set(state_ids)
     for i, sid in enumerate(state_ids):
         since = len(problems)
-        if not sid:
-            problems.append("state: give every state its id, the value its record's state field takes")
+        if i in nameless:
+            problems.append(f"state {raw_states[i].get('label') or i + 1}: give every state its id, the value its record's state field "
+                            f"takes, such as \"id\": \"{sid}\"")
         _plain_id(f"state {sid}", sid, problems)
         placed(problems, since, "state", state_at[i])
     if len(known) != len(state_ids):
@@ -962,10 +980,10 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     edge_ids: set = set()
     for i, e in enumerate(raw_edges):
         since = len(problems)
-        eid = str(e.get("id", ""))
-        where = f"edge {eid or i + 1}"
         frm, to = e.get("from"), e.get("to")
-        if not eid or "--" in eid:
+        eid = _given_id(f"edge {i + 1} ({frm} to {to})", e, f"{frm}-{to}", problems)
+        where = f"edge {eid}"
+        if "--" in eid:
             problems.append(f"{where}: an edge's id is lower-case letters, digits and single dashes")
         if eid in edge_ids or eid == START:
             problems.append(f"{where}: two edges share this id (or it is 'start', the entry's)")
@@ -1218,7 +1236,10 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         for wi, w in enumerate(ws):
             before = len(problems)
             w = dict(w)
-            where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
+            if not w.get("id"):
+                title = str(w.get("title") or f"work {wi + 1}")
+                w["id"] = _given_id(f"{state_said(sid)}: work \"{title}\"", w, title, problems)
+            where = f"{state_said(sid)}: work {w.get('title') or w['id']}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
                 problems.append(f"{where}: the work on a state is a person's task, a signed decision, an "
                                 f"automation or a wait (\"kind\": \"task\", \"gate\", \"automation\" or \"wait\")")
