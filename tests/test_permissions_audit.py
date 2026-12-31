@@ -197,7 +197,7 @@ KEYED = {
     ("nova/web/live_pages.py", "_read_and_sign"): "and beside a document",
     ("nova/hub.py", "kind_change_refusal"): "a kind that a group changes",
     ("nova/hub.py", "change_by_refusal"): "a record that a group changes",
-    ("nova/hub.py", "edit_by_refusal"): "a field that a group changes",
+    ("nova/hub.py", "_one_of"): "who edits, or comments in the file, in a state: the groups its rule names",
     ("nova/engine.py", "may_reassign"): "work that a group gives to somebody else",
     ("nova/engine.py", "cancel_refusal"): "work that only the group which took it up may stop",
     ("nova/hub.py", "_owner_alone"): "approving alone, as the owner may",
