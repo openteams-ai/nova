@@ -10,7 +10,7 @@ from pathlib import Path
 import access_records
 from conftest import M, dms_org, private
 from dmstree import doc, folder, link, ref, template
-from nova import permission_lines
+from nova import permission_lines, specifications
 
 LIST = {"title": "Documents", "kind": "table", "type": "Document", "columns": ["title"]}
 BEFORE = Path(__file__).parent / "access_records_before.json"
@@ -61,12 +61,19 @@ def differences(before: dict, now: dict) -> list[str]:
     return out
 
 
+def without(table, gone):
+    """The table, but for the types in ``gone``: a record specification says now what the two older kinds said (#785)."""
+    if isinstance(table, dict):
+        return {k: without(v, gone) for k, v in table.items() if k not in gone}
+    return [without(x, gone) for x in table if not (isinstance(x, str) and x in gone)] if isinstance(table, list) else table
+
+
 def test_every_member_may_do_with_every_record_what_they_could_before(hub):
     now = access_records.table(hub, *world(hub))
     if not BEFORE.exists():
         print("THE-TABLE " + json.dumps(now, sort_keys=True))
     assert BEFORE.exists(), "there is no table from before"
-    assert differences(json.loads(BEFORE.read_text()), now) == []
+    assert differences(without(json.loads(BEFORE.read_text()), specifications.REPLACED), now) == []
 
 
 def test_the_table_says_something_of_each_act_and_of_the_private_space():
