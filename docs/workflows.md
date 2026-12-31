@@ -749,7 +749,8 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   a state applies (moves by hand, locked, final, gone, in use, abandoned, who edits or comments), a state in force
   with the work finished is locked, and a state the workflow has not is refused. A signature the type gives only
   while its record is in use is given where the workflow marks `in_force`. A package keeps
-  to its own states. A record moved to a space whose workflow has other states is finished where it is.
+  to its own states. A record moved to a space whose workflow has other states is finished where it is (workflows that
+  still share the states their type once listed, such as the two of `tasks`, have no other states).
 - **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new
   version of a workflow with states of its own, and a line of a record specification that chooses another workflow
   for a type (for the spaces that use it). Where records are there, whoever makes the change says what happens to

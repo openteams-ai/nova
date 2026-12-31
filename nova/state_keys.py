@@ -220,6 +220,11 @@ def shares(hub, rt, own) -> bool:
     return bool(had) and set(own.states()) <= set(had)
 
 
+def known_by_id(hub, rt, own) -> bool:
+    """Whether a state of ``own`` is known by its id among the records of ``rt``: the type's own, or one its workflow still shares."""
+    return not own.states_by or shares(hub, rt, own)
+
+
 def key_of(hub, rt, own, state):
     """``state`` of one record of ``rt`` that has it as ``own`` says, as its key."""
     theirs = state and own.states_by and own.states_by != rt.states_by and not shares(hub, rt, own)
