@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from . import schema, specifications, workflows
+from . import blocks, fields, schema, settings_forms, specifications, workflows
 
 TYPE = (
     ["A record type says its fields. Its states are said by a workflow, and who may do what with its records by a permission specification.",
@@ -63,7 +63,42 @@ VIEW = (
     {"id": "open-items", "title": "Open items", "widget": [{"kind": "table", "title": "Open", "source": "records", "type": "Item",
                                                             "columns": ["title", "due"], "sort": "due"}]})
 
-WORDS = {"type": TYPE, "workflow": WORKFLOW, "action": ACTION, "view": VIEW}
+_ANSWERS = f"[{{name, type ({', '.join(sorted(fields.TYPES))}), label, required, help; choice: choices [..]}}]"
+
+SKILL = (
+    ["A skill is what an agent is told to do and the shape of its answer. A workflow's task names it (skill: its id).",
+     f"instructions: what to do, in words. output {_ANSWERS}. check: the id of an action that checks the answer."],
+    {"id": "item-summary", "title": "Summarise an item", "instructions": "Read the record and say in two sentences what is asked.",
+     "output": [{"name": "summary", "label": "Summary", "type": "text", "required": True}]})
+
+BLOCK = (
+    ["A block is one step a workflow can reuse (block: its id), with what it is given and what it answers. It has no use until approved.",
+     f"runtime ({', '.join(blocks.RUNTIMES)}). python: code, def run(input) returning a dict of the outputs. prompt: prompt, with "
+     "{{input.<name>}} where an input goes.",
+     f"input and output {_ANSWERS}."],
+    {"id": "count-words", "title": "Count words", "runtime": "python", "input": [{"name": "words", "type": "text"}],
+     "output": [{"name": "count", "type": "number"}], "code": "def run(input):\n    return {'count': len(str(input['words']).split())}\n"})
+
+GATE = (
+    ["A gate is a rule that a way of a workflow asks before it is taken: edge gates [{\"gate\": id}].",
+     "about \"record\" (what is moved) or \"person\" (who moves it). types: the record types it is for. must: a condition over record "
+     "and run.today, and me and me.groups for a person. message: what whoever is refused reads."],
+    {"id": "item-has-due", "title": "Has a due date", "about": "record", "types": ["Item"], "must": "record.due != null",
+     "message": "Say when it is due first."})
+
+SETTINGS = (
+    ["A settings page is a form of the organization's own choices, read by everybody: nothing secret goes in it.",
+     f"id: lower-case letters, digits and underscores. field [{{name, label, kind ({', '.join(settings_forms.KINDS)}), help, required, "
+     "default; choice: choices [..]}]."],
+    {"id": "item_rules", "title": "Item rules", "field": [{"name": "days", "label": "Days to do an item", "kind": "number", "default": 7}]})
+
+SCREEN = (
+    ["A screen is which fields of a record are filled in or shown, on named tabs. A screen specification or a way of a workflow names it.",
+     "for: the record type. tab [{label, fields [field names]}], each field on one tab. shows true for a page that is read, not a form."],
+    {"id": "item-details", "title": "Item details", "for": "Item", "tab": [{"label": "Details", "fields": ["title", "due"]}]})
+
+WORDS = {"type": TYPE, "workflow": WORKFLOW, "action": ACTION, "view": VIEW, "skill": SKILL, "block": BLOCK, "gate": GATE,
+         "settings": SETTINGS, "screen": SCREEN}
 
 _NEW = ("A new one has the id new. A new space specification and the new specifications it names go in one call (together_with), with ids "
         "such as new:records, and name one another as {\"reference\": \"new:records\"}: no type before it.")

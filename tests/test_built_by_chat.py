@@ -197,7 +197,7 @@ SPACE = {"id": "new:space", "name": "Projects with tasks", "record_specification
 
 # ------------------------------------------------------------------------------------------ the proof
 def test_the_chat_says_how_each_kind_is_written_and_its_examples_are_accepted(org):
-    for kind in ("type", "workflow", "action", "view", "record-specification", "permission-specification",
+    for kind in ("type", "workflow", "action", "view", "skill", "block", "gate", "settings", "screen", "record-specification", "permission-specification",
                  "workflow-specification", "screen-specification", "space-specification"):
         told = org.call("setup__read_definition", kind=kind)
         assert told["writing"] and told.get("example", told.get("fields")), kind
@@ -208,7 +208,7 @@ def test_the_chat_says_how_each_kind_is_written_and_its_examples_are_accepted(or
     org.call("setup__propose_change", **part("type", item), together_with=[part("workflow", way)])
     proposed = org.call("setup__list_my_proposals")["proposals"][0]
     org.press(DAVID, proposed["link"], "/approve")
-    for kind in ("view", "action"):
+    for kind in ("view", "action", "skill", "block", "gate", "settings", "screen"):
         example = org.call("setup__read_definition", kind=kind)["example"]
         assert org.call("setup__check_change", **part(kind, example), note="As the team reads it")["ok"], kind
 
