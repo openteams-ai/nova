@@ -4177,6 +4177,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan["unnamed"] = packmod.unnamed_actions(m.action_sources, [*m.workflow_sources.values(), *(t for (kind, _), t in m.extensions.items() if kind == "workflow")])
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["records"] = self.shipped_plan(m)
+        plan["held"] = self.held_words(m) if m.id in self.installed_modules() else []
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
         plan["needs_review"] = not self._digest_ok(self._module_digest(m.id), m)
         old_grants, new_grants = set(map(tuple, self._module_grants(m.id))), set(self._grant_tuples(m))

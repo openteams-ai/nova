@@ -1609,6 +1609,8 @@ def cmd_module_plan(args):
             continue
         for x in plan[key]:
             print(f"  {what:40} {' '.join(x) if isinstance(x, list) else x}")
+    for other, label, notes in plan["held"]:   # in force with this upgrade, or neither is
+        _say_impact(f"  changed in the {other} module, with it: ", {label: notes})
 
 
 def cmd_module_upgrade(args):

@@ -199,6 +199,22 @@ def no_edge_leaves(shape: dict) -> list[str]:
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
 
+def _task_move(edge: dict, states: list, edges: list) -> bool:
+    """Whether ``edge`` is one a person's move along takes for the run, said ``by_hand`` as well: the one way out of a state that its one
+    person's task takes (every other is taken by hand), to a state that task lists in ``moves``, asking nothing of whoever moves it; or a way out of a state where the run
+    only waits, taken once its ``when`` holds. The record is moved along it on its page, or by whatever writes its state, and the run
+    goes on from there."""
+    work = next((s.get("work") for s in states if str(s.get("id", "")) == edge["from"]), None)
+    work = [work] if isinstance(work, dict) else work
+    if isinstance(work, list) and len(work) == 1 and isinstance(work[0], dict) and work[0].get("kind") == "wait" and edge.get("when"):
+        return True   # the run takes it once the record is where it leads: whoever moves it there is offered that move
+    if not (isinstance(work, list) and len(work) == 1 and isinstance(work[0], dict) and work[0].get("kind", "task") == "task"):
+        return False
+    asks = any(isinstance(g, dict) and g.get("gate") == "field-value" and g.get("is") == "filled" for g in edge.get("gates") or [])
+    return edge["to"] in (work[0].get("moves") or []) and not edge.get("when") and not asks \
+        and all(x.get("by_hand") for x in edges if x is not edge and x["from"] == edge["from"])
+
+
 def _not_one_task(e: dict, raw_states: list, edges: list) -> str | None:
     """Why the edge ``e``, taken by a state's work, may not be signed: it is signed where it is the one plain way out of a
     state whose work is one task that no agent takes, so that the move is made on the record's page with a signature."""
@@ -1108,7 +1124,9 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     # someone takes it by hand, on the record's page (``e["hand"]``)
     worked = {str(s.get("id", "")) for s in raw_states if s.get("work")}
     for i, e in enumerate(edges):
-        if e["from"] in known and e["from"] not in over and (e.get("by_hand") or e["from"] not in worked):
+        if e.get("by_hand") and _task_move(e, raw_states, edges):
+            e["offered"] = True   # the task's own way out, which its page's move takes: moving the record so does the task
+        elif e["from"] in known and e["from"] not in over and (e.get("by_hand") or e["from"] not in worked):
             e["hand"] = True
         elif e.get("sign") and (why := _not_one_task(e, raw_states, edges)):
             problems.append(Problem(f"edge {e['id']}: sign: {why}", ("edge", edge_at[i])))

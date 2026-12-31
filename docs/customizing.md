@@ -2375,7 +2375,11 @@ The version's definitions, new and changed, come into force with the upgrade: th
 whoever reviews it reads what each changed one changes (`nova module plan`, the module's page, `nova overlay status`), in words:
 also who will see a record, a field or a view, and who may take a workflow's work, where that changes. A definition
 the organization changed or retired itself, or whose earlier change it declined, stays as it is; the version's text for it becomes a proposal, for a policy
-owner to compare and approve, unless it is the very text they changed. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A
+owner to compare and approve, unless it is the very text they changed. A changed definition that only fits with such a proposal waits with it, and the upgrade says why. A module's record type that waits
+only because another installed module's type under it cannot be read under it (a package's kind of another module) is the
+exception to approving by hand: it goes into force with the upgrade of that other module, in the same step, its changes said on
+that upgrade's page under the module they come from. Where it still cannot be read, or the organization has since changed the
+type, that upgrade is refused and nothing of it is put in. A
 version whose own definitions do not fit one another is refused, and nothing of it is left. Raise `version` in
 `pack.json` or `module.json` when you change one, and say what changed.
 

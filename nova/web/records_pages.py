@@ -6770,6 +6770,10 @@ class RecordPages:
                 + self.connector_told(c) + self.connector_settings_html(me, c.id, c, asked_with=mid) for c in brought)
             if installed:
                 out.append(self._module_changes_html(plan) + told)
+                for other in dict.fromkeys(x for x, _, _ in plan["held"]):   # in force with this upgrade, or neither is
+                    out.append(f"<h3>Changed in the {e(other)} module: in force with this upgrade</h3><ul>" + "".join(
+                        f"<li>{e(label)}" + ("<ul class='muted'>" + "".join(f"<li>{e(n)}</li>" for n in notes) + "</ul>" if notes else "")
+                        + "</li>" for x, label, notes in plan["held"] if x == other) + "</ul>")
                 out.append(f"<p>Its code (pack.py) is <b>{'changed' if plan['code_changed'] else 'unchanged'}</b>. "
                            f"{review}</p>")
                 shown = rows

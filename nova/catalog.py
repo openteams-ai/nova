@@ -1266,7 +1266,8 @@ class CatalogMixin:
             rows = list(self.db.workflow_versions.find({"workflow_id": wf.id, "status": {"$in": ["active", "retired"]}}))
             when = [(r.get("approved_at") or r.get("created_at") or "", r) for r in rows]
             said = [(self._approved_when(r, at, since, rt.id, let_go), r["version"]) for at, r in when]
-            module = any(r.get("module") and (at >= since or r.get("note") == note) for at, r in when)
+            with_it = (note, f"Installed with {(note or '')[:1].lower()}{(note or '')[1:]}")   # (one new to the module says so)
+            module = any(r.get("module") and (at >= since or r.get("note") in with_it) for at, r in when)
             older = {w for w, v in said if v == rt.on_version}
             any_of = {w for w, _ in said}
             self._defs[key] = "all" if "before" in older or "before" in any_of and not module else \
@@ -1385,6 +1386,15 @@ class CatalogMixin:
             return {**{k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment", "writes") if e.get(k)},
                     **({"only_by": {"fields": [], "roles": [], "escalation": True}} if e.get("escalation") and not e.get("gates") else {})}
 
+        def filled_in(row, e):
+            """The row asking and requiring what the edge's ``field-value`` gates say has to be filled: a move by hand says it in
+            its dialog, and whoever takes it gives it, by the Move list."""
+            names = [g["field"] for g in e.get("gates") or []
+                     if g.get("gate") == "field-value" and g.get("is") == "filled" and rt.field(g.get("field") or "")]
+            row["asks"] = list(dict.fromkeys([*row["asks"], *names]))
+            row["requires"] = list(dict.fromkeys([*row["requires"], *names]))
+            return row
+
         def outer(sid):   # a step inside a state is that state to the record
             return inside_of(wf.shape, sid) or sid if own_states else sid
 
@@ -1398,13 +1408,19 @@ class CatalogMixin:
                     row.update(said_of(e))
                     moves.append(row)
                 return
+            if e.get("offered"):   # a task's way out, said ``by_hand`` too: anyone on the list moves along it, which does the task
+                if e["from"] in states and e["to"] in states and (frm := uncovered([e["from"]], e["to"])):
+                    row = schema.move_row(frm, e["to"], by="anyone", label=e["label"], edge=e["id"])
+                    row.update(said_of(e))
+                    moves.append(filled_in(row, e))
+                return
             if e.get("hand"):   # taken by hand: a move anyone on the list makes, unless the type writes that move itself
                 if e["from"] in states and e["to"] in states:
                     if frm := uncovered([e["from"]], e["to"]):
                         row = schema.move_row(frm, e["to"], by="anyone", label=e["label"], edge=e["id"], hand=True,
                                               **{"when": e["when"]} if e.get("when") else {}, **{"main": True} if e.get("main") else {})
                         row.update(said_of(e))
-                        moves.append(row)
+                        moves.append(filled_in(row, e))
                     else:
                         next((t for t in moves if t["to"] == e["to"] and e["from"] in t["from"]), {}).setdefault("edge", e["id"])
                 return

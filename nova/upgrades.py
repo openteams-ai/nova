@@ -38,6 +38,7 @@ from .store import ASC, DESC, Shut, TooMuch, Transient, is_transient, utcnow
 # in the note of a proposal: the text in force is the organization's own (read back by ``_own_here``)
 COMPARE = "the organization had changed this: compare before approving"
 MODULE, CONNECTOR, OVERLAY = "The {} module ", "The {} connector ", "The organization pack "   # what the versions' notes begin with
+UNREAD_UNDER = "unread_under"   # a proposed type version's row: it was held only because types under it could not be read
 
 
 def one_step(change):
@@ -356,7 +357,17 @@ class UpgradesMixin:
         for kind, did, src in of("remarked"):
             self._remarked(actor, kind, did, src, f"Remarks and layout only, with {name[:1].lower()}{name[1:]}", self._active_row(kind, did), root)
         new = of("new")
-        changed, waits = self._fit_beside(name, new, of("changed"), own=bool(of("kept", "pending", "stays_retired", "overridden")))
+        held = self._held_in(p, name)
+        changed, waits, unread = self._fit_beside(name, new, [*of("changed"), *(d[1:] for d in held)],
+                                                  own=bool(held or of("kept", "pending", "stays_retired", "overridden")))
+        if stuck := [(mod, did, waits[kind, did]) for mod, kind, did, _ in held if (kind, did) in waits]:
+            from .hub import Invalid
+            raise Invalid(f"{name[:1].lower()}{name[1:]} is not put into force: it needs record types as other modules now have them, "
+                          f"and those still cannot be read here",
+                          [f"{did} of the {mod} module: {why}" for mod, did, why in stuck])
+        its_own = {(kind, did): mod for mod, kind, did, _ in held}
+        # the note the module's other definitions went in under, which says they are one version (``Catalog._as_before``)
+        noted = {(kind, did): self._waiting_note(kind, did) for _, kind, did, _ in held}
         for kind, did, _ in changed:
             if kind == "type":
                 self.give_workflows(did)   # what is there keeps the workflow it follows, whatever this version names
@@ -367,7 +378,8 @@ class UpgradesMixin:
                 self._replace_by_overlay(actor, kind, did, src, replaces[kind, did], root)
                 continue
             adds = (kind, did) in p.extensions
-            self._put_version(actor, kind, did, src, name, mid, root, f"{kind}.extended" if adds else f"{kind}.upgraded")
+            self._put_version(actor, kind, did, src, noted.get((kind, did), name), its_own.get((kind, did), mid), root,
+                              f"{kind}.extended" if adds else f"{kind}.upgraded")
         self._defs_reset()
         for kind, did, src in [*new, *changed]:
             if kind == "workflow":
@@ -378,17 +390,69 @@ class UpgradesMixin:
             kind, actor, did, src, f"{name} ({COMPARE if (kind, did) not in waits else waits[kind, did]})",
             module=None if (kind, did) in p.extensions else mid or None, together=sets.get((kind, did)))}
             for kind, did, src in defs if (kind, did) in waits or says.get((kind, did)) == "kept"]
+        for x in proposed:
+            if (x["kind"], x["id"]) in unread and x["kind"] == "type":
+                self.db[self.KINDS["type"][0]].set(f"{x['id']}@{x['version']}", {UNREAD_UNDER: True})
         return {"added": [f"{k} {d}" for k, d, _ in new], "changed": [f"{k} {d}" for k, d, _ in changed],
                 "remarked": [f"{k} {d}" for k, d, _ in of("remarked")], "proposed": proposed}
 
-    def _fit_beside(self, name: str, new: list, changed: list, own: bool) -> tuple[list, dict]:
-        """Of an upgrade's ``changed`` definitions, those that fit what is in force once they and the ``new`` ones are, and of the
-        others why not, in words: ``{(kind, id): why}``. Refused, with every problem, when a new one does not fit, or when nothing of
+    def held_beneath(self, p) -> list[tuple[str, str, str, str]]:
+        """The type versions of other modules that wait only because types under them could not be read, and that the part ``p``
+        brings types under: ``(module, "type", id, source)`` each. Such a version goes into force with ``p``'s upgrade, in one step,
+        or ``p`` does not: a type under it is written for it, not for the one in force."""
+        table, col = self.KINDS["type"]
+        waiting = {}
+        for row in self.db[table].find({UNREAD_UNDER: True, "status": "proposed"}, sort=[("version", ASC)]):
+            if row.get("module") and row["module"] != p.id:
+                waiting[row[col]] = row
+        if not waiting:
+            return []
+        said = {tid: remarks.loads(src).get("extends") for tid, src in p.type_sources.items()}
+        above = set()
+        for tid in said:
+            at = said[tid]
+            while at and at not in above:
+                above.add(at)
+                rt = self.record_type(at)
+                at = said.get(at) or (rt.extends if rt else None)
+        return [(row["module"], "type", did, row["source"]) for did, row in waiting.items() if did in above]
+
+    def held_words(self, p) -> list[tuple[str, str, list[str]]]:
+        """``held_beneath``, as whoever approves ``p``'s upgrade reads it: ``(module, "kind id", what it changes)`` each."""
+        flows = {(w := self._workflow_in_force(did)) and w.id: self._active_row("workflow", did)["source"]
+                 for did in {(getattr(self._def_parse("type", src), "workflow", None) or {}).get("id") for *_, src in self.held_beneath(p)}
+                 if did and self._active_row("workflow", did)}
+        out = []
+        for mod, kind, did, src in self.held_beneath(p):
+            old, new = self._def_get(kind, did), self._def_parse(kind, src)
+            out.append((mod, f"{kind} {did}", self.impact_of(kind, did, old, new) + self.state_from_field_words(old, new, flows)))
+        return out
+
+    def _waiting_note(self, kind: str, did: str) -> str:
+        """What the version that waits was proposed as, without why it waited: the part and its version."""
+        table, col = self.KINDS[kind]
+        row = self.db[table].find_one({col: did, "status": "proposed", UNREAD_UNDER: True}, sort=[("version", DESC)])
+        return (row.get("note") or "").split(" (")[0]
+
+    def _held_in(self, p, name: str) -> list[tuple[str, str, str, str]]:
+        """``held_beneath``, refused in words where the organization has since made the type its own."""
+        from .hub import Invalid
+        held = self.held_beneath(p)
+        for mod, kind, did, _ in held:
+            if self._own_here(kind, did, self._active_row(kind, did), self._text_last_shipped(kind, did, mod), mod):
+                raise Invalid(f"{name[:1].lower()}{name[1:]} is not put into force: it needs {did} as the {mod} module now has it, "
+                              f"and the organization has since changed that type itself")
+        return held
+
+    def _fit_beside(self, name: str, new: list, changed: list, own: bool) -> tuple[list, dict, set]:
+        """Of an upgrade's ``changed`` definitions, those that fit what is in force once they and the ``new`` ones are, of the
+        others why not, in words (``{(kind, id): why}``), and those of them that wait only for types under them that cannot be read. Refused, with every problem, when a new one does not fit, or when nothing of
         the organization's ``own`` stands in the way: then the version's definitions do not fit one another."""
         from .hub import Invalid
         held = {(k, d): self._workflows_broken_by(k, d) for k, d, _ in changed}   # wrong already: not the upgrade's to answer for
         flows = {d: self._workflow_in_force(d) for k, d, _ in changed if k == "workflow"}
         waits: dict[tuple[str, str], str] = {}
+        unread: set[tuple[str, str]] = set()
         while True:
             wrong, breaks = {}, {}
             coming = {d[:2] for d in [*new, *changed]}
@@ -402,6 +466,8 @@ class UpgradesMixin:
                         if theirs := self._shown_by_others(did, coming) if kind == "screen" else \
                                 self._unread_under(src, coming, exc.problems) if kind == "type" else []:
                             breaks[kind, did] = theirs
+                            if kind == "type":
+                                unread.add((kind, did))
                         elif self._only_as_given(exc.problems):
                             breaks[kind, did] = exc.problems
                         else:
@@ -413,7 +479,7 @@ class UpgradesMixin:
                             p for p in self._workflows_broken_by(kind, did, {d for k, d in coming if k == "workflow"}) if p not in held[kind, did]]):
                         breaks.setdefault((kind, did), broken)
             if not wrong and not breaks:
-                return changed, waits
+                return changed, waits, unread & set(waits)
             own = own or bool(breaks)
             misfits = {k: v for k, v in {**wrong, **breaks}.items() if any(k == d[:2] for d in changed)}
             if not own or not misfits:
