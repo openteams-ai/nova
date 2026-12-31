@@ -68,7 +68,14 @@ def test_a_plain_text_field_shows_the_words_without_the_marks(lib):
     assert runs(document_xml(out)) == [(PLAIN, False)]
 
 
-@pytest.mark.parametrize("typed", ["2 ** 3", "**", "a ** b", "a ** b ** c", "** spaced **", "***three***", "**one\ntwo**"])
+@pytest.mark.parametrize("typed, plain", [("**Cedar Labs**", "Cedar Labs"), ("(**Cedar**)", "(Cedar)"), ("**Cedar**'s", "Cedar's"),
+                                          ("first/**second**, “**third**”", "first/second, “third”"), ("a\n**b**\tc", "a\nb\tc")])
+def test_marks_open_where_a_word_begins(lib, typed, plain):
+    assert lib.word_controls.plain_words(typed) == plain
+
+
+@pytest.mark.parametrize("typed", ["2 ** 3", "**", "a ** b", "a ** b ** c", "** spaced **", "***three***", "**one\ntwo**",
+                                   "x**2 + y**2", "(a)**2 + (b)**2", "f(**given, **more)"])
 def test_any_other_asterisk_stays_as_typed(lib, typed):
     assert lib.word_controls.plain_words(typed) == typed
     assert bold(document_xml(fill(lib, docx(BLOCK), {"scope": typed}))) == []

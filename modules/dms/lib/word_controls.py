@@ -203,8 +203,9 @@ def lines_of(value: str) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------------------ bold words
-# ``**words**`` in one line, with no space or further asterisk right inside or outside the marks; any other asterisk stays as typed
-_BOLD = re.compile(r"(?<!\*)\*\*(?![\s*])((?:(?!\*\*)[^\r\n])+)(?<![\s*])\*\*(?!\*)")
+# ``**words**`` in one line, with no space or further asterisk right inside the marks, which open where a word begins: after a space, a
+# bracket, a quote or a mark between words. Any other asterisk stays as typed, those of x**2 + y**2 too
+_BOLD = re.compile(r"""(?<![^\s(\[{"'“‘«/—–:;,-])\*\*(?![\s*])((?:(?!\*\*)[^\r\n])+)(?<![\s*])\*\*(?!\*)""")
 # said on a run made bold by the marks, so that the next fill takes the look without the bold
 _BOLD_RUN = ' w:rsidRPr="00B07D00"'
 _B = re.compile(r"<w:b(?:Cs)?(?:\s[^<>]*)?/>")
