@@ -101,11 +101,11 @@ def test_an_action_that_does_more_than_answer_is_refused_where_it_would_show_a_s
 
 def test_whatever_an_action_may_write_keeps_it_from_being_one_that_only_answers():
     said = {"set": ["note"], "create": ["Task"], "comment": True, "notice": True, "change": {"Task": ["title"]}, "comments": ["Task"],
-            "tells": {"groups": ["manager"]}, "move": {"Task": ["done"]}}
+            "tells": {"groups": ["manager"]}, "move": {"Task": ["done"]}, "creates": 5}
     assert set(said) == set(actions.WRITE_KEYS)   # (a new key is added here too)
     assert not actions.parse(showing()).writes_any()
     for key, value in [*said.items(), ("tells", {"people": ["owner"]})]:
-        one = actions.parse(showing(writes={key: value}))
+        one = actions.parse(showing(writes={**({"create": ["Task"]} if key == "creates" else {}), key: value}))
         assert one.writes_any(), key
         for why in (context_actions.unfit(one), gates.unfit(one)):
             assert why and "writes" in why, key
