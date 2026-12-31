@@ -680,6 +680,17 @@ def provide_left_to_fill(engine, run, step, member) -> list[str]:
     return lib.package_fields.left_to_fill(hub, ref)   # noqa: F821
 
 
+PROVIDER_WORDS = {
+    "dms-document-fields": "the draft's fields as its file holds them",
+    "dms-still-to-fill": "the documents with fields still to fill",
+    "dms-left-to-fill": "the parts of the package still to fill",
+    "dms-package-left": "the fields that must be filled before review",
+    "dms-next-to-fill": "the next fields of the package to fill",
+    "dms-left-blank": "the documents left blank on purpose, and why",
+    "dms-figures-drawn": "the figures drawn in the document",
+    "dms-package-score": "the package's score in short",
+    "dms-template-undefined": "the fields of a template that have no definition",
+}
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-left-to-fill": provide_left_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill, "dms-left-blank": provide_left_blank,
              "dms-figures-drawn": provide_figures_drawn,

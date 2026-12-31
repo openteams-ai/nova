@@ -953,6 +953,7 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:var(--radius-pill)}
 .sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
 .sp .rec-box .picker{margin:0}
+.live-menu li.pick-group{padding:8px 12px 2px;font-size:12px;font-weight:600;color:var(--subtle);cursor:default;background:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
 .ng .ng-mark:is(.k-task,.k-gate,.k-automation),.legend-fold .ki:is(.task,.gate,.automation){position:relative;font-size:0}
@@ -2029,9 +2030,13 @@ function linkPicker(input, type, listId, words, done, opts) {
     idx = opts.first ? 0 : -1; draw();
   }
   function draw(note) {
-    menu.replaceChildren(...rows.map((r, i) => el("li", { role: "option", id: id + "-" + i, class: [r.off ? "off" : "", r.now ? "now" : ""].join(" ").trim() || null,
+    const under = (r, i) => (r.group && r.group !== (rows[i - 1] || {}).group   // a heading over each group's first row
+      ? [el("li", { class: "pick-group", role: "presentation", "aria-hidden": "true", onmousedown: (ev) => ev.preventDefault() }, r.group)] : []);
+    menu.replaceChildren(...rows.flatMap((r, i) => [...under(r, i), el("li", { role: "option", id: id + "-" + i,
+      class: [r.off ? "off" : "", r.now ? "now" : ""].join(" ").trim() || null,
+      "aria-label": r.group ? [r.words, r.about, r.group].filter(Boolean).join(", ") : null,
       "aria-disabled": r.off ? "true" : null, "aria-selected": i === idx ? "true" : "false", onmousedown: (ev) => { ev.preventDefault(); idx = i; pick(); } },
-      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")),
+      el("b", {}, r.words), r.about ? el("small", { class: "muted at-why" }, r.about) : "")]),
       ...(note ? [el("li", { role: "option", "aria-disabled": "true", "aria-selected": "false", class: "off", onmousedown: (ev) => ev.preventDefault() }, note)] : []));
     if (opts.over) { if (menu.hidden) { menu.hidden = false; over(true); } place(); }
     else if (opts.own && menu.hidden) {  // it opens where there is room for it, and stays there while it is open
@@ -2039,7 +2044,7 @@ function linkPicker(input, type, listId, words, done, opts) {
       opts.up = below < 280 && at.top > below;
     }
     menu.hidden = false;
-    const at = menu.children[idx];  // a list longer than its box is scrolled to the row the keys are on
+    const at = idx < 0 ? null : menu.querySelector("#" + id + "-" + idx);  // a list longer than its box is scrolled to the row the keys are on
     if (at && at.offsetTop < menu.scrollTop) menu.scrollTop = at.offsetTop;
     else if (at && at.offsetTop + at.offsetHeight > menu.scrollTop + menu.clientHeight) menu.scrollTop = at.offsetTop + at.offsetHeight - menu.clientHeight;
     if (!opts.over) {
@@ -2117,9 +2122,12 @@ function pickBox(o) {
   const said = el("p", { class: "visually-hidden", role: "status" });
   const box = el("div", { class: "pick", "data-k": o.k }, el("label", { for: id }, o.label), chips, el("div", { class: "pick-in" }, input),
     o.help ? el("small", { class: "help", id: helpId }, o.help) : null, said);
-  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach });
+  const row = (x) => ({ target: x.reach[0].value, words: x.title, about: x.about || "", ways: x.reach, group: x.group });
   const free = (list) => { const on = new Set(o.chosen().map((c) => c.value)); return list.filter((x) => !x.reach.some((w) => on.has(w.value))); };
-  const own = (q) => among(free(o.options()), q).map(row);
+  const own = (q) => {   // what the words find, each group's together, in the groups' order
+    const all = o.options(), order = [...new Set(all.map((x) => x.group))];
+    return among(free(all), q).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)).map(row);
+  };
   const picker = linkPicker(input, "", "", {}, null, { label: o.label, own, found: (list) => free(list).map(row),
     from: (q) => (o.url && q.length >= 2 ? o.url + "?q=" + encodeURIComponent(q) : null),
     take: (r) => {
@@ -3318,15 +3326,18 @@ function editor(root, boot) {
   // What a piece of work reads: its ``context`` (given with it, whoever does it) and, for a task an agent may do, its ``sources`` (the
   // records, spaces and types its agent searches). One box finds both, and each choice goes in the list it belongs to.
   const sourceId = (x) => (typeof x === "string" ? x.trim() : `${x.kind}:${x.kind === "type" ? x.type : x.ref}${x.in_use ? "@in_use" : ""}`);
+  // ``given``: what may be named here, each [value, words, group, what is said beside it]. An entry written that is none of them
+  // stays, shown as it is written.
   function readsBox(s, given, searches) {
-    const isGiven = new Map(given), types = searches ? cat.sources || [] : [];
+    const isGiven = new Map(given.map(([v, t]) => [v, t])), types = searches ? cat.sources || [] : [];
+    const beside = new Map(given.map(([v, , , note]) => [v, note]));
     types.forEach((t) => t.reach.forEach((w) => { sourceWords[w.value] = w.words; }));
-    const options = given.map(([v, t]) => ({ title: t, about: "given with the work", reach: [{ value: v, words: t }] }))
-      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", reach: t.reach })));
+    const options = given.map(([v, t, group, note]) => ({ title: t, about: note || "", group, find: group, reach: [{ value: v, words: t }] }))
+      .concat(types.map((t) => ({ title: t.title, about: "every one, searched by its agent", group: "Searched by its agent", reach: t.reach })));
     return pickBox({ label: "Context", k: "context sources", options: () => options, url: searches ? "/api/sources/suggest" : null,
       hint: () => (searches ? "Search, or find any record or space" : "Search what it may read"),
       help: "Whoever takes this work must be allowed to read all of it.",
-      chosen: () => (s.context || []).filter((c) => isGiven.has(c)).map((c) => ({ value: c, words: isGiven.get(c) }))
+      chosen: () => (s.context || []).map((c) => ({ value: c, words: isGiven.get(c) || c, note: beside.get(c) }))
         .concat((s.sources || []).map((x) => ({ value: sourceId(x), words: sourceWords[sourceId(x)] || sourceId(x), note: "searched" }))),
       add: (way) => {
         if (isGiven.has(way.value)) {
@@ -3340,7 +3351,7 @@ function editor(root, boot) {
         changed(false);
       },
       drop: (v) => {
-        if (isGiven.has(v)) s.context = (s.context || []).filter((c) => c !== v);
+        if ((s.context || []).includes(v)) s.context = s.context.filter((c) => c !== v);
         else {
           s.sources = (s.sources || []).filter((x) => sourceId(x) !== v);
           if (!s.sources.length) {  // whom they are searched for says nothing without one: kept aside for the next one chosen
@@ -3350,6 +3361,52 @@ function editor(root, boot) {
         }
         changed(false);
       } });
+  }
+  // The work and the automations that may have run by the time the work ``s``, on a state, is open: the start's, those on the
+  // ways that lead there, and the work of the states they leave.
+  function earlierThan(s) {
+    const at = wf.state.find((st) => (st.work || []).includes(s));
+    if (!at) return { work: [], automations: wf.start.do };
+    const arcs = wf.edge.flatMap((e) => [[e.from, e.to], ...e.do.flatMap((a) => [[e.from, a.to], [e.from, a.on_fail]])])
+      .filter(([, to]) => to);
+    const before = new Set(), look = [at.id];
+    while (look.length) { const to = look.pop();
+      for (const [from, t] of arcs) if (t === to && !before.has(from)) { before.add(from); look.push(from); } }
+    const here = before.has(at.id) ? at.work : at.work.slice(0, at.work.indexOf(s));
+    const states = wf.state.filter((st) => st !== at && before.has(st.id));
+    const work = states.flatMap((st) => st.work || []).concat(here).filter((w) => w !== s && w.id);
+    const led = wf.edge.filter((e) => before.has(e.from) && [e.to, ...e.do.flatMap((a) => [a.to, a.on_fail])]
+      .some((to) => to === at.id || before.has(to)));
+    return { work: work.filter((w) => w.kind !== "automation"),
+      automations: [...wf.start.do, ...led.flatMap((e) => e.do), ...work.filter((w) => w.kind === "automation")] };
+  }
+  // What the work ``s`` may be shown, as the check takes it: [value, words, group, what is said beside it].
+  function mayRead(s, kind) {
+    const out = [], add = (value, words, group, note) => out.push([value, words, group, note]);
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    for (const d of cat.data_classes) add("record:" + d.id, d.name + " records", "The record");
+    if ((s.context || []).some((c) => c.startsWith("record:")))
+      for (const f of (cat.record_fields || {})[wf.record] || []) if (f.type === "attachment")
+        add("file:" + f.name, "The file in " + f.label, "The record");
+    const inputs = (wf.input || []).filter((f) => f.name);
+    if (inputs.length) add("input", "Everything the starter gave", "What the start gave");
+    for (const f of inputs) add("input." + f.name, cap(f.label || f.name), "What the start gave");
+    const earlier = earlierThan(s);
+    for (const o of earlier.work) {
+      add(o.id, "All the answers of " + stepTitle(o), "Answers of earlier steps");
+      for (const f of o.fields || []) if (f.name) add(o.id + "." + f.name, `${f.label || f.name}, from ${stepTitle(o)}`, "Answers of earlier steps");
+    }
+    for (const a of earlier.automations) {
+      const does = actionOf(a.action);
+      if (!a.id || a.for_each || !does) continue;
+      for (const o of does.output || []) add(a.id + "." + o.name, `${cap(o.label || o.name)}, from ${a.title || actionWords(does)}`, "From earlier automations");
+    }
+    // a decision an agent could take may not read words that strangers wrote
+    const strangers = new Set(cat.outside_providers), closed = kind === "gate" && s.signer === "any";
+    for (const p of cat.providers) if (!(closed && strangers.has(p)))
+      add("provider:" + p, cap((cat.provider_words || {})[p] || human(p)), "Shown by Nova and its modules",
+        strangers.has(p) ? "words written by strangers" : "");
+    return out;
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
   function fieldsEditor(obj, k, title, help, gone) {  // gone: told the name of a field that is removed
@@ -4468,8 +4525,7 @@ function editor(root, boot) {
     if (asked) put(asked.main);
     let single = null;
     if (kind === "task" || kind === "gate") {
-      const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
-        ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
+      const ctxOpts = mayRead(s, kind);
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
         readsBox(s, ctxOpts, kind === "task" && !blk)));
       single = csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },

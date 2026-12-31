@@ -4884,7 +4884,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {rt.id: schema.a_an(schema.mid_sentence(rt.label))} if rt is not None and rt.abstract else {}
 
     def _catalog(self, me=None, wid: str | None = None) -> dict:
-        from ..engine import CORE_PROVIDERS
+        from ..engine import CORE_PROVIDER_WORDS, CORE_PROVIDERS
+        from ..web_access import outside_of
         pack = self.hub.pack
         return {
             "types": self._workflow_types(me), "said": self._family_about(me, wid),
@@ -4897,6 +4898,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
+            "provider_words": {**CORE_PROVIDER_WORDS, **(pack.provider_words if pack else {})},
+            "outside_providers": sorted(outside_of(pack)) if pack else [],
             "sources": source_words.offer_types(self.hub, me) if me else [],
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",

@@ -1220,6 +1220,11 @@ def prov_kept_screens(engine, run, step, member):
 CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups, "kept-types": prov_kept_types,
                   "kept-workflows": prov_kept_workflows, "kept-screens": prov_kept_screens, "kept-screen-names": prov_kept_screen_names}
 
+# what each of them shows, in a few words, for whoever chooses it for a piece of work (core 1.313)
+CORE_PROVIDER_WORDS = {"free-slots": "the free times in the calendar", "members": "the people and agents", "groups": "the groups",
+                       "kept-types": "the types a space may hold", "kept-workflows": "the workflows a record in a space may follow",
+                       "kept-screens": "the shared screens in force", "kept-screen-names": "what a screen is shown for"}
+
 
 # urgent work first, then what is due soonest, then the oldest
 def _queue_key(item: dict):

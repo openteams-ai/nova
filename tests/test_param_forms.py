@@ -123,3 +123,19 @@ def test_words_where_a_reference_is_written_are_refused_and_lead_to_the_box(org)
     assert not [p for p in org.pack.check_workflow(workflows.parse(editor_text(model("dms.make-package", template="Proposal pack",
                                                                                     into="Station documents", title="T"))))
                 if "template" in p or "into" in p]
+
+
+
+
+
+def found(h, m) -> list:
+    from nova import workflows
+    return h.pack.check_workflow(workflows.parse(editor_text(m)))
+
+# ------------------------------------------------------------------------------------ what a piece of work may be shown
+def test_every_provider_of_the_shipped_modules_and_the_core_says_what_it_shows(org):
+    from nova.engine import CORE_PROVIDER_WORDS, CORE_PROVIDERS
+    catalog = App(org, dev=True)._catalog(M(org, "rana"))
+    assert set(CORE_PROVIDER_WORDS) == set(CORE_PROVIDERS)
+    assert set(catalog["providers"]) <= set(catalog["provider_words"])
+    assert catalog["outside_providers"] == sorted(org.pack.outside)

@@ -241,6 +241,24 @@ def _provide_research_topics(engine, run, step, member):
     return lib.research.provide_topics(engine, run, step, member)   # noqa: F821
 
 
+PROVIDER_WORDS = {
+    "sbir-batch": "the topics of this batch",
+    "sbir-topic": "the submission's topic and solicitation",
+    "sbir-kept-review": "what the batch's kept review says of this topic",
+    "sbir-research-topics": "the topics to research",
+    "sbir-changes": "the reviewer's suggestions that may be acted on",
+    "sbir-research-areas": "the areas to research for this submission",
+    "sbir-dossier": "the submission's deep research, in short",
+    "sbir-dossier-notes": "the research notes for the fields being filled",
+    "sbir-facts": "the organization's facts workbook",
+    "sbir-scoring-documents": "the documents every criterion is scored from",
+    "sbir-scoring-next": "the criterion or check to do next",
+    "sbir-left-to-score": "the criteria still to score",
+    "sbir-left-to-check": "the checks still to make",
+    "sbir-before-approval": "what to know before approving the submission",
+    "sbir-solicitation": "the words of the solicitation file",
+    "sbir-asks": "what the solicitation asks of this phase",
+}
 PROVIDERS = {"sbir-batch": _provide_batch, "sbir-topic": _provide_topic, "sbir-kept-review": _provide_kept_review,
              "sbir-research-topics": _provide_research_topics,
              "sbir-changes": lib.changes.provide_changes,
