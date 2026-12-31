@@ -102,10 +102,12 @@ def test_what_standard_s_form_refuses_is_refused_at_the_proposal_and_at_the_appr
     rana = M(yard, "rana")
     with pytest.raises(Invalid, match="there is no group nobody-here"):
         yard.propose("type", rana, BERTH, "Berths", lines={"view": ["nobody-here"]})
-    version = yard.propose("type", rana, BERTH, "Berths", lines={"view": ["document-controller"]})["version"]
-    yard.db.roles.delete({"_id": "document-controller"})
+    named = {g for x in lines.in_force(yard, lines.STANDARD) for a in lines.SUGGESTED if isinstance(x.get(a), list) for g in x[a]}
+    spare = sorted(set(yard.group_names()) - named - {"everyone"})[0]   # a group no line of Standard names: a named one stays sayable
+    version = yard.propose("type", rana, BERTH, "Berths", lines={"view": [spare]})["version"]
+    yard.db.roles.delete({"_id": spare})
     yard._defs_reset()
-    with pytest.raises(Invalid, match="there is no group document-controller"):
+    with pytest.raises(Invalid, match=f"there is no group {spare}"):
         yard.approve(M(yard, "amara"), "type", "Berth", version)
 
 
