@@ -2007,7 +2007,8 @@ class RecordPages:
         editable = {f["name"]: f for f in self._editable(rt)}
         screen = self.hub.screen_for(rt, op, rec)
         tabs = screen.tabs if screen is not None else None
-        if tabs is None and op in ("create", "edit"):  # none of its own: one built from its fields (``nova/defaults.py``)
+        # (a record specification says its types and all about each in one list, so its form is not cut into tabs)
+        if tabs is None and op in ("create", "edit") and rt.id != specifications.RECORDS:  # one built from its fields (``nova/defaults.py``)
             tabs = defaults.screen(self.hub, rt, self._named_first(rt))
         if tabs is None:
             return None

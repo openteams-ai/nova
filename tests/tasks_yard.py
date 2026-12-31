@@ -38,9 +38,9 @@ def space(hub, name="Website", who="mel", people=(), **says) -> str:
 
 
 def reviewed(hub, name="Website", workflow="tasks-review", types=("Task",), **says) -> str:
-    """A space whose tasks someone else approves: a workflow specification of the yard's says so (of each of ``types``)."""
-    kind = specifications.WORKFLOWS
-    spec = f"{kind}/{hub.create_record(M(hub, 'finn'), kind, {'name': 'With review', 'workflows': [{'type': t, 'workflow': workflow} for t in types]})['id']}"
+    """A space whose tasks someone else approves: a record specification of the yard's says so (of each of ``types``)."""
+    kind = specifications.RECORDS
+    spec = f"{kind}/{hub.create_record(M(hub, 'finn'), kind, {'name': 'With review', 'offers': 'every', 'workflows': [{'type': t, 'workflow': workflow} for t in types]})['id']}"
     hub.move_record(M(hub, "finn"), spec, approved.REVIEW)
     hub.approve_record(M(hub, "una"), spec, approved.IN_FORCE)
     return space(hub, name, record_specification={"reference": spec}, **says)

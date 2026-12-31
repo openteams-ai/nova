@@ -132,7 +132,7 @@ def test_setups_page_lists_every_space_with_what_it_is_set_up_by_and_counts_thos
     private(yard, yard.shed, ["rana"])
     said = lambda who: re.search(r'<section class="children contents setup-spaces".*?</section>', _get(yard, who, f"/records/{SETUP_REF}"), re.S).group(0)   # noqa: E731
     row = re.search(r'<tr><th scope="row">(?:(?!</tr>).)*Shed.*?</tr>', said("rana"), re.S).group(0)
-    assert f'href="/records/{yard.by_post}"' in row and f'href="/records/{RECORDS}/standard"' in row
+    assert f'href="/records/{yard.by_post}"' in row and f'href="/records/{specifications.PERMISSIONS}/standard"' in row, row
     assert "you may not open" not in said("amara") and "Shed" not in said("amara") and "Yard" in said("amara")
     managers = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
     space(yard, "Cold store", permission_specification=specification(yard, "Managers' spaces", Space=managers))

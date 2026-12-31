@@ -10,8 +10,7 @@ from nova import approved, space_panel, specifications
 from nova.hub import Invalid
 from nova.setup_space import SETUP_ID, SETUP_TYPE
 from nova.space_panel import HEADING, KIND, KINDS, OUTLINE, VIEW, VIEWS, Entry, structure
-from nova.specifications import SCREENS
-from specs import approve, change, draft, space
+from specs import SCREENS, approve, change, draft, space
 
 STANDARD = (Entry(HEADING, text="Views", under=(Entry(VIEWS),)), Entry(HEADING, text="Contents", under=(Entry(OUTLINE), Entry(KINDS))))
 SHORT = {"id": "loan-short", "title": "Loan, short", "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]}
@@ -82,7 +81,7 @@ def test_a_view_is_named_by_whoever_may_open_it_and_one_in_a_closed_space_is_as_
 
 def test_what_it_says_is_read_in_the_words_of_its_form(yard):
     said = specifications.in_words(yard, SCREENS, {"panel": [row(HEADING, text="Loans"), row(KIND, type="EquipmentLoan", view="Board"), row(VIEWS)]})
-    assert said == ["Every type on its usual screens", "Left panel: A heading: Loans; One type of record: Equipment loan, Board; Its views"]
+    assert said == ["Left panel: A heading: Loans; One type of record: Equipment loan, Board; Its views"]
 
 
 # ------------------------------------------------------------------------------------------------ which one holds
@@ -120,15 +119,6 @@ def before_there_was_one(hub) -> str:
     approved.put_again(hub, ref, {}, "as it was")
     assert not space_panel.rows_of(specifications.says(hub, ref)) and given(hub, space(hub, "Old")) == STANDARD
     return ref
-
-
-def test_standard_from_before_says_it_at_the_next_start_and_only_once(yard):
-    ref = before_there_was_one(yard)
-    specifications.keep(yard)
-    said = yard.records.read(*ref.split("/"))
-    assert specifications.says(yard, ref)["panel"] == said["panel"] == list(space_panel.STANDARD) and yard.default_differs(SCREENS, "standard") is None
-    specifications.keep(yard)
-    assert yard.records.read(*ref.split("/"))["meta"]["versionId"] == said["meta"]["versionId"]
 
 
 def test_a_standard_the_organization_changed_or_is_changing_is_left_as_it_is(yard):

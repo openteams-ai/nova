@@ -288,23 +288,29 @@ def _point(hub, spaces, plan: _Plan, fields: dict) -> None:
             _save(hub, tid, rid, data, WHY)
 
 
+def _written(data: dict) -> dict:
+    """What somebody wrote of a specification: the record but for its state and Nova's own notes of it."""
+    return {k: v for k, v in data.items() if k not in ("meta", approved.STATUS) and v not in (None, "", [])}
+
+
 def _waits(hub, ref: str, data: dict) -> bool:
     """Whether an old specification holds a change that is written and not in force."""
     if data.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW):
         return False
     said = approved.in_force(hub, ref)
-    kind = ref.partition("/")[0]
-    return said is None or specs.lists(kind, data) != specs.lists(kind, said[0]["data"])
+    return said is None or _written(data) != _written(said[0]["data"])
 
 
 def _draft(hub, ref: str, data: dict, authors: list[str], takers: list[str]) -> bool:
     """What a change of the old specification ``ref`` says, written as a change of the one record specification that took it in; False where
-    there is none, or more than one."""
-    if len(takers) != 1:
+    there is none, or more than one, or where it changes nothing that one says (its name, say)."""
+    kind = ref.partition("/")[0]
+    was = approved.in_force(hub, ref)
+    if len(takers) != 1 or was is not None and specs.lists(kind, data) == specs.lists(kind, was[0]["data"]):
         return False
     tid, _, rid = takers[0].partition("/")
     now = hub.records.read(tid, rid)
-    mine = FIELDS[ref.partition("/")[0]]
+    mine = FIELDS[kind]
     said = approved.in_force(hub, takers[0])[0]["data"]
     draft = {**now, **{k: data.get(k) or [] for k in mine}}
     draft = {**draft, **_without(hub, {k: draft[k] for k in mine}, said, draft), approved.STATUS: approved.DRAFT}

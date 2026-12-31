@@ -81,6 +81,8 @@ def specified(hub, approve: dict[str, set[str]], table: dict) -> None:
     spaces = hub.record_type("Space") is not None
     members = {m["id"]: m for m in hub.members()}
     for kind, k in specifications.KINDS.items():
+        if kind in specifications.REPLACED:
+            continue
         if k.kept:
             assert hub.record_type(kind) is not None, kind
             for who, may in table.items():

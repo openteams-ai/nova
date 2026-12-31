@@ -83,6 +83,7 @@ def test_a_workflow_is_chosen_on_its_line_which_says_it_at_once(yard):
     ref = draft(yard, WORKFLOWS)
     now = "document.querySelector('.spec-pick .spec-now').textContent"
     with opened(yard, f"/records/{ref}?edit=1") as d:
+        d.run("document.querySelectorAll('details.spec-of').forEach((x) => { x.open = true; })")   # each type's row is opened to say it
         d.run("document.querySelector('.spec-pick > summary').focus()")
         d.key("Enter")
         d.until("document.querySelector('.spec-pick').open")

@@ -14,7 +14,7 @@ from specs import RECORDS, WORKFLOWS, approve, draft, follows, offers, space
 from test_check_together import in_force
 from test_module_added_pages import _get
 
-STANDARD = {f"{k}/standard" for k in specifications.KINDS}   # what a space names
+STANDARD = {f"{k}/standard" for k in specifications.KINDS if k not in specifications.REPLACED}   # what a space names
 
 
 @pytest.fixture
@@ -74,9 +74,9 @@ def test_what_the_organization_no_longer_has_is_asked_again_before_it_is_approve
 
 
 def test_the_choices_of_a_column_come_from_what_the_organization_has(yard):
-    types, = [f for f in yard.record_type(RECORDS).fields if f["type"] == "table"]
+    types = yard.record_type(RECORDS).field("types")
     assert types["columns"][0]["choices"] == ["EquipmentLoan", "LoanNote", "SpacePicture", "Sketch"]
-    flows, = [f for f in yard.record_type(WORKFLOWS).fields if f["name"] == "workflows"]
+    flows = yard.record_type(WORKFLOWS).field("workflows")
     assert flows["columns"][1]["labels"] == {"equipment-loan": "Lend equipment (Equipment loan)", "lend-by-post": "Lend by post (Equipment loan)"}
     page = _get(yard, "liam", f"/records/{RECORDS}/new")
     assert 'value="LoanNote"' in page and "Loan note" in page
@@ -150,7 +150,7 @@ def test_it_is_approved_by_a_policy_owner_who_did_not_write_it_and_a_change_wait
 
 # ------------------------------------------------------------------------------------------------ what Nova keeps
 def test_nova_brings_a_standard_one_of_each_kind_once(hub):
-    kept = {k: hub.records.read(k, "standard") for k in specifications.KINDS}
+    kept = {k: hub.records.read(k, "standard") for k in specifications.KINDS if k not in specifications.REPLACED}
     assert {r["name"] for r in kept.values()} == {"Standard"} and all(says(hub, f"{k}/standard") for k in kept)
     assert says(hub, f"{RECORDS}/standard")["offers"] == "every"
     assert {(r["meta"]["assignee"], r["meta"]["reporter"]) for r in kept.values()} == {("rana", "rana")}   # somebody has each from the start

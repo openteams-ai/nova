@@ -42,15 +42,16 @@ class SpecificationLines:
         joined = rt.id == records and specifications.joined(self.hub)
         cells = {"workflows": {"type", "workflow"}, "moves": {"type", "from", "to"}, "screens": {"type", "action", "screen"},
                  panel: {c["name"] for c in space_panel.FIELD["column"]}}
-        known = {(records, "types"): ({"type"}, self._chain_form, self._chain_said) if joined else ({"type"}, self._types_form, self._types_said),
+        # one list of types with all about each: not where a column somebody added needs one of the two grids
+        whole = joined and all({c["name"] for c in (rt.field(n) or {}).get("columns", ())} == cells[n] for n in ("workflows", "screens"))
+        known = {(records, "types"): ({"type"}, self._chain_form, self._chain_said) if whole else ({"type"}, self._types_form, self._types_said),
                  (flows, "workflows"): (cells["workflows"], self._workflows_form, self._workflows_said),
                  (screens, "screens"): (cells["screens"], self._screens_form, self._screens_said),
                  # said in its own section of the page (``state_move_pages``): the form only keeps what is there
                  (flows, "moves"): (cells["moves"], self._moves_kept, nothing),
                  (screens, panel): (cells[panel], self._panel_form, self._panel_said),
                  # of a record specification, each type's workflow and screens stand in its own row (``_chain_form``)
-                 (records, "workflows"): (cells["workflows"], self._rows_marker, nothing),
-                 (records, "screens"): (cells["screens"], self._rows_marker, nothing),
+                 **({(records, n): (cells[n], self._rows_marker, nothing) for n in ("workflows", "screens")} if whole else {}),
                  (records, "moves"): (cells["moves"], self._moves_kept, nothing),
                  (records, panel): (cells[panel], self._panel_form, self._panel_said)}
         cols, form, said = known.get((rt.id, f["name"]), (None, None, None))

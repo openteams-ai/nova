@@ -94,7 +94,7 @@ def test_a_record_goes_to_another_space_with_all_it_holds_or_not_at_all(two):
 def test_a_record_that_is_there_stays_and_is_changed_when_its_type_is_offered_no_more(two):
     hub, _, shed = two
     ref = lend(hub, shed)
-    approve(hub, change(hub, named(hub, shed, RECORDS), types=offers("Sketch")))
+    approve(hub, change(hub, named(hub, shed, RECORDS), types=offers("Sketch"), workflows=[], screens=[]))   # (its lines go with the type)
     hub.update_record(M(hub, "amara"), ref, {"item": "Long ladder"})
     with pytest.raises(Invalid, match="Shed does not offer equipment loans"):
         lend(hub, shed)
@@ -254,11 +254,11 @@ def test_a_workflow_a_specification_gives_stays_in_force_and_fits_the_type(two):
     hub = two[0]
     assert POST in hub.own_workflows(hub.record_type("EquipmentLoan"))
     said = lambda reasons: "\n".join(specifications.told(hub, reasons, M(hub, "rana")))   # noqa: E731
-    assert "the workflow specification By post names it: change that first" in said([w for w, _ in hub.retire_blockers("workflow", POST)])
+    assert "the record specification Loans names it: change that first" in said([w for w, _ in hub.retire_blockers("workflow", POST)])
     with pytest.raises(Invalid) as no:
         in_force(hub, ("workflow", {**POSTED, "start": {"to": "posted"}, "edge": [
             {"id": "sent", "from": "posted", "to": "asked"}, {"id": "came", "from": "asked", "to": "back"}]}))
-    assert "the workflow specification By post gives it to Equipment loan" in said(no.value.problems), no.value.problems
+    assert "the record specification Loans gives it to Equipment loan" in said(no.value.problems), no.value.problems
     # one with a state the type does not list has states of its own, whichever of the two changed (#768)
     assert hub.type_for(hub.record_type("EquipmentLoan"), {"resourceType": "EquipmentLoan", "meta": {"workflow": POST}}).states_by is None
     in_force(hub, ("workflow", json.loads(json.dumps(POSTED).replace('"posted"', '"lent-out"'))))

@@ -36,8 +36,8 @@ def test_a_space_says_what_it_is_set_up_by_and_a_specification_which_spaces_use_
     loans = approve(yard, draft(yard, RECORDS, name="Loans", types=offers("EquipmentLoan")))
     home, shed = space(yard), space(yard, "Shed", record_specification=loans)
     said = section(_get(yard, "amara", f"/records/{shed}"), "specifications")
-    assert "Only the types listed. Types: Equipment loan" in said and "Every type on its usual workflow" in said
-    assert f'href="/records/{loans}"' in said and f'href="/records/{SCREENS}/standard"' in said
+    assert "Only the types listed. Types: Equipment loan" in said and "Workflow specification" not in said
+    assert f'href="/records/{loans}"' in said and f'href="/records/{specifications.PERMISSIONS}/standard"' in said
     used = section(_get(yard, "amara", f"/records/{loans}"), "spaces-using")
     assert "It sets up 1 space." in used and f'href="/records/{shed}"' in used and home not in used
     standard = section(_get(yard, "amara", f"/records/{RECORDS}/standard"), "spaces-using")
@@ -58,12 +58,12 @@ def test_a_space_whose_lists_keep_the_reader_out_is_counted_and_not_named_and_on
 def test_what_a_specification_says_is_for_who_may_open_it(yard):
     shed = space(yard, "Shed")
     said = lambda who: section(_get(yard, who, f"/records/{shed}"), "specifications")   # noqa: E731
-    assert "Every type on its usual workflow" in said("noor")
+    assert "Every type a space may hold" in said("noor")
     only = {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")}
     say_access(yard, specifications.SCHEME, only)
-    assert "Workflow specification you may not open" in said("noor") and "Every type" not in said("noor")
+    assert "Record specification you may not open" in said("noor") and "Every type" not in said("noor")
     assert said("noor").count("Standard") == 1 and "Permission specification:</b> Standard" in said("noor")   # the name of that one alone is for everybody
-    assert "Every type on its usual workflow" in said("rana")
+    assert "Every type a space may hold" in said("rana")
 
 
 def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
@@ -82,8 +82,8 @@ def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
 
 def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
     page = _get(yard, "rana", "/settings")
-    kinds = [k for k, kind in specifications.KINDS.items() if not kind.kept]
-    assert all(f'href="/records/{k}"' in page for k in specifications.KINDS)
+    kinds = [k for k, kind in specifications.KINDS.items() if not kind.kept and k not in specifications.REPLACED]
+    assert all(f'href="/records/{k}"' in page for k in set(specifications.KINDS) - set(specifications.REPLACED))
     for kind in kinds:   # Nova's own of each kind says something, with no words of its own on the page
         assert specifications.in_words(yard, kind, specifications.says(yard, f"{kind}/standard"))[0].startswith("Every type")
 
@@ -92,7 +92,7 @@ def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
 def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_the_browser(yard):
     """The issue's own test: two spaces share a specification, and one change of it, once approved, changes both."""
     hub = yard
-    row = lambda wf: {"workflows": "rows", "workflows.0.type": "EquipmentLoan", "workflows.0.workflow": wf}   # noqa: E731
+    row = lambda wf: {"offers": "every", "workflows": "rows", "workflows.0.type": "EquipmentLoan", "workflows.0.workflow": wf}   # noqa: E731
     new = _get(hub, "liam", f"/records/{WORKFLOWS}/new")
     assert all(f'name="{name}"' in new for name in row(POST)) and f'name="workflows.0.workflow" value="{POST}"' in new   # what the form sends, and offers
     at = sent(hub, "liam", f"/records/{WORKFLOWS}", name="By post", **row(POST))
@@ -127,6 +127,6 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
 
 
 def test_a_space_is_refused_in_the_browser_without_one(yard):
-    code, _, said = _post(yard, "rana", "/records/Space", name="Shed", record_specification=f"{RECORDS}/standard")
+    code, _, said = _post(yard, "rana", "/records/Space", name="Shed")
     wrong = said[said.find('role="alert"'):].partition("</ul>")[0]
-    assert code == 422 and "Workflow specification" in wrong and "Screen specification" in wrong, wrong
+    assert code == 422 and "Record specification" in wrong, wrong

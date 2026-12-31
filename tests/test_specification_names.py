@@ -1,4 +1,4 @@
-"""A specification is named only to who may open it (#577). What is wrong with a change is said of "a workflow specification", and given its
+"""A specification is named only to who may open it (#577). What is wrong with a change is said of "a record specification", and given its
 name where a member is told: a person on a page, an agent through the API, a chat through its tools. What is kept names none."""
 import json
 
@@ -17,8 +17,8 @@ from test_screens import put, refused
 from test_space_screens import SHORT
 from test_web import token
 
-NAMED = "the workflow Lend by post, which the workflow specification By post gives it: "
-UNNAMED = "the workflow Lend by post, which a workflow specification gives it: "
+NAMED = "the workflow Lend by post, which the record specification By post gives it: "
+UNNAMED = "the workflow Lend by post, which a record specification gives it: "
 READERS = ["workshop-manager", "workshop-intake-coordinator"]   # Rana, Jo and Jo's intake agent
 TOLD = [("rana", True), ("intake-agent", True), ("amara", False), ("scribe-agent", False)]
 
@@ -89,10 +89,10 @@ def test_the_pages_name_it_and_lead_to_it_only_for_who_may_open_it(lent, who, to
     why = specifications.reason("the workflow Lend by post, which ", specifications.Of(flows), " gives it: no")
     only_for(told, app._builder_form("EquipmentLoan", unposted(hub), problems=[why])[0])
     page = _get(hub, who, f"/workflows/{POST}")
-    assert ("the workflow specification By post names it: change that first" in page, f'href="/records/{flows}"' in page) == (told, told)
-    assert ("a workflow specification names it: change that first" in page) != told
+    assert ("the record specification By post names it: change that first" in page, f'href="/records/{flows}"' in page) == (told, told)
+    assert ("a record specification names it: change that first" in page) != told
     code, _, said = _post(hub, who, f"/define/workflows/{POST}/retire", reason="Not needed")   # and asked for all the same
-    assert code == 422 and ("the workflow specification By post names it" in said) == ("By post" in said) == told
+    assert code == 422 and ("the record specification By post names it" in said) == ("By post" in said) == told
 
 
 @pytest.mark.parametrize("who, told", [("rana", True), ("amara", False)])
@@ -105,7 +105,7 @@ def test_the_editor_of_a_workflow_names_it_only_for_who_may_open_it(lent, who, t
     both = app._own_problems([specifications.reason(f"workflow {POST}: ", specifications.Of(flows), " gives it to Equipment loan: no")],
                              [{"id": "EquipmentLoan"}, {"id": POST}])
     for said in (checked.decode(), _post(hub, who, "/workflows/propose", source=stray, note="Lent out")[2], *both):
-        assert [f"{x} gives it to Equipment loan" in said for x in ("the workflow specification By post", "a workflow specification")] == [told, not told], said
+        assert [f"{x} gives it to Equipment loan" in said for x in ("the record specification By post", "a record specification")] == [told, not told], said
 
 
 def test_what_is_wrong_names_none_until_it_is_told_to_somebody(lent):
@@ -114,7 +114,7 @@ def test_what_is_wrong_names_none_until_it_is_told_to_somebody(lent):
     assert any(UNNAMED in p for p in problems) and "By post" not in "\n".join(problems)
     with pytest.raises(Invalid) as no:
         hub.retire(M(hub, "rana"), "workflow", POST, "Not needed")
-    assert "a workflow specification names it" in str(no.value)
+    assert "a record specification names it" in str(no.value)
     assert specifications.told(hub, problems, None) == list(dict.fromkeys(problems))
 
 
@@ -122,7 +122,7 @@ def test_one_a_module_brings_is_used_while_a_specification_gives_it(lent, monkey
     hub, _ = lent
     monkeypatch.setattr(hub, "module_of", lambda kind, did: "kits")   # as if a module had brought the workflow
     why = hub.leave_out_refusal([("workflow", POST)], "leave")
-    assert why == f"{POST} is still in use here: a workflow specification names it: change that first"
+    assert why == f"{POST} is still in use here: a record specification names it: change that first"
     assert [("By post" in specifications.told(hub, [why], M(hub, who))[0]) for who in ("rana", "amara")] == [True, False]
 
 
@@ -157,4 +157,4 @@ def test_what_a_changed_screen_reaches_is_said_to_who_approves_it(opened, who, t
     hub.propose("screen", M(hub, "rana"), json.dumps({**SHORT, "title": "Lent"}))
     close(hub)
     page = _get(hub, who, "/define/screens/loan-short")
-    assert ("what the screen specification Short gives it to" in page, "what a screen specification gives it to" in page) == (told, not told)
+    assert ("what the record specification Short gives it to" in page, "what a record specification gives it to" in page) == (told, not told)

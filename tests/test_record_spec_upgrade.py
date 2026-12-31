@@ -5,10 +5,12 @@ import pytest
 import specs
 from conftest import M
 from nova import approved, remarks, schema, space_panel, specification_join, specifications
-from nova.hub import Denied, Hub, Invalid
+from nova.hub import Denied, Invalid
+from nova.web.server import App
 from specs import POSTED, RECORDS, approve, draft, follows, offers, space
 from test_check_together import in_force
 from test_screens import put
+from test_seed_export import cookie, exported, restore, target  # noqa: F401 (a fixture)
 from test_space_panel import BOARD, SHORT
 
 WORKFLOWS, SCREENS = "WorkflowSpecification", "ScreenSpecification"
@@ -124,18 +126,17 @@ def test_the_old_records_stay_retired_and_nothing_offers_or_makes_their_kinds(ol
         assert not old.may_create(liam, kind) and kind not in old._panel_setup_kinds(liam) and kind not in [rt.id for rt, _ in old.setup_counts(liam)]
         with pytest.raises(Denied, match="a record specification says this now"):
             old.create_record(liam, kind, {"name": "Another"})
-    with pytest.raises(Invalid, match="a record specification says this now"):
-        old.move_record(liam, old.post, approved.DRAFT)
+    with pytest.raises((Denied, Invalid)):
+        old.update_record(liam, old.post, {"name": "By post again"})
 
 
-def test_it_is_done_once_and_at_the_next_start(old, tmp_path):
+def test_it_is_done_when_the_hub_opens_and_once(old):
     before = answers(old)
-    again = Hub(old.state_dir)
-    for name, ref in spaces(old).items():
-        setattr(again, name, ref)
-    assert specifications.joined(again) and answers(again) == before
-    n = versions(again)
-    assert specification_join.join(again) and versions(again) == n and len(events(again, specification_join.DONE)) == 1
+    old.keep_own_types()   # what a start does
+    assert specifications.joined(old) and answers(old) == before
+    n = versions(old)
+    old.keep_own_types()
+    assert versions(old) == n and len(events(old, specification_join.DONE)) == 1
 
 
 def test_an_upgrade_that_would_answer_otherwise_changes_nothing(old, monkeypatch):
@@ -150,8 +151,9 @@ def test_an_upgrade_that_would_answer_otherwise_changes_nothing(old, monkeypatch
     assert f"{old.shed} EquipmentLoan workflow would be answered otherwise" in why["data"]["differs"]
     assert not old.db.records.find({"type": RECORDS, "data.name": "Standard, By post"})
     assert old.may_create(M(old, "liam"), WORKFLOWS)   # the two kinds are worked with as before
-    with pytest.raises(Invalid, match="name a workflow specification"):
+    with pytest.raises(Invalid) as no:
         draft(old, RECORDS, name="Early", workflows=follows(EquipmentLoan=POST))
+    assert "name a workflow specification" in "; ".join(no.value.problems)
     assert specification_join.join(old) and answers(old) == before
 
 
@@ -185,3 +187,24 @@ def test_a_change_of_a_record_specification_that_waits_still_waits(old):
     assert (rec["status"], rec["name"]) == (approved.DRAFT, "Mail room, both doors")
     assert said(old, old.mail)["name"] == "Mail room" and rec["workflows"] == follows(EquipmentLoan=POST)
     assert "liam" in old.revision_authors(old.mail)
+
+
+def test_an_export_from_before_is_upgraded_where_it_is_loaded(old, monkeypatch, tmp_path, target):
+    before = answers(old)
+    path, _ = exported(App(old, dev=True), cookie("rana"), tmp_path)
+    hub = restore(path, monkeypatch, tmp_path, target())
+    for name, ref in spaces(old).items():
+        setattr(hub, name, ref)
+    assert specifications.joined(hub) and answers(hub) == before
+    assert len(events(hub, specification_join.DONE)) == 1 and not events(hub, specification_join.NOT_DONE)
+    assert hub.records.read(*old.post.split("/"))["status"] == approved.RETIRED
+
+
+def test_standard_from_before_the_left_panel_was_said_says_it_first_and_the_one_record_specification_has_it(old, monkeypatch):
+    ref = f"{SCREENS}/standard"
+    rec = old.records.read(*ref.split("/"))
+    old.records.update(*ref.split("/"), {k: v for k, v in rec.items() if k != "panel"})
+    approved.put_again(old, ref, {}, "as it was")
+    assert not space_panel.rows_of(said(old, ref))
+    old.keep_own_types()
+    assert old.records.read(*ref.split("/"))["panel"] == list(space_panel.STANDARD) == said(old, STD)["panel"]

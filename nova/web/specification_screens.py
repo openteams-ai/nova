@@ -1,4 +1,4 @@
-"""What a screen specification says, drawn as what it means (#774): a line for each type with its screens side by side, and what the left panel
+"""What a specification says of screens and the left panel, drawn as what it means (#774): a line for each type with its screens side by side, and what the left panel
 lists in a space, from top to bottom. The rules are ``nova/specifications.py`` and ``nova/space_panel.py``; as in ``specification_lines.py``,
 the form sends what the tables' grids send, and a screen left to the usual says which one that is."""
 from __future__ import annotations

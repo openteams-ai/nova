@@ -46,7 +46,7 @@ form .spec-tick{display:flex;flex:1 1 auto;gap:8px;align-items:flex-start;min-wi
 .spec-ordered .spec-tick{cursor:default}.spec-ordered .spec-tick>input{display:none}
 .spec-of{flex:0 0 100%;order:3;min-width:0}details.spec-of>summary{cursor:pointer;color:var(--link);font-size:13px;line-height:20px;padding:2px 0 2px 24px}
 details.spec-of>:not(summary){margin-left:24px}.spec-of h4{margin:8px 0 4px;font-size:13px;line-height:20px}.spec-offered>.spec-line>.spec-of{grid-column:1/-1;display:grid;gap:8px;padding-left:30px}
-.spec-ticks>li:has(>.spec-of){flex-wrap:wrap}.spec-ticks>li:not(:has(>.spec-tick>input:checked))>.spec-acts{display:none}
+.spec-ticks>li:has(>.spec-of){flex-wrap:wrap}.spec-types .spec-ticks>li:not(:has(>.spec-tick>input:checked))>.spec-acts{display:none}
 form:has(input[name=offers][value=listed]:checked) .spec-ticks>li:not(:has(>.spec-tick>input:checked))>.spec-of{display:none}
 .spec-acts{display:flex;flex:none;gap:2px}.spec-acts button{width:32px;height:32px;min-height:0;padding:0;font-size:16px;line-height:1}
 .spec-acts button:disabled{background:none;opacity:.35}.spec-none{margin:0;padding:10px 0;color:var(--subtle)}

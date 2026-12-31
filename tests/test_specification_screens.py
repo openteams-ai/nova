@@ -87,7 +87,7 @@ def test_a_type_that_no_other_screen_fits_is_said_and_asks_for_nothing(yard):
     said = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Loan note")
     new = said.partition("A new one")[2].partition("Its page")[0]
     assert "<select" in new and "Words" in new          # it has the words that one shows
-    sketch = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Picture")
+    sketch = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Picture").partition("<h4>Screens</h4>")[2]
     assert "<select" not in sketch and "<input" not in sketch and "As usual: " in sketch
 
 
@@ -125,4 +125,4 @@ def test_a_column_somebody_added_brings_that_table_s_grid_back(yard):
     rt, app = yard.record_type(SCREENS), App(yard)
     f = next(f for f in rt.fields if f["name"] == "panel")
     assert app._drawn_as(rt, f) and not app._drawn_as(rt, {**f, "columns": [*f["columns"], {"name": "why", "type": "string"}]})
-    assert place(browser_form(yard, "liam", f"/records/{SCREENS}/new"), "Sketch")
+    assert 'value="Sketch"' in _get(yard, "liam", f"/records/{SCREENS}/new")

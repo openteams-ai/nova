@@ -145,7 +145,7 @@ def test_a_specification_gives_only_a_screen_that_does_for_what_asks_it(yard, ro
 
 def test_a_screen_a_type_and_a_workflow_stay_such_that_the_space_s_screen_does(two):
     hub, _, _ = two
-    by = "the screen specification Checked"
+    by = "the record specification Checked"
     told = lambda *a: specifications.told(hub, refused(*a), M(hub, "rana"))   # noqa: E731
     gone = told(hub, "screen", but(CHECKED, tab=BARE["tab"]))
     assert any(by in p and "needs condition to move to 'back'" in p for p in gone), gone

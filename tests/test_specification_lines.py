@@ -25,13 +25,15 @@ def yard(hub):
 
 
 def line(page: str, label: str, cls: str = "spec-line") -> str:
-    """The line of the type ``label``."""
-    return next(x for x in re.findall(rf'<li class="{cls}".*?</li>', page, re.S) if f"<b>{label}</b>" in x)
+    """The line of the type ``label``: of a page a line, of a record specification's form a row of its one list of types."""
+    starts = [m.start() for m in re.finditer(rf'<li (?:class="{cls}"|data-name=)', page)] + [len(page)]
+    rows = (page[a:b].partition("</li></ol>")[0] for a, b in zip(starts, starts[1:]))   # (the last one ends with its list)
+    return next(row for row in rows if f"<b>{label}</b>" in row)
 
 
-def place(fields: dict, tid: str) -> str:
+def place(fields: dict, tid: str, table: str = "workflows") -> str:
     """The place the form gives the type: ``workflows.3``."""
-    return next(k for k, v in fields.items() if k.endswith(".type") and v == [tid]).removesuffix(".type")
+    return next(k for k, v in fields.items() if k.startswith(f"{table}.") and k.endswith(".type") and v == [tid]).removesuffix(".type")
 
 
 # ------------------------------------------------------------------------------------------------ the form saves what it did
@@ -76,9 +78,9 @@ def test_a_workflow_chosen_changed_and_left_to_the_usual_is_saved_as_the_grid_sa
 
 def test_a_new_one_asks_for_no_type_twice_and_has_no_line_that_must_stay_empty(yard):
     fields = browser_form(yard, "liam", f"/records/{WORKFLOWS}/new")
-    types = [v[0] for k, v in fields.items() if k.endswith(".type")]
+    types = [v[0] for k, v in fields.items() if k.startswith("workflows.") and k.endswith(".type")]
     assert sorted(types) == sorted(effects.followers(yard)) and len(set(types)) == len(types)
-    made = send(yard, "liam", f"/records/{WORKFLOWS}", {**fields, "name": "Lending", f"{place(fields, 'EquipmentLoan')}.workflow": POST})
+    made = send(yard, "liam", f"/records/{WORKFLOWS}", {**fields, "offers": "every", "name": "Lending", f"{place(fields, 'EquipmentLoan')}.workflow": POST})
     assert held(yard, made.removeprefix("/records/"))["workflows"] == follows(EquipmentLoan=POST)
 
 
@@ -135,7 +137,7 @@ def test_what_differs_from_standard_is_marked_and_what_comes_to_the_same_is_not(
     of = lambda kind, **said: effects.unlike_standard(yard, kind, said)   # noqa: E731
     kept = list(yard.kept_in_spaces())
     assert of(WORKFLOWS, workflows=follows(EquipmentLoan=HAND)) == set() == of(RECORDS, offers="every", types=offers("Sketch"))
-    assert of(WORKFLOWS, workflows=follows(EquipmentLoan=POST)) == {"EquipmentLoan"}
+    assert of(WORKFLOWS, workflows=follows(EquipmentLoan=POST)) == {("workflow", "EquipmentLoan")}
     assert of(RECORDS, offers="listed", types=offers("Sketch")) == set(kept) - {"Sketch"}
     recs = _get(yard, "liam", f"/records/{draft(yard, RECORDS, types=offers('Sketch'))}")
     assert "<b>Sketch</b>" in recs and "Standard offers" in recs and "equipment loans" in recs.partition("Standard offers")[2].partition("</p>")[0]
@@ -166,9 +168,9 @@ def test_a_field_somebody_added_is_there_below_and_a_column_somebody_added_bring
     in_force(yard, ("type", {**doc, "field": [*doc["field"], {"name": "review_by", "type": "date", "label": "Look at it again"}]}))
     yard.update_record(M(yard, "liam"), ref, {"review_by": "2030-05-01"})
     form = _get(yard, "liam", f"/records/{ref}?edit=1")
-    assert form.index('class="spec-lines"') < form.index('name="review_by"') and "Look at it again" in _get(yard, "liam", f"/records/{ref}")
+    assert form.index('class="spec-types"') < form.index('name="review_by"') and "Look at it again" in _get(yard, "liam", f"/records/{ref}")
     table = next(f for f in doc["field"] if f["name"] == "workflows")
     more = {**table, "column": [*table["column"], {"name": "why", "type": "string", "label": "Why"}]}
     in_force(yard, ("type", {**doc, "field": [more if f is table else f for f in doc["field"]]}))
     form = _get(yard, "liam", f"/records/{ref}?edit=1")
-    assert 'name="workflows.0.why"' in form and 'class="spec-lines"' not in form and "What it says" not in _get(yard, "liam", f"/records/{ref}")
+    assert 'name="workflows.0.why"' in form and 'class="spec-of"' not in form and "Lend by post" not in _get(yard, "liam", f"/records/{ref}").partition('id="says-h"')[2].partition("</section>")[0]
