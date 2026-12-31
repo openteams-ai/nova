@@ -369,7 +369,7 @@ class _Journey:
             arrive = ARRIVE.format(edge=edge["id"])
             every = own + fails + ([arrive] if _has(wf, arrive) else [])
             state_of = lambda s: (steps.get(s) or {}).get("state")
-            if not any(state_of(s) in ("done", "failed", *_GOING) for s in every):
+            if not any(state_of(s) in ("done", "failed", "waiting", *_GOING) for s in every):
                 continue
             evs = sorted((e for s in every for e in self.by_step.get((run["id"], s)) or []), key=lambda e: e["seq"])
             if not evs and not edge.get("from") and all(state_of(s) not in ("failed", *_GOING) for s in every):
@@ -394,6 +394,8 @@ class _Journey:
                     status = "done"
                 elif st == "failed":
                     status = "failed"
+                elif st == "waiting" and running and (steps.get(sid) or {}).get("later"):
+                    status = "running"  # it goes on later
                 elif st in _GOING:
                     status = st
                 elif st == "pending" and running and not mover:
@@ -428,7 +430,9 @@ class _Journey:
                     "ms": (steps.get(sid) or {}).get("ms"),
                     "since": (steps.get(sid) or {}).get("started_at") or (steps.get(sid) or {}).get("queued_at"),
                     "error": self.view.step_error(wf, run, sid) if status == "failed" and not withheld and not named else None,
-                    "said": said_of(self.view.step_output(wf, run, sid)) if status == "done" and not withheld and not named else None,
+                    "said": (hub.engine.goes_on_words(steps[sid]) if (steps.get(sid) or {}).get("state") == "waiting"   # it goes on later
+                             else said_of(self.view.step_output(wf, run, sid)) if status == "done" else None)
+                    if not withheld and not named else None,
                     "retried": [{"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),
                                  "reason": (e.get("data") or {}).get("reason") or None}
                                 for e in mine if e["action"] == "step.retried"],

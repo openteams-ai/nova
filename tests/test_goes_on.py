@@ -30,9 +30,11 @@ def counting(**over):
 
 
 def flow(wid):
-    return json.dumps({"id": wid, "title": "Count", "record": "Audit", "trigger": {}, "start": {"to": "done", "do": [
+    return json.dumps({"id": wid, "title": "Count", "record": "Audit", "trigger": {}, "start": {"to": "counted", "do": [
         {"id": "count", "title": "Count the audits", "action": "own.count"}]},
-        "state": [{"id": "done", "label": "Done", "terminal": True}]})
+        "state": [{"id": "counted", "label": "Counted", "work": [{"id": "named", "title": "Named", "kind": "wait", "until": "record.title != null"}]},
+                  {"id": "done", "label": "Done", "terminal": True}],
+        "edge": [{"id": "over", "label": "Over", "from": "counted", "to": "done"}]})
 
 
 @pytest.fixture
@@ -111,7 +113,7 @@ def test_two_runs_at_once_keep_their_own_place(world):
 
 def test_a_failure_in_a_later_go_is_the_steps_own_and_keeps_nothing_of_that_go(world):
     hub, refs = world
-    run = started(hub, refs, who="amara", on="audit_bolt")
+    run = started(hub, refs, on="audit_bolt")
     tick(hub, 6)
     st = step(hub, run)
     assert st["state"] == "failed" and "the second go broke" in st["error"], st
@@ -183,7 +185,7 @@ def test_a_step_stops_at_its_limits(world, monkeypatch, name, value, says):
 # ------------------------------------------------------------------------------------------------ what is named and approved
 def test_only_an_action_that_says_so_goes_on_and_its_approver_reads_it(hub):
     _world(hub)
-    assert actions.GOES_ON in hub._signs("action", {"version": 1, "action_id": "count"}, actions.parse(counting()))[0]
+    assert actions.GOES_ON in hub._signs("action", {"version": 1, "action_id": "count", "source": counting()}, actions.parse(counting()))[0]
     a_problem(problems(hub, counting(goes_on="yes")), "goes_on: true or false")
     a_problem(problems(hub, counting(code="def run(input):\n    return {}\n")), "write `def run(input, nova):`")
 
