@@ -299,6 +299,8 @@ main{padding:24px 32px 32px;min-width:0}main:focus{outline:none}
 #proposed-profile td{overflow-wrap:anywhere}#proposed-profile tbody th{vertical-align:top}
 .permission-lines tbody th{vertical-align:top;border-bottom:0}.permission-lines tbody tr+tr>*{border-top:1px solid var(--border)}.choice-then{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 @media (max-width:640px){main .tablewrap table.fates,main #proposed-profile table{white-space:normal}main #proposed-profile table{display:table}table.fates thead{display:none}table.fates,table.fates tbody,table.fates tr,table.fates td{display:block}table.fates td{border:0;padding:4px 0}table.fates tr{padding:8px 0;border-bottom:1px solid var(--border)}table.fates select{width:100%}}
+.importmap th{text-align:left;vertical-align:top}.importmap select{max-width:100%}.importwords{display:grid;gap:6px;margin-top:8px}.importword{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.importword select{width:auto;flex:1;min-width:0}.importword.unmatched select{border-color:var(--attention,var(--control-border))}
+@media (max-width:640px){main .tablewrap table.importmap{white-space:normal}table.importmap thead{display:none}table.importmap,table.importmap tbody,table.importmap tr,table.importmap th,table.importmap td{display:block}table.importmap th,table.importmap td{border:0;padding:4px 0}table.importmap tr{padding:8px 0;border-bottom:1px solid var(--border)}table.importmap td>select{width:100%}}
 
 /* ---- avatars: people round, agents hexagons, services square */
 .av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:12px;line-height:16px;

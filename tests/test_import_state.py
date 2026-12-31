@@ -203,6 +203,15 @@ def test_who_may_not_create_or_move_is_refused(yard):
     assert deals(hub) == {}
 
 
+def test_a_way_that_is_not_the_importer_s_to_take_stops_the_whole_file(yard):
+    hub, _ = yard
+    changed(hub, lambda d, e, s: e["negotiating-won"].update(gates=[{"gate": "in-group", "groups": ["document-controller"]}]))
+    got = bring(yard, [("Lee", "Lead", 5), ("Roy", "Won", 6)], "sam")
+    assert not got["written"] and deals(hub) == {}   # all or none: the row that was in order is not brought in either
+    assert len(got["problems"]) == 1 and got["problems"][0].startswith("row 3: a deal can't be brought in as won: ")
+    assert bring(yard, [("Roy", "Won", 6)])["problems"] == []   # a controller takes that way
+
+
 def test_nothing_on_the_way_runs_and_the_file_s_values_stay(yard):
     hub, _ = yard
     changed(hub, lambda d, e, s: e["lead-quoted"].update(do=[{"id": "mark", "action": "record.update", "params": {

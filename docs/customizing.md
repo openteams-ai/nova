@@ -2284,8 +2284,10 @@ The README's "The stack" and "MCP" sections cover each of these.
 ### Importing records
 
 An import reads a CSV file (or NDJSON: a JSON object a line) as a **mapping** says. The mapping is a few lines of
-TOML (it is not a definition, so it stays TOML); the **Import** dialog on a type's list starts you with one that names each field by the column an export of
-that list uses:
+TOML or JSON (it is not a definition). On the page you don't write it: choose the file, press **Read the file**, and a table lists
+each column of the file with the field it goes to (or **Leave out**), prefilled by name. Under a column of choices, people or
+states, each word of the file is matched to what it means, and a word that matched nothing is marked. **Check only** says what the
+import would do; **Edit as text** shows the mapping the table writes:
 
 ```toml
 type = "JournalEntry"
@@ -2320,6 +2322,14 @@ What holds, whichever way you import:
   run, undone. A file has at most 2,000 rows; split a larger one.
 - Rows that move a record to [another space](spaces.md#moving-a-record-to-another-space) are asked about together: nothing is written, a dry
   run included, until the import is run again with the mark it gives (`--confirm`, or the box on the page).
+- A column may say a record's **state** (`status` where the states are a workflow's), by its label or id, upper and lower case
+  alike, in the workflow the record follows where it is kept. A blank cell is the first state. `words` in the column says what
+  other words of the file mean (`status = { column = "Stage", words = { "Closed won" = "Won" } }`), for a choice or a person too.
+- A record brought in further on than the first state is asked all that the way there asks, one way out after another: who may
+  take it, its gates, its checks and required fields. One way from the first state has to pass at every step. A step that is
+  signed, is a decision, waits, is done by an automation, asks why or for an answer, or takes another person than whoever did the
+  step before is never come by through a file: the row says so. Nothing on the way runs, so the file's values stay. The record is
+  taken up in its state with that state's work (none in a finished one), and its history says `Brought in as Won from deals.csv`.
 - A blank cell leaves its field as it is. A row for a record already there (`match`) changes only what differs, and
   one that changes nothing writes nothing, so an exported list imports back as it was.
 - A reference cell that says `Not shown` (an export's words for a record its reader can't open) leaves its field as it is too.

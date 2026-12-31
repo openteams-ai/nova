@@ -36,6 +36,7 @@ from ..setup_flow import MODULES, another, second, strictest
 from .access_pages import _many
 from .draft_pages import Says
 from .empty_tree import empty_tree
+from . import import_table
 from .record_head import unsaid
 from .record_held import Held, to_add
 from .under_pages import Beneath
@@ -176,6 +177,7 @@ def multipart(req) -> dict:
     return out
 
 
+CARRIED = 8 * 1024 * 1024  # a file read for the import's table goes along in the page up to this size; past it, chosen again
 PICK = 300  # options a picker lists; past this it is a search box
 REQ = '<span class="req" aria-hidden="true"> *</span>'  # a required field's marker (the control says required)
 REQ_NOTE = f'<p class="muted req-note">{REQ.replace(" *", "*")} required</p>'
@@ -363,7 +365,9 @@ class RecordPages:
                     and (self.hub.may_write(me, rtype) or self._may_create(me, rtype)))
 
     def _import_page(self, req, rtype, *, mapping: str | None = None, dry: bool = True, flash: str = "",
-                     code: int = 200, asks: dict | None = None) -> str:
+                     code: int = 200, asks: dict | None = None, read: tuple | None = None) -> str:
+        """The import page: the file is chosen and read, then its columns are matched in a table (``import_table``). ``read``:
+        ``(data, name, form)`` of a file that has been read; ``mapping``: the text, where the mapping was written as text."""
         from .server import Rendered
         from .. import importer
         me, hub = req["me"], self.hub
@@ -372,23 +376,50 @@ class RecordPages:
             raise NotFound(f"there is no record type {rtype} to import")
         if not self.may_import(me, rtype):
             raise Denied(f"{me['name']} may not import {schema.mid_sentence(rt.plural)}")
-        text = importer.template(rt) if mapping is None else mapping
+        table, carried = "", False
+        text = importer.template(rt, hub) if mapping is None else mapping
+        if read is not None:
+            data, name, form = read
+            try:
+                fmt, heads, rows = import_table.read(rt, data, name)
+            except Invalid as exc:
+                flash, code = f'<div class="flash error" role="alert"><p>{e(str(exc))}</p></div>', 422
+            else:
+                got = import_table.chosen(hub, me, rt, form, heads, rows)
+                table = (f'<p>{e(name)}: {e(schema.counted(len(rows), "row"))}. <a href="/records/{e(rtype)}/import">Choose '
+                         f'another file</a></p>' + import_table.table(hub, me, rt, heads, rows, got))
+                if mapping is None:
+                    try:
+                        text = import_table.as_text(import_table.mapping(rt, fmt, got))
+                    except Invalid:
+                        pass
+                carried = len(data) <= CARRIED
+                if carried:
+                    table += import_table.carried(data, name)
+        chooser = (f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv" '
+                   f'data-max-bytes="{self.hub.MAX_FILE}"></label>')
+        check = (f'<label class="check"><input type="checkbox" name="dry_run" value="1"{" checked" if dry else ""}> '
+                 f'Check only: say what it would do, and write nothing</label>'
+                 + (f'<label class="check"><input type="checkbox" name="agreed" value="{e(asks["confirm"])}"> Move '
+                    f'{"it" if len(asks["asks"]) == 1 else "them"} as said above</label>' if asks else ""))
+        written = (f'<details><summary>Edit as text</summary><label>Mapping <span class="muted">(which column fills which field, '
+                   f'and how a row finds a {e(self._lower(rt.label))} already there)</span><textarea class="mono" name="mapping" '
+                   f'rows="{min(18, text.count(chr(10)) + 2)}" spellcheck="false">{e(text)}</textarea></label>'
+                   + (check if not table else "")
+                   + '<button class="secondary" name="step" value="text" formnovalidate>Import with this text</button></details>')
+        if table:
+            main = (table + ("" if carried else chooser) + check +
+                    f'<div class="filters"><button class="primary" name="step" value="table">Import</button>'
+                    f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>' + written)
+        else:
+            main = (chooser +
+                    f'<div class="filters"><button class="primary" name="step" value="read">Read the file</button>'
+                    f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>' + written)
         body = (f'<div data-modal-body>{flash}<form method="post" action="/records/{e(rtype)}/import" '
                 f'enctype="multipart/form-data" class="card stack" id="import">'
                 f'<p class="muted">Bring {e(self._lower(rt.plural))} in from a CSV file (or NDJSON, a JSON object a '
                 f'line). Each row is checked as a form\'s change is; if any row has a problem, nothing is written and '
-                f'each one is listed. A blank cell leaves its field as it is.</p>'
-                f'<label>Mapping <span class="muted">(which column fills which field, and how a row finds a '
-                f'{e(self._lower(rt.label))} already there)</span><textarea class="mono" name="mapping" '
-                f'rows="{min(18, text.count(chr(10)) + 2)}" spellcheck="false">{e(text)}</textarea></label>'
-                f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv" data-max-bytes="{self.hub.MAX_FILE}">'
-                f'</label><label class="check"><input type="checkbox" name="dry_run" value="1"'
-                f'{" checked" if dry else ""}> Check only: say what it would do, and write nothing</label>'
-                + (f'<label class="check"><input type="checkbox" name="agreed" value="{e(asks["confirm"])}"> Move '
-                   f'{"it" if len(asks["asks"]) == 1 else "them"} as said above</label>' if asks else "") +
-                f'<div class="filters"><button class="primary">Import</button>'
-                f'<a class="btn secondary" href="/records/{e(rtype)}" data-modal-close>Cancel</a></div>'
-                f'</form></div>')
+                f'each one is listed. A blank cell leaves its field as it is.</p>{main}</form></div>')
         page = self.layout(req, f"Import {self._lower(rt.plural)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (None, "Import")])
         if code != 200:
@@ -411,18 +442,36 @@ class RecordPages:
                                                                                               "yes")
 
     def post_import(self, req, rtype):
+        """``step``: ``read`` shows the file's table, ``table`` imports as it says, ``text`` (or none) as the mapping written."""
         from .. import importer
         me, hub = req["me"], self.hub
         form = multipart(req)
-        mapping = form.get("mapping") if isinstance(form.get("mapping"), str) else None
+        step = form.get("step")
+        mapping = form.get("mapping") if step not in ("read", "table") and isinstance(form.get("mapping"), str) else None
+        read = None
         try:
-            mapping, data, name, dry = self._import_form(form)
+            if step in (None, ""):
+                mapping, data, name, dry = self._import_form(form)
+            else:
+                f = form.get("file")
+                data, name = (f[2], f[0] or "") if isinstance(f, tuple) and f[2] else import_table.unpack(form)
+                dry = str(form.get("dry_run") or "") == "1"
+                if step != "text":
+                    rt = hub.record_type(rtype)
+                    if not rt or not self.may_import(me, rtype):   # (refused as the page is, before the file is read)
+                        return self._import_page(req, rtype)
+                    read = (data, name, {} if step == "read" else form)
+                if step == "read":
+                    return self._import_page(req, rtype, read=read)
+                if step == "table":
+                    fmt, heads, rows = import_table.read(rt, data, name)
+                    mapping = import_table.as_text(import_table.mapping(rt, fmt, import_table.chosen(hub, me, rt, form, heads, rows)))
             got = importer.run(hub, me, mapping, data, name=name, dry_run=dry, of=rtype, agreed=str(form.get("agreed") or "") or None)
         except Invalid as exc:
             said = [p for p in exc.problems or [] if p != str(exc)]
             flash = (f'<div class="flash error" role="alert"><p>{e(str(exc))}</p>'
                      + (f'<ul>{"".join(f"<li>{e(p)}</li>" for p in said)}</ul>' if said else "") + '</div>')
-            return self._import_page(req, rtype, mapping=mapping, dry=True, flash=flash, code=422)
+            return self._import_page(req, rtype, mapping=None if read else mapping, dry=True, flash=flash, code=422, read=read)
         rt = hub.record_type(rtype)
         counts = ", ".join(f"{len(got[k])} {k}" for k in ("created", "updated", "unchanged", "skipped") if got[k])
         rows = f"{got['rows']} row{'' if got['rows'] == 1 else 's'}"
@@ -431,19 +480,20 @@ class RecordPages:
                      f'{got["records"]} {e(self._lower(rt.plural if got["records"] != 1 else rt.label))} have a '
                      f'problem. Put them right in the file and try again.</p><ul>'
                      + "".join(f"<li>{e(p)}</li>" for p in got["problems"]) + "</ul></div>")
-            return self._import_page(req, rtype, mapping=mapping, dry=dry, flash=flash, code=422)
+            return self._import_page(req, rtype, mapping=None if read else mapping, dry=dry, flash=flash, code=422, read=read)
         if got["asks"] and not got["written"]:   # rows that move a record to another space: asked together, before anything is written
             flash = (f'<div class="flash warning" role="alert"><p>Nothing was written yet. The {rows} would give {e(counts)}, and '
                      f'{e(schema.counted(len(got["asks"]), "record"))} would move to another space:</p>'
                      + "".join(f'<h3>{e(a["rows"][:1].upper() + a["rows"][1:])}: {e(a["title"])}</h3><ul>{"".join(f"<li>{e(s)}</li>" for s in a["says"])}</ul>'
                                for a in got["asks"][:50]) + f'<p>To go on, choose the file again, clear <b>Check only</b> and tick <b>Move '
                                                             f'{"it" if len(got["asks"]) == 1 else "them"} as said above</b>.</p></div>')
-            return self._import_page(req, rtype, mapping=mapping, dry=False, flash=flash, code=200 if dry else 409, asks=got)
+            return self._import_page(req, rtype, mapping=None if read else mapping, dry=False, flash=flash, code=200 if dry else 409,
+                                     asks=got, read=read)
         if got["dry_run"]:
             flash = (f'<div class="flash info" role="status"><p>Every row is in order: the {rows} would '
-                     f'give {e(counts or "no change")}. Nothing was written; choose the file again and clear '
-                     f'<b>Check only</b> to import it.</p></div>')
-            return self._import_page(req, rtype, mapping=mapping, dry=False, flash=flash)
+                     f'give {e(counts or "no change")}. Nothing was written; {"" if read else "choose the file again and "}clear '
+                     f'<b>Check only</b> and press <b>Import</b>.</p></div>')
+            return self._import_page(req, rtype, mapping=None if read else mapping, dry=False, flash=flash, read=read)
         def listed(k, words):
             refs = got[k]
             if not refs:
