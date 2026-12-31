@@ -117,7 +117,9 @@ class UsedPages:
         state, at = rec.get(approved.STATUS), f"/records/{tid}/{quote(rid)}"
         href = {approved.DRAFT: f'{at}?edit=1"', approved.IN_FORCE: f'{at}/move?to={quote(approved.DRAFT)}" data-modal',
                 approved.REVIEW: f'{at}"'}.get(state)
-        return f'<a href="{href}>Add it to {e(str(rec.get("name") or rid))}</a>' if href else ""
+        # the line is about space specifications, so a name alone (every kind has a Standard) would read as one of those
+        sort = "" if tid == specifications.SPACE else f", the {schema.mid_sentence(specifications.KINDS[tid].label)}"
+        return f'<a href="{href}>Add it to {e(str(rec.get("name") or rid))}{e(sort)}</a>' if href else ""
 
     def _permissions_naming(self, me: dict, did: str) -> str:
         """Of a record type: the permission specifications with a line for it, each for whoever may read it, and where none has one, that

@@ -66,7 +66,7 @@ def test_a_workflow_that_no_space_would_give_a_record_offers_the_workflow_specif
     page = "/workflows/lend-by-post"
     assert line(yard, "/workflows/equipment-loan") is None   # the type's usual one, which Standard's spaces follow
     ((href, words),) = line(yard, page)
-    assert (href, words) == (f"/records/{WORKFLOWS}/standard/move?to={approved.DRAFT}", "Add it to Standard")
+    assert (href, words) == (f"/records/{WORKFLOWS}/standard/move?to={approved.DRAFT}", "Add it to Standard, the workflow specification")
     assert line(yard, page, "noor") is None
     post = approve(yard, draft(yard, WORKFLOWS, name="By post", workflows=follows(EquipmentLoan=POST)))
     assert line(yard, page) is not None   # a workflow specification that nothing names gives it to no space
@@ -80,14 +80,14 @@ def test_a_type_that_no_record_specification_of_theirs_lists_offers_to_list_it(y
     change(yard, STD, offers="listed", types=offers("EquipmentLoan", "LoanNote", "SpacePicture"))
     approve(yard, STD)
     ((href, words),) = line(yard, page)
-    assert (href, words) == (f"/records/{STD}/move?to={approved.DRAFT}", "Add it to Standard")
+    assert (href, words) == (f"/records/{STD}/move?to={approved.DRAFT}", "Add it to Standard, the record specification")
     assert line(yard, "/define/types/EquipmentLoan") is None
 
 
 def test_a_shared_screen_that_nothing_shows_offers_the_screen_specification_that_is_named(yard):
     put(yard, "screen", {"id": "loan-short", "title": "Short", "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]})
     ((href, words),) = line(yard, "/define/screens/loan-short")
-    assert words == "Add it to Standard" and href.startswith("/records/ScreenSpecification/standard")
+    assert words == "Add it to Standard, the screen specification" and href.startswith("/records/ScreenSpecification/standard")
     short = approve(yard, draft(yard, "ScreenSpecification", name="Short", screens=[{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]))
     space_specification(yard, screen_specification=short)
     assert line(yard, "/define/screens/loan-short") is None
