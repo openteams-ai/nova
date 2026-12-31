@@ -63,6 +63,8 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/web/used_pages.py", "_to_name_it"): "whether the specification whose page is being drawn, which the reader has opened, is named by none, and which "
+                                               "record specification it is written for; each other one is named only where the reader may edit it (``_change_link``)",
     ("nova/web/permission_pages.py", "_record_choices"): "the ids of the record specifications, to find those never in force; only those the reader may open "
                                                          "come back (``_record_closed``)",
     ("nova/chat_asks.py", "_limit_state"): "the limits as they stand, for the mark of what a request was worked out from: only a hash of it is kept, and nothing "

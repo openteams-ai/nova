@@ -25,7 +25,8 @@ TYPE_NAMES = {"rtype", "rt", "t", "tid", "kt", "st"}
 # why -> (module, function): what is asked is about the type itself
 AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "whether a record specification's page offers to write a specification for it: there is no such record yet": [
-        ("nova/web/specification_lines.py", "written_for_it"), ("nova/web/specification_new_pages.py", "_writes")],
+        ("nova/web/specification_lines.py", "written_for_it"), ("nova/web/specification_new_pages.py", "_writes"),
+        ("nova/web/used_pages.py", "_to_name_it"), ("nova/web/used_pages.py", "_to_reach_it")],
     "which types come with a specification, by name, for who may open the specification that lists them: no record is named": [
         ("nova/web/space_setup_pages.py", "_chain"), ("nova/web/space_setup_pages.py", "_types_with"), ("nova/web/space_setup_pages.py", "_no_line_yet"), ("nova/web/space_setup_pages.py", "_steps_between")],
     "which type a list is brought in as, for who reads the type somewhere: the import asks, of each row, whether they may make or change that record": [
@@ -35,7 +36,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
         ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"), ("nova/state_keys.py", "__init__"),
         ("nova/query.py", "_of_person"), ("nova/query.py", "offered_columns"), ("nova/drawing_agent.py", "offer"), ("nova/web/screen_kind.py", "lists"),
-        ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"), ("nova/doable_more.py", "access"),
+        ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
         ("nova/sources.py", "own_types"), ("nova/setup_space.py", "setup_counts"), ("nova/setup_space.py", "who_works_here"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),
         ("nova/hub.py", "readable_family"), ("nova/hub.py", "_counted"), ("nova/hub.py", "_tree_host"), ("nova/owners.py", "outline"),
         ("nova/views_access.py", "seen_by"), ("nova/view_records.py", "spaces_to_edit"),

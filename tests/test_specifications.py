@@ -104,7 +104,8 @@ def test_a_value_a_column_had_before_is_kept_and_a_new_one_is_of_the_list():
     rt.fields[-1]["columns"][0]["choices"] = ["Rope"]
     rows = lambda *parts: {"parts": [{"part": p} for p in parts]}   # noqa: E731
     assert schema.provided_problems(rt, rows("Rope", "Oar"), rows("Oar")) == []
-    assert schema.provided_problems(rt, rows("Oar"), None) == ["Part: 'Oar' is not one of Rope"]
+    assert schema.provided_problems(rt, rows("Oar"), None) == \
+        ["Part: 'Oar' is not one of Rope (a hidden type is never listed: it goes with what keeps it)"]
 
 
 def test_a_provider_that_reads_the_types_itself_is_asked_once_for_each_list():
