@@ -747,9 +747,10 @@ def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str,
 
 def given_as(hub, rt, ref: str, rec: dict, fields: list[str]) -> dict:
     """A record as an action's code has it: its address and key, its type, the state it is in and these fields."""
-    lc = (rt.lifecycle if rt else None) or {}
-    return {"ref": ref, "key": hub.key_of(ref), "type": ref.partition("/")[0], "state": schema.first(rec, lc["path"]) if lc else None,
-            "finished": hub.marked(rec, "finished"),
+    own = hub.type_for(rt, rec) if rt else None   # (its states may be those of the workflow it follows)
+    state = own.state_of(rec) if own is not None and own.lifecycle else None
+    return {"ref": ref, "key": hub.key_of(ref), "type": ref.partition("/")[0], "state": state,
+            "finished": own is not None and own.is_marked(state, "finished"),
             "fields": {name: _plain(f, schema.first(rec, f["path"])) for name in fields if rt is not None and (f := rt.field(name)) is not None}}
 
 

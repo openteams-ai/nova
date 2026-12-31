@@ -6,7 +6,7 @@ import pytest
 
 from conftest import M, item_for, set_access, tree_org
 from dmstree import NOVA, doc, pdf, ref
-from nova import restrictions, store
+from nova import actions, restrictions, store
 from nova.hub import Denied, Invalid
 from nova.specification_effects import followers, lost
 from nova.web.server import App
@@ -157,6 +157,20 @@ def test_a_type_with_no_states_has_those_of_its_workflow(yard):
     assert "Open" in page(hub, f"/records/{one}", "rana")
     hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "gadget-flow", one), "write"), {})
     assert held(hub, one)["status"] == "shut" and hub.marked(held(hub, one), "finished")
+
+
+def test_an_action_is_told_the_state_the_space_s_workflow_gives_a_record(yard):
+    """What an action is given of a record it asks for, works on or checks (``actions.given_as``): a type that lists no states and names no
+    workflow has those of the one its space gives it. Undo: read the type's own lifecycle."""
+    hub, *_ = yard
+    in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}))
+    set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
+    there = space(hub, "Workshop", workflow_specification=approve(hub, draft(hub, WORKFLOWS, workflows=follows(Gadget="gadget-flow"))))
+    one = ref(hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}}))
+    given = lambda: {k: actions.given_as(hub, hub.record_type("Gadget"), one, held(hub, one), ["title"])[k] for k in ("state", "finished")}   # noqa: E731
+    assert not hub.record_type("Gadget").lifecycle and given() == {"state": "open", "finished": False}
+    hub.engine.complete(M(hub, "amara"), item_for(hub, open_run(hub, "gadget-flow", one), "write"), {})
+    assert given() == {"state": "shut", "finished": True}
 
 
 def test_two_states_of_one_name_in_two_workflows_are_two_states(yard):
