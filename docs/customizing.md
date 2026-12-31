@@ -419,7 +419,7 @@ answer to a step with that skill before it is taken. Pick it on the skill's page
 `{"ok": false, "message": "..."}`: it writes nothing, fetches nothing, asks Nova for nothing and reads no record's fields. It is
 given `answer`, `inputs` (what the step shows whoever answers), and for an agent `read` (the pages it read, with their titles and
 addresses), `named` (the addresses its searches and pages named) and `documents` (the organization's documents it was shown),
-all of this visit of the step; with them `me` (id, kind, groups), `settings`, `today` and `now`. Not ok: the agent is told the
+all of this visit of the step, and `kept` (the sections of the agent's scratchpad written at the step); with them `me` (id, kind, groups), `settings`, `today` and `now`. Not ok: the agent is told the
 message, marked as words from the organization's own code and at most 1,000 characters, and may try again as after a guard. A
 check that fails or runs too long refuses, and says that the check itself failed. A new version of the action is approved as any
 is, and may still only answer.
@@ -1509,6 +1509,14 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - While it is there, only a person's own move puts the record into force, and they are told first.
 - An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
   `{{record...}}`) writes only into a draft, and what it writes into is marked too.
+
+**What the agent kept, and was shown.** The unread action may also be given what the agent kept in its scratchpad while it worked that
+step, `"kept": "{{write.kept}}"` (the words of a JSON list `[{"section", "parts": {name: words}}]`, so the parameter is `text` with a
+`max_length` that holds it), and the references of the documents it was shown, `"seen": "{{write.shown}}"` (a `list`; a document that not
+everybody who opens the run's record may open is left out). They are the agent's words nobody has read, held to every rule its answer
+is, and are recorded nowhere else: the action writes them only into records. It may have no comment, notice, `tell`, `fetches`,
+`goes_on` or output but numbers, yes or no and references; if it fails or refuses, what it said is not recorded. The approver reads that
+it is given them. A skill's check of that step is given the sections as `kept`; what it then says goes to the agent alone.
 
 **Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
 automation is then a document action, and `through` names an action of your own that works out what goes in:

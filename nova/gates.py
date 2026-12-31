@@ -1013,10 +1013,10 @@ class GatesMixin:
         return a.title, ok, said[:MAX_CHECK_SAID] if said else None, None
 
     def answer_refusal(self, aid: str, *, by: dict, answer: dict, inputs: dict, read=(), named=(), documents=(),
-                       told: bool = True) -> str | None:
+                       told: bool = True, kept=()) -> str | None:
         """Why a skill's check does not take ``answer``, or None. ``told``: its words may be said to whoever answered."""
         title, ok, said, failed = self._asked_check(aid, ANSWER, {
-            "answer": answer, "inputs": inputs, "read": list(read), "named": list(named), "documents": list(documents),
+            "answer": answer, "inputs": inputs, "read": list(read), "named": list(named), "documents": list(documents), "kept": list(kept),
             "me": self._check_me(by)})
         if ok:
             return None

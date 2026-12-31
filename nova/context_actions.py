@@ -216,10 +216,25 @@ def _record(hub, ref: str) -> dict | None:
     return hub.records.read(*ref.split("/", 1)) if "/" in ref else None
 
 
+def _has_check(hub, skill: str) -> bool:
+    try:
+        return bool(hub.skill(skill).check)
+    except Exception:  # noqa: BLE001 - not in force yet: there is nothing to say of it
+        return False
+
+
 def said_to_approver(hub, wf) -> list[str]:
     """What the workflow's approver reads of each action that shows a step: what it may read."""
     from .hub import EVERYONE
-    out = []
+    out, titles = [], {s.id: s.title or s.id for s in wf.steps}
+    for s in wf.steps:
+        if s.scratch is not None and s.skill and _has_check(hub, s.skill):
+            out.append(f"the step “{s.title}”: its skill's check is given what the agent kept in its scratchpad")
+        for sid, names in agent_writes.kept_of(wf, s).items():
+            what = [w for k, w in (("kept", "what the agent kept in its scratchpad"), ("shown", "the references of the documents it was shown"))
+                    if k in names]
+            out.append(f"the step “{s.title}” gives its action {' and '.join(what)} while working on “{titles[sid]}”, which nobody has read; "
+                       f"the action may write of it into records")
     for s in wf.steps:
         if as_workflow(s):
             _, closed = _closed_to_agents(hub, wf, s)

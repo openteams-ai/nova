@@ -37,7 +37,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). Whether an agent could, and how many characters its model holds for that work: `nova.agent_for` (never who or which model). | built |
 | G16 | An agent's reading step leads to a step inside the same state (`within`: Being checked, inside Being drafted). The module's install takes it; an organization's proposal of the same workflow was refused. | **Built**: a `within` state counts as the state it is inside, and is refused only where that changes the record's state (`web_access.work_problems`). | built |
 | G17 | An action writes a file into a field that changes only through a workflow (a batch's `snapshot` and `research`). `set` takes no file, and `change` takes no `by: workflow` field. | A file in `set`, for a `by: workflow` file field of the action's own record | built |
-| G18 | An action, and an answer's check, read the sections the agent kept while it worked (its scratchpad), and an action reads which documents it was shown. | Both given to the unread action after the agent's step, and to its answer check | build |
+| G18 | An action, and an answer's check, read the sections the agent kept while it worked (its scratchpad), and an action reads which documents it was shown. | **Built**: `{{<work>.kept}}` and `{{<work>.shown}}` for the unread action after it, and `kept` for its skill's check; recorded nowhere. | built |
 
 ## Definitions (no code of their own)
 

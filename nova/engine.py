@@ -3307,11 +3307,22 @@ class Engine:
         hub.db.runs.set(run["id"], {"record": ref, "subject": subject})
         self._save({**now, "record": ref, "subject": subject})
 
+    def _given_live(self, run: dict, wf, step) -> dict:
+        """What an automation's parameters are filled from: the run's, and for the unread action what the agent kept and was shown."""
+        return agent_writes.with_kept(self, run, wf, step, self._live_ctx(run))
+
+    def _not_said(self, wf, step, exc: Exception) -> Exception:
+        """A failure of an action that was given what an agent kept or was shown may say any of it: only Nova's own words are kept."""
+        if not agent_writes.kept_of(wf, step) or isinstance(exc, actionsmod.KeptApart) or str(exc) == agent_writes.NOT_SAID:
+            return exc
+        return (actionsmod.Refusal if isinstance(exc, actionsmod.Refusal) else ValueError)(agent_writes.NOT_SAID)
+
     def _step_failed(self, run: dict, wf, step, actor: dict, exc: Exception, cause, more: dict | None = None, *,
                      over: bool = True) -> int:
         """An automation failed: the step stops with what went wrong (``more``: a job's times, that it was cut
         short), the organization is told, and its record goes where ``on_fail`` says if it says (not ``over``: the way out
         was not taken, so nothing on it failed). Returns the event's number."""
+        exc = self._not_said(wf, step, exc)
         if isinstance(exc, actionsmod.Refusal) and (seq := self._open_again(run, wf, step, exc, cause)) is not None:
             return seq
         problems = getattr(exc, "problems", None)
@@ -3403,11 +3414,11 @@ class Engine:
             prepared = None
             try:
                 if step.through:   # (the first half of a write of what an action works out: ``nova/through.py``)
-                    prepared = through.prepare(self, run, wf, step, self._live_ctx(run), st.get("cause"))
+                    prepared = through.prepare(self, run, wf, step, self._given_live(run, wf, step), st.get("cause"))
                     block, engine, inputs, meta = prepared.block, actionsmod.OwnEngine, prepared.inputs, prepared.meta
                     params, prepared.again = step.params, bool(st.get("again"))
                 else:
-                    params = self._render(step.params, self._live_ctx(run))
+                    params = self._render(step.params, self._given_live(run, wf, step))
                     block, engine, inputs, meta = self._block_call(run, step, params, st.get("cause"))
             except Exception as exc:
                 with acting.caused_by(st.get("model")):
@@ -3421,7 +3432,8 @@ class Engine:
             self._save(run)
             seq = hub.track.append(actor, "step.started", f"step:{step_id}", run_id=run_id, cause=st.get("cause"),
                                    data={"step": step_id, "block": block.id, "engine": engine.name,
-                                         "attempt": st.get("attempt"), "params": meta.get("params", inputs),
+                                         "attempt": st.get("attempt"),
+                                         "params": agent_writes.as_written(wf, step, params, meta.get("params", inputs)),
                                          "block_version": meta.get("version")})
             if run.get("item"):
                 self._place(run_id, seq)  # its item says what it waits on
@@ -3462,8 +3474,9 @@ class Engine:
             step = wf.step(sid)
             actor = self.automation_actor(run)
             block = job["block"]
+            said = str(self._not_said(wf, step, exc)) if exc else ""
             late = {"step": sid, "block": block.id, "engine": job["engine"].name,
-                    "outcome": "failed" if exc else "done", **({"error": str(exc)} if exc else {}),
+                    "outcome": "failed" if exc else "done", **({"error": said} if exc else {}),
                     **({"engine_ref": res["ref"]} if isinstance(res, dict) and res.get("ref") else {})}
             if st.get("state") != "running" or st.get("job") != job["token"]:
                 hub.track.append(actor, "step.late", f"step:{sid}", run_id=run_id, cause=job["cause"],
@@ -3473,7 +3486,7 @@ class Engine:
                      "done_at": utcnow(), "ms": ms}
             if run["status"] != "running":  # its work was stopped while it ran: nothing follows from its answer
                 run["steps"][sid] = {"state": "failed" if exc else "done", "late": True, **times,
-                                     **({"error": str(exc)} if exc else {"by": actor["id"]})}
+                                     **({"error": said} if exc else {"by": actor["id"]})}
                 self._save(run)
                 hub.track.append(actor, "step.late", f"step:{sid}", run_id=run_id, cause=job["cause"],
                                  data={**late, "why": "cancelled"})
@@ -3494,7 +3507,7 @@ class Engine:
                         if p := job.get("prepared"):
                             if through.moved(self, run, step, p):
                                 raise actionsmod.KeptApart(through.MOVED)
-                            output, extra = through.write(self, run, wf, step, self._live_ctx(run), p, res, actor, job["cause"])
+                            output, extra = through.write(self, run, wf, step, self._given_live(run, wf, step), p, res, actor, job["cause"])
                             output = self._with_left(run_id, wf, step, output)
                         else:
                             output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
@@ -3512,7 +3525,7 @@ class Engine:
                 self._go_later(run_id, step, actor, extra, job["cause"])
                 return
             else:
-                seq = self._step_done(run_id, step, actor, output, job["params"], {**extra, "ms": ms,
+                seq = self._step_done(run_id, step, actor, output, agent_writes.as_written(wf, step, job["params"], job["params"]), {**extra, "ms": ms,
                                                                                    "attempt": st.get("attempt")},
                                       job["cause"], times)
             self.advance(run_id, seq)
@@ -3706,7 +3719,7 @@ class Engine:
                         with acting.caused_by(later.get("model")):
                             self._queue_job(run, wf, step, actor, mine)
                         break
-                    live = self._live_ctx(run)
+                    live = self._given_live(run, wf, step)
                     params = self._render(step.params, live) if not step.for_each and not step.through else {}
                     extra: dict = {}
                     try:
@@ -3744,6 +3757,7 @@ class Engine:
                                     output = {**output, "left": self._left(self.run(run_id), listed)}
                             within = bool(step.state) and "later" not in extra and self._move_record(run, step, actor, mine)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
+                        exc = self._not_said(wf, step, exc)
                         if step.refuses and self._answering(run_id) in (step.needs or ()):   # or refuses the answer being given: nothing of it is kept
                             from .hub import Invalid
                             raise Invalid(str(exc), [p for p in getattr(exc, "problems", None) or [] if p != str(exc)]) from exc
@@ -3753,7 +3767,8 @@ class Engine:
                     if "later" in extra:
                         self._go_later(run_id, step, actor, extra, mine)
                         break
-                    cause = self._step_done(run_id, step, actor, output, params, extra, mine, {"within": True} if within else None)
+                    cause = self._step_done(run_id, step, actor, output, agent_writes.as_written(wf, step, params, params), extra, mine,
+                                            {"within": True} if within else None)
                 else:
                     seq = hub.track.append(self.automation_actor(run), "step.activated", f"step:{step.id}",
                                            run_id=run_id, cause=cause,
@@ -4788,6 +4803,8 @@ class Engine:
         block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
         # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
         block.asks.outside = bool(a.fetches or ((rec or {}).get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)
+        flow = self.hub.workflow_of(run)[0]
+        block.asks.outside = block.asks.outside or any(flow.step(sid).internet for sid in agent_writes.kept_of(flow, step))
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -4808,7 +4825,9 @@ class Engine:
             paths = (m.group(1).partition(".") for m in wfmod.TEMPLATE.finditer(json.dumps(values, default=decimals.jsonable)))
             return {head for head, _, rest in paths if rest not in visibility.ANSWERED}
 
-        words = {k: v for k, v in (step.params or {}).items() if not visibility.only_names(params.get(k))}
+        beyond = agent_writes.kept_of(self.hub.workflow_of(run)[0], step)   # (kept and shown count as the work's answer does)
+        words = {k: v for k, v in (step.params or {}).items() if not visibility.only_names(params.get(k)) or (
+            beyond and any(f"{sid}." in str(v) for sid in beyond))}
         steps, seen, todo = {s.id: s for s in self.hub.workflow_of(run)[0].steps}, set(), quoted(words)
         told: list = [params.get(k) for k, v in words.items() if "input" in quoted(v)]
         while todo:
@@ -4917,6 +4936,8 @@ class Engine:
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
         unread = bool(step.unread) and a.key.startswith(actionsmod.PREFIX)   # it writes an agent's words nobody has read
+        if agent_writes.kept_of(self.hub.workflow_of(run)[0], step):   # (what its code printed may hold what the agent kept)
+            log = ""
         going = block.asks.going if block.asks is not None else None
         try:
             answer = res.get("output")
@@ -8679,6 +8700,8 @@ class Engine:
         n = self.hub.db.events.count({"subject": f"item:{item_id}", "action": "item.answer_refused",  # (one item
                                       "run_id": item["run_id"], "data.step": item["step_id"]})  # walks its steps)
         problems = [str(p)[:300] for p in dict.fromkeys(getattr(exc, "problems", None) or [str(exc)])][:10]
+        if getattr(exc, "unrecorded", False):
+            problems = [agent_writes.CHECK_NOT_SAID]
         data = {"step": item["step_id"], "attempt": n + 1, "problems": problems}
         if outcome:
             data["outcome"] = str(outcome)[:80]
@@ -8787,8 +8810,11 @@ class Engine:
             if found:
                 problems = self._to_refuse(member, item, found)
                 if problems:
-                    raise Invalid("the answer does not pass the step's checks", problems,
-                                  once=all(str(p).startswith(ONCE) for p in found))
+                    refused = Invalid("the answer does not pass the step's checks", problems,
+                                      once=all(str(p).startswith(ONCE) for p in found))
+                    # (a check given what the agent kept may say any of it: its words go to the agent and are not recorded)
+                    refused.unrecorded = member.get("kind") == "agent" and bool(self._kept_for_check(run, step))
+                    raise refused
             self._require_exit(member, item, step, values.get("outcome"))
             self._ask_answer(member, item, run, wf, step, values)
             # (a move signed already was checked as it was signed)
@@ -8820,8 +8846,13 @@ class Engine:
         row = self._item_row(row) if row else None
         return self.hub.answer_refusal(
             skill.check, by={"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}, answer=values,
-            inputs=inputs, read=self._pages_opened(row, step.id) if row else [],
+            inputs=inputs, kept=self._kept_for_check(run, step) if agent else [], read=self._pages_opened(row, step.id) if row else [],
             named=self._internet_state(row)["kept"] if row else [], documents=self._sources_state(row)["docs"] if row else [])
+
+    def _kept_for_check(self, run: dict, step) -> list[dict]:
+        """What the check of the step's skill is given of the agent's scratchpad: the sections kept at this step."""
+        skill = self.skill_of(run, step)
+        return agent_writes.kept_sections(self, run, step.id) if step.scratch is not None and skill and skill.check else []
 
     def _pick_problems(self, fields: list[dict], values: dict) -> list[str]:
         """A member field with ``roles`` names only someone switched on who holds one of them (a job's lead, a
