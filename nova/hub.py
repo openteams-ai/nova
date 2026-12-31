@@ -5520,6 +5520,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self.may_take_exit(member, target[1], target[2])
         if target[0] == "scheme" and target[1].startswith(field_lines.PREFIX):   # of no record in particular: every space of theirs
             return field_lines.reads_class(self, member, target[1], write=action != "view")
+        if target[0] == "scheme" and (moved := field_schemes.classes(self, target[1])):   # who is on it is said by specifications now
+            return all(field_lines.reads_class(self, member, c, write=action != "view") for c in moved)
         relation, obj = self._tuple_of(action, target)
         return target[0] == "type" and any(self.is_listed(member, relation, x) for x in self.lists_anywhere(target[1])) or self.can(member, relation, obj)
 
@@ -13486,7 +13488,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``work_takers``), so a change to a list is read by the workflows already read."""
         for s in wf.steps:
             s._resolve, s._own = self.work_takers, partial(self.own_scheme, wf.record)
-            s._fields = partial(field_schemes.classes_of, self, rtype=wf.record)
             s._fetched = partial(self._reads_fetched, wf)
         return wf
 

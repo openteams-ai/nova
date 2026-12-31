@@ -2,16 +2,15 @@
 move is clean (#782). Who may do what is said there, and a record type is its fields (``nova/field_lines.py``).
 
 When Nova opens, and in the step of an install or an upgrade, each specification in force that has a line for the type says of the field what
-the access list said: the groups on View read it, those on Edit change it. From then on the type's text may still name the list and it is not
-read for that field (:func:`as_used`); what was kept in the list's name before (a run's steps, a message) stays behind the list, which nothing
-changes for the field any more. It is done only where nobody may see or change more or less for it (:func:`plan`); any other field is read as
+the access list said: the groups on View read it, those on Edit change it. From then on the type's text may still name the list, and the name
+stays the class of the field and of what is taken from it, but who is on the list is no longer asked: who views or changes it is who the
+specifications say (:func:`classes`). It is done only where nobody may see or change more or less for it (:func:`plan`); any other field is read as
 before, and Standard's page says which and why."""
 from __future__ import annotations
 
-import copy
 import logging
 
-from . import approved, field_lines, permission_lines, schema, specifications
+from . import field_lines, schema
 
 SETTING = "field_schemes_said"   # {"<type>.<field>": the list it was in}: what is said in specifications now
 KEPT = "field_schemes_kept"   # {"<type>.<field>": why not}, as last logged: it is said once, not at each start
@@ -27,36 +26,22 @@ def said(hub) -> dict[tuple[str, str], str]:
         tuple(k.rsplit(".", 1)): v for k, v in (hub.db.get_setting(SETTING) or {}).items()})
 
 
-def _moved(hub, rt) -> dict[str, str]:
+def moved(hub, rt) -> set[str]:
     """The fields of ``rt`` that are read by the specifications and no longer by the list their text names."""
-    found, ids = said(hub), {rt.id, *rt.ancestors}
-    return {name: sid for (t, name), sid in found.items() if t in ids and (rt.field(name) or {}).get("data_class") == sid}
-
-
-def as_used(hub, rt):
-    """``rt`` with each moved field in no list of its own: every reader asks the permission specification about it, as of any field
-    with a limit (``nova/field_lines.py``)."""
-    moved = _moved(hub, rt) if said(hub) else {}
-    if not moved:
-        return rt
-
-    def work():   # (the type it was made from is kept beside it: its id is never another's)
-        made = copy.copy(rt)
-        made.fields = [{**f, "data_class": None} if f["name"] in moved else f for f in rt.fields]
-        return rt, made
-    return hub._worked_out(("field schemes used", id(rt), tuple(sorted(moved))), work)[1]
-
-
-def classes_of(hub, scheme: str, rtype: str | None = None) -> set[str]:
-    """The access classes that the fields moved out of the list ``scheme`` have now (of ``rtype``'s line of types, where given): what
-    read ``record:<scheme>``, or withheld the list's records, goes on reading or withholding them."""
-    found = [(t, name) for (t, name), sid in said(hub).items() if sid == scheme]
-    if not found:
+    found = said(hub)
+    if not found or rt is None:
         return set()
-    types = hub.record_types_for_reading()
-    mine = types.get(rtype) if rtype else None
-    kin = [rt for rt in types.values() if not rtype or mine is not None and (rt.id == rtype or rtype in rt.ancestors or rt.id in mine.ancestors)]
-    return {field_lines.class_of(rt.id, name) for rt in kin for t, name in found if (t == rt.id or t in rt.ancestors) and rt.field(name)}
+    ids = {rt.id, *rt.ancestors}
+    return {name for (t, name), sid in found.items() if t in ids and (rt.field(name) or {}).get("data_class") == sid}
+
+
+def classes(hub, scheme: str) -> list[str]:
+    """For a list whose fields were moved, the access classes the specifications limit them by: who views or changes what is in the list is
+    who may every one of these. Empty for any other list. A field, and what was taken from it, keeps the list's name as its class, so a
+    restriction, a step's ``record:<scheme>`` and words already kept go by it as before."""
+    types = hub.record_types_for_reading() if scheme in said(hub).values() else {}
+    return sorted({field_lines.class_of(rt.id, name) for rt in types.values() for (t, name), sid in said(hub).items()
+                   if sid == scheme and (t == rt.id or t in rt.ancestors) and name in moved(hub, rt)})
 
 
 # ------------------------------------------------------------------------------------------------ the upgrade
@@ -94,8 +79,9 @@ def _same_people(hub, sid: str, entry: dict) -> bool:
 def plan(hub) -> tuple[dict, dict, dict]:
     """What the upgrade would do with the fields that are still in lists of their own: ``(moved, lines, kept)``. ``moved``: ``{(type,
     field): list}``; ``lines``: the new lines of each specification that says them, by its reference; ``kept``: ``{(type, field): why}``."""
+    from . import permission_lines, specifications
     types = hub.record_types_for_reading()
-    found = _declared(types)
+    found = {k: v for k, v in _declared(types).items() if said(hub).get(k) != v}
     if not found:
         return {}, {}, {}
     if not permission_lines.written(hub):
@@ -104,48 +90,56 @@ def plan(hub) -> tuple[dict, dict, dict]:
                 for ref in (permission_lines.STANDARD, *permission_lines.said(hub))}
     lines = {ref: x for ref, x in in_force.items() if x}
     of_types = {rt.data_class for rt in types.values()}
-    moved, changed, kept = {}, {}, {}
-    for (t, name), sid in sorted(found.items()):
-        rt = types[t]
-        if sid in of_types:
-            kept[(t, name)] = "the list also guards whole records of a type, so what was kept in its name could not be told from theirs"
-            continue
-        if not field_lines.may_limit(rt, rt.field(name)):
-            kept[(t, name)] = field_lines.FIXED
-            continue
-        entry, why = _lists(hub, sid)
-        if entry is not None and not _same_people(hub, sid, entry):
-            why = "not everybody on the list is in a group that could be named, or the list does not let in who its groups hold"
-        if why:
-            kept[(t, name)] = why
-            continue
-        new = {}
-        for ref, now in lines.items():
-            of = permission_lines.by_type_of(now)
-            line = of(rt)
-            if line is None:
-                if any(of(x) is not None for x in types.values() if t in x.ancestors):
-                    why = f"a specification has a line for a kind of {rt.label} and none for {rt.label}"
-                    break
-                continue
-            was = ((line.get("fields") or {}).get(t) or {}).get(name)
-            if was is not None and {k: sorted(v) for k, v in was.items()} != entry:
-                why = "a permission specification already limits it with other groups"
+    going, changed, kept = {}, {}, {}
+    for sid in sorted(set(found.values())):   # who is on a list is asked of the list or of the specifications, never of both
+        here, tried = sorted(k for k, v in found.items() if v == sid), dict(changed)
+        for t, name in here:
+            why = _one(hub, types, of_types, lines, tried, t, name, sid)
+            if why:
+                kept.update({k: why if k == (t, name) else "another field in the same list stays in it" for k in here})
                 break
-            new[ref] = (t, name, entry)
-        if not why:
-            tried = {ref: _saying(hub, changed.get(ref, lines[ref]), [said_]) for ref, said_ in new.items()}
-            why = next((p for ref, x in tried.items() for p in field_lines.problems(hub, x, lines[ref])), "")
-        if why:
-            kept[(t, name)] = why
+        else:
+            going.update({k: sid for k in here})
+            changed = tried
+    return going, changed, kept
+
+
+def _one(hub, types: dict, of_types: set, lines: dict, changed: dict, t: str, name: str, sid: str) -> str:
+    """Why this field stays in its list; or nothing, and ``changed`` (the new lines of each specification, by its reference) says it."""
+    from . import permission_lines
+    rt = types[t]
+    if sid in of_types:
+        return "the list also guards whole records of a type"
+    if not field_lines.may_limit(rt, rt.field(name)):
+        return field_lines.FIXED
+    entry, why = _lists(hub, sid)
+    if why:
+        return why
+    if not _same_people(hub, sid, entry):
+        return "not everybody on the list is in a group that could be named, or the list does not let in who its groups hold"
+    new = {}
+    for ref, now in lines.items():
+        of = permission_lines.by_type_of(now)
+        line = of(rt)
+        if line is None:
+            if any(of(x) is not None for x in types.values() if t in x.ancestors):
+                return f"a specification has a line for a kind of {rt.label} and none for {rt.label}"
             continue
-        moved[(t, name)] = sid
-        changed.update(tried)
-    return moved, changed, kept
+        was = ((line.get("fields") or {}).get(t) or {}).get(name)
+        if was is not None and {k: sorted(v) for k, v in was.items()} != entry:
+            return "a permission specification already limits it with other groups"
+        new[ref] = _saying(hub, changed.get(ref, now), [(t, name, entry)])
+    if not new:   # (whoever later adds a line would open it without knowing)
+        return f"no permission specification has a line for {schema.mid_sentence(rt.plural)}"
+    if wrong := [p for ref, x in new.items() for p in field_lines.problems(hub, x, lines[ref])]:
+        return wrong[0]
+    changed.update(new)
+    return ""
 
 
 def _saying(hub, lines: list[dict], fields: list[tuple[str, str, dict]]) -> list[dict]:
     """``lines`` saying each of ``fields`` on the line of its type, where one has it."""
+    from . import permission_lines
     types = hub.record_types_for_reading()
     for t, name, entry in fields:
         line = permission_lines.by_type_of(lines)(types[t])
@@ -157,6 +151,7 @@ def _saying(hub, lines: list[dict], fields: list[tuple[str, str, dict]]) -> list
 def _write(hub, ref: str, lines: list[dict], fields: list) -> None:
     """``ref`` in force says ``lines``, and so does a next version that somebody is writing, which stays as far from approval as it was
     and says ``fields`` too: approving it must not open them."""
+    from . import approved, specifications
     tid, _, rid = ref.partition("/")
     standing, now = specifications.says(hub, ref), hub.records.read(tid, rid)
     waits = now.get(approved.STATUS) != approved.IN_FORCE
@@ -176,6 +171,7 @@ def _write(hub, ref: str, lines: list[dict], fields: list) -> None:
 
 def convert(hub) -> None:
     """Moves each field that can be moved cleanly, in one transaction, and says once of each other why it was left. Idempotent."""
+    from . import permission_lines
     if not hub.pack or hub.record_type(permission_lines.TYPE) is None:
         return
     moved, changed, kept = plan(hub)

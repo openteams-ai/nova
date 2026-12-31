@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 import functools
 
-from . import field_lines, limits, permission_lines, schema
+from . import field_lines, field_schemes, limits, permission_lines, schema
 from .authz import IMPLIED
 
 EVERYONE = "g:everyone"
@@ -56,7 +56,7 @@ def readers(hub, rt, spec: str, fields=(), on=(), *, certain: bool = False):
     for name in fields:
         if (f := rt.field(name)) is None:
             continue
-        if (own := rt.field_class(f)) != rt.scheme:
+        if (own := rt.field_class(f)) != rt.scheme and name not in field_schemes.moved(hub, rt):
             listed += hub.class_lists(own, under=spec)
         listed += field_lines.view_lists(hub, spec, rt, name)
     out = {_on(hub, obj, certain) for obj in listed}
@@ -131,7 +131,7 @@ def _by_lines(hub, rt, ref: str, lines: list[dict], fields, *, certain: bool = F
     for name in fields:
         if (f := rt.field(name)) is None:
             continue
-        if (own := rt.field_class(f)) != rt.scheme:
+        if (own := rt.field_class(f)) != rt.scheme and name not in field_schemes.moved(hub, rt):
             out |= {_on(hub, obj, certain) for obj in hub.class_lists(own, under=permission_lines.STANDARD)}
         for line in lines:
             out |= {clause(said[name]["view"]) for t, said in (line.get("fields") or {}).items() if rt.is_a(t) and "view" in said.get(name, {})}

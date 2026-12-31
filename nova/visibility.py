@@ -49,6 +49,7 @@ import re
 
 from . import acting
 from . import field_lines
+from . import field_schemes
 from . import markup
 from . import ot
 from . import schema
@@ -77,7 +78,10 @@ def hidden_fields(hub, member: dict | None, rt, *, write: bool = False, where=No
     action = "edit" if write else "view"
     ok: dict[str, bool] = {}
     out = []
+    moved = field_schemes.moved(hub, rt)   # (who reads those is the specification's to say, below)
     for f in rt.classed_fields:
+        if f["name"] in moved:
+            continue
         dc = f["data_class"]
         if dc not in ok:
             ok[dc] = bool(member) and hub.allowed(member, action, ("scheme", dc))

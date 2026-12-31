@@ -442,12 +442,13 @@ class AccessEditMixin:
 
     def _field_schemes(self) -> set[str]:
         """The schemes that fields are kept in, apart from their record's."""
-        return {f["data_class"] for rt in self.record_types_for_reading().values() for f in rt.classed_fields}
+        return {f["data_class"] for rt in self.record_types_for_reading().values() for f in rt.classed_fields
+                if f["name"] not in field_schemes.moved(self, rt)}
 
     def fields_of_scheme(self, sid: str) -> list[str]:
         """The fields kept in the scheme ``sid`` apart from their record, each with its type, in words."""
         return sorted((f"{f['label']} of {schema.mid_sentence(rt.plural)}" for rt in self.record_types().values()
-                       for f in rt.classed_fields if f["data_class"] == sid), key=str.casefold)
+                       for f in rt.classed_fields if f["data_class"] == sid and f["name"] not in field_schemes.moved(self, rt)), key=str.casefold)
 
     def records_too(self, row: dict) -> bool:
         """Whether a waiting change was proposed to say who may do what with records, which Standard says now: approving it is refused."""
@@ -457,7 +458,7 @@ class AccessEditMixin:
         if p.get("target") != "scheme" or p.get("fields"):
             return False
         types, _, made = self._worked_out(("classes in use",), self._classes_in_use)
-        return p["id"] in types or p["id"] in made
+        return p["id"] in types or p["id"] in made or bool(field_schemes.classes(self, p["id"]))
 
     def _limit_list_refusal(self, sid: str, lists: dict) -> str | None:
         """Why the scheme's Limit list is not changed to what ``lists`` say, or None: it says nothing of the types that name the scheme."""
@@ -611,8 +612,7 @@ class AccessEditMixin:
         """These schemes and every one copied from them: a restriction that withholds the records of one goes on withholding those of
         a type that was given its own lists since."""
         named = set(schemes)
-        out = named | {s for s in self._copied_from() if named & set(self._scheme_origins(s))}
-        return out | {c for s in out for c in field_schemes.classes_of(self, s)}   # (the fields that were in one, #782)
+        return named | {s for s in self._copied_from() if named & set(self._scheme_origins(s))}
 
     def own_scheme(self, rtype: str | None) -> tuple[str, list[str]]:
         """The scheme of a record type and those it was copied from, for the steps of a workflow about it (``Step.gives``)."""

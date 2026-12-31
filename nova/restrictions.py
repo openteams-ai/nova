@@ -40,6 +40,7 @@ from datetime import datetime, timedelta
 
 from . import acting
 from . import clock
+from . import field_schemes
 from . import notices
 from . import schema
 from .authz import SCHEME_RELATIONS
@@ -360,6 +361,8 @@ class Restrictions:
         """Whether the member could read some of what the directive withholds, were it not for the directive."""
         hub = self.hub
         types = set(d["types"]) | {r.split("/", 1)[0] for r in d["records"] if "/" in r}
+        if any(field_schemes.classes(hub, c) and hub.reads_class(m, c) for c in d["classes"] if c):   # (who reads it is said by specifications)
+            return True
         return any(hub.may_read(m, t) for t in types) or any(   # (in any space: whoever might have read it somewhere)
             hub.can(m, SCHEME_RELATIONS["view"], x) for c in d["classes"] if c for x in hub.class_lists(c, under=EVERYWHERE))
 

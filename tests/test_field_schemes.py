@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from conftest import M
+from conftest import M, set_access
 from dmstree import in_force, link, ref
-from nova import approved, export, field_lines, field_schemes, mcp, mcp_setup, specifications
+from nova import approved, export, field_schemes, flows, mcp, mcp_setup, specifications
 from nova import permission_lines as lines
 from nova.hub import Hub
 from test_by_space import NOVA, quote, two  # noqa: F401 - two is a fixture
@@ -18,12 +18,12 @@ BILLING = "group:workshop-billing#member"   # Sam's and Rana's
 WHO = ("sam", "rana", "jo", "amara", "billing-agent")
 
 
-def priced(h, scheme: str = "pay") -> None:
+def priced(h, scheme: str = "pay", extra: list = ()) -> None:
     """Quotes have a price kept in the list ``scheme``, which billing is on."""
     if h.db.data_classes.get(scheme) is None:
         h.db.data_classes.insert({"_id": scheme, "id": scheme, "name": "Pay", "module": "", "made_by": ""})
         h.authz.write([(f"scheme:{scheme}", "viewer", BILLING), (f"scheme:{scheme}", "editor", BILLING)])
-    in_force(h, {**QUOTE, "field": [*QUOTE["field"], {"name": "price", "label": "Price", "type": "string", "scheme": scheme}]})
+    in_force(h, {**QUOTE, "field": [*QUOTE["field"], *extra, {"name": "price", "label": "Price", "type": "string", "scheme": scheme}]})
 
 
 def did(do):
@@ -79,12 +79,10 @@ def test_nobody_sees_or_changes_more_or_less_once_it_is_moved(old):
     was = answers(h, records, spaces)
     assert was["sam", records[0], "read"] == "Walnut" and was["jo", records[1], "read"] is None   # Jo is on neither list
     h.keep_groups()
-    assert field_schemes.said(h) == {("Quote", "price"): "pay"} and h.record_type("Quote").classed_fields == []
+    assert field_schemes.said(h) == {("Quote", "price"): "pay"} and field_schemes.moved(h, h.record_type("Quote")) == {"price"}
     both = {"view": ["workshop-billing"], "change": ["workshop-billing"]}
     assert all(price_lines(h, x) == [both] for x in (lines.STANDARD, *lines.said(h)))
     assert answers(h, records, spaces) == was
-    cls = field_lines.class_of("Quote", "price")   # what withheld the list's records, or gave them to a step, goes on doing it
-    assert cls in h.with_copies(["pay"]) and field_schemes.classes_of(h, "pay", "Quote") == {cls}
     events = h.db.events.count()
     Hub(None, database=h.db)
     assert h.db.events.count() == events
@@ -118,7 +116,8 @@ def test_the_specification_is_what_counts_from_then_on(old):
     h, records, _ = old
     h.keep_groups()
     h.authz.write([("scheme:pay", "viewer", "group:workshop-front-desk#member")])
-    assert h.read_record(M(h, "jo"), records[1]).get("price") is None   # the old list is not asked for the field any more
+    assert h.read_record(M(h, "jo"), records[1]).get("price") is None   # who is on the old list is not asked any more
+    assert not h.allowed(M(h, "jo"), "view", ("scheme", "pay"))
 
 
 def test_a_version_that_waits_says_it_too(old):
@@ -145,7 +144,7 @@ def test_one_that_would_differ_is_read_as_before_and_standard_says_why(old, on_i
         assert r
     was = answers(h, records, spaces)
     h.keep_groups()
-    assert field_schemes.said(h) == {} and [f["name"] for f in h.record_type("Quote").classed_fields] == ["price"]
+    assert field_schemes.said(h) == {} and field_schemes.moved(h, h.record_type("Quote")) == set()
     assert answers(h, records, spaces) == was and why in caplog.text
     assert why in _get(h, "rana", f"/records/{lines.STANDARD}")
 
@@ -163,3 +162,125 @@ def test_no_page_and_no_chat_offers_a_field_a_list_of_its_own(old):
     assert 'id="type-builder"' in page and "scheme = " not in page and "Who may read or change one field is said in" in page
     shape = mcp_setup._read(h, M(h, "rana"), {"kind": "type"})
     assert "scheme" not in json.dumps(shape["shape"]["properties"]["field"])
+
+
+FOR_CUSTOMER = {"name": "customer", "label": "Customer", "type": "reference", "target": ["Customer"], "rel": "subject"}
+
+
+def unrestricted(h) -> str:
+    """A customer who has asked for nothing to be withheld."""
+    asked = {c["customer"]["reference"] for c in h.records.search("Consent", limit=None)}
+    return next(at for at in (f"Customer/{c['id']}" for c in h.records.search("Customer", limit=None)) if at not in asked)
+
+
+@pytest.fixture
+def working(two):  # noqa: F811
+    """``(hub, a quote of a customer's with a price, the billing agent's work on it)``: the step reads ``record:pay``, the list itself."""
+    h, yard, _ = two
+    priced(h, extra=[FOR_CUSTOMER])
+    customer = unrestricted(h)
+    at = ref(h.create_record(NOVA, "Quote", {"title": "Hers", "owned_by": link(yard), "price": "Walnut", "customer": {"reference": customer}}))
+    out = h.propose_workflow(M(h, "jo"), json.dumps({
+        "id": "ask", "title": "Ask", "record": "Quote", "trigger": {}, "start": {"to": "asking"},
+        "state": [{"id": "asking", "label": "Asking", "work": [{"id": "say", "title": "Say", "kind": "task", "assign_to": "billing-agent", "skill": "workshop-visit-coding",
+                                                               "context": ["record:workshop-billing", "record:pay"],
+                                                               "fields": [{"name": "note", "type": "string"}]}]},
+                  {"id": "done", "label": "Done", "terminal": True}],
+        "edge": [{"id": "ok", "from": "asking", "to": "done", "label": "Go on"}]}), "x")
+    h.approve_workflow(M(h, "amara"), out["workflow_id"], out["version"])
+    set_access(h, "ask", start=["everyone"])
+    run = h.engine.start(M(h, "rana"), "ask", record=at)
+    item = next(i for i in h.db.items.find({"run_id": run["id"]}) if i["step_id"] == "say")
+    return h, customer, item["_id"]
+
+
+def reaches(h, item: str):
+    """What the agent is given at the step, of the records its context reads."""
+    try:
+        got = h.engine.context(M(h, "billing-agent"), item)
+    except Exception as e:   # a step about somebody who has asked may be kept from agents altogether
+        return str(e)
+    return got["context"].get("withheld"), [(r.get("title"), r.get("price")) for r in got["context"]["record:workshop-billing"]]
+
+
+@pytest.mark.parametrize("withheld", [False, True], ids=["read", "a restriction names the list"])
+def test_the_same_words_reach_an_agent_and_the_same_are_withheld(working, withheld):
+    h, customer, item = working
+    if withheld:
+        h.create_record(M(h, "rana"), "Consent", {"customer": {"reference": customer}, "status": "active", "received": "2026-11-01",
+                                                  "request": "Keep what I am charged to yourselves.", "withhold_classes": ["pay"]})
+    was = reaches(h, item)
+    assert ("Walnut" in str(was)) is not withheld, was
+    assert ("withheld from agents" in str(was)) is withheld, was
+    h.keep_groups()
+    assert field_schemes.moved(h, h.record_type("Quote")) == {"price"}
+    h.restrictions.reset()
+    assert reaches(h, item) == was
+
+@pytest.mark.parametrize("withheld", [False, True], ids=["read", "a restriction names the list"])
+def test_a_restriction_withholds_the_same_wherever_the_price_is_met(two, withheld):  # noqa: F811
+    h, yard, shed = two
+    priced(h, extra=[FOR_CUSTOMER])
+    customer = unrestricted(h)
+    records = [ref(h.create_record(NOVA, "Quote", {"title": f"In the {n}", "owned_by": link(at), "price": "Walnut",
+                                                   "customer": {"reference": customer}})) for n, at in (("yard", yard), ("shed", shed))]
+    if withheld:
+        h.create_record(M(h, "rana"), "Consent", {"customer": {"reference": customer}, "status": "active", "received": "2026-11-01",
+                                                  "request": "Keep what I am charged to yourselves.", "withhold_classes": ["pay"]})
+
+    h.save_view(M(h, "amara"), json.dumps({"id": "prices", "title": "Prices", "widget": [
+        {"kind": "table", "title": "Prices", "type": "Quote", "columns": ["title", "price"]}]}))
+
+    def met():
+        h.restrictions.reset()
+        pages = {(who, path): did(lambda: "Walnut" in _get(h, who, path)) for who in WHO if who != "billing-agent"
+                 for path in ("/views/prices", "/records/Quote", "/records/Quote?columns=title,price", *(f"/records/{at}" for at in records),
+                              *(f"/records/{at}?tab=history" for at in records))}
+        return answers(h, records, [yard, shed]), pages
+
+    was = met()
+    assert (was[0]["sam", records[0], "read"] == "Walnut") is not withheld
+    assert was[1]["sam", f"/records/{records[0]}"] is not withheld
+    assert was[1]["sam", "/views/prices"] is not withheld
+    h.keep_groups()
+    assert field_schemes.moved(h, h.record_type("Quote")) == {"price"}
+    assert met() == was
+
+
+def test_what_may_flow_into_the_price_is_as_before(old):
+    h = old[0]
+
+    def said():
+        rt = h.record_type("Quote")
+        return {ref_: flows.readers(h, rt, ref_, ["price"]) for ref_ in (lines.STANDARD, *lines.said(h))}
+
+    was = said()
+    h.keep_groups()
+    assert said() == was
+
+
+def test_a_file_and_a_message_that_leave_are_read_by_the_same_as_before(old):
+    h, records, _ = old
+    sent = h.add_file(M(h, "sam"), "Quote", b"%PDF-1.4 a price", "price.pdf", "application/pdf")
+
+    def met():
+        classes = {f["data_class"] for f in h.message_files(sent)} | {"pay"}
+        return classes, {who: [bool(h.reads_class(M(h, who), c, records[n])) for c in sorted(classes) for n in (0, 1)]
+                         + [bool(h.reads_class(M(h, who), c)) for c in sorted(classes)] for who in WHO}
+
+    was = met()
+    assert was[0] == {"workshop-billing", "pay"}   # a file goes by its record's list, never by a field's
+    h.keep_groups()
+    assert met() == was
+
+
+
+def test_a_type_no_specification_names_keeps_its_list_and_so_do_the_others_in_it(old):
+    h = old[0]
+    mine = {k: v for k, v in QUOTE.items() if k != "scheme"}   # made here with no list anybody is on: no line is written for it
+    in_force(h, {**mine, "id": "Tender", "key": "TND", "label": "Tender", "plural": "Tenders",
+                 "field": [*QUOTE["field"], {"name": "price", "label": "Price", "type": "string", "scheme": "pay"}]})
+    assert all(lines.by_type_of(specifications.says(h, x)["lines"])(h.record_type("Tender")) is None for x in (lines.STANDARD, *lines.said(h)))
+    moved, _, kept = field_schemes.plan(h)
+    assert not moved and "no permission specification has a line for tenders" in kept[("Tender", "price")]
+    assert kept[("Quote", "price")] == "another field in the same list stays in it"
