@@ -232,7 +232,7 @@ def test_who_approves_a_permission_specification_sees_what_it_is_written_for(yar
     yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": sketches}})
     yard.move_record(M(yard, "rana"), spec, approved.REVIEW)
     said = text_of(_get(yard, "amara", f"/records/{spec}/move?to={approved.IN_FORCE}"))
-    assert "written for the record specification Sketches" in said and "Until now it was written for Loans" in said
+    assert re.search(r"written for the record specification \S+ Sketches ?\. Until now it was written for \S+ Loans ?\.", said)
 
 
 def test_who_approves_an_added_type_sees_which_have_no_line_for_it(yard):

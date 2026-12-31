@@ -142,7 +142,7 @@ def test_one_starts_as_a_copy_is_changed_line_by_line_and_says_what_is_closed(pl
     assert post(h, "rana", at(spec), n=str(line_of(h, spec, "Quote")), remove="1")[0] == 303
     page = _get(h, "rana", f"/records/{spec}")
     said = section(page, "who-may")   # a type that no line is about says so, and a draft offers to add one
-    assert re.search(r'<h3>Quote</h3>.{0,200}No line yet: nobody may open these\.', said, re.S)
+    assert "Quote Add a line No line yet: nobody may open these." in said
     assert "View quotes: " in section(page, "gains") and "no longer may" in section(page, "gains")
 
 

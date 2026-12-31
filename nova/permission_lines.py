@@ -258,11 +258,11 @@ def problems(hub, rec: dict) -> list[str]:
     records = linked(rec)
     if linkable(hub):
         if records is None:
-            return ["say which record specification it is written for"]
-        if standard_ and records != STANDARD_RECORDS:
-            return ["Standard is written for the record specification Standard: it is about every type"]
-        if approved.in_force(hub, records) is None:
-            return ["Record specification: it is not in force: name one that was approved"]
+            out.append("say which record specification it is written for")
+        elif standard_ and records != STANDARD_RECORDS:
+            out.append("Standard is written for the record specification Standard: it is about every type")
+        elif approved.in_force(hub, records) is None:
+            out.append("Record specification: it is not in force: name one that was approved")
     held_ = in_force(hub, ref) if standard_ else []
     if standard_:   # what it names already stays sayable: a type or a group that is gone since
         groups |= {g for line in held_ for a in ACTS if isinstance(line.get(a), list) for g in line[a]}
@@ -275,7 +275,7 @@ def problems(hub, rec: dict) -> list[str]:
     lines = [line for line in lines if line not in fixed]
     named_ = [t for line in lines for t in line["types"]]
     out += [f"{label(t)} is not a type of record that is kept in a space" for t in dict.fromkeys(map(str, named_)) if t not in may]
-    if not standard_ and records and linkable(hub):
+    if not standard_ and records and linkable(hub) and approved.in_force(hub, records) is not None:
         out += [f"{label(t)}: the record specification doesn't list this type" for t in _newly_unlisted(hub, ref, records, named_)]
     out += [f"{label(t)} is named twice" for t in dict.fromkeys(map(str, named_)) if named_.count(t) > 1]
     for line in lines:

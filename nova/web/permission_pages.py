@@ -545,6 +545,8 @@ class PermissionPages:
 
     def post_permissions_new(self, req):
         f, hub = self.form(req), self.hub
+        if not hub.may_create(req["me"], permission_lines.TYPE):
+            raise Denied(permission_lines.WHO_WRITES)
         kept = {k: str(f.get(k, "")).strip() for k in ("name", "about", "like")}
         kept[permission_lines.LINK] = str(f.get(permission_lines.LINK, permission_lines.STANDARD_RECORDS)).strip()
         try:
