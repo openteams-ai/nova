@@ -5,7 +5,7 @@ import pytest
 
 from conftest import private, tree_org
 from nova import agent_writes
-from dmstree import NOVA, lib, package, proposal_template, read, ref, release, space, target, tree_of
+from dmstree import NOVA, doc, lib, package, proposal_template, read, ref, release, space, target, tree_of
 from nova.web.flow_details import _Ctx
 
 
@@ -46,6 +46,23 @@ def test_the_documents_are_made_in_the_package_and_once(dms):
     made = sorted(tree_of(h, pkg))
     again = fill(h, pkg, t["template"])
     assert again["made"] == [] and sorted(tree_of(h, pkg)) == made
+
+
+def test_a_package_that_holds_something_already_gets_nothing(dms):
+    h = dms
+    t, pkg, _ = made_of(h)
+    doc(h, "sam", "Written by hand", pkg)
+    got = fill(h, pkg, t["template"])
+    assert got["made"] == [] and "already" in got["summary"] and list(tree_of(h, pkg)) == [("Written by hand",)]
+    assert not read(h, pkg).get("made_from")
+
+
+def test_what_marks_the_template_itself_marks_the_package(dms):
+    h = dms
+    t, pkg, _ = made_of(h)
+    h.records.mark_kept(*t["template"].split("/"), {"by": "An agent", "at": "2026-03-01T09:00:00Z", "outside": True})
+    fill(h, pkg, t["template"])
+    assert read(h, pkg)["meta"]["kept"]["outside"] is True
 
 
 def test_only_a_released_template_is_used(dms):
