@@ -25,7 +25,7 @@ from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import naming
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, LockOutNeeded, MoveAsks, NotFound
-from .. import clock, decimals, state_keys
+from .. import clock, decimals, state_keys, views_rows
 from ..people import MEMBER_KINDS, is_member_type, kind_of_type, names_all
 from ..records import fold
 from . import setup_flow_pages
@@ -5770,7 +5770,8 @@ class RecordPages:
                 f'{self._kind_badge(w["type"], r) if badges else ""}'
                 + (' <span class="tree-cs">' + "".join(
                     f'<span class="tree-c{"" if cell else " none"}"><span class="vh">{e(c["label"])}: </span>{cell}</span> '
-                    for c, cell in ((c, change(r, c, self._tree_cell(w, r, c), False, True)) for c in cols)) + "</span>" if cols else "")
+                    for c, cell in ((c, self._tree_cell(w, r, c) if c.get("days_until") else
+                                     change(r, c, self._tree_cell(w, r, c), False, True)) for c in cols)) + "</span>" if cols else "")
                 + "</li>" for d, r in w["tree"])
             heads = ("<li class='tree-head' aria-hidden='true'><span>Name</span>"  # the columns, said once above them
                      + "".join(f"<span class='tree-c'>{e(c['label'])}</span>" for c in cols) + "</li>") if cols else ""
@@ -5903,7 +5904,7 @@ class RecordPages:
         if lc and c["path"] in (lc["path"], lc.get("field")):  # a record being revised: the state in use, as its page says
             held = (w.get("in_force") or {}).get(f"{r.get('resourceType') or w['type']}/{r.get('id')}")
             return self._state_loz(held or schema.first(r, lc["path"]), rt)
-        x = w["value"](r, c["path"])
+        x = views_rows.cell(self.hub, w, r, c)
         return keep_dates(self._cell_words(x)) if x not in (None, "") else ""
 
     def _stack_bar(self, w, srt, counts: dict, named, title: str) -> str:
@@ -6176,7 +6177,7 @@ class RecordPages:
     def _list_row(self, w, r, cols: list, change=None) -> str:
         """A list's row: its first column opens the record, the others that have a value beside it, and with ``change``
         (``InPlace.cell_changer``) those with none that may be given one."""
-        beside = ((c, keep_dates(self._cell_words(w["value"](r, c["path"])))) for c in cols[1:])
+        beside = ((c, keep_dates(self._cell_words(views_rows.cell(self.hub, w, r, c)))) for c in cols[1:])
         return self._view_cell(w, r, cols[0], True, tag=True, change=change) + "".join(
             f' <span class="muted">{x}</span>' for x in (
                 change(r, c, words, False, False) if change else words for c, words in beside) if x)
@@ -6185,10 +6186,11 @@ class RecordPages:
         """A row's value in a view's table or list, as HTML: a date in it is kept whole ("2026-11-" / "30" never).
         ``tag``: the first cell of a list row, which is led by its record's key (a table has a Key column). ``change``: what
         makes it the link that changes the value, where the member may (``InPlace.cell_changer``)."""
-        val = w["value"](r, c["path"])
+        val = views_rows.cell(self.hub, w, r, c)
+        change = None if c.get("days_until") else change   # (worked out: nothing to change)
         text = self._markdown_cell(w, c["path"], val) if not first else None
         text = keep_dates(self._cell_words(val)) if text is None else text
-        shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(r.get("id", ""))}</a>'
+        shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(self.hub.title(r) if views_rows.LINE in r else r.get("id", ""))}</a>'
                  + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
         return ((self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)
                 + (self.row_lock(w, r) if first else ""))
@@ -6276,7 +6278,7 @@ class RecordPages:
     def _view_tile(self, w, r, moving=None, back: str = "", me=None) -> str:
         from ..views import shown_columns
         cols = shown_columns(w)
-        first = w["value"](r, cols[0]["path"])
+        first = views_rows.cell(self.hub, w, r, cols[0])
         more = cols[1:]
         title = self.hub.title(r) if w["source"] == "records" else ""
         rtype = self.hub.record_type_for_reading(r.get("resourceType") or "") if title else None
@@ -6291,7 +6293,7 @@ class RecordPages:
             words = self._cell_words(x)
             number = isinstance(x, (int, float, decimals.Decimal)) and not isinstance(x, bool)
             return f"{c['label']} {words}" if number and c.get("label") else words
-        rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in more) if x not in (None, ""))
+        rest = " · ".join(said(c, x) for c, x in ((c, views_rows.cell(self.hub, w, r, c)) for c in more) if x not in (None, ""))
         inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}{self.row_lock(w, r)}</div>'
                  + (f'<div class="about">{keep_dates(rest)}</div>' if rest else ""))
         if moving and w.get("mixed"):

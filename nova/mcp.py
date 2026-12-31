@@ -42,7 +42,7 @@ from collections import OrderedDict
 
 from . import field_lines
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from . import state_keys
@@ -1386,6 +1386,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
 
 
 def _row(hub, w: dict, r: dict) -> dict:
+    if views_rows.LINE in r:   # a table's row: what the widget's columns say of it
+        return {"ref": f"{r['resourceType']}/{r['id']}", **{c["label"]: views_rows.cell(hub, w, r, c) for c in w["columns"]}}
     if w["source"] == "records":
         rt = hub.record_type(r.get("resourceType") or "") or hub.record_type(w["type"])  # a widget may be of several types
         return _summary(hub, rt, r) if rt else {"ref": f"{w['type']}/{r.get('id')}"}

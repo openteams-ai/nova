@@ -30,7 +30,7 @@ from . import shown as shownmod
 from . import approved, permission_lines, setup_flow, specifications
 from . import state_moves, type_changes
 from . import views as viewmod
-from . import views_history, views_query, web_access, who_changes
+from . import views_history, views_query, views_rows, web_access, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .pack import Pack, forked, parse_skill
@@ -2659,6 +2659,7 @@ class CatalogMixin:
                     if v.period else {})}
         for i, w in enumerate(v.widgets):
             where = f"widget {w['title'] or i + 1}"
+            w = views_rows.resolved(self, w)
             if w["kind"] == "picture":
                 if w["closed"]:   # one the writer may not open, by its mark: put back as it was when the view is saved
                     continue
@@ -2721,6 +2722,8 @@ class CatalogMixin:
                         if person_paths.reaches(rt, p):
                             why = "a record's versions don't say who had it, nor who asked for it" if hist else self._person_path_problem(rt, p)
                             problems += [f"{where}: where: {why}"] if why else []
+                if rt:
+                    problems += views_rows.problems(self.record_type, rt, w, where)
                 if rt and worked:
                     try:
                         views_query.columns_of(self.record_type, rt, w)

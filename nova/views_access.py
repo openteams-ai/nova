@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import expr, field_lines, person_paths, schema, visibility
+from . import expr, field_lines, person_paths, schema, views_rows, visibility
 
 NOT_SHOWN = visibility.NOT_SHOWN  # what stands for a record the viewer can't open
 
@@ -166,6 +166,7 @@ def _loses(asks: _Losing, w: dict, ctx: dict | None) -> bool:
     rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:
         return False
+    w = views_rows.resolved(hub, w)
     kinds, more = _listed(asks, rt, w, tuple(asks.kinds(rt.id))), hub.record_type(w["add"]) if w.get("add") else None
     return bool(_stopped(asks, kinds, rt, w, ctx) or _dressed(asks, kinds, rt, w, ctx) != w
                 or any(asks.condition(kinds, q["where"], ctx) for q in w.get("quick") or [])
@@ -195,6 +196,7 @@ def seen_by(hub, member: dict, w: dict, ctx: dict | None = None) -> Seen:
     rt = hub.record_type(w["type"]) if w.get("source", "records") == "records" and w.get("type") else None
     if rt is None:
         return Seen(None, (), w)
+    w = views_rows.resolved(hub, w)
     asks = _Asks(hub, member)
     note = asks.kind(rt.id)
     if note:
@@ -238,12 +240,14 @@ def _stopped(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> str | None:
 def _dressed(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> dict:
     """The widget without what only dresses its records and the viewer may not read."""
     hub, out = asks.hub, dict(w)
+    rows = views_rows.table(hub, w)
     if w.get("columns"):
-        # a column is there where any space of theirs shows the field: each row is as its record is told to them, empty where it is closed
+        # a column is there where any space of theirs shows the field: each row is as its record is told to them, empty where it is closed.
+        # Over a table's rows: only where every space shows it
         listed = None if w.get("rows_of") else field_lines.SOMEWHERE
-        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"], where=listed)]
+        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"], rows, where=listed)]
     for k in ("sort", "lanes", "sections", *(("group_by",) if w.get("kind") == "timeline" else ())):
-        if w.get(k) and asks.path(kinds, rt, w[k]):
+        if w.get(k) and asks.path(kinds, rt, w[k], rows):
             out[k] = None
     f = rt.field(w["sections"]) if out.get("sections") and w.get("sections_where") else None
     if f and any(asks.condition(asks.kinds(t), w["sections_where"], ctx)

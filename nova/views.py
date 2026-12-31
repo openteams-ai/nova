@@ -268,6 +268,7 @@ from . import state_keys
 from . import views_access
 from . import views_calendar
 from . import views_query
+from . import views_rows
 from .finished import Finished
 from .natural import natural_key
 from .workflows import DefinitionError
@@ -291,9 +292,9 @@ KINDS = {
     "count": {"label": "Number", "about": "How many records or items match, or a total of their values",
               "sources": SOURCES, "options": ["filter", "rows", "measure"], "size": [3, 2]},
     "table": {"label": "Table", "about": "Rows with the columns you choose", "sources": SOURCES,
-              "options": ["filter", "columns", "edit", "add", "sort", "limit"], "size": [12, 4]},
+              "options": ["filter", "rows", "columns", "edit", "add", "sort", "limit"], "size": [12, 4]},
     "list": {"label": "List", "about": "A short list: each row's first column, the others beside it",
-             "sources": SOURCES, "options": ["filter", "columns", "edit", "add", "sort", "limit"], "size": [6, 4]},
+             "sources": SOURCES, "options": ["filter", "rows", "columns", "edit", "add", "sort", "limit"], "size": [6, 4]},
     "board": {"label": "Board", "about": "A column per value, with a card per row", "sources": ("items", "runs", "records"),
               "options": ["filter", "group_by", "lanes", "columns", "add", "limit"], "size": [12, 5]},
     "chart": {"label": "Bar chart", "about": "How many rows have each value, or a total for each", "sources": SOURCES,
@@ -470,10 +471,13 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         via = None
     rows = w.get("rows")
     if rows is not None and (not isinstance(rows, str) or not rows):
-        problems.append(f"{where}: rows is the name of one of the type's tables (lines): each row is counted once")
+        problems.append(f"{where}: rows is the name of one of the type's tables (lines): each row is one line or counted once")
         rows = None
-    elif rows is not None and (kind not in ("count", "chart", "line") or src != "records"):
-        problems.append(f"{where}: rows is for a number, a bar chart or a line chart of records")
+    elif rows is not None and (kind not in ("table", "list", "count", "chart", "line") or src != "records"):
+        problems.append(f"{where}: rows is for a table, a list, a number, a bar chart or a line chart of records")
+    elif rows is not None and kind in views_rows.LISTS:
+        problems += [f"{where}: {k} is for a list of records, not of a table's rows" for k in
+                     ("edit", "add", "order", "sections", "every_kind") if w.get(k)]
     if kind in ("board", "chart") and not w.get("group_by") and not (src == "records" and w.get("type") == schema.ROOT):
         problems.append(f"{where}: {schema.a_an(kind)} needs group_by: the path whose values make its columns")
     problems += _timeline_problems(w, kind, where)
@@ -499,6 +503,16 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     for c in w.get("columns", []) or []:
         if isinstance(c, str):
             c = {"path": c}
+        if isinstance(c, dict) and "days_until" in c:
+            to = c["days_until"]
+            if not isinstance(to, str) or not to or c.get("path"):
+                problems.append(f"{where}: a column of days says days_until, the date it counts to, and no path")
+            elif src != "records" or kind not in ("table", "list", "board", "tree") or w.get("type") == schema.ROOT:
+                problems.append(f"{where}: days_until is for a column of a table, list, board or tree of records of a type")
+            else:
+                cols.append({"label": c.get("label") or f"Days until {to.split('.')[-1].replace('_', ' ')}", "path": to,
+                             "days_until": True, **({} if c.get("label") else {"made": True})})
+            continue
         if not isinstance(c, dict) or not c.get("path"):
             problems.append(f"{where}: every column needs a path")
             continue
@@ -1175,7 +1189,7 @@ def doc_of(source: str) -> dict:
         if "columns" in w:
             w["columns"] = cols
         if w.get("where"):
-            parts = where_parts(str(w["where"]), w.get("source", "records"))
+            parts = where_parts(str(w["where"]), w.get("source", "records"), bool(w.get("rows")))
             if parts:
                 w["filter"] = parts
         widgets.append(w)
@@ -1285,7 +1299,7 @@ def where_of(f: dict, source: str | None = "records") -> str:
             continue
         if not PATH.fullmatch(path) or op not in OPS:
             raise DefinitionError([f"a filter cannot use {path!r} {op!r}"])
-        left = pre + path
+        left = path if pre == "record." and path.startswith("row.") else pre + path   # (a table row's column)
         if op == "empty":
             parts.append(f"{left} == null")
             continue
@@ -1317,15 +1331,16 @@ def where_of(f: dict, source: str | None = "records") -> str:
     return join.join(parts)
 
 
-def _rule(node, pre: str) -> dict | None:
+def _rule(node, pre: str, rows: bool = False) -> dict | None:
     neg = False
     if node[0] == "not":
         neg, node = True, node[1]
         if node[0] != "cmp" or node[1] != "in":
             return None
-    if node[0] != "cmp" or node[2][0] != "path" or not node[2][1].startswith(pre):
+    if node[0] != "cmp" or node[2][0] != "path" or not (node[2][1].startswith(pre)
+                                                        or rows and node[2][1].startswith("row.")):
         return None
-    op, path, right = node[1], node[2][1][len(pre):], node[3]
+    op, path, right = node[1], node[2][1] if rows and node[2][1].startswith("row.") else node[2][1][len(pre):], node[3]
     if right == ("path", "me") and op in ("==", "!="):  # the reader's own: it is written back as ``me``
         return {"path": path, "op": op, "me": True}
     if right == ("path", "of") and op in ("==", "!=", "under"):
@@ -1348,9 +1363,10 @@ def _rule(node, pre: str) -> dict | None:
     return {"path": path, "op": op, "today": shift}
 
 
-def where_parts(where: str, source: str | None = "records") -> dict | None:
+def where_parts(where: str, source: str | None = "records", rows: bool = False) -> dict | None:
     """A condition as a filter of pickers, when it is one: comparisons of a field with a value (or with today,
-    moved or not) joined all by ``and`` or all by ``or``. None for anything else."""
+    moved or not) joined all by ``and`` or all by ``or``. None for anything else. ``rows``: the widget is over a table's
+    rows, so ``row.<column>`` is a column of one."""
     try:
         node = expr.Parser(where).parse()
     except expr.ExprError:
@@ -1371,7 +1387,7 @@ def where_parts(where: str, source: str | None = "records") -> dict | None:
         walk(node)
     except ValueError:
         return None
-    rules = [_rule(n, pre) for n in leaves]
+    rules = [_rule(n, pre, rows) for n in leaves]
     if any(r is None for r in rules):
         return None
     out = {"match": match, "rules": rules}
@@ -1427,6 +1443,7 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False,
         return of_kind
     rt = hub.record_type(rtype) if rtype else None
     reach = hub.reach(member)
+    cells = {c["path"]: c for c in rt.cells()} if rt else {}
     people = people or person_paths.People(hub, member)
 
     def one(f: dict, v, own: bool = True):
@@ -1455,6 +1472,10 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False,
     said = flows.words() if flows else {}
 
     def value(row: dict, path: str):
+        if (c := cells.get(path)) and views_rows.LINE in row:   # a column of the row that a line is (``views_rows``)
+            line = row[views_rows.LINE]
+            return one(c, schema.first(line, c["name"]) if c["type"] == "reference" or c.get("people")
+                       else _value(line, c["name"]), own=False)
         f = rt.field(path) if rt else None
         if f is not None and flows and f["path"] == flows.path(rt):   # a state in its workflow's words, told apart where two share them
             got = _value(row, f["path"])
@@ -1713,6 +1734,10 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
         rows = views_access.open_rows(hub, member, rows, left)
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
+        table = views_rows.table(hub, w) if w["kind"] in views_rows.LISTS else None
+        if table:   # a line for each row, so the condition, the order and the number are the lines'
+            rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
+            rows = views_rows.lines(hub, member, table, rows, [c["path"] for c in w["columns"]], left)
         if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
             node = expr.Parser(w["where"]).parse()
             node = views_query.reference_words(hub, member, rt, node, scope(ctx)) if rt else node
@@ -1729,8 +1754,11 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
                     r = schema.put(r, flows.path(rt), f"{wid}/{st}")
                 r = {**r, expr.WORK: work.of(r)} if work else r
                 r = people.reading(r, rt) if through else r
-                return {"record": r, "row": r, "today": today, **scope(ctx)}
+                return {"record": r, "row": r, "today": today, **scope(ctx),
+                        **({"it": r[views_rows.LINE]} if table else {})}
             rows = [r for r in rows if expr.evaluate(node, held(r))]
+        if table:
+            return views_rows.framed(hub, member, table, rows), note
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         if acting.reads_as_model(member):  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
@@ -1956,13 +1984,15 @@ def _labelled(hub, w: dict) -> dict:
         return w
     out = []
     for c in w["columns"]:
-        f = rt.field(c["path"]) or next((g for g in rt.fields if g["path"] == c["path"]), None)
+        f = rt.field(c["path"]) or next((g for g in (*rt.fields, *rt.cells()) if g["path"] == c["path"]), None)
         if f is None and person_paths.reaches(rt, c["path"]):
             try:
                 f = {"label": views_query.resolve(hub.record_type, rt, c["path"]).label}
             except ValueError:
                 pass
         made = c["path"].split(".")[-1].replace("_", " ").capitalize()
+        if c.get("made"):   # a column of days, headed by the date's label
+            made, f = c["label"], {"label": f"Days until {schema.mid_sentence(f['label'])}"} if f and f.get("label") else f
         out.append({**c, "label": f["label"]} if f and f.get("label") and c["label"] == made else c)
     return {**w, "columns": out}
 
@@ -2275,7 +2305,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 _links(hub, member, w) for w in view.widgets]
     out = []
     for n, w in enumerate(view.widgets, 1):
-        w = _labelled(hub, _with_quick(w, n, quick))
+        w = _labelled(hub, views_rows.resolved(hub, _with_quick(w, n, quick)))
         if w["kind"] == "calendar":
             w = {**w, "place": n, "first": (months or {}).get(n) or hub.engine.now().date().replace(day=1)}
         if w["kind"] == "links":
@@ -2359,7 +2389,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             else:
                 rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
             rows += empty
-        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {}), **({"aside": said} if (said := views_access.rows_said(w, left)) else {})}
+        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {}), **({"aside": said} if (said := views_access.rows_said(w, left) or views_rows.rows_left(w, left)) else {})}
         if w["kind"] == "tree":
             keep = {r["id"] for r in rows}
             if len(rows) > w["limit"] and views_query.subtree_via(hub, w):  # the walk stops one past it
