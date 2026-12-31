@@ -761,7 +761,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments`, `what_can_be_drawn`, `draw_picture`, `change_picture`, `read_page` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments`, `what_can_be_drawn`, `draw_picture`, `change_picture`, `read_page`, `what_can_be_done`, `do_it`, `remove_it` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`) |
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
@@ -813,6 +813,14 @@ model may see it. `what` says which: `version` (a record's fields, now or an ear
 (open work and who has it), `notices` (when, what kind and about which record, never their words), `space` (its
 specifications, with who may do what, and its views), `view` (a view's rows), `settings` (never a password, a key or a token),
 `access` (the access report, for a policy owner) and `lessons`. A long answer comes in parts, and says how to ask for the next.
+
+**What else a page can change.** One list (`nova/doable.py`) has every change a page can make, with how a chat has it:
+a tool of its own, through `do_it` or `remove_it` (`core`, people only), a later step, or never (approving and signing,
+signing in and keys, saying one has read something, the first set-up). `what_can_be_done` lists, for a record or a piece
+of work, what the person may do now and what each needs: restore a deleted record or an earlier version, follow and stop
+following, copy a view to another space, try a failed step again, cancel work, dismiss notices. Each calls what the page
+calls. A notice is told as its kind and the record it is about, never its words; a chat that may not open what a notice
+is about is told only that some are on the page.
 
 **Ready-made prompts.** A module or an overlay may ship prompts (`prompts/*.json`): sentences an MCP client that shows
 prompts offers a person to start from. A prompt gives no access and runs nothing by itself, and plain sentences work

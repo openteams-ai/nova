@@ -42,7 +42,7 @@ from collections import OrderedDict
 
 from . import field_lines
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_do, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from . import state_keys
@@ -868,7 +868,8 @@ def _core_tools(member: dict) -> list[dict]:
               for t in sources.MENTION_TOOLS)]
     if member.get("kind") == "person":
         record = {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"}
-        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record), mcp_reading.tool(_obj, READ)]
+        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record),
+                mcp_reading.tool(_obj, READ), *mcp_do.tools(_obj, READ, WRITE, CHANGE)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -1175,6 +1176,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         from . import mcp_setup
         return mcp_setup.run(hub, member, what, a, seq)
     eng = hub.engine
+    if what in mcp_do.CALLS:   # (nova/mcp_do.py)
+        return mcp_do.run(hub, member, what, a)
     if what == "inbox":
         work, reach = eng.inbox(member), hub.reach(member)
         items = [{"key": hub.item_key(i["id"], member, reach),
