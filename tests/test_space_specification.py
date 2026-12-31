@@ -37,8 +37,8 @@ def made(hub, name: str = "Sales", **names) -> str:
     return approve(hub, written(hub, name, **names), "amara", "rana")
 
 
-def space(hub, by: str | None) -> str:
-    says = {**hub.space_defaults("Space"), "name": "CRM", FIELD: {"reference": by} if by else None}
+def space(hub, by: str | None, name: str = "CRM") -> str:
+    says = {**hub.space_defaults("Space"), "name": name, FIELD: {"reference": by} if by else None}
     return f"Space/{hub.create_record(M(hub, 'rana'), 'Space', {k: v for k, v in says.items() if v})['id']}"
 
 
@@ -320,7 +320,7 @@ def test_read_at_once_each_says_what_it_says_alone(yard):
 
 
 def test_a_space_is_made_while_the_standard_one_is_not_there_yet_and_nobody_may_do_anything_in_it(yard):
-    yard.db.records.delete_one({"_id": f"{SPEC}/standard"})
+    yard.db.records.delete({"_id": f"{SPEC}/standard"})
     yard._request_forgets()
     at = yard.create_record(M(yard, "rana"), "Space", {**yard.space_defaults("Space"), "name": "CRM"})
     assert at[FIELD] == {"reference": f"{SPEC}/standard"}
@@ -331,5 +331,5 @@ def test_the_page_of_a_new_one_says_nothing_of_a_change(yard):
     ref = made(yard)
     yard.move_record(M(yard, "rana"), ref, approved.DRAFT)
     assert "What this change does" not in _get(yard, "rana", f"/records/{ref}")
-    new = specs.draft(yard, SPEC, **{name: {"reference": FOUR[name]} for name in ("record_specification", "permission_specification")})
+    new = specs.draft(yard, SPEC, "rana", **{name: {"reference": FOUR[name]} for name in ("record_specification", "permission_specification")})
     assert "What this change does" not in _get(yard, "rana", f"/records/{new}")
