@@ -493,12 +493,13 @@ class AccessEditMixin:
                 if warn:
                     lines.append(f"Take care: {warn}")
             exits = {x["id"]: x for x in lists["exits"]}
+            rt = self.record_type(wf.record) if wf is not None and wf.record else None
+            movers = f"whoever may move {schema.mid_sentence(rt.plural) if rt else 'records'} in the space"
             for edge, groups in p.get("exits", {}).items():
                 label = (exits.get(edge) or {}).get("label") or edge
                 was = (exits.get(edge) or {}).get("groups") or []
                 lines.append(f"Who may take the exit {label} of {title_of}: "
-                             + (said(groups) if groups else "the Move list of the record's type")
-                             + f" (now {said(was) if was else 'the Move list of the record\'s type'})")
+                             + (said(groups) if groups else movers) + f" (now {said(was) if was else movers})")
             title = f"Change who may start and move {title_of}"
         else:
             now = self.organization_lists()

@@ -15,6 +15,7 @@ from test_check_together import FLOW, LOAN, in_force
 from test_propose_both import BARE, check, propose
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 from test_workflow_editor_in_browser import READY, card, done, editing, go, model
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 STATES = ["to do", "in progress", "done"]
 WAYS = [{"from": ["to do"], "to": "in progress", "label": "Start"}, {"from": ["in progress"], "to": "done", "label": "Finish"}]

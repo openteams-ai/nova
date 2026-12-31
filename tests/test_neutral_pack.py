@@ -1,6 +1,7 @@
 """An organization that is none of the shipped ones (tests/packs/neutral, a boatyard) runs on the core as it stands: what
 the core used to take from the workshop (a group, a scheme, a word) it now takes from the organization."""
 
+import json
 import pytest
 
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
@@ -12,19 +13,15 @@ def _app(hub):
 
 
 def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # noqa: F811
-    """The workflow a new one starts from names this organization's subject and the subject's scheme, says nothing about
-    who starts it or who takes its ways out (those are lists of groups on its Access tab), and it is a workflow the hub
-    accepts as written."""
+    """The workflow a new one starts from names this organization's subject, has only its start, and says nothing about who
+    starts it or who takes its ways out (those are lists of groups on its Access tab)."""
     boatyard, _ = yard
     source = _app(boatyard)._new_workflow(boatyard.member("mel"))
-    for said in ('"record": "Holder"', '"record:berths"'):
-        assert said in source, said
+    doc = json.loads(source)
+    assert doc["record"] == "Holder" and doc["start"] == {} and doc["state"] == doc["edge"] == []
     for unsaid in ('"starters"', '"role"', "dock-office", "yard-lead"):   # no group: the lists of groups are the organization's
         assert unsaid not in source, unsaid
-    wf = boatyard.check_workflow(source)
-    assert wf.record == "Holder"
-    workshop = _app(hub)._new_workflow(hub.member("jo"))
-    assert '"record": "Customer"' in workshop and hub.check_workflow(workshop).record == "Customer"
+    assert json.loads(_app(hub)._new_workflow(hub.member("jo")))["record"] == "Customer"
     for other in ("workshop-front-desk", "workshop-manager", "workshop-demographics"):   # the workshop's words stay in the workshop
         assert other not in source
 

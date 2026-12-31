@@ -13,6 +13,7 @@ from nova import remarks, schema
 from nova.web.workflow_editor import condition_words, editor_text, is_old_form, source_of
 from nova.workflows import DefinitionError, parse
 from test_web import call, server, token  # noqa: F401
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 # what the editor holds after someone built a workflow in it: the controls' leftovers (blank text, empty lists,
 # false checkboxes) included

@@ -12,6 +12,7 @@ from test_workflow_editor_in_browser import READY, done, editing, model, pick
 from test_workflow_problem_places import at, check, doing, placed, start_from
 
 from nova.hub import Invalid
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 SAYS = "step do-it: context 'input.reason': the start form has no field 'reason'"
 

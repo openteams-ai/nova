@@ -20,6 +20,7 @@ from nova.web.server import App, make_handler
 from gates_yard import a_task
 from test_own_actions import approved
 from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, editing, model, node, pick, tab_to, ways
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 pytestmark = pytest.mark.integration   # a browser
 
@@ -430,3 +431,46 @@ def test_a_value_of_the_run_in_a_number_box_is_a_chip_and_is_read_back_as_the_sa
         page.click(PRIMARY)
         shut(page)
         assert json.loads(page.run(MODEL))["edge"][1]["do"][1]["params"] == {}
+
+
+def test_a_new_workflow_has_only_its_start_and_the_first_state_added_is_where_it_leads(hub, monkeypatch):
+    monkeypatch.undo()                                                            # the product's own new workflow
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/workflows/new", cookie=("nova_as", "jo"), window=(1440, 900), timeout=90) as (chrome, tab, _):
+            page = Driven(chrome, tab)
+            page.until("document.querySelector('#wf-canvas .ng-node')")
+            doc = model(page)
+            assert not doc.get("state") and not doc.get("edge") and not doc["start"].get("to")
+            assert page.run("(() => { const p = document.querySelector('.ed-first'); return !p.hidden && p.textContent; })()") == "Add the first state"
+            page.settle()
+            assert page.run("document.querySelector('#wf-status').textContent") == ""
+            page.click("[data-add-state]")
+            page.until(f"{FOCUS}.matches('{NAME}')")
+            page.type("Lead")
+            page.key("Enter")
+            shut(page)
+            page.until("document.querySelector('#wf-status li, #wf-status .loz')")
+            assert model(page)["start"]["to"] == "lead" and page.run("document.querySelector('.ed-first').hidden")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_the_checks_of_a_start_are_chosen_under_more_in_its_popup(hub):
+    approved(hub, json.dumps({"id": "may-start", "title": "May it start", "record": "Customer", "params": [], "reads": ["given"],
+                              "writes": {}, "code": CODE}))
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(pick("start"))
+        page.until("document.querySelector('dialog.sp details.sp-more')")
+        page.click("dialog.sp details.sp-more summary")
+        for label, key in (("Check a start with", "start_check"), ("Say above the start form", "start_note_check")):
+            page.run(f"(() => {{ const s = [...document.querySelectorAll('dialog.sp label')].find((l) => l.firstChild.textContent === {json.dumps(label)})"
+                     ".querySelector('select'); s.value = [...s.options].find((o) => o.textContent === 'May it start').value; "
+                     "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+        page.click(PRIMARY)
+        shut(page)
+        said = model(page)["trigger"]
+        assert said["start_check"] == said["start_note_check"] and "may-start" in said["start_check"]

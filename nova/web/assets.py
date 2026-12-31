@@ -2794,6 +2794,7 @@ function editor(root, boot) {
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
+  let firstWords = null;  // "Add the first state", over an empty diagram
   let bad = new Set(), lastShown = null;  // the parts of the model the problems shown are about
 
   const canvas = root.querySelector(".wf-canvas");
@@ -3084,8 +3085,14 @@ function editor(root, boot) {
     }
     return { nodes: boxes, edges: wires };
   }
+  // a workflow with only its start: nothing to check yet
+  const empty = () => !wf.state.length && !wf.edge.length && !wf.start.do.length;
   function showGraph() {
     if (!wf || (!ro && pop.isOpen())) return;  // nothing changes in the drawing until Done
+    if (!ro) {
+      if (!firstWords) canvas.before(firstWords = el("p", { class: "muted ed-first" }, "Add the first state"));
+      firstWords.hidden = !!wf.state.length;
+    }
     try {
       if (!window.NovaNodeGraph) throw new Error("the node graph's script is not there");
       const data = graphData();
@@ -3184,6 +3191,10 @@ function editor(root, boot) {
 
   async function check(force) {
     clearTimeout(timer);  // it reads all there is now: one that waited would only check the same again
+    if (!force && tab !== "toml" && wf && empty()) {  // it is not told that it has no states until something is there
+      checking++; lastSent = null; lastRes = null; lastShown = null; bad = new Set(); checked.style.minHeight = ""; checked.textContent = "";
+      return null;
+    }
     const body = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
     if (body === lastSent && !force) return lastRes;
     lastSent = body;
@@ -4229,10 +4240,10 @@ function editor(root, boot) {
     return box;
   }
   function edgeGates(e, auto) {  // the access list, what the type says of the move, and the gates: all of them have to hold
-    const own = lib.own[e.id], move = lib.move[wf.record], record = ((cat.types || []).find((t) => t.id === wf.record) || {}).label;
+    const own = lib.own[e.id];  // with no list of its own, whoever the space's permission specification lets move such records
     const listed = auto ? "Nova takes it by itself, so its gates are about the record, never about a person."
-      : own ? `Who may take it: ${own} (from the access list of this way out).` : move ? `Who may take it: ${move} (from the Move list of ${record}).`
-      : "No group is on its access list yet.";
+      : own ? `Who may take it: ${own} (from the access list of this way out).`
+      : `Who may take it: whoever may move ${lib.move[wf.record] || "records"} in the space.`;
     const type = (lib.also[wf.record] || []).filter((t) => t.to === e.to && (t.from.includes(e.from) || t.from.includes("*"))).flatMap((t) => t.says);
     const L = list(e.gates);
     return gateBox("Only if", L, (g) => !auto || g.about === "record", () => { if (L.length) e.gates = L; else delete e.gates; },

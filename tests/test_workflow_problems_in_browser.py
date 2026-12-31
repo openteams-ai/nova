@@ -11,6 +11,7 @@ from nova import remarks
 from nova.web.server import App
 from test_subjectless_overlay import firm as no_subject  # noqa: F401 - an organization with no main record type
 from test_workflow_editor_in_browser import FOCUS, READY, done, editing, model, pick, seen, tab_to
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 pytestmark = pytest.mark.integration   # a browser
 

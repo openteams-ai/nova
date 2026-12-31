@@ -4912,16 +4912,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return self.page_workflow_edit(req, None)
 
     def _new_workflow(self, me) -> str:
-        """The workflow a new one starts from, in this organization's words: about its subject, reading the subject's
-        scheme. Who starts it and who takes each way out are set on its Access tab once it is in force."""
-        hub = self.hub
-        rt = hub.record_types().get(self.main["type"]) if self.main else None
-        source = NEW_WORKFLOW
-        for word, value in (("SUBJECT", self.main["type"] if self.main else ""), ("CLASS", rt.data_class if rt else "")):
-            source = source.replace(word, value)
+        """The workflow a new one starts from, in this organization's words: about its subject, with no states. Who starts it and
+        who takes each way out are set on its Access tab once it is in force."""
+        source = NEW_WORKFLOW.replace("SUBJECT", self.main["type"] if self.main else "")
         if not self.main:  # about nothing in particular: the workflow names no record type
             source = source.replace('  "record": "",\n', "")
-        return source if rt else source.replace('"record:", ', "")
+        return source
 
     def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None):
         begun = self._begun(req, "workflow", wid)
@@ -7975,81 +7971,16 @@ NEW_BLOCKS = {
 # what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
 PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels"}
 
-# A workflow to start from, as JSON. SUBJECT and CLASS are the organization's own (App._new_workflow). Who may start it and
+# A workflow to start from, as JSON: only its start, the states are the author's. SUBJECT is the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.
 NEW_WORKFLOW = r'''{
   "id": "my-workflow",
   "title": "My workflow",
   "record": "SUBJECT",
   "summary": "What this workflow is for, in a sentence or two.",
-  "input": [
-    {
-      "name": "reason",
-      "type": "string"
-    }
-  ],
-  "start": {
-    "to": "doing"
-  },
-  "state": [
-    {
-      "id": "doing",
-      "label": "Being done",
-      "work": [
-        {
-          "id": "do-it",
-          "title": "Do the work",
-          "kind": "task",
-          "context": ["record:CLASS", "input.reason"],
-          "fields": [
-            {
-              "name": "notes",
-              "type": "text",
-              "required": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "approving",
-      "label": "Waiting for approval",
-      "work": [
-        {
-          "id": "approve",
-          "title": "Approve",
-          "kind": "gate",
-          "signer": "person",
-          "meaning": "I approve this"
-        }
-      ]
-    },
-    {
-      "id": "closed",
-      "label": "Closed",
-      "terminal": true
-    }
-  ],
-  "edge": [
-    {
-      "id": "done",
-      "from": "doing",
-      "to": "approving",
-      "label": "Done"
-    },
-    {
-      "id": "approved",
-      "from": "approving",
-      "to": "closed",
-      "label": "Approve"
-    },
-    {
-      "id": "rejected",
-      "from": "approving",
-      "to": "doing",
-      "label": "Send it back"
-    }
-  ]
+  "start": {},
+  "state": [],
+  "edge": []
 }
 '''
 

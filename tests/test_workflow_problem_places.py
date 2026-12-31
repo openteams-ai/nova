@@ -11,6 +11,7 @@ from nova.web.server import App
 from nova.web.workflow_editor import editor_text
 from test_flow_details import firm  # noqa: F401 - the fixture: the trail outfitter
 from test_subjectless_overlay import firm as no_subject  # noqa: F401 - an organization with no main record type
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 
 def check(hub, who, **body):

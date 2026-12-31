@@ -19,6 +19,7 @@ from chrome_helper import chrome_tab
 from nova import remarks
 from nova.web.server import App, make_handler
 from test_flow_details import firm  # noqa: F401 - the fixture: the trail outfitter, whose trip workflow has automations
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 pytestmark = pytest.mark.integration   # a browser
 

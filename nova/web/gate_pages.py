@@ -325,7 +325,7 @@ class GatePages:
                                "only": self.gate_said({"gate": "named-in", "fields": [p]}, names)}
                               for p in people if person_paths.reaches(rt, p) and p.split(".")[0] not in hidden]
             above[rt.id] = list(hub.states_above(rt).items())
-            move[rt.id] = hub.group_words(groups) if (groups := hub.move_groups(rt.id)) else ""
+            move[rt.id] = schema.mid_sentence(rt.plural)   # who may move them is each space's to say: no group is named
             also[rt.id] = [{"from": t["from"], "to": t["to"], "says": says} for t in (rt.lifecycle or {}).get("transition") or []
                            if (says := self._type_says(rt, t))]
         try:

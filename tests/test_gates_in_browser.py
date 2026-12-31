@@ -72,7 +72,7 @@ def test_one_move_is_for_the_assignee_and_another_for_a_director_by_picking_alon
         page.key = lambda key, modifiers=0: (typed.append(key), keys(key, modifiers))[1]
         go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
-        assert "Who may take it: Yard lead, Shipwright" in page.run(f"document.querySelector('{BOX} [data-access]').textContent")
+        assert "Who may take it: whoever may move yard jobs in the space." in page.run(f"document.querySelector('{BOX} [data-access]').textContent")
         take(page, "The person is named in a field", "Only the assignee")
         page.until(f"document.querySelector('{BOX} > .ed-gates')")
         assert said(page) == ["Only the assignee"] and page.run(f"{FOCUS}.textContent") == "Only the assignee"
