@@ -110,7 +110,8 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "template-coming",
@@ -137,7 +138,8 @@
             "that is refused, and this stays open. To use another template instead, or to withdraw the submission, choose Choose another way."
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "researching",
@@ -224,7 +226,8 @@
             "again: and its short name or name in your words to it, as in again: awards, market (or again: all). The short names are in its notes, after dossier:."
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "dossier-failed",
@@ -261,7 +264,8 @@
             "Go on without it: the documents are filled without the research, and the submission says that it has none."
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "filling",
@@ -380,7 +384,8 @@
         }
       ],
       "help": "The analyst agent fills the submission's documents a part at a time, each a sub-task: a part is written into its document as it is answered, and what the agent could not establish is marked for a person. When none is left, Nova marks what a person has to answer and says on the submission what is left.",
-      "in_order": true
+      "in_order": true,
+      "within": "drafting"
     },
     {
       "id": "scoring",
@@ -633,7 +638,8 @@
           "action": "sbir.leave-suggestions",
           "params": {}
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "drafting",
@@ -682,7 +688,8 @@
             }
           ]
         }
-      ]
+      ],
+      "contents": "open"
     },
     {
       "id": "review",
@@ -715,6 +722,12 @@
           "say_why": ["send-back", "withdraw-review"],
           "warn": "sbir-before-approval"
         }
+      ],
+      "contents": "locked",
+      "signatures": [
+        "I approve these documents for release",
+        "I approve this submission for the agency",
+        "I withdraw this submission"
       ]
     },
     {
@@ -758,7 +771,8 @@
             "with your name and your comment. Or withdraw the submission, and say why in your comment: your decision signs the withdrawal."
           ]
         }
-      ]
+      ],
+      "within": "review"
     },
     {
       "id": "approved",
@@ -777,7 +791,8 @@
             "package": "{{run.record}}"
           }
         }
-      ]
+      ],
+      "contents": "locked"
     },
     {
       "id": "released",
@@ -818,7 +833,8 @@
           ],
           "warn": "dms-left-blank"
         }
-      ]
+      ],
+      "contents": "let_go"
     },
     {
       "id": "with-agency",
@@ -864,34 +880,36 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "released"
     },
     {
       "id": "selected",
       "phase": "Agency's answer",
       "label": "Selected for award",
       "tone": "done",
-      "terminal": true
+      "within": "released"
     },
     {
       "id": "not-selected",
       "phase": "Agency's answer",
       "label": "Not selected",
       "tone": "done",
-      "terminal": true
+      "within": "released"
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was submitted",
       "tone": "done",
-      "terminal": true
+      "within": "released"
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
       "locked": true,
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "contents": "frozen"
     }
   ],
   "edge": [
@@ -1358,6 +1376,11 @@
       "gates": [
         {
           "gate": "dms-package-filled"
+        },
+        {
+          "gate": "signed",
+          "count": 1,
+          "meaning": "I approve these documents for release"
         }
       ],
       "label": "Release",
@@ -1542,6 +1565,18 @@
           "is": "filled"
         }
       ]
+    },
+    {
+      "id": "cancelled-review",
+      "from": "review",
+      "to": "drafting",
+      "on": "cancelled"
+    },
+    {
+      "id": "cancelled-approved",
+      "from": "approved",
+      "to": "drafting",
+      "on": "cancelled"
     }
   ]
 }

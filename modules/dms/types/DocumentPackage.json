@@ -11,7 +11,7 @@
     "made; the template's later revisions never change it",
     "gaps: what the making left out, in words (a file that could not be read, a limit reached); the same words are on its",
     "comments",
-    "package: editable while drafting, when its documents follow their own workflow (own_workflows), locked in review and once approved, let go once released, frozen once withdrawn; the",
+    "stages: its workflow says them, what each does to what is below it and which signature it takes",
     "release signature is needed before it is released, and what it covers is every folder and document below",
     "layout: a record page: what it holds is its owned tabs"
   ],
@@ -34,13 +34,7 @@
   "summary": "A folder of documents worked on together, approved once and released together.",
   "package": {
     "contents": ["DocumentFolder", "Document"],
-    "editable": ["drafting"],
-    "own_workflows": ["drafting"],
-    "locked": ["review", "approved"],
-    "frozen": ["withdrawn"],
-    "let_go": ["released"],
-    "signed": "I approve these documents for release",
-    "sign_before": ["released"]
+    "signed": "I approve these documents for release"
   },
   "field": [
     {
@@ -69,11 +63,6 @@
       "label": "Owner",
       "type": "member",
       "help": "who holds the package and keeps the documents in it: the one who prepares them and sends them for review"
-    },
-    {
-      "name": "status",
-      "type": "choice",
-      "choices": ["drafting", "review", "approved", "released", "withdrawn"]
     },
     {
       "name": "made_from_revision",
@@ -318,52 +307,9 @@
       "by": "move"
     }
   ],
-  "lifecycle": {
-    "remark": [
-      "locked: what was reviewed is what gets released",
-      "abandoned: cancelled work hands it back as drafting, to be sent for review again"
-    ],
-    "field": "status",
-    "initial": "drafting",
-    "locked": ["review", "approved", "withdrawn"],
-    "abandoned": {
-      "review": "drafting",
-      "approved": "drafting"
-    },
-    "transition": [
-      {
-        "from": ["drafting"],
-        "to": "review",
-        "label": "Send for review"
-      },
-      {
-        "remark": "The workflow's approval (dms-package, its edge Approve).",
-        "from": ["review"],
-        "to": "approved",
-        "by": "workflow",
-        "label": "Approve"
-      },
-      {
-        "remark": "The workflow's release (dms-package, its edge Release).",
-        "from": ["approved"],
-        "to": "released",
-        "by": "workflow",
-        "label": "Release"
-      },
-      {
-        "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",
-        "from": ["drafting", "review", "approved"],
-        "to": "withdrawn",
-        "label": "Withdraw it",
-        "asks": ["withdrawn_because"],
-        "requires": ["withdrawn_because"]
-      }
-    ]
-  },
   "signature": [
     {
       "meaning": "I approve these documents for release",
-      "states": ["review"],
       "roles": ["document-controller"],
       "not_by": ["record.editors"]
     }

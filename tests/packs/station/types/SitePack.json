@@ -6,33 +6,13 @@
   "plural": "GIS packs",
   "order": 51,
   "title": "{title}",
-  "package": {
-    "remark": "its documents are written and released under its own workflow (station-pack), never each by itself",
-    "own_workflows": []
-  },
   "workflow": {
     "id": "station-pack",
     "when": "record.status == 'drafting'"
   },
-  "lifecycle": {
-    "transition": [
-      {
-        "label": "Send for review",
-        "by": "workflow"
-      },
-      {
-        "label": "Withdraw it",
-        "by": "workflow"
-      }
-    ],
-    "abandoned": {
-      "drafting": "drafting"
-    }
-  },
   "signature": [
     {
       "meaning": "I approve this pack",
-      "states": ["review"],
       "roles": ["station-manager"]
     }
   ],

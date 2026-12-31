@@ -80,7 +80,9 @@
             }
           ]
         }
-      ]
+      ],
+      "contents": "open",
+      "contents_go_on": true
     },
     {
       "id": "review",
@@ -112,7 +114,9 @@
             "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
-      ]
+      ],
+      "contents": "locked",
+      "signatures": ["I release this template for use"]
     },
     {
       "id": "released",
@@ -132,7 +136,8 @@
             "revision; the one in force stays in use until that is released."
           ]
         }
-      ]
+      ],
+      "contents": "frozen"
     },
     {
       "id": "retiring",
@@ -156,14 +161,16 @@
             "with your name and your comment."
           ]
         }
-      ]
+      ],
+      "contents": "locked"
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
       "locked": true,
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "contents": "frozen"
     }
   ],
   "edge": [
@@ -182,7 +189,8 @@
       ],
       "label": "Send for review",
       "from": "draft",
-      "to": "review"
+      "to": "review",
+      "by_hand": true
     },
     {
       "id": "approve",
@@ -192,6 +200,11 @@
       "gates": [
         {
           "gate": "under-finished"
+        },
+        {
+          "gate": "signed",
+          "count": 1,
+          "meaning": "I release this template for use"
         }
       ],
       "do": [
@@ -241,7 +254,6 @@
       "label": "Revise",
       "from": "released",
       "to": "draft",
-      "when": "record.status == 'draft'",
       "do": [
         {
           "id": "next-revision",
@@ -254,13 +266,23 @@
             }
           }
         }
-      ]
+      ],
+      "by_hand": true,
+      "when": "record.status == 'draft'"
     },
     {
       "id": "proposed-withdrawal",
       "label": "Propose withdrawing it",
       "from": "released",
       "to": "retiring",
+      "by_hand": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ],
       "when": "record.status == 'retiring'"
     },
     {
@@ -303,6 +325,32 @@
           "to": "draft"
         }
       ]
+    },
+    {
+      "id": "propose-withdrawal-draft",
+      "label": "Propose withdrawing it",
+      "from": "draft",
+      "to": "retiring",
+      "by_hand": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
+    },
+    {
+      "id": "cancelled-review",
+      "from": "review",
+      "to": "draft",
+      "on": "cancelled"
+    },
+    {
+      "id": "cancelled-retiring",
+      "from": "retiring",
+      "to": "draft",
+      "on": "cancelled"
     }
   ]
 }

@@ -1,0 +1,236 @@
+{
+  "remark": [
+    "The DocumentPackage type names this workflow: making a package starts it, and the package's status is its position.",
+    "A package is a folder of documents worked on together: its keeper prepares them (they are editable while it is drafting),",
+    "each is reviewed, approved and signed by itself (dms-document), and the keeper sends the package for review; a document controller",
+    "who wrote none of what is in it approves it (one signature over everything below) once each document in it is finished, or returns",
+    "it with the reason. While it is in review or approved its documents are locked and their own work waits. Approved, it is",
+    "released (dms.release-package releases a document that is not yet, where an organization took the gate off), lets go, and each",
+    "document is walked by its own workflow, already released. Returned, it is a new run, and the next one walks it again."
+  ],
+  "id": "dms-package",
+  "title": "Release a document package",
+  "summary": [
+    "A package of documents from drafting to released: its owner prepares the documents, each is reviewed and released by",
+    "itself, and the owner sends the package for review; once every document in it is released, a document controller who wrote none",
+    "of them approves the lot (and signs), or returns it with the reason, and the package is released."
+  ],
+  "record": "DocumentPackage",
+  "start": {
+    "to": "drafting",
+    "label": "Package started",
+    "do": [
+      {
+        "remark": "a package may start in review or approved: it is walked from there",
+        "id": "from-review",
+        "title": "Walk it from review",
+        "when": "record.status == 'review'",
+        "to": "review"
+      },
+      {
+        "id": "from-approved",
+        "title": "Walk it from approved",
+        "when": "record.status == 'approved'",
+        "to": "approved"
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "drafting",
+      "label": "Drafting",
+      "tone": "active",
+      "work": [
+        {
+          "remark": [
+            "assign_to: the package's keeper prepares what is in it; anyone with the role when it has none",
+            "warn: a package that requires every field says, in the dialog that sends it, which fields are left (it is not sent while any is)"
+          ],
+          "id": "prepare",
+          "title": "Prepare the documents and send them for review",
+          "kind": "task",
+          "assign_to": "{{record.keeper}}",
+          "when": "record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != ''))",
+          "moves": ["review", "withdrawn"],
+          "warn": "dms-package-left",
+          "due": "14d",
+          "escalate_to": "document-controller",
+          "context": ["record:documents"],
+          "instructions": [
+            "Write and check each document in the package and send it for review on its own page: it is approved by itself. Once every one",
+            "is released, send the package for review (here, or on its page): it cannot be approved before, and while it is in review",
+            "their own work waits. If it was returned, the reason is on it: Returned because. Whoever writes any of it cannot approve it."
+          ],
+          "fields": [
+            {
+              "name": "note",
+              "label": "What changed",
+              "type": "text",
+              "help": "for the reviewer, optional: sending it for review on its page does this step too"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "In review",
+      "locked": true,
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
+            "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it.",
+            "assign_to: the document controller the work that sent it for review picked (approver), else anyone who holds the role.",
+            "say_why: a return says why (the comment is required: it is written on the package as Returned because).",
+            "moves: a package in review may still be withdrawn (by a person, or by work that no longer needs it: dms.withdraw-package)."
+          ],
+          "id": "approve",
+          "title": "Approve the documents for release",
+          "kind": "gate",
+          "assign_to": "{{record.approver}}",
+          "signer": "person",
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true
+            }
+          ],
+          "moves": ["withdrawn"],
+          "meaning": "I approve these documents for release",
+          "say_why": ["return"],
+          "unsigned": ["return"],
+          "context": ["record:documents"],
+          "warn": "dms-still-to-fill",
+          "due": "3d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Each document in the package was approved by itself; the package is approved only once every one of them is, and is refused,",
+            "with how many are left, while one is not: return it then. Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
+            "the package to its owner with what to change (your comment is required and is written on it as the reason). A return is not signed:",
+            "it is kept in the history, with your name and your comment."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "label": "Approved",
+      "locked": true,
+      "tone": "active",
+      "work": [
+        {
+          "remark": "the release is the package's own run writing to its documents: the one write its lock lets through",
+          "id": "release",
+          "title": "Release the documents",
+          "kind": "automation",
+          "action": "dms.release-package",
+          "params": {
+            "package": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released",
+      "tone": "done",
+      "terminal": true
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "done",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "send",
+      "label": "Send for review",
+      "from": "drafting",
+      "to": "review",
+      "gates": [
+        {
+          "gate": "dms-package-filled"
+        },
+        {
+          "gate": "dms-template-file"
+        },
+        {
+          "gate": "dms-left-blank"
+        },
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "remark": [
+        "gates: the core's under-finished: refused while any document in the package is not released, superseded or discarded, and it",
+        "says how many. An organization that does not want that takes that gate off in its own version: the release then releases",
+        "the drafts with the package"
+      ],
+      "label": "Approve",
+      "from": "review",
+      "to": "approved",
+      "gates": [
+        {
+          "gate": "dms-package-filled"
+        },
+        {
+          "gate": "dms-agent-changes-settled"
+        },
+        {
+          "gate": "under-finished"
+        }
+      ]
+    },
+    {
+      "remark": "to: the next pass is the next run's",
+      "id": "return",
+      "label": "Return to the owner",
+      "from": "review",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "returned",
+          "title": "Write why it was returned on the package",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": "{{approve.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "gates": [
+        {
+          "gate": "dms-package-filled"
+        }
+      ],
+      "label": "Release",
+      "from": "approved",
+      "to": "released",
+      "do": [
+        {
+          "id": "clear",
+          "title": "Clear what it was returned for",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": ""
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

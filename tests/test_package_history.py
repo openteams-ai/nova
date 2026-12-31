@@ -577,7 +577,7 @@ def worked(h, monkeypatch) -> tuple[str, dict[str, str], dict[str, str]]:
          "params": {"values": {"objective": "{{fill.objective}}", "rate": "{{fill.rate}}"}}}]
     next(w for st in wf["state"] for w in st["work"] if w["id"] == "fill")["fields"] += [
         {"name": "objective", "label": "Objective", "type": "text"}, {"name": "rate", "label": "Rate", "type": "text"}]
-    wf["edge"].append({"id": "again", "label": "Ask the agent again", "from": "with-writer", "to": "filling"})
+    wf["edge"].append({"id": "again", "label": "Ask the agent again", "from": "drafting", "to": "filling"})
     sophie, scout, ethan = h.member("sophie"), h.member(station.AGENT), h.member("ethan")
     try:
         new = h.propose_workflow(h.member("priya"), json.dumps(wf), "the documents are written")["version"]

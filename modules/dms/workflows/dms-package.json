@@ -70,7 +70,9 @@
             }
           ]
         }
-      ]
+      ],
+      "contents": "open",
+      "contents_go_on": true
     },
     {
       "id": "review",
@@ -112,7 +114,9 @@
             "it is kept in the history, with your name and your comment."
           ]
         }
-      ]
+      ],
+      "contents": "locked",
+      "signatures": ["I approve these documents for release"]
     },
     {
       "id": "approved",
@@ -130,19 +134,22 @@
             "package": "{{run.record}}"
           }
         }
-      ]
+      ],
+      "contents": "locked"
     },
     {
       "id": "released",
       "label": "Released",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "contents": "let_go"
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "contents": "frozen"
     }
   ],
   "edge": [
@@ -164,7 +171,8 @@
         {
           "gate": "dms-agent-changes-settled"
         }
-      ]
+      ],
+      "by_hand": true
     },
     {
       "id": "approve",
@@ -213,6 +221,11 @@
       "gates": [
         {
           "gate": "dms-package-filled"
+        },
+        {
+          "gate": "signed",
+          "count": 1,
+          "meaning": "I approve these documents for release"
         }
       ],
       "label": "Release",
@@ -231,6 +244,60 @@
           }
         }
       ]
+    },
+    {
+      "id": "withdraw-drafting",
+      "label": "Withdraw it",
+      "from": "drafting",
+      "to": "withdrawn",
+      "by_hand": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-review",
+      "label": "Withdraw it",
+      "from": "review",
+      "to": "withdrawn",
+      "by_hand": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-approved",
+      "label": "Withdraw it",
+      "from": "approved",
+      "to": "withdrawn",
+      "by_hand": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
+    },
+    {
+      "id": "cancelled-review",
+      "from": "review",
+      "to": "drafting",
+      "on": "cancelled"
+    },
+    {
+      "id": "cancelled-approved",
+      "from": "approved",
+      "to": "drafting",
+      "on": "cancelled"
     }
   ]
 }

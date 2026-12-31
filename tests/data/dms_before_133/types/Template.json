@@ -1,0 +1,200 @@
+{
+  "remark": [
+    "A template: a folder of controlled documents and subfolders that is drafted, reviewed, released and used as one. It is a",
+    "kind of the core's Folder with a package: the folders and documents below it are its contents, and its status decides",
+    "whether they are editable (draft), locked (in review, or proposed for withdrawal) or frozen (released, withdrawn). It",
+    "revises in place, as a controlled Document does (dms-document): Revise takes a released template back to draft on the",
+    "same record, and while it is revised people keep using its last released revision (in_use), read back exactly as it was",
+    "released from the versions its release signature pins (Hub.package_as_signed). While it is a draft, each document in it is",
+    "reviewed, approved and signed by itself (dms-document), and it is released only once each is finished. What it holds is",
+    "never a document in use: nobody is asked to read it, told of it or asked to review it each year, and a document made from",
+    "it is a new draft (dms.use-template), never a copy kept in step.",
+    "Released by a document controller who wrote none of it: not_by record.editors reads whoever wrote below it as well",
+    "(Hub.package_writers).",
+    "revision: the number of the last released revision, written by the release itself (the first release is revision 1); a",
+    "revision being drafted is numbered when it is released, so the number on the page is always what use reads",
+    "package: editable while draft, when its documents follow their own workflow (own_workflows), locked in review and while its",
+    "withdrawal is proposed, when their work waits, frozen once released or withdrawn; it writes nothing into them;",
+    "the release signature is needed before it is released, and what it covers is every folder and document below",
+    "owner: a template is kept in a space or a document folder, as any document is; a template never sits below another",
+    "package (dms.folder-tree refuses it)",
+    "layout: a record page: what it holds is its owned tabs, and its page carries the move to use it",
+    "pattern: what a template holds is its own content (the skeletons a new set is made from): the Documents list and views leave it out, as they do not count it among the documents in use"
+  ],
+  "id": "Template",
+  "extends": "Folder",
+  "owner": ["Space", "DocumentFolder"],
+  "key": "TPL",
+  "label": "Template",
+  "plural": "Templates",
+  "scheme": "documents",
+  "title": "{title}",
+  "date": "effective",
+  "flag": "status",
+  "version": "revision",
+  "order": 12,
+  "layout": "record",
+  "workflow": {
+    "id": "dms-template",
+    "when": "record.status in ['draft', 'review', 'released', 'retiring']"
+  },
+  "summary": "A folder of documents and subfolders released as one, to make a new set of documents from.",
+  "package": {
+    "contents": ["DocumentFolder", "Document"],
+    "editable": ["draft"],
+    "own_workflows": ["draft"],
+    "locked": ["review", "retiring"],
+    "frozen": ["released", "withdrawn"],
+    "signed": "I release this template for use",
+    "sign_before": ["released"],
+    "pattern": true
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Name",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "parent",
+      "label": "Folder",
+      "type": "reference",
+      "target": ["DocumentFolder"],
+      "rel": "parent",
+      "help": "the document folder this template is in (its owner); leave it empty for a template at the top of its space"
+    },
+    {
+      "remark": "name: the core's reference to the owner: only its words are said here. Its form asks one Location (this field: a space, or a folder shown by its path, only places the record may go) and not the parent, which follows it",
+      "name": "owned_by",
+      "label": "Location",
+      "help": "where it is kept: a space, or a folder in it"
+    },
+    {
+      "name": "keeper",
+      "label": "Owner",
+      "type": "member",
+      "help": "who writes its revisions and holds it while it is drafted: each revision is their work"
+    },
+    {
+      "name": "purpose",
+      "label": "What it is for",
+      "type": "text",
+      "max_length": 2000,
+      "help": "what a set of documents made from this template is for, and who uses it"
+    },
+    {
+      "remark": [
+        "office: the definitions workbook is edited in the office suite (Collabora) while the template is a draft; each save is a new version",
+        "field_definitions: one row per fill-in field tag (what goes in it, its kind and limit, whether it is required, who answers it and from which source), so a field used in several of the template's documents is defined once and the definition stays after the field is filled",
+        "locked: it is part of what the release signature covers, so it is changed only while the template is a draft, like the template's other fields",
+        "read: a package reads the workbook of the revision it was made from (made_from, made_from_revision), never a later one; lib/field_definitions.py reads it by its header row and says each bad row in words"
+      ],
+      "name": "field_definitions",
+      "label": "Field definitions",
+      "type": "attachment",
+      "office": true,
+      "accept": ["xlsx"],
+      "help": [
+        "a workbook with one row per fill-in field, by its tag: what goes in it, an example, its kind (short text, narrative,",
+        "number, date or choice), a limit, its choices, whether it is required, who answers it (the agent or a person) and the",
+        "source. It is edited together in the browser while the template is a draft, and released with it"
+      ]
+    },
+    {
+      "remark": "by: written by its release alone (dms-template): never typed, and never a number a draft has not earned",
+      "name": "revision",
+      "label": "Revision",
+      "type": "number",
+      "by": "workflow",
+      "help": "the last released revision, the one people use; it is numbered when a revision is released, the first as revision 1"
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["draft", "review", "released", "retiring", "withdrawn"]
+    },
+    {
+      "remark": "by: the day its release put this revision in force (dms-template's publish): never typed",
+      "name": "effective",
+      "label": "Released on",
+      "type": "date",
+      "by": "workflow"
+    },
+    {
+      "name": "change_summary",
+      "label": "What changed",
+      "type": "text",
+      "help": "what this revision changes, for the reviewer and for those who use it"
+    },
+    {
+      "remark": "by: the controller's comment when they returned it, shown to its keeper while they revise it",
+      "name": "returned_because",
+      "label": "Returned because",
+      "type": "text",
+      "by": "workflow"
+    },
+    {
+      "remark": [
+        "by: given only in the move that proposes withdrawing it: never on the edit form",
+        "kept: the reason is part of what the release signature covers, so keeping the template clears it (dms-template's keep edge) and the signature is current again"
+      ],
+      "name": "withdrawn_because",
+      "label": "Why withdraw it",
+      "type": "text",
+      "by": "move",
+      "show": "record.status in ['retiring', 'withdrawn']"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "in_use: while a template is revised, people keep using its last released revision, read back as it was released",
+      "locked: what was reviewed is what gets released; a released template is changed only by revising it",
+      "abandoned: cancelled work hands it back as a draft, as a document's does"
+    ],
+    "field": "status",
+    "initial": "draft",
+    "in_use": "released",
+    "locked": ["review", "released", "retiring", "withdrawn"],
+    "abandoned": {
+      "review": "draft",
+      "retiring": "draft"
+    },
+    "transition": [
+      {
+        "from": ["draft"],
+        "to": "review",
+        "label": "Send for review"
+      },
+      {
+        "remark": [
+          "The moves its workflow makes (release, return, withdraw, keep) are the dms-template workflow's edges; only the moves",
+          "people make by hand are listed here.",
+          "label: it is released again, as the next revision, by the same record: its workflow numbers it when it is released"
+        ],
+        "from": ["released"],
+        "to": "draft",
+        "label": "Revise"
+      },
+      {
+        "remark": [
+          "Withdrawing a template takes it out of use: whoever works on it proposes it and says why, and a document controller",
+          "decides it and signs (the dms-template workflow's withdraw step). Kept, it goes back to where it was."
+        ],
+        "from": ["draft", "released"],
+        "to": "retiring",
+        "label": "Propose withdrawing it",
+        "asks": ["withdrawn_because"],
+        "requires": ["withdrawn_because"]
+      }
+    ]
+  },
+  "signature": [
+    {
+      "meaning": "I release this template for use",
+      "states": ["review"],
+      "roles": ["document-controller"],
+      "not_by": ["record.editors"]
+    }
+  ]
+}

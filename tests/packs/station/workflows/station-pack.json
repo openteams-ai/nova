@@ -20,7 +20,8 @@
           "until": "record.writer != null",
           "timeout": "3d"
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "unwritten",
@@ -41,7 +42,8 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
       "id": "filling",
@@ -74,10 +76,11 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "drafting"
     },
     {
-      "id": "with-writer",
+      "id": "drafting",
       "label": "With the QA reader",
       "tone": "active",
       "work": [
@@ -100,7 +103,8 @@
             }
           ]
         }
-      ]
+      ],
+      "contents": "open"
     },
     {
       "id": "review",
@@ -118,7 +122,10 @@
           "unsigned": ["send-back"],
           "say_why": ["send-back"]
         }
-      ]
+      ],
+      "contents": "locked",
+      "locked": true,
+      "signatures": ["I approve these documents for release", "I approve this pack"]
     },
     {
       "id": "released",
@@ -139,7 +146,8 @@
             }
           ]
         }
-      ]
+      ],
+      "contents": "let_go"
     },
     {
       "id": "sent",
@@ -160,31 +168,37 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "released"
     },
     {
       "id": "accepted",
       "label": "Accepted",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "within": "released"
     },
     {
       "id": "declined",
       "label": "Declined",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "within": "released"
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was released",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "within": "released"
     },
     {
       "id": "withdrawn",
       "label": "Withdrawn",
       "tone": "done",
-      "terminal": true
+      "terminal": true,
+      "contents": "frozen",
+      "locked": true
     }
   ],
   "edge": [
@@ -211,18 +225,18 @@
       "id": "filled",
       "label": "Filled",
       "from": "filling",
-      "to": "with-writer"
+      "to": "drafting"
     },
     {
       "id": "to-management",
       "label": "Send to management",
-      "from": "with-writer",
+      "from": "drafting",
       "to": "review"
     },
     {
       "id": "withdraw",
       "label": "Withdraw the pack",
-      "from": "with-writer",
+      "from": "drafting",
       "to": "withdrawn"
     },
     {
@@ -235,7 +249,7 @@
       "id": "send-back",
       "label": "Send back to the writer",
       "from": "review",
-      "to": "with-writer"
+      "to": "drafting"
     },
     {
       "id": "sent",
@@ -266,6 +280,12 @@
       "label": "Withdraw the pack",
       "from": "sent",
       "to": "withdrawn-after"
+    },
+    {
+      "id": "cancelled-review",
+      "from": "review",
+      "to": "drafting",
+      "on": "cancelled"
     }
   ]
 }

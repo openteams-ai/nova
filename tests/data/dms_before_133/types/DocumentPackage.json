@@ -1,0 +1,371 @@
+{
+  "remark": [
+    "A document package: a folder of documents that is worked on together, approved once and released together (a proposal, a",
+    "month's file). It is a kind of the core's Folder with a package: the folders and documents below it are its contents, and",
+    "its status decides whether they are editable (drafting), locked (in review, approved) or let go (released: the documents",
+    "then follow their own workflows, each already released). While it is drafting, each document in it is reviewed, approved",
+    "and signed by itself (dms-document), and the package is approved only once each is finished; in review and once approved,",
+    "their own work waits and they are moved only by the package's. Whoever holds the package keeps what is made in it: a document in it has no",
+    "keeper of its own to chase, and a document made from a template gets no document number.",
+    "made_from: the template it was made from (dms.use-template) and the revision of it that was used, written when it was",
+    "made; the template's later revisions never change it",
+    "gaps: what the making left out, in words (a file that could not be read, a limit reached); the same words are on its",
+    "comments",
+    "package: editable while drafting, when its documents follow their own workflow (own_workflows), locked in review and once approved, let go once released, frozen once withdrawn; the",
+    "release signature is needed before it is released, and what it covers is every folder and document below",
+    "layout: a record page: what it holds is its owned tabs"
+  ],
+  "id": "DocumentPackage",
+  "extends": "Folder",
+  "owner": ["Space", "DocumentFolder"],
+  "key": "DPKG",
+  "label": "Document package",
+  "plural": "Document packages",
+  "scheme": "documents",
+  "title": "{title}",
+  "flag": "status",
+  "order": 13,
+  "layout": "record",
+  "workflow": {
+    "id": "dms-package",
+    "remark": "no_task: a package made for a record that has the work of preparing it is walked from the day it is sent, not before: with nothing asked of anyone while it drafts, a run would end as it began and the send would start another",
+    "when": "record.status in ['review', 'approved'] or (record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != '')))"
+  },
+  "summary": "A folder of documents worked on together, approved once and released together.",
+  "package": {
+    "contents": ["DocumentFolder", "Document"],
+    "editable": ["drafting"],
+    "own_workflows": ["drafting"],
+    "locked": ["review", "approved"],
+    "frozen": ["withdrawn"],
+    "let_go": ["released"],
+    "signed": "I approve these documents for release",
+    "sign_before": ["released"]
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Name",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "parent",
+      "label": "Folder",
+      "type": "reference",
+      "target": ["DocumentFolder"],
+      "rel": "parent",
+      "help": "the document folder this package is in (its owner); leave it empty for a package at the top of its space"
+    },
+    {
+      "remark": "name: the core's reference to the owner: only its words are said here. Its form asks one Location (this field: a space, or a folder shown by its path, only places the record may go) and not the parent, which follows it",
+      "name": "owned_by",
+      "label": "Location",
+      "help": "where it is kept: a space, or a folder in it"
+    },
+    {
+      "remark": "name: the one who holds the package; what is made in it is kept by them (no keeper of its own to chase)",
+      "name": "keeper",
+      "label": "Owner",
+      "type": "member",
+      "help": "who holds the package and keeps the documents in it: the one who prepares them and sends them for review"
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["drafting", "review", "approved", "released", "withdrawn"]
+    },
+    {
+      "name": "made_from_revision",
+      "label": "Revision it was copied from",
+      "type": "number",
+      "by": "workflow",
+      "show": "record.made_from != null",
+      "help": "the revision of the template that was used to make it"
+    },
+    {
+      "name": "gaps",
+      "label": "What was left out",
+      "type": "text",
+      "by": "workflow",
+      "help": "what could not be made from the template, in words: a file that could not be read, a limit that was reached"
+    },
+    {
+      "remark": [
+        "by: set when the package is made (dms.make-package or dms.use-template, every_field_required); while it is, the",
+        "package is not sent for review, approved or released until every field of every document in it is filled (none",
+        "empty, none still showing the template's guidance, none marked {REQUIRES INPUT}): the check dms.package-filled"
+      ],
+      "name": "every_field_required",
+      "label": "Every field required",
+      "type": "boolean",
+      "by": "workflow",
+      "help": "every field of every document in it must be filled before it is sent for review, approved or released"
+    },
+    {
+      "remark": [
+        "by: set when the package is made (dms.make-package, limits): {fields: {tag: most words}, sections: {heading: most words},",
+        "pages: {document title: most pages}, format: {font, size (smallest), size_max (largest), margins_in}}, each part optional; while it is set, the package is",
+        "not sent for review, approved or released while a document in it is over one (the check dms.package-filled)"
+      ],
+      "name": "limits",
+      "label": "Limits",
+      "type": "object",
+      "by": "workflow",
+      "help": "what its documents may not go over: words in a field or under a heading, pages in a document, a font, its size and the margins"
+    },
+    {
+      "remark": [
+        "by, note: scores and suggestions on its documents, as a workflow's reviewer left them (lib/scores.py says what it holds): no signature covers them,",
+        "they stop no move, and no form or tool edits them",
+        "show: its page shows what it says in the six fields after it"
+      ],
+      "name": "assessment",
+      "label": "Score and suggestions",
+      "type": "object",
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "what a reviewer agent made of its documents: a score for each criterion and what would raise it; an estimate that decides nothing"
+    },
+    {
+      "remark": [
+        "by, note (this and the four after it): the assessment as the page says it, written with it (lib/scores.py, as_fields): no signature covers them and no form edits them",
+        "document: the document's Type/id as text, which the page links; its row is left out for a reader who may not open that document"
+      ],
+      "name": "score",
+      "label": "Score",
+      "type": "decimal",
+      "scale": 1,
+      "unit": "of 5",
+      "by": "workflow",
+      "note": true,
+      "help": "a reviewer agent's estimate of its documents, weighed by criterion; it decides nothing"
+    },
+    {
+      "name": "score_about",
+      "label": "About the score",
+      "type": "text",
+      "by": "workflow",
+      "note": true,
+      "help": "where the scoring stands, what went down, what the reviewer was not shown, and that it is an estimate"
+    },
+    {
+      "name": "score_by_criterion",
+      "label": "Score by criterion",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "criterion",
+          "label": "Criterion",
+          "type": "string"
+        },
+        {
+          "name": "weight",
+          "label": "Weight",
+          "type": "number"
+        },
+        {
+          "name": "before",
+          "label": "Before",
+          "type": "number"
+        },
+        {
+          "name": "score",
+          "label": "Score",
+          "type": "number"
+        },
+        {
+          "name": "why",
+          "label": "Why not higher",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "suggestions",
+      "label": "Suggestions",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "n",
+          "label": "No.",
+          "type": "number"
+        },
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "place",
+          "label": "Where",
+          "type": "string"
+        },
+        {
+          "name": "about",
+          "label": "About",
+          "type": "string"
+        },
+        {
+          "name": "change",
+          "label": "What to change",
+          "type": "text"
+        },
+        {
+          "name": "worth",
+          "label": "Worth",
+          "type": "string"
+        },
+        {
+          "name": "who",
+          "label": "Who can",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "label": "State",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "score_passages",
+      "label": "What the score rests on",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "criterion",
+          "label": "Criterion",
+          "type": "string"
+        },
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "heading",
+          "label": "Under",
+          "type": "string"
+        },
+        {
+          "name": "quote",
+          "label": "Words quoted",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "score_not_read",
+      "label": "Not read in full",
+      "type": "table",
+      "by": "workflow",
+      "note": true,
+      "column": [
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string"
+        },
+        {
+          "name": "read",
+          "label": "What was read",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "remark": [
+        "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (a",
+        "proposal's author writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
+      ],
+      "name": "no_task",
+      "label": "No task for its owner",
+      "type": "boolean",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "remark": [
+        "approver: the document controller its approval is for, when the work that sent it for review picked one (a proposal's",
+        "submission picks one by name): their approval task is theirs. Empty, anyone who holds the role may approve it"
+      ],
+      "name": "approver",
+      "label": "Approval by",
+      "type": "member",
+      "by": "workflow",
+      "help": "the document controller the approval was given to when it was sent for review; left empty, any document controller may approve it"
+    },
+    {
+      "remark": "by: the controller's comment when they returned it, shown to whoever holds the package while they revise it",
+      "name": "returned_because",
+      "label": "Returned because",
+      "type": "text",
+      "by": "workflow"
+    },
+    {
+      "remark": "by: given only in the move that withdraws it: never on the edit form",
+      "name": "withdrawn_because",
+      "label": "Why withdraw it",
+      "type": "text",
+      "by": "move"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "locked: what was reviewed is what gets released",
+      "abandoned: cancelled work hands it back as drafting, to be sent for review again"
+    ],
+    "field": "status",
+    "initial": "drafting",
+    "locked": ["review", "approved", "withdrawn"],
+    "abandoned": {
+      "review": "drafting",
+      "approved": "drafting"
+    },
+    "transition": [
+      {
+        "from": ["drafting"],
+        "to": "review",
+        "label": "Send for review"
+      },
+      {
+        "remark": "The workflow's approval (dms-package, its edge Approve).",
+        "from": ["review"],
+        "to": "approved",
+        "by": "workflow",
+        "label": "Approve"
+      },
+      {
+        "remark": "The workflow's release (dms-package, its edge Release).",
+        "from": ["approved"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Release"
+      },
+      {
+        "remark": "Withdrawing a package puts it out of work: it says why, and nothing below it is changed again.",
+        "from": ["drafting", "review", "approved"],
+        "to": "withdrawn",
+        "label": "Withdraw it",
+        "asks": ["withdrawn_because"],
+        "requires": ["withdrawn_because"]
+      }
+    ]
+  },
+  "signature": [
+    {
+      "meaning": "I approve these documents for release",
+      "states": ["review"],
+      "roles": ["document-controller"],
+      "not_by": ["record.editors"]
+    }
+  ]
+}

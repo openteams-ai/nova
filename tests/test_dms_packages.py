@@ -464,7 +464,7 @@ def _a_package_workflow_with_a_check_after_review(h) -> None:
     ``review``), and the check's own move takes it on to approved."""
     wf = json.loads((Path(__file__).parent.parent / "modules/dms/workflows/dms-package.json").read_text())
     next(e for e in wf["edge"] if e["id"] == "approve")["to"] = "checking"
-    wf["state"].append({"id": "checking", "label": "Being checked", "tone": "waiting",
+    wf["state"].append({"id": "checking", "label": "Being checked", "tone": "waiting", "within": "review",
                         "work": [{"id": "check", "title": "Check the documents", "kind": "gate", "meaning": "I checked the documents"}]})
     wf["edge"] += [{"id": "checked", "label": "Checked", "from": "checking", "to": "approved"},
                    {"id": "unchecked", "label": "Failed the check", "from": "checking", "to": "withdrawn"}]

@@ -13,11 +13,11 @@
     "(Hub.package_writers).",
     "revision: the number of the last released revision, written by the release itself (the first release is revision 1); a",
     "revision being drafted is numbered when it is released, so the number on the page is always what use reads",
-    "package: editable while draft, when its documents follow their own workflow (own_workflows), locked in review and while its",
     "withdrawal is proposed, when their work waits, frozen once released or withdrawn; it writes nothing into them;",
     "the release signature is needed before it is released, and what it covers is every folder and document below",
     "owner: a template is kept in a space or a document folder, as any document is; a template never sits below another",
     "package (dms.folder-tree refuses it)",
+    "stages: its workflow says them, what each does to what is below it and which signature it takes",
     "layout: a record page: what it holds is its owned tabs, and its page carries the move to use it",
     "pattern: what a template holds is its own content (the skeletons a new set is made from): the Documents list and views leave it out, as they do not count it among the documents in use"
   ],
@@ -41,12 +41,7 @@
   "summary": "A folder of documents and subfolders released as one, to make a new set of documents from.",
   "package": {
     "contents": ["DocumentFolder", "Document"],
-    "editable": ["draft"],
-    "own_workflows": ["draft"],
-    "locked": ["review", "retiring"],
-    "frozen": ["released", "withdrawn"],
     "signed": "I release this template for use",
-    "sign_before": ["released"],
     "pattern": true
   },
   "field": [
@@ -110,11 +105,6 @@
       "help": "the last released revision, the one people use; it is numbered when a revision is released, the first as revision 1"
     },
     {
-      "name": "status",
-      "type": "choice",
-      "choices": ["draft", "review", "released", "retiring", "withdrawn"]
-    },
-    {
       "remark": "by: the day its release put this revision in force (dms-template's publish): never typed",
       "name": "effective",
       "label": "Released on",
@@ -146,53 +136,9 @@
       "show": "record.status in ['retiring', 'withdrawn']"
     }
   ],
-  "lifecycle": {
-    "remark": [
-      "in_use: while a template is revised, people keep using its last released revision, read back as it was released",
-      "locked: what was reviewed is what gets released; a released template is changed only by revising it",
-      "abandoned: cancelled work hands it back as a draft, as a document's does"
-    ],
-    "field": "status",
-    "initial": "draft",
-    "in_use": "released",
-    "locked": ["review", "released", "retiring", "withdrawn"],
-    "abandoned": {
-      "review": "draft",
-      "retiring": "draft"
-    },
-    "transition": [
-      {
-        "from": ["draft"],
-        "to": "review",
-        "label": "Send for review"
-      },
-      {
-        "remark": [
-          "The moves its workflow makes (release, return, withdraw, keep) are the dms-template workflow's edges; only the moves",
-          "people make by hand are listed here.",
-          "label: it is released again, as the next revision, by the same record: its workflow numbers it when it is released"
-        ],
-        "from": ["released"],
-        "to": "draft",
-        "label": "Revise"
-      },
-      {
-        "remark": [
-          "Withdrawing a template takes it out of use: whoever works on it proposes it and says why, and a document controller",
-          "decides it and signs (the dms-template workflow's withdraw step). Kept, it goes back to where it was."
-        ],
-        "from": ["draft", "released"],
-        "to": "retiring",
-        "label": "Propose withdrawing it",
-        "asks": ["withdrawn_because"],
-        "requires": ["withdrawn_because"]
-      }
-    ]
-  },
   "signature": [
     {
       "meaning": "I release this template for use",
-      "states": ["review"],
       "roles": ["document-controller"],
       "not_by": ["record.editors"]
     }
