@@ -142,7 +142,7 @@ def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
     yard.move_record(M(yard, "rana"), spec, approved.DRAFT)   # and by an approval, as anybody changes it
     yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": loans}})
     assert whole(yard, [shed, home]) == was
-    approve(yard, spec)
+    approve(yard, spec, by="rana")
     assert whole(yard, [shed, home]) == was
 
 
