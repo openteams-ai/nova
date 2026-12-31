@@ -90,7 +90,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 
-from nova import clock, decimals, filecomments, filetext, schema, web_access
+from nova import clock, decimals, filecomments, filetext, schema, web_access, word_fields
 from nova import ids as newid
 from nova.hub import Conflict, Denied, HubError, Invalid, NotFound
 
@@ -1185,6 +1185,13 @@ class Wopi:
         if not self._lock_of(sess) and (sess.get("save_result") or {}).get("ok") is False:
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
 
+    def _as_opened(self, sess: dict, body: bytes) -> bytes:
+        """The saved file with what Collabora drops from every Word file it writes put back: the kind of the fill-in fields."""
+        if lib.collabora.extension(sess["name"]) not in ("docx", "docm", "dotx"):
+            return body
+        had = self.hub.db.get_file(self.current_blob(sess))
+        return word_fields.keep_kinds(had[0], body) if had else body
+
     def _answered(self, sid: str, ok: bool, why: str = "") -> None:
         self.db.update({"_id": sid}, {"$inc": {"saves": 1}, "$set": {"save_result": {"ok": ok, "why": why}}})
 
@@ -1281,6 +1288,7 @@ class Wopi:
             except CommentsOnly as exc:
                 self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": False, "why": str(exc)}}})
                 raise
+        body = self._as_opened(sess, body)
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or lib.collabora.mime_of(
             lib.collabora.extension(sess["name"])), _commenting=comments, run_id=run_id)
         if seat is not None and "unsaved" not in seat:
