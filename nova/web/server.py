@@ -4826,7 +4826,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 continue
             hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
             out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
-                           **({"list": True} if f.get("list") else {})}
+                           **({"list": True} if f.get("list") else {}),
+                           **({"choices": f["choices"], "labels": f.get("labels") or {}} if f.get("choices") else {})}
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
         return out
 

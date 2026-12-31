@@ -944,6 +944,11 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .ed-gates{display:flex;flex-wrap:wrap;gap:6px}
 .sp .ed-gates>li{align-items:center;margin:0;padding:2px 2px 2px 10px;border:0;border-radius:var(--radius-sm);background:var(--selected-bg);color:var(--selected-fg)}
 .sp .ed-gates>li:has(>details[open]){flex-basis:100%;align-items:flex-start;padding:8px 8px 8px 12px;border:1px solid var(--border);border-radius:var(--radius);background:transparent;color:var(--fg)}
+.sp .obj-row,.sp .with-ref{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;margin:0 0 8px}
+.sp .obj-row>*,.sp .with-ref>*{margin:0;min-width:0}
+.sp .obj-row>:nth-child(1){flex:0 1 11em}.sp .obj-row>:nth-child(2),.sp .with-ref>:first-child{flex:1 1 0}
+.sp .obj-row>.run-ref,.sp .with-ref>.run-ref{flex:0 0 6.5em;width:6.5em}
+.sp .obj-row>button{flex:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
 .ng .ng-mark:is(.k-task,.k-gate,.k-automation),.legend-fold .ki:is(.task,.gate,.automation){position:relative;font-size:0}
@@ -3416,7 +3421,7 @@ function editor(root, boot) {
     name = name || "Insert from the run";
     return el("select", { class: "run-ref", "aria-label": name, onchange: (ev) => {
         const v = ev.target.value; ev.target.value = ""; if (v) put(v === "mover" ? v : "{{" + v + "}}"); } },
-      el("option", { value: "" }, name),
+      el("option", { value: "" }, name === "Insert from the run" ? "Insert" : name),
       (refs || runRefs(s)).map(([v, t]) => el("option", { value: v }, t)));
   }
   function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
@@ -3453,25 +3458,45 @@ function editor(root, boot) {
       if (kinds[key] === "boolean" && (raw === "true" || raw === "false")) return raw === "true";
       return raw;
     };
+    const picked = ["set", "data"].includes(f.name) && known.length > 0;  // a name is then picked from the type's fields, by label
+    // the control of a value: the field's own kind where it can hold what is there, else a text box
+    function control(key, was) {
+      const field = known.find((k) => k.name === key), kind = field && field.type, now = shown(was);
+      const write = (ev) => { s.params[f.name][key] = value(key, ev.target.value, was); changed(false); };
+      const attrs = { "aria-label": "value of " + key };
+      const choices = kind === "boolean" ? [["true", "yes"], ["false", "no"]]
+        : field && field.choices && !field.list ? field.choices.map((c) => [String(c), (field.labels || {})[c] || human(String(c))]) : null;
+      if (choices && (now === "" || choices.some(([v]) => v === now))) return el("select", Object.assign({ onchange: write }, attrs),
+        el("option", { value: "" }, "not set"), choices.map(([v, t]) => el("option", { value: v, selected: v === now ? "selected" : null }, t)));
+      const type = kind === "date" && /^(\d{4}-\d{2}-\d{2})?$/.test(now) ? "date"
+        : /^(number|integer|decimal|money)$/.test(kind || "") && /^(-?\d+(\.\d+)?)?$/.test(now) ? "number" : "text";
+      return el("input", Object.assign({ type, value: now, step: type === "number" ? "any" : null, oninput: write }, attrs));
+    }
     function draw() {
       wrap.textContent = "";
       const obj = s.params[f.name] || {};
       for (const key of Object.keys(obj).filter((k) => !(f.skip || []).includes(k))) {
         const row = el("div", { class: "obj-row" });
         const was = obj[key];
-        const val = el("input", { type: "text", "aria-label": "value of " + key, value: shown(was),
-          oninput: (ev) => { s.params[f.name][key] = value(key, ev.target.value, was); changed(false); } });
-        row.append(
-          el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: (ev) => {
-            const to = ev.target.value.trim(); if (!to || to === key || to in s.params[f.name]) { ev.target.value = key; return; }
-            s.params[f.name] = Object.fromEntries(Object.entries(s.params[f.name]).map(([k, v]) => [k === key ? to : k, v])); changed(false); draw(); } }),
-          val, fromRun(s, (t) => { val.value += t; val.dispatchEvent(new Event("input", { bubbles: true })); }),
-          el("button", { type: "button", class: "subtle", "aria-label": "Remove " + key, onclick: () => {
-            delete s.params[f.name][key]; if (!Object.keys(s.params[f.name]).length) delete s.params[f.name]; changed(false); draw(); } }, "Remove"));
+        const rename = (ev) => {
+          const to = ev.target.value.trim(); if (!to || to === key || to in s.params[f.name]) { ev.target.value = key; return; }
+          s.params[f.name] = Object.fromEntries(Object.entries(s.params[f.name]).map(([k, v]) => [k === key ? to : k, v])); changed(false); draw(); };
+        const name = picked ? el("select", { "aria-label": "name", onchange: rename },
+          kept(known.map((k) => [k.name, k.label]), key).map(([v, t]) => el("option",
+            { value: v, selected: v === key ? "selected" : null, disabled: v !== key && v in obj }, t)))
+          : el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: rename });
+        const val = control(key, was);
+        row.append(name, val, fromRun(s, (t) => {  // written into a text box; a control of another kind takes it in its place
+          if (val.tagName === "INPUT" && val.type === "text") { val.value += t; val.dispatchEvent(new Event("input", { bubbles: true })); }
+          else { s.params[f.name][key] = t; changed(false); draw(); } }),
+          el("button", { type: "button", class: "subtle", "aria-label": "Remove " + key, title: "Remove", onclick: () => {
+            delete s.params[f.name][key]; if (!Object.keys(s.params[f.name]).length) delete s.params[f.name]; changed(false); draw(); } }, "×"));
         wrap.append(row);
       }
       wrap.append(el("button", { type: "button", class: "secondary", onclick: () => {
-        const o = s.params[f.name] = s.params[f.name] || {}; let n = "", i = 1; while (n === "" || n in o) n = "name" + (i++);
+        const o = s.params[f.name] = s.params[f.name] || {};
+        const free = picked && known.find((k) => !(k.name in o) && !(f.skip || []).includes(k.name));
+        let n = free ? free.name : "", i = 1; while (n === "" || n in o) n = "name" + (i++);
         o[n] = ""; changed(false); draw(); } }, "+ Add"));
     }
     draw();
@@ -3527,9 +3552,9 @@ function editor(root, boot) {
     const rows = asJson ? [el("label", {}, "Parameters (JSON)", json,
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
       : a.params.map((f) => el("label", { "data-param": f.name },
-          el("span", {}, f.label || f.name, " ", el("span", { class: "muted" }, (f.type || "string") + (f.required ? ", required" : ""))),
+          el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
           paramControl(s, f), f.help ? el("small", {}, f.help) : null));
-    return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "Action"),
+    return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, x.title === x.id ? x.id : `${x.title} (${x.id})`]), { blank: "choose", rebuild: true }),
       ...rows,
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
@@ -3543,7 +3568,7 @@ function editor(root, boot) {
     const rows = b.inputs.map((f) => {
       const cur = s.params[f.name];
       const ph = f.default !== undefined && f.default !== null ? `default: ${f.default}` : (f.choices ? f.choices.join(" | ") : "");
-      return el("label", { "data-param": f.name }, el("span", {}, el("code", {}, f.name), " ", el("span", { class: "muted" }, f.type + (f.required ? ", required" : ""))),
+      return el("label", { "data-param": f.name }, el("span", {}, el("code", {}, f.name), " ", f.required ? el("span", { class: "muted" }, "required") : null),
         el("input", { type: "text", value: cur === undefined ? "" : String(cur), placeholder: ph,
           oninput: (ev) => { const v = paramValue(f, ev.target.value); if (v === undefined) delete s.params[f.name]; else s.params[f.name] = v; changed(false); } }),
         f.help ? el("small", {}, f.help) : null);

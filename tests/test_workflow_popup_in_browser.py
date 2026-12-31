@@ -212,9 +212,8 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         page.until("document.querySelector(\"dialog.sp [data-key='schedule:mon']\").checked")
         option(page, "dialog.sp [data-k=type] select", "Customer")
         press(page, "+ Add")
-        write(page, "dialog.sp [data-k=data] input[aria-label=name]", "name")
-        page.key("Tab")
-        write(page, "dialog.sp [data-k=data] input[aria-label='value of name']", "Monday pack")
+        option(page, "dialog.sp [data-k=data] select[aria-label=name]", "Family name")
+        write(page, "dialog.sp [data-k=data] input[aria-label='value of name.0.family']", "Monday pack")
         press(page, "Add an automation")
         page.until("document.querySelector('dialog.sp [data-back]')")
         write(page, NAME, "Make the quality package")
@@ -260,7 +259,7 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
     assert proposed["status"] == "proposed" and doc["title"] == "Monday quality pack" and doc["deadline"] == {"within": "5d"}
     assert doc["trigger"] == {"schedule": "weekly mon 08:00"} and doc["record"] == "Customer"
     first, second = doc["start"]["do"]
-    assert doc["start"]["makes"] == first["id"] and first["params"] == {"type": "Customer", "data": {"name": "Monday pack"}}
+    assert doc["start"]["makes"] == first["id"] and first["params"] == {"type": "Customer", "data": {"name.0.family": "Monday pack"}}
     assert second["action"] == "dms.make-package" and second["params"] == {
         "template": "Quality pack", "into": "Station documents/Quality", "make_folders": True, "title": "Weekly quality pack"}
     task = doc["state"][0]["work"][0]
