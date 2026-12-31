@@ -588,6 +588,26 @@ def _called(x: dict) -> str:
     return f"{KINDS[x['kind']].words} {x['id']}"
 
 
+def _untaken(hub, did: str, before: str | None, after: str) -> list[str]:
+    """Said of each work step a change adds that no group may take: none on any way out of its state, nor to move the records."""
+    def worked(doc: dict) -> dict:
+        return {s.get("id"): s for s in doc.get("state") or [] if isinstance(s, dict) and s.get("work")}
+    try:
+        doc = remarks.raw(after)
+        had = worked(remarks.raw(before)) if before else {}
+    except remarks.TextError:
+        return []
+    out = []
+    for sid, state in worked(doc).items():
+        if sid in had:
+            continue
+        ways = [x.get("id") for x in doc.get("edge") or [] if isinstance(x, dict) and x.get("from") == sid]
+        if not any(hub.exit_takers(did, way, doc.get("record")) for way in ways):
+            out.append(f"Nobody may take the work of {state.get('label') or sid} yet: say who on the Access tab "
+                       f"(/workflows/{did}/access)")
+    return out
+
+
 def _worked_out(hub, member: dict, a: dict) -> dict:
     """The text a change comes to, not yet checked against the organization: its ops made on what is in force (or on the
     waiting version it is based on), or the text given, with what is wrong with either. ``active`` and ``under``: the
@@ -635,6 +655,8 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
                 problems.append(f"the text's id is {said!r}, not {did!r}")
         except (remarks.TextError, AttributeError) as exc:
             problems.append(f"the text is not a JSON definition: {exc}")
+    if kind == "workflow" and written and not problems:
+        notes += _untaken(hub, did, base and base["source"], written)
     return {"kind": kind, "id": did, "text": written, "problems": problems, "impact": [], "refused_at_approval": [],
             "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under, "space": space}
 

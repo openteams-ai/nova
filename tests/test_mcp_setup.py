@@ -1157,3 +1157,11 @@ def test_every_operation_with_the_arguments_said_of_it_passes_the_check_of_its_k
     for (kind, did), ops in asked.items():
         out = text_of(call(yard, SETUP, "liam", "check_change", {"kind": kind, "id": did, "ops": ops}))
         assert out.get("problems") == [], (kind, out)
+
+
+def test_a_new_work_step_that_nobody_may_take_is_said_before_it_is_proposed(yard, monkeypatch):
+    said = "Nobody may take the work of Looked at yet: say who on the Access tab (/workflows/equipment-loan/access)"
+    assert said not in _ops(yard, *_step())["notes"]   # who may move the records takes it
+    monkeypatch.setattr(yard, "move_groups", lambda *a, **k: [])
+    assert said in _ops(yard, *_step())["notes"]
+    assert said in _ops(yard, *_step(), tool="propose_change")["notes"]
