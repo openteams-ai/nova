@@ -283,10 +283,9 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
 
 
 # measured: made 70 reads and 18 writes, then 129 and 45 in all (before: 82 and 21, then 167 and 55, with 13 trips for the events)
-# (#782: Standard has lists of its own, which are read a few times more.)
-MADE = {"reads": 86, "writes": 20}   # (one of them the start of its workflow, whose gates are asked before anything is written: #768; and one,
+MADE = {"reads": 78, "writes": 20}   # (one of them the start of its workflow, whose gates are asked before anything is written: #768; and one,
 #                                       kept until the definitions change, the checks an earlier version of the type had: #768)
-DONE = {"reads": 150, "writes": 48}
+DONE = {"reads": 141, "writes": 48}
 
 
 def test_who_is_here_is_read_once_for_all_the_records_a_transaction_makes(chores, trips):

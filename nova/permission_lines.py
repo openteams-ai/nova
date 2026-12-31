@@ -378,10 +378,13 @@ def relation_in(hub, act: str, lists: str, rtype: str) -> str:
     """Under which relation the authorizer has the list for ``act`` on records of the type ``rtype``, among ``lists`` (``scheme:<id>``): its own,
     or that of the list which the line names in a word. A line that says nothing of it, and the access lists, let whoever may view comment,
     whoever may edit a space or a view limit it, and nobody limit anything else."""
-    said = hub._worked_out(("lists said in a word",), lambda: {
-        f"scheme:{sid}": {a: line[a] for a in ("comment", "limit") if a in line} for sid, (_, line) in named_lists(hub).items()})
+    said = hub._worked_out(("lists said in a word",), lambda: _in_a_word(named_lists(hub)))
     word = said.get(lists, {}).get(act, AS_VIEW if act == "comment" else SPACES_LIMIT if act == "limit" and limited_by_editors(hub, rtype) else act)
     return LINE_RELATIONS[word if isinstance(word, str) else act]
+
+
+def _in_a_word(named_: dict[str, tuple[str, dict]]) -> dict[str, dict]:
+    return {f"scheme:{sid}": {a: line[a] for a in ("comment", "limit") if a in line} for sid, (_, line) in named_.items()}
 
 
 def _own(ref: str, lines: list[dict]) -> dict[str, str]:
@@ -730,7 +733,7 @@ def keep_in_step(hub, exits: dict[str, list[str]] | None = None, ended: bool = F
 
 
 def _forget(hub) -> None:
-    for kept in ("permission lines", "standard written", "permission specifications", "lists said in a word", "classes in use", "exit takers"):
+    for kept in ("permission lines", "standard written", "permission specifications", "classes in use", "exit takers"):
         hub._defs.pop((kept,), None)
 
 
@@ -919,7 +922,9 @@ def _keep_lists(hub) -> None:
     row = hub.db.data_classes.get(SCHEME)
     if row is not None and bool(row.get("has_fields")) != bool(found):
         hub.db.data_classes.update({"_id": SCHEME}, {"$set": {"has_fields": bool(found)}})
-    want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_lists(hub).items()
+    named_ = named_lists(hub)
+    hub._defs[("lists said in a word",)] = _in_a_word(named_)   # (read here already: whoever asks next reads nothing)
+    want = {(f"scheme:{sid}", rel, f"group:{g}#member") for sid, (_, line) in named_.items()
             for a, rel in LINE_RELATIONS.items() if isinstance(line.get(a), list) for g in line[a]}
     want |= field_lines.lists(hub)
     have = {tuple(t) for t in hub.authz.read() if t[0].startswith(f"scheme:{TYPE}/")}
