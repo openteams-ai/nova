@@ -581,6 +581,9 @@ class FlowDetails:
             keep = f", only where {srv.cond_words(ctx.wf, a['where'], hub.record_type, self._step_of(ctx.wf, a))[5:]}"
         if a.get("block"):
             return f"Runs the {ctx.block_title(a['block'])} block{each}{keep}."
+        own = (hub.pack.action_said if hub.pack else {}).get(act)
+        if own and (said := own(hub, p)):
+            return f"{said}{each}{keep}."
         if act == "record.create":
             rt = hub.record_type(str(p.get("type") or ""))
             what = rt.label if rt else (str(p.get("type")) or "a record")

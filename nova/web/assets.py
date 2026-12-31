@@ -3755,14 +3755,17 @@ function editor(root, boot) {
     input.addEventListener("change", () => {
       if (input.value === (asReference(s.params[f.name]) || "")) return;
       setParam(s, f.name, input.value || undefined);
-      if (followed) setTimeout(() => {
-        const on = document.activeElement, at = on && panel.contains(on) && on.closest("[data-param]"), named = at && on.getAttribute("aria-label");
-        const back = at && `[data-param="${CSS.escape(at.dataset.param)}"] ` + (named ? `[aria-label="${CSS.escape(named)}"]` : on.tagName.toLowerCase());
-        renderPanel();
-        const to = back && panel.querySelector(back); if (to) to.focus();
-      });
+      if (followed) redrawKeeping();
     });
     return el("div", { class: "with-ref" }, box, refs.length ? fromRun(s, put, refs) : null);
+  }
+  function redrawKeeping() {  // the panel drawn again, the focus put back on the control it went to
+    setTimeout(() => {
+      const on = document.activeElement, at = on && panel.contains(on) && on.closest("[data-param]"), named = at && on.getAttribute("aria-label");
+      const back = at && `[data-param="${CSS.escape(at.dataset.param)}"] ` + (named ? `[aria-label="${CSS.escape(named)}"]` : on.tagName.toLowerCase());
+      renderPanel();
+      const to = back && panel.querySelector(back); if (to) to.focus();
+    });
   }
   // ---- a parameter that is rows: a table whose entries the columns say, a row for each
   const fieldsSeen = new Map();  // the fields of a fixed record, by parameter and address
@@ -3794,7 +3797,11 @@ function editor(root, boot) {
     const own = f.made_from && (!held || /^\{\{\s*(run\.record|record\.id)\s*\}\}$/.test(held)) && madeFrom(s, f.made_from);
     if (own) [from, held] = own;
     const address = typeof held === "string" && /^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_.\-]+$/.test(held);
-    const asked = address ? from + " " + held : null;
+    // or that record is named in words by another parameter (``named_by``): the server finds it for this workflow
+    const sibling = ((actionOf(s.action) || {}).params || []).find((x) => x.name === f.fields_of);
+    const words = !held && sibling && sibling.named_by ? s.params[sibling.named_by] : null;
+    const named = typeof words === "string" && words && !words.includes("{{") ? words : null;
+    const asked = address ? from + " " + held : named ? from + " named " + named : null;
     let fields = asked ? fieldsSeen.get(asked) || [] : [];
     const entries = () => Object.entries(s.params[f.name] || {});
     function write(list) {
@@ -3872,7 +3879,8 @@ function editor(root, boot) {
     }
     draw();
     if (asked && !fieldsSeen.has(asked))
-      fetch(`/api/choices?for=${encodeURIComponent(from)}&fields=${encodeURIComponent(held)}`, { credentials: "same-origin" })
+      fetch(`/api/choices?for=${encodeURIComponent(from)}&fields=${encodeURIComponent(held || "")}`
+        + (named ? `&named=${encodeURIComponent(named)}&workflow=${encodeURIComponent(wf.id || "")}` : ""), { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : Promise.reject()))
         .then((got) => { fieldsSeen.set(asked, got.fields || []); fields = got.fields || [];
           if (!fields.length || !box.isConnected) return;
@@ -3923,6 +3931,7 @@ function editor(root, boot) {
     input.value = asText(cur);
     input.addEventListener("input", () => setParam(s, f.name, cur !== undefined && input.value === asText(cur) ? cur : paramValue(f, input.value)));
     if (f.name === "type") input.addEventListener("change", () => renderPanel());  // the names ``data`` offers are the type's
+    if (((actionOf(s.action) || {}).params || []).some((x) => x.named_by === f.name)) input.addEventListener("change", redrawKeeping);
     if (want) return fromTheRun(s, cur, want, input, put);
     return el("div", { class: "with-ref" }, input, fromRun(s, (v) => { input.value += v; input.dispatchEvent(new Event("input", { bubbles: true })); }));
   }

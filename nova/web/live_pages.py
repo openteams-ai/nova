@@ -666,6 +666,8 @@ class LivePages:
             raise NotFound(f"there is no parameter {query.get('for')!r}")
         of = [spec["of"]] if isinstance(spec["of"], str) else spec["of"]
         types = None if "*" in of else [t for t in hub.concrete(of) if hub.record_type(t) and hub.may_read(me, t)]
+        if "named" in query:
+            return {"fields": self._named_fields(me, spec, types, str(query["named"]), str(query.get("workflow") or ""))}
         if "fields" in query:
             return {"fields": self._param_fields(me, spec, types, str(query["fields"]))}
         found = []
@@ -735,6 +737,15 @@ class LivePages:
             return []
         self.hub.note_list(me, [rec], how="search", what="choices", text="")
         return read(self.hub, me, rec)
+
+    def _named_fields(self, me: dict, spec: dict, types: list | None, words: str, workflow: str) -> list[dict]:
+        """The fill-in fields of a record that is named in words, not by its address (core 1.343): of those the part that offers it finds
+        for the words and the workflow (``named`` of its ``offer``), the first whose fields the member may be told."""
+        find = (self.hub.pack.offers.get(spec.get("offer")) or {}).get("named")
+        for ref in find(self.hub, me, words, workflow) if find else []:
+            if fields := self._param_fields(me, spec, types, ref):
+                return fields
+        return []
 
     def _found(self, me: dict, q: str, types: list[str] | None = None) -> list[tuple[dict, str | None]]:
         """The records the words ``q`` find (``types``: those with the words in them are looked for among these alone), best first,

@@ -924,41 +924,14 @@ def _never_in_a_space(hub, params: dict) -> bool:
     return not kind or not (kind in spaces or any(kind in hub.outline_kinds(s) for s in spaces))
 
 
-def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
-    """What a proposed ``dms.fill-template`` step would be refused for when it runs, where that can be told now: the template
-    is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
-    a ``member`` who may not open the template: the answer is the one for a record that is not there."""
-    ref = params.get("template")
-    name, makes = str(params.get("template_named") or "").strip(), str(params.get("makes") or "").strip()
-    if name and str(ref or "").strip():
-        return [("template_named", BOTH)]
-    if name and _never_in_a_space(hub, params):
-        return [("template_named", NO_SPACE)]
-    if makes and "{{" not in makes:
-        if wrong := _not_made(hub, makes):
-            return [("makes", wrong)]
-        from nova import specifications
-        for space in params.get("_in_spaces") or ():
-            rec = hub.records.read(*space.split("/", 1))
-            if wrong := specifications.refusal(hub, hub.record_type(makes), rec, member=member):
-                return [("makes", wrong)]
-    if name:
-        return []   # which template it is, is found in the space the step runs in
-    if not isinstance(ref, str) or not ref.strip() or "{{" in ref:
-        return []   # which template is not known until it runs
+def _opens(hub, member, ref: str) -> bool:
+    """Whether ``member`` may be told of what the template ``ref`` holds."""
     kind, _, rid = ref.partition("/")
-    if not (rid and hub.record_type(kind) and hub.is_a(kind, "Document")):   # (a record's key is not read where the template is filled)
-        return [("template", f"{ref} is not how a template is named here: write it as its type, a slash and its own id, as Document/<id>. A "
-                             f"record's key, such as DOC-12, is not read.")]
-    if not (hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref) and hub.face_of(member, hub.records.read(kind, rid)) is not None):
-        return []
-    doc = _document(hub, ref)
-    # (not what only this server lacks: the definition is as good on one that has Collabora)
-    if wrong := [p for p in template_problems(hub, doc) if p != _cool().NOT_CONFIGURED]:
-        return [("template", wrong[0])]
-    if not all(_read_in(hub, doc, space, "" if "{{" in makes else makes) for space in params.get("_in_spaces") or ()):
-        return [("template", "The template is kept from some people who could read what is made from it in a space this workflow starts in. "
-                             "Use a template that everyone who reads those spaces may read.")]
+    return bool(hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref) and hub.face_of(member, hub.records.read(kind, rid)) is not None)
+
+
+def _unfilled(hub, ref: str, params: dict) -> list[tuple[str, str]]:
+    """The fields of the released template ``ref`` that ``params`` give no value, as a problem; [] when it cannot be told."""
     if _later(params) or params.get("answer") is not None:
         return []
     values = params.get("values")
@@ -982,6 +955,49 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     if not missing:
         return []
     return [("values", f"No value for: {', '.join(missing)}. Give each one a value, or tick Leave the other fields for later.")]
+
+
+def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
+    """What a proposed ``dms.fill-template`` step would be refused for when it runs, where that can be told now: the template
+    is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
+    a ``member`` who may not open the template: the answer is the one for a record that is not there."""
+    ref = params.get("template")
+    name, makes = str(params.get("template_named") or "").strip(), str(params.get("makes") or "").strip()
+    if name and str(ref or "").strip():
+        return [("template_named", BOTH)]
+    if name and _never_in_a_space(hub, params):
+        return [("template_named", NO_SPACE)]
+    if makes and "{{" not in makes:
+        if wrong := _not_made(hub, makes):
+            return [("makes", wrong)]
+        from nova import specifications
+        for space in params.get("_in_spaces") or ():
+            rec = hub.records.read(*space.split("/", 1))
+            if wrong := specifications.refusal(hub, hub.record_type(makes), rec, member=member):
+                return [("makes", wrong)]
+    if name:   # which template it is, is found in the space the step runs in: a space that uses the workflow may hold one already
+        for space in params.get("_in_spaces") or ():
+            for doc in _of_name(hub, name, space):
+                ref = f"{doc['resourceType']}/{doc['id']}"
+                if _opens(hub, member, ref) and (wrong := _unfilled(hub, ref, params)):
+                    return wrong
+        return []
+    if not isinstance(ref, str) or not ref.strip() or "{{" in ref:
+        return []   # which template is not known until it runs
+    kind, _, rid = ref.partition("/")
+    if not (rid and hub.record_type(kind) and hub.is_a(kind, "Document")):   # (a record's key is not read where the template is filled)
+        return [("template", f"{ref} is not how a template is named here: write it as its type, a slash and its own id, as Document/<id>. A "
+                             f"record's key, such as DOC-12, is not read.")]
+    if not _opens(hub, member, ref):
+        return []
+    doc = _document(hub, ref)
+    # (not what only this server lacks: the definition is as good on one that has Collabora)
+    if wrong := [p for p in template_problems(hub, doc) if p != _cool().NOT_CONFIGURED]:
+        return [("template", wrong[0])]
+    if not all(_read_in(hub, doc, space, "" if "{{" in makes else makes) for space in params.get("_in_spaces") or ()):
+        return [("template", "The template is kept from some people who could read what is made from it in a space this workflow starts in. "
+                             "Use a template that everyone who reads those spaces may read.")]
+    return _unfilled(hub, ref, params)
 
 
 def act_fill(engine, run, step, params, actor):
@@ -1507,7 +1523,26 @@ def _boxes(data: bytes) -> dict[str, dict]:
     return out
 
 
-OFFERS = {"dms.fillable": {"offered": _fillable, "fields": _fields_of}, "dms.with-fields": {"fields": _fields_of}}
+def _named_refs(hub, member, title: str, workflow: str) -> list[str]:
+    """The released templates of that name in the spaces that use the workflow ``workflow``, for the editor to read their fields from."""
+    from nova import space_starts
+    wf = hub._active_workflow(workflow)
+    spaces = space_starts.spaces(hub, wf) if wf is not None and wf.in_spaces else []
+    return [f"{d['resourceType']}/{d['id']}" for space in spaces for d in _of_name(hub, title, space)]
+
+
+def _fill_said(hub, params: dict) -> str:
+    """A ``dms.fill-template`` step that names its template, or says what is made, in words; "" for any other."""
+    name, makes = str(params.get("template_named") or "").strip(), str(params.get("makes") or "").strip()
+    rt = hub.record_type(makes) if makes else None
+    if not name and rt is None:
+        return ""
+    what = f"the template named “{name}” in the space" if name else "the template"
+    return f"Fills {what}" + (f", and makes {schema.a_an(schema.mid_sentence(rt.label))}" if rt else "")
+
+
+ACTION_SAID = {"dms.fill-template": _fill_said}
+OFFERS = {"dms.fillable": {"offered": _fillable, "fields": _fields_of, "named": _named_refs}, "dms.with-fields": {"fields": _fields_of}}
 ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill,
            "dms.document-fields": act_document_fields, "dms.fill-document": act_fill_document}
 GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_values,

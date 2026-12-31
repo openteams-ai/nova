@@ -68,7 +68,10 @@ from . import decimals
 #        words (``step.refused``); elsewhere the step fails with them. A module with one says ``requires_core`` ">=1.342,<2".
 # 1.343: what a part checks a proposed step by (``ACTION_CHECKS``) is also given ``_record``, the type the workflow is about ("" for none).
 # 1.344: a module's pack.py may bring ``FILE_FILL`` (``nova/hooks.py``), the fields of a record's file for a person's chat to read and fill. A module with one says ``requires_core`` ">=1.344,<2".
-CORE_CONTRACT = "1.344"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.345: a module's pack.py may bring ``ACTION_SAID``, what a step of its action does in words. A parameter that is one record may say
+#        ``named_by``, the parameter that names it in words instead, and its ``offer`` ``named``, which finds such records for the
+#        editor's fields.
+CORE_CONTRACT = "1.345"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

@@ -1,19 +1,23 @@
 """A template found by its name in the space a workflow runs in, and the kind of document made from it (all invented): the report that
 the clock starts in each space is made from the released template of one title that the space keeps in a folder."""
+import json
+from urllib.parse import quote
+
 import pytest
 from conftest import M
 from dmstree import folder, link, space
 from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
-from test_in_spaces_report import GATES, MONDAY, SUNDAY, flow, made, org, propose, release, reports  # noqa: F401
+from test_in_spaces_report import MONDAY, SUNDAY, flow, org, propose, release, reports  # noqa: F401
+from test_web import token
 
 from nova import limits, workflows
+from nova.web.server import App
 
 NAME = "Weekly sales report"
 
 
 def named_flow(named: str = NAME, **more) -> str:
     """The report's workflow, filling the template of that name; ``more`` are further parameters of the step."""
-    import json
     doc = json.loads(flow("x"))
     params = doc["start"]["do"][0]["params"]
     del params["template"]
@@ -147,3 +151,55 @@ def test_a_name_is_refused_for_a_workflow_that_runs_in_no_space(org):
 
 def test_a_name_is_taken_for_the_report(org):
     org.check_workflow(named_flow(makes="Report"), member=M(org, "rana"))
+
+
+def test_the_workflows_page_says_which_template_is_filled_and_what_is_made(org):
+    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow(makes="Report")))
+    panel = App(org, dev=False).flow_details(org.workflow("report-monday")[0])
+    assert f"Fills the template named “{NAME}” in the space, and makes a report." in json.dumps(panel, ensure_ascii=False)
+
+
+def fields_offered(hub, who: str) -> list[str]:
+    app = App(hub, dev=False)
+    got = app.respond("GET", f"/api/choices?for=dms.fill-template.template&fields=&named={quote(NAME)}&workflow=report-monday",
+                      {"authorization": f"Bearer {token(hub, who)}"}, b"")
+    assert got[0] == 200, got
+    return [f["name"] for f in json.loads(got[2])["fields"]]
+
+
+def test_the_editor_offers_the_fields_of_the_template_of_that_name_in_a_space_that_uses_the_workflow(org):
+    north = north_of(org)
+    template = template_in(org, north)
+    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    assert fields_offered(org, "rana") == ["week"]
+    org.write_limit(limits.NOVA, template, limits.SEE, ["amara"], [])
+    assert fields_offered(org, "rana") == []
+
+
+def test_a_value_no_template_of_that_name_is_given_is_said_where_it_is_proposed(org):
+    template_in(org, north_of(org))
+    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    with pytest.raises(workflows.DefinitionError) as refused:
+        org.check_workflow(named_flow(values={}), member=M(org, "rana"))
+    assert any("No value for: Week" in p for p in refused.value.problems), refused.value.problems
+
+
+@pytest.mark.integration   # a browser
+def test_the_popup_editors_rows_offer_the_fields_of_the_template_named_in_words(org, monkeypatch):
+    from test_workflow_editor_in_browser import READY, editing, pick
+    template_in(org, north_of(org))
+    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    draft = {"id": "report-monday", "title": "Report", "record": "Report",
+             "start": {"to": "doing", "do": [{"id": "fill", "title": "Fill it", "action": "dms.fill-template", "params": {"title": "Report"}}]},
+             "state": [{"id": "doing", "label": "Being done", "terminal": True}]}
+    monkeypatch.setattr(App, "_new_workflow", lambda app, me: json.dumps(draft))
+    with editing(org, who="rana") as page:
+        page.until(READY)
+        page.click(pick("start"))
+        page.click("dialog.sp .sp-chip-open")
+        page.until("document.querySelector('dialog.sp [data-param=template_named] input')")
+        page.run("(i => { i.value = " + json.dumps(NAME) + "; i.dispatchEvent(new Event('input', {bubbles: true})); "
+                 "i.dispatchEvent(new Event('change', {bubbles: true})); })(document.querySelector('dialog.sp [data-param=template_named] input'))")
+        page.until("document.querySelector('dialog.sp [data-param=values] [data-add]')")
+        page.click("dialog.sp [data-param=values] [data-add]")
+        page.until("[...document.querySelectorAll('dialog.sp select[aria-label=\"Field, Value 1\"] option')].some((o) => o.value === 'week')")

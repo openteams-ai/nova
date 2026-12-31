@@ -1256,6 +1256,7 @@ GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}   # noqa: F821 - which records an action's parameter offers
 ACTION_CHECKS = lib.templates.ACTION_CHECKS   # noqa: F821 - what a proposed step would be refused for
+ACTION_SAID = lib.templates.ACTION_SAID   # noqa: F821 - what a step does, in words
 
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
@@ -1316,7 +1317,7 @@ ACTION_PARAMS = {
          "help": "the draft template whose field list is brought in step with its documents; this record when not given; one that is not a draft is refused"},
     ],
     "dms.fill-template": [
-        {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable",
+        {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable", "named_by": "template_named",
          "help": "the released template that is filled; this record when not given"},
         {"name": "template_named", "label": "Or the template of this name in the space", "type": "string",
          "help": "instead of a template: the one released template with exactly this title kept in the space the run is in, in any folder of it; the step fails when there is none or more than one"},

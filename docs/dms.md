@@ -370,7 +370,9 @@ runs, the one released template of exactly that title kept in the run's space, i
 so written before the spaces that use it exist, and each space has its own template. The run must be set in a space, or be
 about a record kept in one, and the new document is made in that space. Only templates that everybody who may read what is
 made may read are counted; with none, or more than one, the step fails and says what to do. A workflow that runs in no space
-is refused where it is proposed.
+is refused where it is proposed. The workflow's editor offers the fields of the released template of that name in a space
+that uses the workflow, where the writer may open one; else a field's tag is typed. The workflow's page says which template
+is filled and what is made.
 
 `makes` ("What is made") is the type the filled document is made as, a kind of Document (none: the template's own kind):
 so a report is made from a controlled document's template, and has the report's checks, fields and workflow. The space's
