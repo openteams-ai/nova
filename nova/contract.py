@@ -51,7 +51,9 @@ from . import decimals
 #        the standard one (#785): code has nobody to ask where more than one is in force. ``data`` is what the code says of the space itself,
 #        so that nothing is named for a space of another record specification: a caller that says another permission specification passes it
 #        there, or the standard ones are named beside it and the space is refused.
-CORE_CONTRACT = "1.330"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.334: a list widget that names an action (#770) may say ``empty``: words for when there is no row, or ``"hide"``, and then the card is not
+#        there. One that failed, was slow or left rows out is never hidden. A module that writes it says ``requires_core`` "1.334".
+CORE_CONTRACT = "1.334"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

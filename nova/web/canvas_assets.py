@@ -38,6 +38,10 @@ if (!el) return;
 window.PH.noListAction = () => window.PH.el("p", { class: "muted small", id: "dz-w-none" }, "No action that gives a list is in force. ",
   window.PH.el("a", { href: "/actions/new", target: "_blank" }, "Make one under Actions"), ".");
 
+// what an action's list does with no row: says so (in the words the text gives it), or is not there
+window.PH.noRow = (held) => [["", "Say that there is nothing"], ["hide", "Hide the card"],
+  ...(held && held !== "hide" ? [[held, `Say “${held}”`]] : [])];
+
 window.PH.canvas = function (root, make) {
   const boot = JSON.parse(document.getElementById("dz-boot").textContent);
   const ROW = 56, GAP = 12;

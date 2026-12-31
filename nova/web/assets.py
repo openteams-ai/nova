@@ -8246,7 +8246,9 @@ function viewKind(c) {
       const box = field("The action", select_([...gives.map((a) => [a.id, a.title, a.from]), ...(known ? [] : [[w.action, w.action + " (not in force)"]])], w.action,
         (v) => set(w, "action", v, true)));
       box.querySelector("select").id = "dz-w-action";
-      panel.append(box);
+      const none = field("With no row", select_(window.PH.noRow(w.empty), w.empty || "", (v) => set(w, "empty", v, true)));
+      none.querySelector("select").id = "dz-w-none-row";
+      panel.append(box, none);
       return;
     }
     if (s === "records") {

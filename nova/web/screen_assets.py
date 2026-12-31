@@ -102,6 +102,7 @@ window.PH.canvas(root, (c) => {
       if (action) {
         pick("dz-w-action", "The action", [...gives.map((a) => [a.id, a.title, a.from]), ...(given(said.action) ? [] : [[said.action, said.action + " (not in force)"]])],
           said.action, (v) => { said.action = v; redraw(); });
+        pick("dz-w-none-row", "With no row", window.PH.noRow(said.empty), said.empty || "", (v) => { put("empty", v); redraw(); });
         return;
       }
     }

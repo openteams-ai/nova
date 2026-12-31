@@ -32,7 +32,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
 | G11 | Work on a clock every minute, going on by itself (collection). | Done: `goes_on` and `nova.later`, a form in `fetches`, `nova.group`, `limits_from` (contract 1.310) | built |
 | G12 | A card or page worked out from a record's documents (fields still to fill by who answers, a workbook's named cells, pages counted by the office editor, signatures missing, the score). Views show rows, days left, who has the work and words by case (core 1.311); they read no file. | **Built** (core 1.328): an action that says `"gives": "list"`, shown by a list widget of a screen or a view as the person looking, with `nova.fields`, `nova.cells` and `nova.pages`. `own/still-open` gives the card's rows; it cannot yet tell that the analyst agent is still filling (where the workflow has the record), and it reads the template's field definitions as they are now, not as at the revision the submission was made from. | built |
-| G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | `before` in a check's condition, or an action as check | build |
+| G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | not needed for sbir-stays-released: final states, the workflow's moves and a required reason on the way out cover it | not needed |
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
 
@@ -108,8 +108,8 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | guards sbir-research, -improve, -reviewer, -solicitation | 29 to 180 | answer-check actions | G6 |
 | guard sbir-template | 13/17 | a `gates` condition or action | likely works today with an action as a gate |
 | guards sbir.start, sbir.start-note | 14, 76 | condition or action at the start | G7 |
-| gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | a gate with a condition, or an action as gate | G13 |
-| panel sbir.still-open, page sbir.still-open | screen.py 559 | card: `own/still-open` (written, the module still uses screen.py); page: a second list | where the workflow has a record |
+| gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | final states, the workflow's own moves, and a required field (the reason, or `say_why` where it is signed) on the way out that withdraws (tests/test_released_stays_released.py) | exists |
+| panel sbir.still-open, page sbir.still-open | screen.py 559 | card: `own/still-open`; the page's list of documents: `own/open-documents` (written; the module still uses screen.py, and the six facts of the page are not) | where the workflow has a record |
 | page sbir.month | views/sbir-month.json | **view (done)** | works |
 | clock sbir.collect | collect.py `collect` | a workflow on a schedule | G11, G3, G1 |
 | upgrades (6) | 68 | not needed by an organization's own | nothing |
@@ -137,7 +137,7 @@ finished without them.
      tick runs too: a copy would be a second source. (An action now reads the CSV itself: `nova.table`.)
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
      holds 64 KiB, fewer than the topics read page by page.
-2. **Views** (`screen.py`): the panel and page of what is still open. The card is written (`own/still-open`); the page, a second list, is not. (The month's page is a view.)
+2. **Views** (`screen.py`): the panel and page of what is still open. The card (`own/still-open`) and the page's list of documents (`own/open-documents`) are written; the page's six facts are not. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
    Where it stands: setting a submission up is written as an organization's own (`own/use-template` chooses the template, then

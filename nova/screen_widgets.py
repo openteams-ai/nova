@@ -5,7 +5,7 @@ Each is a view's widget in a view of one record (``nova/views.py``): the same ke
 reader by the same code, the record of the page being ``of``. So a page shows of another record only what a view would.
 
 A list may name an action of the organization's that gives one instead (``{"widget": "list", "action": "own.still-open"}``,
-``nova/list_actions.py``), and then says nothing else of what it shows.
+``nova/list_actions.py``), and then says nothing else of what it shows: only ``empty``, words for when there is no row, or ``"hide"``.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def read(x: dict, what: str, problems: list[str]) -> dict:
     name = x["widget"]
     out = {"widget": name, "title": str(x.get("title") or "").strip(), "said": {k: x[k] for k in SAYS[name] if x.get(k) is not None}}
     if "action" in out["said"]:
-        if name != "list" or set(out["said"]) != {"action"} or not isinstance(out["said"]["action"], str):
+        if name != "list" or set(out["said"]) - {"action", "empty"} or not all(isinstance(v, str) for v in out["said"].values()):
             problems.append(f'{what}: a list that an action gives says "action" and nothing of what it shows (no type, via, where, columns)')
     elif not isinstance(out["said"].get("type"), str):
         problems.append(f'{what}: say which record type it shows ("type")')

@@ -266,6 +266,52 @@ def test_in_a_browser_the_card_fills_in_after_the_page_and_a_slow_one_leaves_it_
         assert page.run("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+# ------------------------------------------------------------------------------------------------ with no row
+NONE = "def run(input, nova):\n    return {'rows': []}\n"
+
+
+def card_of(app, hub, refs, who="amara"):
+    return get(app, hub, f"/listed/screen/slip-page/own.open?of={refs['slip']}&part=first", who)[1]
+
+
+def placed_again(hub, **widget):
+    hub.approve(M(hub, "amara"), "screen", "slip-page", hub.propose("screen", M(hub, "rana"), screen(**widget), "again")["version"])
+
+
+def test_a_widget_that_says_hide_is_not_there_with_no_row_and_says_its_words_otherwise(web):
+    app, refs = web
+    hub = app.hub
+    approved(hub, listing(reads=[], code=NONE))
+    assert "Nothing yet." in card_of(app, hub, refs)
+    placed_again(hub, empty="No audit is open.")
+    assert "No audit is open." in card_of(app, hub, refs)
+    placed_again(hub, empty="hide")
+    assert "data-hide" in card_of(app, hub, refs) and "Nothing yet." not in card_of(app, hub, refs)
+
+
+def test_a_card_that_says_hide_still_says_it_left_rows_out_or_failed(web):
+    app, refs = web
+    hub = app.hub
+    placed_again(hub, empty="hide")
+    approved(hub, listing(reads=[], code=f"def run(input, nova):\n    return {{'rows': [{{'what': 'x', 'where': '{refs['audit_bolt']}'}}]}}\n"))
+    said = card_of(app, hub, refs)
+    assert "Some records may not be shown." in said and "data-hide" not in said
+    approved(hub, listing(reads=[], code="def run(input, nova):\n    raise ValueError()\n"))
+    said = card_of(app, hub, refs)
+    assert "be worked out" in said and "data-hide" not in said
+
+
+@pytest.mark.integration   # a browser
+def test_in_a_browser_a_card_that_says_hide_goes_when_it_has_no_row(placed):
+    from test_type_form_in_browser import opened
+    hub, refs = placed
+    placed_again(hub, empty="hide")
+    approved(hub, listing(reads=[], code=NONE))
+    with opened(hub) as page:
+        page.go(f"/records/{refs['slip']}", "amara")
+        page.until('!document.querySelector("[data-listed]") && !document.querySelector("main").textContent.includes("Open audits")')
+
+
 # ------------------------------------------------------------------------------------------------ picked in the editors
 def test_an_editor_offers_only_the_lists_that_can_be_shown_there(listed):
     hub, _ = listed

@@ -412,6 +412,8 @@ class ScreenKind(CanvasKind):
             said = dict(block.get("said") or {})
             if isinstance(said.get("where"), str):
                 said["where"] = OF.sub(lambda m: f"of.{self.at_seen.get(m.group(1), m.group(1))}", said["where"])
+            if "action" in said and said.get("empty") == "hide":   # in the editor the card is there to be set up
+                del said["empty"]
             one = {"widget": name, "title": str(block.get("title") or "").strip(), "said": said}
             ref = f"{example.get('resourceType') or self.rt.id}/{example['id']}"
             drawn = app._listing_block(req, me, self.hub.record_type(ref.partition("/")[0]), one, ref, sid)

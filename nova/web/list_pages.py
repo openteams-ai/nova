@@ -16,6 +16,7 @@ from .. import list_actions, visibility
 from ..hub import NotFound
 
 FIRST = 20   # the rows a card shows
+HIDE = "hide"     # a widget's ``empty``: with no row the card is not there
 NOT_ALL = "Some records may not be shown."   # (a record's page and a view's say it under their lists themselves)
 
 
@@ -42,15 +43,23 @@ class ListPages:
     def listed_screen_address(self, sid: str, key: str, ref: str) -> str:
         return f"/listed/screen/{sid}/{key}?{urllib.parse.urlencode({'of': ref})}"
 
-    def _listed_rows(self, me, key: str, ref: str, *, all_at: str = "") -> str:
-        """The rows, for ``me``. ``all_at``: where every row is, and then only the first :data:`FIRST` are here."""
+    def _listed_rows(self, me, key: str, ref: str, *, all_at: str = "", empty: str = "") -> str:
+        """The rows, for ``me``. ``all_at``: where every row is, and then only the first :data:`FIRST` are here. ``empty``: what the widget says
+        with no row, or ``"hide"``: the card goes. One that failed, or left rows out, is never hidden."""
         try:
             got = list_actions.worked_out(self.hub, me, key, ref)
         except list_actions.Failed as exc:
             return f"<p class='muted' role='status'>{e(str(exc))}</p>"
         rows = got["rows"][:FIRST] if all_at else got["rows"]
         items = "".join(f"<li>{self._listed_row(got['columns'], r)}</li>" for r in rows)
-        out = f"<ul class='dash-list'>{items}</ul>" if items else "<p class='muted dash-empty'>Nothing yet.</p>"
+        if items:
+            out = f"<ul class='dash-list'>{items}</ul>"
+        elif got["left_out"]:
+            out = f"<p class='muted small'>{NOT_ALL}</p>"
+        elif empty == HIDE:
+            return "<span data-hide hidden></span>"
+        else:
+            out = f"<p class='muted dash-empty'>{e(empty or 'Nothing yet.')}</p>"
         if len(got["rows"]) > len(rows):
             out += f"<p class='col-rest'><a href=\"{e(all_at)}\">All of it</a></p>"
         if got["outside"]:
@@ -73,11 +82,11 @@ class ListPages:
                  for c, v in zip(columns[rest:], cells[rest:]) if v is not None]
         return head + "".join(f"<br><span class='muted small'>{x}</span>" for x in under)
 
-    def _listed_page(self, req, key: str, ref: str, title: str, address: str, crumbs=()):
+    def _listed_page(self, req, key: str, ref: str, title: str, address: str, crumbs=(), empty: str = ""):
         """What both addresses answer: the rows alone (``part``), or the page that asks for all of them."""
         part = req["query"].get("part")
         if part in ("first", "all"):
-            return self._listed_rows(req["me"], key, ref, all_at=address if part == "first" else "")
+            return self._listed_rows(req["me"], key, ref, all_at=address if part == "first" else "", empty=empty)
         return self.layout(req, title, f"<div class='section' data-listed><div data-listed-rows><p class='muted' role='status'>Working it out.</p>"
                                        f"<p><a href=\"{e(address + ('&' if '?' in address else '?') + 'part=all')}\">Show it</a></p></div></div>"
                                        f"<p class='muted small'>{NOT_ALL}</p>",
@@ -101,7 +110,8 @@ class ListPages:
         got = list_actions.in_force(hub, key)
         title = widget["title"] or (got[0].title if got else "List")
         return self._listed_page(req, key, ref, title, self.listed_screen_address(sid, key, ref),
-                                 crumbs=((hub.labelled(rec, short=True, seen=True), self.record_href(ref)),))
+                                 crumbs=((hub.labelled(rec, short=True, seen=True), self.record_href(ref)),),
+                                 empty=widget.get("said", {}).get("empty") or "")
 
     def page_listed_view(self, req, vid, key):
         v = self._view_here(req["me"], vid)
@@ -109,7 +119,8 @@ class ListPages:
         if widget is None:
             raise NotFound("there is no such list")
         got = list_actions.in_force(self.hub, key)
-        return self._listed_page(req, key, "", widget["title"] or (got[0].title if got else v.title), f"/listed/view/{vid}/{key}")
+        return self._listed_page(req, key, "", widget["title"] or (got[0].title if got else v.title), f"/listed/view/{vid}/{key}",
+                                 empty=widget.get("empty") or "")
 
 
 LIST_JS = r"""
@@ -126,6 +137,12 @@ function fillLists() {
       const got = await fetch(address, { credentials: "same-origin", signal: stop.signal });
       if (!got.ok || got.redirected) throw new Error("not answered");
       rows.innerHTML = await got.text();
+      if (rows.querySelector(":scope > [data-hide]")) {   // no row, and the widget says to hide it then
+        let card = rows.closest(".scr-listed") || rows.parentElement;
+        const cell = card.parentElement.closest(".dash-cell, .vw, .scr-cell");
+        if (cell && cell.textContent.trim() === card.textContent.trim()) card = cell;
+        card.remove();
+      }
     } catch (err) {
       rows.querySelector("[role=status]").textContent = stop.signal.aborted ? SLOW : FAILED;
     } finally { clearTimeout(timer); }

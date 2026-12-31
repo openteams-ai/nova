@@ -77,7 +77,7 @@ class Lists(asks.Shows):
 
 def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
     """The list the action ``key`` gives ``member``, a person, on the page of ``ref`` ("": with no record): ``{"columns": [{"name", "label",
-    "type"}], "rows": [{"cells": [...], "tone": str | None}], "outside": str}``. A cell is None, text, or ``{"ref", "text"}`` for a record.
+    "type"}], "rows": [{"cells": [...], "tone": str | None}], "left_out": bool, "outside": str}`` (``left_out``: a row was not given). A cell is None, text, or ``{"ref", "text"}`` for a record.
     Raises :class:`Failed`."""
     got = in_force(hub, key)
     if not got or member.get("kind") != "person" or acting.reads_as_model(member) or problems(hub, key, ref.partition("/")[0] or None):
@@ -89,7 +89,7 @@ def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
             answer, answers, record, block = context_actions.worked_out(hub.engine, a, version, ref, member, Lists, timeout=TIMEOUT)
             if answers.late:
                 raise Failed("This list took too long to work out.")
-            rows = _rows(hub, member, a, answer)
+            rows, left_out = _rows(hub, member, a, answer)
     except Failed:
         raise
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
@@ -99,14 +99,14 @@ def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
     for read in [*([ref] if record else []), *block.given]:
         hub.note_view(member, read, how="shown in a list")
     strange = a.outside or ("words from outside the organization, in the records it was made of" if answers.strangers else "")
-    return {"columns": [{"name": c["name"], "label": c["label"], "type": c["type"]} for c in a.output], "rows": rows, "outside": strange}
+    return {"columns": [{"name": c["name"], "label": c["label"], "type": c["type"]} for c in a.output], "rows": rows, "left_out": left_out, "outside": strange}
 
 
-def _rows(hub, member: dict, a, answer) -> list[dict]:
+def _rows(hub, member: dict, a, answer) -> tuple[list[dict], bool]:
     if not isinstance(answer, dict) or set(answer) != {"rows"} or not isinstance(answer["rows"], list) or len(answer["rows"]) > MAX_ROWS:
         raise ValueError("rows")
     names = {c["name"] for c in a.output}
-    out, total, seen = [], 0, {}
+    out, total, seen, left_out = [], 0, {}, False
     for row in answer["rows"]:
         if not isinstance(row, dict) or set(row) - names - {"tone"} or row.get("tone") not in (None, "", *schema.TONES):
             raise ValueError("row")
@@ -124,7 +124,8 @@ def _rows(hub, member: dict, a, answer) -> list[dict]:
             raise ValueError("size")
         if not closed:   # a row about a record they may not open says nothing, not even by its other words
             out.append({"cells": cells, "tone": row.get("tone")})
-    return out
+        left_out = left_out or closed
+    return out, left_out
 
 
 def _value(spec: dict, value):

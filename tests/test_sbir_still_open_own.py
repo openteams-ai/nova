@@ -9,7 +9,7 @@ from test_own_actions import approved
 from test_sbir import firm, web  # noqa: F401
 from test_sbir_submission import fill_by_hand, pf
 from test_sbir_submission_screen import (  # noqa: F401  (the fixtures)
-    PERSONS, card, counts, drafting, filling, kept_from, named, page, patch, put, read, workbook,
+    PERSONS, card, counts, drafting, filling, kept_from, named, page, patch, put, read, scored, workbook,
 )
 
 
@@ -89,3 +89,47 @@ def test_whoever_may_not_open_a_document_learns_neither_its_name_nor_its_figures
     assert same(h, "ethan")["Fields still to fill"][0] == "4 open"
     kept_from(monkeypatch, "chloe", *h.docs.values())
     assert same(h, "chloe") is None
+
+
+# ------------------------------------------------------------------------------------------------ the page's list of documents
+def documents(h, who="ethan"):
+    """The second list of the module's page, and the line said above it, each row as the own action would give it."""
+    S = h.screen
+    ref, rec = S._one(h, h.member(who), h.ref)
+    got = S.look(h, h.member(who), ref, rec, [S.COUNTED])
+    rows = [(r["ref"], r["text"], "; ".join(t["text"] for t in r["tags"]), "attention" if any(t.get("tone") == "attention" for t in r["tags"]) else "",
+             "; ".join(r["lines"])) for r in S._document_rows(got)]
+    said = next((s["lines"][0] for s in S._sections(h, h.member(who), ref, rec, [S.COUNTED]) if "lines" in s), "")
+    return rows + ([(None, None, None, None, said)] if said else [])
+
+
+def own_documents(h, who="ethan"):
+    got = list_actions.worked_out(h, h.member(who), "own.open-documents", h.ref)
+    return [(None, None, None, None, r["cells"][2]) if r["cells"][0] is None
+            else (r["cells"][0]["ref"], r["cells"][0]["text"], r["cells"][1], r["tone"], r["cells"][2] or "") for r in got["rows"]]
+
+
+def test_it_gives_the_pages_list_of_documents_row_by_row(drafting, mine, monkeypatch):
+    h = mine(drafting)
+    approved(h, own_action("open-documents"), author="ethan", approver="sophie")
+    patch(h, limits={"pages": {"Certifications": 2, "Cost workbook": 3}})
+    counts(h, monkeypatch, Certifications=9)
+    scored(h, ("Certifications", True, "open"), ("Budget note", False, "open"))
+
+    def same_documents(who="ethan"):
+        want = documents(h, who)
+        assert own_documents(h, who) == want
+        return want
+
+    assert len(same_documents()) > 2 and "9 pages, limit 2" in str(same_documents())
+    patch(h, h.docs["Certifications"], left_blank=True, blank_because="Not asked for in this phase.")
+    same_documents()
+    kept_from(monkeypatch, "chloe", h.docs["Cover sheet"], h.docs["Cost workbook"])
+    got = str(same_documents("chloe"))
+    assert named(h, "Cover sheet") not in got and named(h, "Cost workbook") not in got
+    fill_by_hand(h, h.ref, PERSONS)
+    same_documents()
+    put(h, "Cover sheet", b"PK\x03\x04 not a Word document")
+    assert "Could not be read" in str(same_documents())
+    patch(h, submitted_on="2027-01-20")
+    assert own_documents(h) == []

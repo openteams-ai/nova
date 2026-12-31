@@ -129,7 +129,7 @@ def _entry(widgets: bool = False) -> dict:
         "widget": {"enum": [name]}, **{k: {"type": "array"} if k == "columns" else {"type": "boolean"} if k == "descending" else
                                         {"type": "string"} for k in keys if k != "action"}, **said}} for name, keys in screen_widgets.SAYS.items()]
     listed += [{"type": "object", "required": ["widget", "action"], "additionalProperties": False, "properties": {
-        "widget": {"enum": ["list"]}, "action": {"type": "string"}, **said}}]
+        "widget": {"enum": ["list"]}, "action": {"type": "string"}, "empty": {"type": "string"}, **said}}]
     return {"anyOf": [{"type": "string"}, {"type": "object", "required": ["field"], "additionalProperties": False, "properties": {
         "field": {"type": "string"}, "width": width, "at": at, "remark": TEXT}}, *([widget, *listed] if widgets else [])]}
 

@@ -1,0 +1,34 @@
+{
+  "remark": [
+    "The second list of the page of what is still open (#770), as an organization's own action: each document of a submission with something open,",
+    "and who must answer it, as lib/screen.py's page has them. For a screen's widget {\"widget\": \"list\", \"action\": \"own.open-documents\", \"empty\": \"hide\"}.",
+    "Its code is open-documents.py beside it; what it reads of a document is read as still-open.py reads it."
+  ],
+  "id": "open-documents",
+  "title": "Documents, and who must answer",
+  "record": "SbirPackage",
+  "gives": "list",
+  "reads": ["assessment", "limits", "sme", "submitted_on", "result", "made_from"],
+  "asks": {
+    "Document": ["title", "file", "left_blank", "owned_by"],
+    "SbirTemplate": ["field_definitions"]
+  },
+  "groups": ["sbir-sme", "sbir-analyst"],
+  "output": [
+    {
+      "name": "document",
+      "type": "reference",
+      "label": "Document"
+    },
+    {
+      "name": "open",
+      "type": "string",
+      "label": "Open"
+    },
+    {
+      "name": "who",
+      "type": "text",
+      "label": "Who must answer"
+    }
+  ]
+}

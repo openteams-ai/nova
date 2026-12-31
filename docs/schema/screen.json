@@ -404,6 +404,9 @@
                     "action": {
                       "type": "string"
                     },
+                    "empty": {
+                      "type": "string"
+                    },
                     "title": {
                       "type": "string"
                     },
