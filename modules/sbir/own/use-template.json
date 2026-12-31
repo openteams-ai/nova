@@ -7,6 +7,7 @@
   "id": "sbir.use-template",
   "title": "Find the submission's template",
   "summary": "Finds the released SBIR template of the submission's agency and phase and what is already known of its topic; with none, says so on the submission.",
+  "refuses": true,
   "record": "SbirPackage",
   "reads": [
     "title",

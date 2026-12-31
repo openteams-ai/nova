@@ -7,6 +7,7 @@
   "id": "sbir.accept-batch",
   "title": "Make the batch's submissions",
   "summary": "Makes a submission for each assigned topic of the batch in the month's Submissions folder, and says in the batch's rows which.",
+  "refuses": true,
   "record": "SbirBatch",
   "reads": ["topics", "period", "keeper", "parent", "file"],
   "params": [

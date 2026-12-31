@@ -98,7 +98,7 @@ def run(input, nova):
     try:
         return answer(input, nova)
     except Refusal as why:
-        raise ValueError(str(why)) from None   # core 1.342: return {"refuse": str(why)}
+        return {"refuse": str(why)}
 
 
 def answer(input, nova):

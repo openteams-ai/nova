@@ -59,7 +59,7 @@ def test_whoever_approves_it_reads_the_number(world):
     with pytest.raises(Denied):
         hub.approve_action(M(hub, "jo"), "lister", row["version"])
     hub.approve_action(M(hub, "rana"), "lister", row["version"])
-    words = [e["data"].get("meaning") or "" for e in hub.db.events.find({"action": "action.approved"})]
+    words = [(e.get("signed") or e["data"].get("signed") or {}).get("meaning", "") for e in hub.track.list(limit=5000) if e["action"] == "action.approved"]
     assert any("may make up to 60 records in one run" in w for w in words), words
     assert actions.parse(making(1, creates=60)).declared_writes()["creates"] == 60 and "creates" not in actions.parse(making(1)).declared_writes()
 

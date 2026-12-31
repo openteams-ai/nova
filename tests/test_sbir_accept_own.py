@@ -9,12 +9,12 @@ import pytest
 from builders.sbir_own import APPROVER
 from conftest import say_access
 from nova import schema
-from nova.hub import Invalid
+from nova.hub import Denied, Invalid
 from test_sbir import FakeSite, assign_topics, decide, firm, firm_of, kept, read, refused, reviewed, run_of, sbir_gov, submissions, topics_csv  # noqa: F401
 from test_sbir_agency_templates import A, B, batch_of, navy  # noqa: F401
 from test_sbir_setup_own import ALONE, OWN, own_action, said
 from test_sbir_template_missing import NASA, NAVY, accept_only
-from test_sbir_accept_profile import general, number_of, profile
+from test_sbir_accept_profile import NOVA, general, number_of, profile
 from test_sbir_agency_templates import agency_template, topics
 from test_sbir_submission import SMES
 
@@ -128,9 +128,9 @@ def test_a_topic_that_has_a_submission_gets_no_second(navy):
     h, ref = ready(navy, "own")
     batch = read(h, ref)
     row = next(r for r in batch["topics"] if r["topic_number"] == A)
-    h.create_record(h.member("priya"), "SbirPackage", {"title": f"{A} made by hand", "owned_by": batch["owned_by"], "topic_number": A,
+    h.create_record(NOVA, "SbirPackage", {"title": f"{A} made before", "owned_by": batch["owned_by"], "topic_number": A,
                                                       "solicitation_number": row.get("solicitation_number"), "batch": {"reference": ref},
-                                                      "keeper": row["assignee"], "sme": row["assignee"], "no_task": True})
+                                                      "keeper": SMES[A], "sme": SMES[A], "no_task": True}, start_workflow=False)
     accept_only(h, ref)
     assert sorted(p["topic_number"] for p in submissions(h)) == [A, B]
 
@@ -139,7 +139,8 @@ def test_a_topic_that_has_a_submission_gets_no_second(navy):
 def test_who_may_not_accept_may_not(navy, how):
     h, ref = ready(navy, how)
     for who in ("ethan", "daniel"):
-        refused(lambda: decide(h, who, ref, "sbir-batch", "assign", "accept"))
+        with pytest.raises(Denied):
+            decide(h, who, ref, "sbir-batch", "assign", "accept")
     assert not submissions(h) and read(h, ref)["status"] != "released"
 
 
@@ -154,14 +155,11 @@ def test_with_no_topic_assigned_it_is_refused_in_the_same_words_and_the_table_is
         told = " ".join(refused(lambda: decide(h, "priya", ref, "sbir-batch", "assign", "accept")))
     else:
         decide(h, "priya", ref, "sbir-batch", "assign", "accept")
-        told = run_of(h, ref, "sbir-batch")["steps"]["make"]["error"]
+        told = run_of(h, ref, "sbir-batch")["steps"]["assign"]["again"]
     assert "No topic is assigned yet. In the table of topics in the batch's Word document" in told
     assert not submissions(h) and read(h, ref)["status"] != "released"
     assign_topics(h, ref, {A: "ethan"})
-    if how == "module":
-        accept_only(h, ref)
-    else:
-        h.engine.retry(h.member(APPROVER), run_of(h, ref, "sbir-batch")["id"], "make")
+    accept_only(h, ref)   # the lead's work is open again, and the table is read anew
     assert [p["topic_number"] for p in submissions(h)] == [A] and read(h, ref)["status"] == "released"
 
 
@@ -202,7 +200,7 @@ def test_what_refuses_the_module_s_accept_refuses_in_the_same_words(monkeypatch,
             said[how] = " ".join(refused(lambda: decide(h, "priya", ref, "sbir-batch", "assign", "accept")))
         else:
             decide(h, "priya", ref, "sbir-batch", "assign", "accept")
-            said[how] = run_of(h, ref, "sbir-batch")["steps"]["make"]["error"]
+            said[how] = run_of(h, ref, "sbir-batch")["steps"]["assign"]["again"]
         assert not submissions(h) and read(h, ref)["status"] != "released"
     words = said["module"][said["module"].index("Not accepted"):].split(" Nothing was made.")[0]
     assert ("allows 1 proposal(s)" if why == "cap" else "Two released templates are for Phase I") in words and words in said["own"]

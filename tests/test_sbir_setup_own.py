@@ -80,7 +80,7 @@ def own_workflow():
           "withdraw-missing": [s if s["action"] != "sbir.tell" else
                                {"id": s["id"], "title": s["title"], "action": "own.tell", "params": {"reason": "{{pick.reason}}"}}
                                for e in theirs["edge"] if e["id"] == "withdraw-missing" for s in e["do"]]}
-    def plain(steps):   # an own action cannot refuse the answer: one that fails holds the record where it is
+    def plain(steps):   # an own action says in its definition that it refuses; a step of it says nothing
         return [{k: v for k, v in x.items() if k != "refuses"} for x in steps]
     edges = [{**e, "to": "filling" if e["to"] == "researching" else e["to"], "do": plain(do[e["id"]])} for e in theirs["edge"] if e["id"] in do]
     states = [s for s in theirs["state"] if s["id"] in ("template-missing", "template-coming", "withdrawn")]
@@ -199,11 +199,11 @@ def templates(h):
 
 
 def why_not(how, h, sub, outcome):
-    """The words of a way out that does not go through."""
+    """The words of a way out that does not go through: the module refuses the click, an own action leaves the lead's work open again."""
     if how == "module":
         return " ".join(refused(lambda: pick(h, sub, outcome)))
     pick(h, sub, outcome)
-    return " ".join(str(s.get("error")) for s in run_of(h, sub, "sbir-submission")["steps"].values() if s.get("error"))
+    return run_of(h, sub, "sbir-submission")["steps"]["pick"]["again"]
 
 
 def both(monkeypatch, act):
@@ -215,16 +215,9 @@ def both(monkeypatch, act):
 def test_check_again_is_refused_while_missing_and_goes_on_once_released(monkeypatch):
     def act(how, firm):
         h, sub = waiting(firm, how)
-        # the module refuses the click; an own action runs after the answer is taken, so its words stand on the step, the submission stays
-        # where it is, and once the template is there a policy owner runs the step again
         assert "Release an SBIR template for its agency and phase" in why_not(how, h, sub, "check-again") and stage(h, sub) == "template-missing"
         agency_template(h, nasa(h), "I", "NASA Phase I", file=volume_with_facts())
-        if how == "module":
-            pick(h, sub, "check-again")
-        else:
-            run = run_of(h, sub, "sbir-submission")
-            assert run["steps"]["recheck"]["state"] == "failed" and not h.db.items.find_one({"run_id": run["id"], "step_id": "pick", "status": "open"})
-            h.engine.retry(h.member(APPROVER), run["id"], "recheck")
+        pick(h, sub, "check-again")
         left = left_behind(h, sub)
         return left["made_from"], left["status"], left["documents"]
     assert both(monkeypatch, act)[0] == "NASA Phase I"

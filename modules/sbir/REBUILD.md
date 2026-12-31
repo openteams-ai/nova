@@ -152,15 +152,14 @@ finished without them.
      SME may), and a new template is made only where the lead may make one in the templates space (the module makes it as the
      workflow's own automation);
    - its comments are written as the lead's, where the module's are Nova's when it waits in Template missing;
-   - an own action cannot refuse the answer (it runs after the answer is taken): where the module refuses the click, the step
-     fails a moment later, the submission stays where it was, the lead has no work open, and a policy owner runs the step again
-     with "Try again". So the lead cannot choose another way out until then;
+   - where the module refuses the click, the own action refuses the answer a moment later (`refuses`): nothing is written, the
+     submission stays where it was, and the lead's work is open again with the same words (cut at 300 characters);
    - `own/tell` tells every lead and manager, where the module tells the one lead the settings name, when they name one;
    - a template that was taken out of use and is being written again is taken as released, and the step is then refused.
    Accepting a batch is written too (`own/accept-batch`, `tests/test_sbir_accept_own.py`): one action, first on its way out, that
    reads the assignees from the Word table, refuses for every topic before it asks for anything, and makes every submission, writes
    the rows and says so in one answer (up to 60 records, `writes.creates`). The module does not run it yet. It differs in this:
-   - a refusal is said by the failed step, as above; "Try again" reads the table anew;
+   - a refusal opens the lead's work again, as above, and accepting again reads the table anew;
    - the table is read by the words each drop-down shows (no call gives an action its value), so two experts of the same name
      cannot be told apart, and words typed over a choice are refused as a name that is nobody's;
    - the file is read as last saved: what an open editor holds is not saved first;

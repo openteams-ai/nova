@@ -7,6 +7,7 @@
   "id": "sbir.new-template",
   "title": "Prepare a new template",
   "summary": "Checks that a new SBIR template may be made for the submission's agency and phase, and says what it starts from.",
+  "refuses": true,
   "record": "SbirPackage",
   "reads": [
     "title",
