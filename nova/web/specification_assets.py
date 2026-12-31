@@ -26,7 +26,8 @@ SPECIFICATION_CSS = """
 .spec-state{display:inline-flex;gap:5px;align-items:center;max-width:100%;padding:0 8px;border:1px solid var(--border);border-radius:999px;color:var(--subtle);font-size:12px;line-height:18px}
 .spec-state::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--lozb-default-bg)}.spec-state.inprogress::before{background:var(--lozb-inprogress-bg)}
 .spec-state.success::before{background:var(--lozb-success-bg)}.spec-state.moved::before{background:var(--lozb-moved-bg)}.spec-state.removed::before{background:var(--lozb-removed-bg)}
-.spec-without{font-size:13px;line-height:20px;color:var(--subtle)}.spec-lines+.spec-without{margin:8px 0 0}ul.spec-spaces{display:flex;flex-wrap:wrap;gap:0 20px}.space-pick-one{flex:1 0 100%}.space-pick-one p{margin:0 0 6px 26px}.spaces-using details>summary{cursor:pointer;color:var(--link)}
+.spec-without{font-size:13px;line-height:20px;color:var(--subtle)}.spec-lines+.spec-without{margin:8px 0 0}ul.spec-spaces{display:flex;flex-wrap:wrap;gap:0 20px}.space-pick-one{flex:1 0 100%}.space-pick-one:not(:has(>label>input:checked))>.space-then{display:none}
+.space-then{margin:0 0 6px 26px}.space-pick-one .space-then>p{margin-left:0}.space-then-pick{display:block}.space-then-pick span{display:block}.space-pick-one p{margin:0 0 6px 26px}.spaces-using details>summary{cursor:pointer;color:var(--link)}
 fieldset:is(.spec-follows,.spec-types,.spec-pick>fieldset){min-width:0;margin:0;padding:0;border:0}.spec-follow fieldset{min-width:0;margin:0;padding:0;border:0}
 fieldset:is(.spec-follows,.spec-types){margin-top:12px}fieldset:is(.spec-follows,.spec-types)>legend{padding:0;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
 fieldset:is(.spec-follows,.spec-types)>p{margin:0 0 8px;font-size:13px;line-height:20px}

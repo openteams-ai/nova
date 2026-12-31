@@ -2173,7 +2173,8 @@ class RecordPages:
         """The form that makes a space, where it takes a name and one pick: what has to be said, and the rest under "More", which is open
         on a form that was refused."""
         seed = {"resourceType": rt.id, **(seed or {})}
-        fields = [f for f in self._named_first(rt) if f["name"] not in skip]
+        picked = {f["path"] for k, f in specifications.fields_of(rt).items() if k in specifications.REPLACED} if specifications.split(self.hub) else set()
+        fields = [f for f in self._named_first(rt) if f["name"] not in skip and f["path"] not in picked]   # (the two come with the pick)
         first = "".join(self._form_input(rt, f, seed, me) for f in fields if f.get("required"))
         rest = "".join(self._form_input(rt, f, seed, me) for f in fields if not f.get("required")) + more
         return first + (f'<details class="advanced space-more"{" open" if refused else ""}><summary>More</summary>{rest}</details>' if rest else "")
@@ -3198,6 +3199,8 @@ class RecordPages:
         """What a refused form had typed, in the record's shape (names, phones, addresses, lists), to fill the form
         again: each field read as the save reads it, those that do not read as their type left out."""
         got = self._from_form(rt, form, partial=True, before=before, op=op, only=only, lenient=True)
+        if rt.space and before is None:
+            got = self.then_picked(rt, form, got)
         return {**(before or {"resourceType": rt.id}), **got}
 
     def post_record_create(self, req, rtype):
@@ -3235,6 +3238,7 @@ class RecordPages:
                     att = self.hub.add_file(me, rtype, got[2], got[0], got[1])
                     data[key] = [att] if fld["path"].endswith(".*") else att
             limited = self.limit_asked(f)
+            data = self.then_picked(rt, f, data) if rt.space else data
             rec = self.hub.create_record(me, rtype, data, **({"limit": sorted(limited["on"])} if limited["some"] else {}))
         except Invalid as exc:
             from .server import Rendered

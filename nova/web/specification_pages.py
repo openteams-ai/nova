@@ -69,5 +69,5 @@ class SpecificationPages:
         held = self.hub.reach_of([(rt.id, rec["id"])]).records
         words += f" {schema.counted(held, 'record')} {'follows' if held == 1 else 'follow'} it."
         return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
-                + f"<h3>What it does</h3>{self.changes_said(me, rt, ref, rec)}"
+                + self.spaces_coming(me, ref, rec) + f"<h3>What it does</h3>{self.changes_said(me, rt, ref, rec)}"
                 + (self.line_records(me, ref, rec) if rt.id in (specifications.RECORDS, specifications.WORKFLOWS) else "") + "</div>")

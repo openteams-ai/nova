@@ -77,9 +77,13 @@ share one, and two spaces can share one and differ in another:
 | **Record specification** (`RecordSpecification`) | which types of record the space offers, and in which order (every type a space may hold, or only those listed); for each type, the workflow it follows there (a type with none named follows its usual one) and the screens it is shown on, for a new one, a change and its page, and under any other name the type has a screen by (a `sign-off` that a move asks; what is not named is shown on the type's usual screen); and what the left panel lists inside the space ([below](#what-the-left-panel-lists-inside-a-space)) |
 | **Permission specification** (`PermissionSpecification`) | which groups may view, create, edit, move, comment on, delete and limit each type of record in the space; a type it does not name is closed to everybody there |
 
-**A space names one of them, the permission specification** (core contract 1.309), and everything else follows: the permission specification is
-written for a record specification, which says for each type its workflow and its screens. The form that makes a space asks for a name and
-that one pick, Standard first, and says under each which types come with it (those the reader may open); the rest is behind **More**.
+**A new space takes a name and one pick, its permission specification** (core contract 1.309), Standard first, with under each the types
+that come with it (those the reader may open); the rest is behind **More**. That says the record specification. The **workflow
+specification** and the **screen specification** written for the same record specification come with it (core contract 1.323): where one
+of a kind is in force, it is taken; where several are, the form asks which; where none is, every type is on its usual workflow and
+screens. All three of a space are written for one record specification, or the space is refused in words that say which one isn't.
+The first workflow or screen specification for a record specification is taken up by its spaces when it is approved: its page names
+them first, those the reader may not open as a number. A second one changes no space.
 
 **A permission specification is written for one record specification** (core contract 1.304), which its form asks for and its page names:
 
@@ -181,9 +185,12 @@ What follows from them:
   agent, chat or automation does. Whoever manages members reads it too.
 - **To put back what one said before**, a policy owner opens **Put an earlier version back** on its page and picks one of the versions that were
   approved. That is there while it is a draft: the draft then says what that version said, and counts once it is approved.
-- **To give a space another permission specification**, a policy owner chooses **Change it** beside it on the space's page, and is shown for each of
-  them who would gain and who would lose. Another policy owner approves it, on the page of the one it is given. An approver who may not open the space is told what changes, and
-  not which space it is. It holds at once for all that the space has.
+- **To change what a space uses**, a policy owner chooses **Change it** on the space's page and picks, in one proposal, a permission
+  specification and the workflow and screen specification that go with it, and is shown for each who would gain and who would lose. Where
+  records there would follow another workflow, they say whether to move them by a mapping of states or leave them as they are. Another
+  policy owner approves it, on the page of the permission specification picked, and is told beforehand which specifications, types,
+  workflows, screens and panel entries change and what becomes of the records. An approver who may not open the space is told what
+  changes, and not which space it is. It holds at once for all that the space has.
 - **Open work changes hands with the lists**, when a space, or the records in no space, get another permission specification, and when a new version
   of one takes a group off:
   - Work waits for the groups that do it now. Whoever has some and is in none of them no longer has it.
@@ -196,8 +203,8 @@ What follows from them:
 - **Records in no space, and who makes spaces**, go by one specification that the organization chooses: Standard at first. A policy owner chooses
   **Choose another for records in no space** on the page of the one in use, and another policy owner approves it, as for a space. A type that is never
   kept in a space goes by Standard.
-- **The space's page says how it works**: the permission specification and the record specification by name, and a table of each type, its
-  workflow and its screens. A
+- **The space's page says how it works**: the record specification and the three written for it by name, a table of each type, its
+  workflow and its screens, and, where the permission specification has no line for a type, **No line yet**. A
   specification's page lists the spaces that use it; one whose lists keep the reader out is counted, not named, and of a private one nothing is said. The name of the permission specification is
   told to whoever may open the space, what it says to who may open it. A policy owner is told, too, how many of the space's records nobody is shown. A
   type's **Access** tab says, for each permission specification that is followed, who may do what with its records, and links to the

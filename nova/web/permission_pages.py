@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import approved, field_lines, permission_lines, schema, space_choice, specifications
+from .. import approved, field_lines, permission_lines, schema, space_choice, specifications, state_moves
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..access_edit import ACTION_LABELS, EVERYONE, HELP
@@ -479,27 +479,34 @@ class PermissionPages:
         said = lambda r: (specifications.says(self.hub, r) or {}).get("lines") or []   # noqa: E731
         rows = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(to)))
         return which + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") \
-            + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to))
+            + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to)) + self.space_setup_changes(me, row)
 
     def page_space_permissions(self, req, ref, error: str = "", kept: dict | None = None):
-        """The form that proposes another one for a space, or for records in no space: those in force, and beside each who would gain and
-        who would lose."""
+        """The form that proposes another set-up for a space, or another permission specification for records in no space: those in force,
+        beside each who would gain and who would lose, and for a space the workflow and screen specification that come with it."""
         hub, me = self.hub, req["me"]
         if not self._owner(me):
             raise Denied(f"who may do what in a space is changed by {hub.policy_owners_words()}")
         whole = ref == space_choice.ORGANIZATION
-        name = "Records in no space" if whole else hub.short_title(hub.read_record(me, ref))
+        space = None if whole else hub.read_record(me, ref)
+        name = "Records in no space" if whole else hub.short_title(space)
+        rt = None if whole else hub.record_type(ref.partition("/")[0])
         was, chosen = hub.permissions_followed(ref), (kept or {}).get("to")
+        now_also = {} if whole else {k: specifications.named(rt, space, k) for k in specifications.REPLACED}
         said = lambda r: (specifications.says(hub, r) or {}).get("lines") or []   # noqa: E731
+        offered = sorted(specifications.in_force_of(hub, permission_lines.TYPE), key=lambda r: r != was)
         rows = ""
-        for r in specifications.in_force_of(hub, permission_lines.TYPE):
-            if r == was:
+        for r in offered:
+            beside = "" if whole else self._then(me, rt, r, {**now_also, **((kept or {}).get("also") or {})})
+            if r == was and "<select" not in beside:   # nothing else to choose with the one followed now
                 continue
             then = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(r)))
-            rows += (f'<div class="choice-then"><label class="radio multi"><input type="radio" class="opt-input" name="to" value="{e(r)}" required{" checked" if r == chosen else ""}> '
-                     f'{e(str(specifications.says(hub, r).get("name")))}</label><details class="then"><summary>Who gains and who loses</summary>'
-                     + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do more, or less.</p>")
-                     + self._work_that_goes(hub.kept_there(ref), said(was), said(r)) + "</details></div>")
+            mark = " (as now)" if r == was else ""
+            rows += (f'<div class="choice-then space-pick-one"><label class="radio multi"><input type="radio" class="opt-input" name="to" value="{e(r)}" required'
+                     f'{" checked" if r == (chosen or (was if not whole else None)) else ""}> {e(str(specifications.says(hub, r).get("name")))}{mark}</label>{beside}'
+                     + ("" if r == was else '<details class="then"><summary>Who gains and who loses</summary>'
+                        + (f'<ul class="plain">{then}</ul>' if then else "<p>Nobody may do more, or less.</p>")
+                        + self._work_that_goes(hub.kept_there(ref), said(was), said(r)) + "</details>") + "</div>")
         now = (specifications.says(hub, was) or {}).get("name") or "one that is not in force: nobody may do anything in it"
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}/of/{e(ref)}" class="card stack access-form">'
                 f'<p><b>{e(name)}</b> {"follow" if whole else "follows"} {e(str(now))}.'
@@ -509,18 +516,40 @@ class PermissionPages:
                    f'<p>There is no other one in force. <a href="/records/{permission_lines.TYPE}/new">Write one</a>.</p><div class="filters">')
                 + f'<a class="btn secondary" href="{e(self.record_href(was if whole else ref))}" data-modal-close>Cancel</a></div>'
                 '<p class="muted">Another policy owner approves it.</p></form></div>')
-        return self.layout(req, f"Who may do what {'with records in no space' if whole else 'in this space'}", body,
-                           crumbs=[(self.record_href(was if whole else ref), "Permission specification" if whole else name), (None, "Who may do what")])
+        return self.layout(req, f"{'Who may do what with records in no space' if whole else 'What this space uses'}", body,
+                           crumbs=[(self.record_href(was if whole else ref), "Permission specification" if whole else name), (None, "Change")])
 
     def post_space_permissions(self, req, ref):
-        f = self.form(req)
-        to = str(f.get("to") or "")
+        """Proposes the change. Where records would follow another workflow, asked first what becomes of them."""
+        hub, me, f = self.hub, req["me"], self.form(req)
+        to, note = str(f.get("to") or ""), str(f.get("note", ""))
+        whole = ref == space_choice.ORGANIZATION
+        also = {k: str(f[f"then:{to}:{k}"]) for k in specifications.REPLACED if f.get(f"then:{to}:{k}")}
+        move = self._chosen(f) if f.get("records") else None
+        picked = {tuple(k[3:].split("|", 1)): v for k, v in f.items() if k.startswith("to:") and "|" in k and v}
         try:
-            self.hub.propose_space_permissions(req["me"], ref, to, str(f.get("note", "")))
+            if not whole and move is None:
+                hub.read_record(me, ref)
+                hub._may_follow(ref, to)
+                groups = state_moves.of_space(hub, ref, *hub.space_setup(ref, to, also))
+                if groups:
+                    return self._ask_records(req, ref, to, also, note, groups)
+            hub.propose_space_permissions(me, ref, to, note, also, move, picked)
         except Invalid as exc:
-            self._render(req, self.page_space_permissions, ref=ref, error=self._why(exc), kept={"to": to})
+            self._render(req, self.page_space_permissions, ref=ref, error=self._why(exc), kept={"to": to, "also": also})
         from .server import Redirect
         raise Redirect(self.record_href(to if ref == space_choice.ORGANIZATION else ref))
+
+    def _ask_records(self, req, ref: str, to: str, also: dict, note: str, groups: list):
+        """The second step of the form: what becomes of the records that would follow another workflow."""
+        me, post = req["me"], f"{HOME}/of/{ref}"
+        if not self._owner(me):
+            raise Denied(f"who may do what in a space is changed by {self.hub.policy_owners_words()}")
+        hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in
+                         [("to", to), ("note", note), *((f"then:{to}:{k}", v) for k, v in also.items())])
+        asked = self._records_there(me, groups, None, {}, lambda g: (g.type, g.key), lambda g: f"{g.type}|{g.key}", e(post))
+        asked = asked.replace(f'action="{e(post)}">', f'action="{e(post)}">{hidden}').replace("Save what happens to the records", "Propose this change")
+        return self.layout(req, "What becomes of the records", f"<div data-modal-body>{asked}</div>", crumbs=[(self.record_href(ref), "Back"), (None, "Records")])
 
     # ------------------------------------------------------------------------------------------ a new one
     def page_permissions_new(self, req, error: str = "", kept: dict | None = None):

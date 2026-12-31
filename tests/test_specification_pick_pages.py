@@ -57,7 +57,7 @@ def test_the_pick_says_nothing_of_a_record_specification_the_reader_may_not_open
 def test_a_space_s_page_shows_what_comes_of_it(yard):
     shed = space(yard, "Shed", record_specification=yard.loans)
     said = section(_get(yard, "rana", f"/records/{shed}"), "specifications")
-    assert said.index(f'href="/records/{yard.lent}"') < said.index(f'href="/records/{yard.loans}"')
+    assert said.index(f'href="/records/{yard.loans}"') < said.index(f'href="/records/{yard.lent}"')
     assert re.search(r'<th scope="row">Equipment loans</th><td><b>[^<]+</b></td><td>The usual ones</td>', said)
     say_access(yard, specifications.SCHEME, {k: ["workshop-billing"] for k in ("view", "create", "edit", "delete", "move")})
     closed = section(_get(yard, "rana", f"/records/{shed}"), "specifications")   # who works on loans, and may not open specifications

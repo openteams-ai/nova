@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from . import acting, approved, schema, specifications
 from .db import utcnow
+from .reach import Reach
 from .store import DESC
 
 LEAVE = "leave"   # the ``from`` of the one row of a specification's ``moves`` that says to leave them
@@ -129,6 +130,30 @@ def of_specification(hub, ref: str, data: dict) -> list[Group]:
 
     rows = [r for r in _rows(hub, {"type": {"$in": sorted(lines)}}) if r.get("workflow") and r["workflow"] != lines[r["type"]] and uses(r)]
     return _grouped(hub, rows, lambda t, wid: (lines[t], hub._active_workflow(lines[t])))
+
+
+def of_space(hub, ref: str, was: dict, now: dict) -> list[Group]:
+    """The records kept in the space ``ref`` whose type is given another workflow when the space, which says ``was``, says ``now`` (each its
+    type and what it says of its specifications), and that follow another than that one."""
+    flows = lambda data: {r["type"]: r.get("workflow") for r in specifications.said_for(hub, specifications.WORKFLOWS, data).get("workflows") or []
+                          if isinstance(r, dict) and r.get("type")}   # noqa: E731
+    before, after = flows(was), flows(now)
+
+    def target(t, wid):
+        rt = hub.record_type(t)
+        if rt is None or not rt.owner or schema.scope_of(rt):
+            return None
+        usual = (rt.workflow or {}).get("id")
+        new = after.get(t) or usual
+        if new == (before.get(t) or usual) or new == wid or (wf := hub._active_workflow(new) if new else None) is None:
+            return None
+        return new, wf
+
+    def there(row) -> bool:
+        space = specifications.space_of(hub, row["data"])
+        return space is not None and f"{space['resourceType']}/{space['id']}" == ref
+    under = Reach(hub, None).under(ref)
+    return _grouped(hub, [r for r in _rows(hub, {"scope": {"$in": under}, "workflow": {"$ne": None}}) if there(r)], target)
 
 
 # ------------------------------------------------------------------------------------------------ what a change says

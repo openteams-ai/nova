@@ -24,7 +24,7 @@ class SpecificationChanges:
         """On the page of one that is not in force as it stands: the section that says what it would do."""
         if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id == specifications.PERMISSIONS:
             return ""
-        return (f'<section class="children spec-does" aria-labelledby="does-h"><h2 id="does-h">What this change does</h2>{self.changes_said(me, rt, ref, rec)}'
+        return (f'<section class="children spec-does" aria-labelledby="does-h"><h2 id="does-h">What this change does</h2>{self.spaces_coming(me, ref, rec)}{self.changes_said(me, rt, ref, rec)}'
                 '<p class="muted">It counts once it is approved.</p></section>'
                 + (self.line_records(me, ref, rec) if rt.id in (specifications.RECORDS, specifications.WORKFLOWS) else ""))
 
