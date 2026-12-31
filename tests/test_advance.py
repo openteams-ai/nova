@@ -9,7 +9,7 @@ on, so a refused move can be shown.
 
 import pytest
 
-from conftest import M, item_for, give_workflow_to, set_access
+from conftest import M, item_for, give_workflow_to, set_access, snapshot_onto
 from nova import acting, web_access
 from nova.fields import ONCE
 from nova.following import following_of
@@ -150,14 +150,18 @@ to = "{to}"
 
 @pytest.fixture
 def chores(hub):
+    snapshot_onto(hub, "advance-chores", _chore_types)
+    hub._closers = 0
+    return hub
+
+
+def _chore_types(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
     give_workflow_to(hub, "chore-flow", "workshop-technician")   # the work was the technicians'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", flow), "walked")["version"])
-    hub._closers = 0
-    return hub
 
 
 def _chore(hub, title="Sweep", **more):
@@ -450,15 +454,18 @@ def test_the_people_following_the_record_are_told_as_when_a_person_finishes_the_
 
 
 # ------------------------------------------------------------------------------- a guard on the work's answer is run
+def _new_version(hub, src, why):
+    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, why)["version"])
+
+
 @pytest.fixture
 def guarded(chores):
     """The chore flow with a skill on its ``do`` work (``workshop-reading-triage``, whose guard each test replaces), so the answer
     to that work has a guard to pass. Records made after this walk the new version."""
-    hub = chores
     src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\n', 'id = "do"\ntitle = "Do it"\nkind = "task"\nskill = "workshop-reading-triage"\n')
     assert src != CHORE_FLOW
-    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "skilled")["version"])
-    return hub
+    snapshot_onto(chores, "advance-guarded", lambda hub: _new_version(hub, src, "skilled"))
+    return chores
 
 
 ANSWER = '[start.do.params.answer]\nnote = "Swept the yard"\n'
@@ -569,11 +576,10 @@ def test_a_signed_move_has_its_code_too(chores, monkeypatch):
 @pytest.fixture
 def barred(chores):
     """The chore flow where ``do`` may not be done by whoever did ``take``. Chores made after this walk the new version."""
-    hub = chores
     src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\n', 'id = "do"\ntitle = "Do it"\nkind = "task"\nnot_by = ["take"]\n')
     assert src != CHORE_FLOW
-    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "barred")["version"])
-    return hub
+    snapshot_onto(chores, "advance-barred", lambda hub: _new_version(hub, src, "barred"))
+    return chores
 
 
 @pytest.mark.parametrize("how", ["claimed", "assigned"])
