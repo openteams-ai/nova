@@ -46,7 +46,8 @@ def the_yard(tmp_path, monkeypatch, *, old: bool):
     if old:
         module_files(tmp_path / "modules" / "tasks", BEFORE)
     hub = snapshot_hub(as_written(f"tasks-let-go-{old}", tmp_path), str(path), lambda h: h.install(str(path)) and None)
-    assert hub.module_version("tasks") == ("9" if old else "11")
+    shipped = json.loads((NOW / "module.json").read_text())["module"]["version"]
+    assert hub.module_version("tasks") == ("9" if old else shipped)
     assert bool(hub.record_type("Task").states_by) != old   # (old: the type says its states itself)
     return hub
 
