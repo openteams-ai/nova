@@ -3709,6 +3709,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if bad := sorted({g for got in lists.values() for g in got} - groups):
                 raise Invalid(f"there is no group {', '.join(bad)}")
 
+    def set_type_lines(self, actor: dict, did: str, version: int, lists: dict | None) -> None:
+        """Who may do what with a new record type, as whoever makes it says it (``{act: [groups]}``; None: nothing of their own): kept with
+        their version, and written in Standard when it is approved."""
+        table, col = self.KINDS["type"]
+        self.check_lines({did: lists} if lists else {})
+        self.db[table].update({col: did, "version": version, "author": actor["id"], "status": {"$in": ["draft", "proposed"]}},
+                              {"$set": {"lines": lists}})
+
     def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
                        lines: dict | None = None) -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy

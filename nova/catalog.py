@@ -3217,6 +3217,8 @@ class CatalogMixin:
             if kind == "type":
                 self._scopes_given(before, did)
                 self._assignees_ready()
+                if before is None and row.get("lines"):   # who may do what with it, as whoever made it said (``set_type_lines``)
+                    self._say_lines(actor, {did: row["lines"]}, set(), None)
         if kind == "screen":
             self._screen_picked(did, version)
         if kind == "type":
@@ -3263,7 +3265,13 @@ class CatalogMixin:
         row = self._def_row(kind, did, version)
         if not row:
             return []
-        return self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, row["source"]))
+        old = self._def_get(kind, did)
+        notes = self.impact_of(kind, did, old, self._def_parse(kind, row["source"]))
+        if kind == "type" and old is None and row.get("lines"):
+            notes = [n for n in notes if not n.startswith(("A new record type", "Standard gets a line", f"{self._def_parse(kind, row['source']).label} goes by"))]
+            notes.insert(0, f"A new record type. Who may do what with its records, written in Standard as you approve it: "
+                            f"{permission_lines.line_words(self, row['lines'])}.")
+        return notes
 
     def impact_of(self, kind: str, did: str, old, new) -> list[str]:
         """What a definition ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None
@@ -3844,6 +3852,8 @@ class CatalogMixin:
                     moving += [(did, row["version"], going, chose)] if going else []
                 self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
             self._defs_reset()
+            self._say_lines(actor, {did: row["lines"] for kind, did, row in rows if kind == "type" and before[did] is None and row.get("lines")},
+                            set(), None)
             for wid, cur in flows.items():
                 wf = self.workflow(wid)[0]
                 self._check_hand_over(wf, cur)
