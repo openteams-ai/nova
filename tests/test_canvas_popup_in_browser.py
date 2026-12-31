@@ -146,3 +146,22 @@ def test_done_is_one_undo_and_cancel_or_escape_leave_the_view_as_it_was(hub):
         assert titles(tab) == []
         tab.click(".sp-toast button")
         assert titles(tab) == ["Left out"]
+
+
+def test_a_drawing_asked_for_while_the_mouse_is_down_waits_until_the_press_has_been_answered(hub):
+    """The popup is the one place every editor is drawn again through: what is under the pointer is not replaced while it is held."""
+    with opened(hub) as tab:
+        tab.go("/define/views/new")
+        tab.until('document.getElementById("dz-settings").textContent')
+        tab.click('#dz-palette [data-kind="table"]')
+        rename(tab, "Open jobs")
+        spot = tab.run("""(() => { const r = document.querySelector("dialog.sp [data-primary]").getBoundingClientRect();
+          window.held = document.querySelector("dialog.sp [data-primary]"); return [r.x + r.width / 2, r.y + r.height / 2]; })()""")
+        at = {"x": spot[0], "y": spot[1], "button": "left", "clickCount": 1}
+        tab.call("Input.dispatchMouseEvent", type="mousePressed", buttons=1, **at)
+        tab.run("""(() => { const s = document.querySelector("dialog.sp .sp-body select");
+          s.dispatchEvent(new Event("change", { bubbles: true })); })()""")   # what draws the popup again
+        assert tab.run("window.held.isConnected")
+        tab.call("Input.dispatchMouseEvent", type="mouseReleased", **at)
+        tab.settle()
+        assert not is_open(tab) and titles(tab) == ["Open jobs"]

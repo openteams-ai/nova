@@ -1408,6 +1408,23 @@ function el(tag, attrs, ...kids) {
     n.append(c.nodeType ? c : document.createTextNode(String(c)));
   return n;
 }
+// What is pressed stays where it is until it is let go. Leaving a box by a press says ``change`` between the button going down and up: a
+// part drawn again then takes away what is under the pointer, and no click follows. ``whenLetGo(f)`` runs ``f`` now, or, while the
+// mouse is down (a finger's tap says the same events), just after it is let go and its click has been answered.
+let mouseDown = false;
+const later = new Set();
+function whenLetGo(f) { if (mouseDown) later.add(f); else f(); }
+function letGo() {
+  if (!mouseDown) return;
+  mouseDown = false;
+  setTimeout(() => { if (mouseDown) return; const due = [...later]; later.clear(); due.forEach((f) => f()); });  // after the click
+}
+for (const [type, hear] of Object.entries({
+  mousedown: (ev) => { if (ev.button === 0) mouseDown = true; }, mouseup: letGo, dragend: letGo, contextmenu: letGo,
+  mousemove: (ev) => { if (!(ev.buttons & 1)) letGo(); },  // let go where the page did not hear of it (over a list the browser drew)
+  change: (ev) => { if (ev.target.tagName === "SELECT") letGo(); } }))  // a choice made: that press is over
+  window.addEventListener(type, (ev) => { if (ev.isTrusted) hear(ev); }, true);  // the person's own, never a script's
+window.addEventListener("blur", letGo);
 let measureCtx;
 function textWidth(t, font) {  // as the browser draws it (a canvas measures it), else a fair guess
   if (measureCtx === undefined) { try { measureCtx = document.createElement("canvas").getContext("2d"); } catch (e) { measureCtx = null; } }
@@ -2671,7 +2688,11 @@ function settingsPopup(host, o) {
     return name && { name, nth: controls().filter((n) => nameOf(n) === name).indexOf(on) }; };
   const top = () => levels[levels.length - 1];
   function draw() {
-    const level = top(), same = drawn === level, was = same ? placeOf() : null, y = same ? body.scrollTop : 0;
+    later.delete(draw);
+    const level = top(), same = drawn === level;
+    if (!level) return;  // shut while a drawing waited
+    if (same && mouseDown) return whenLetGo(draw);  // another level is asked for by a press that is over
+    const was = same ? placeOf() : null, y = same ? body.scrollTop : 0;
     const more = same ? [...body.querySelectorAll("details.sp-more")].map((x) => x.open) : [];
     body.textContent = "";
     drawn = level;
@@ -2704,7 +2725,10 @@ function settingsPopup(host, o) {
     if (top().fresh) first.select();
   }
   function push(level) { level.from = placeOf(); levels.push(level); draw(); into(); }
+  // leaving by a key, what the box holds is said first, while the popup is still open: as when a button is pressed with the mouse
+  const sayBox = () => { const on = document.activeElement; if (d.contains(on) && on.matches("input, textarea")) on.blur(); };
   function pop() {
+    sayBox();
     if (levels.length < 2) return cancel();
     const left = levels.pop();
     draw();
@@ -2712,8 +2736,8 @@ function settingsPopup(host, o) {
     (back || d).focus({ preventScroll: true });
   }
   function shut() { if (d.open) d.close(); levels = []; drawn = null; body.textContent = ""; }
-  function cancel() { const f = how.cancel, were = levels.slice(); shut(); if (f) f(were); }
-  function done() { if (how.check && how.check() === false) return; const f = how.done, were = levels.slice(); shut(); if (f) f(were); }
+  function cancel() { sayBox(); const f = how.cancel, were = levels.slice(); shut(); if (f) f(were); }
+  function done() { sayBox(); if (how.check && how.check() === false) return; const f = how.done, were = levels.slice(); shut(); if (f) f(were); }
   d.addEventListener("keydown", (ev) => {
     if (ev.defaultPrevented) return;  // a list that is open closes first
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); pop(); }
@@ -3671,12 +3695,14 @@ function editor(root, boot) {
     function draw() {
       wrap.textContent = "";
       const obj = s.params[f.name] || {};
-      for (const key of Object.keys(obj).filter((k) => !(f.skip || []).includes(k))) {
+      for (let key of Object.keys(obj).filter((k) => !(f.skip || []).includes(k))) {
         const row = el("div", { class: "obj-row" });
         const was = obj[key];
         const rename = (ev) => {
           const to = ev.target.value.trim(); if (!to || to === key || to in s.params[f.name]) { ev.target.value = key; return; }
-          s.params[f.name] = Object.fromEntries(Object.entries(s.params[f.name]).map(([k, v]) => [k === key ? to : k, v])); changed(false); draw(); };
+          s.params[f.name] = Object.fromEntries(Object.entries(s.params[f.name]).map(([k, v]) => [k === key ? to : k, v]));
+          key = to;  // the row's other controls, pressed before it is drawn again, are about the new name
+          changed(false); whenLetGo(draw); };
         const name = picked ? el("select", { "aria-label": "name", onchange: rename },
           kept(known.map((k) => [k.name, k.label]), key).map(([v, t]) => el("option",
             { value: v, selected: v === key ? "selected" : null, disabled: v !== key && v in obj }, t)))
@@ -3761,12 +3787,12 @@ function editor(root, boot) {
     return el("div", { class: "with-ref" }, box, refs.length ? fromRun(s, put, refs) : null);
   }
   function redrawKeeping() {  // the panel drawn again, the focus put back on the control it went to
-    setTimeout(() => {
+    setTimeout(() => whenLetGo(() => {
       const on = document.activeElement, at = on && panel.contains(on) && on.closest("[data-param]"), named = at && on.getAttribute("aria-label");
       const back = at && `[data-param="${CSS.escape(at.dataset.param)}"] ` + (named ? `[aria-label="${CSS.escape(named)}"]` : on.tagName.toLowerCase());
       renderPanel();
       const to = back && panel.querySelector(back); if (to) to.focus();
-    });
+    }));
   }
   // ---- a parameter that is rows: a table whose entries the columns say, a row for each
   const fieldsSeen = new Map();  // the fields of a fixed record, by parameter and address

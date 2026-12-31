@@ -627,3 +627,95 @@ def test_the_places_a_record_may_be_made_in_are_asked_for_when_the_start_is_open
         option(page, "dialog.sp [data-k=type] select", "Customer")
         page.until("!!document.querySelector('dialog.sp [data-k=data]')")
         assert page.run(asked) == 1
+
+
+ID_BOX = "dialog.sp [data-k=id] input"
+BACK = "dialog.sp [data-primary]"
+ON_STATE = "document.querySelector('dialog.sp').getAttribute('aria-label').startsWith('State ')"
+
+
+def under_more(page):
+    page.until(f"document.querySelector('{ID_BOX}')")
+    page.run(f"(() => {{ document.querySelector('{ID_BOX}').closest('details').open = true; }})()")
+
+
+def ids(page):
+    return [e["id"] for e in model(page)["edge"]]
+
+
+def test_one_press_on_done_or_back_is_taken_while_the_box_just_typed_in_has_still_to_say_so(hub):
+    """Leaving the Id box says ``change`` while the button is down, and the popup is drawn again for it: not before it is let go."""
+    with editing(hub) as page:
+        page.until(READY)
+        before = page.run(MODEL)
+        page.click(pick("edge:rejected"))                       # a way out, opened by itself: Done
+        under_more(page)
+        write(page, ID_BOX, "sent-back")
+        page.click(PRIMARY)
+        shut(page)
+        assert "sent-back" in ids(page) and "rejected" not in ids(page)
+        page.click("[data-undo]")                               # one Done, one step
+        assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
+        page.click(card("s:approving"))                         # a way out from inside its state: Back to the state
+        page.click("dialog.sp .sp-row:has(.loz):last-of-type")
+        under_more(page)
+        was = page.run(f"document.querySelector('{ID_BOX}').value")
+        write(page, ID_BOX, "on-again")
+        page.click(BACK)
+        page.until(f"{ON_STATE} && !document.querySelector('dialog.sp [data-back]')")
+        assert "on-again" in ids(page) and was not in ids(page)
+        page.click("dialog.sp .sp-foot button.secondary")       # Cancel: as it was
+        shut(page)
+        assert page.run(MODEL) == before
+
+
+def test_one_press_on_another_control_is_taken_too_and_a_tap_is_as_good_as_a_click(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(pick("edge:rejected"))
+        under_more(page)
+        write(page, ID_BOX, "sent-back")
+        main = "dialog.sp [data-k=main] input"
+        page.click(main)                                        # a switch: flipped by the one press
+        page.until(f"document.querySelector('{main}').checked")
+        write(page, ID_BOX, "back-again")
+        label = "dialog.sp input.sp-name"
+        page.click(label)                                       # another box: it has the cursor
+        assert page.run(f"{FOCUS}.matches('{label}')")
+        write(page, ID_BOX, "once-more")
+        page.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
+        page.swipe(page.at(PRIMARY))                            # one finger down and up
+        shut(page)
+        edge = next(x for x in model(page)["edge"] if x["id"] == "once-more")
+        assert edge["main"]
+
+
+@pytest.mark.parametrize("key", ["Enter", "Tab"])
+def test_the_keyboard_leaves_the_id_box_as_the_mouse_does(hub, key):
+    with editing(hub) as page:
+        page.until(READY)
+        before = page.run(MODEL)
+        page.click(pick("edge:rejected"))
+        under_more(page)
+        write(page, ID_BOX, "sent-back")
+        page.key(key)
+        if key == "Tab":
+            page.until("document.querySelector('dialog.sp').contains(document.activeElement)")
+            page.click(PRIMARY)
+        shut(page)
+        assert "sent-back" in ids(page)
+        page.click("[data-undo]")
+        assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
+
+
+def test_escape_and_cancel_from_the_id_box_leave_the_definition_as_it_was(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        before = page.run(MODEL)
+        for leave in (lambda: page.key("Escape"), lambda: page.click("dialog.sp .sp-foot button.secondary")):
+            page.click(pick("edge:rejected"))
+            under_more(page)
+            write(page, ID_BOX, "sent-back")
+            leave()
+            shut(page)
+            assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
