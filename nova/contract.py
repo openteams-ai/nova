@@ -33,7 +33,6 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-# 1.318: a record's JSON export says its marks (``meta.unread``, ``meta.kept``), and an NDJSON import puts them back, never takes one off, and brings in no unread record as one in force. A workflow state's ``tone`` that is not one of the tones is refused when the workflow is proposed; one already in force is drawn neutral.
 CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
@@ -476,6 +475,7 @@ CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (
 # 1.315: an organization's own action may work out what a step is shown (#770, ``nova/context_actions.py``): ``"context": ["action:own.<id>"]``. It only
 #        answers, in ``sections`` of words, rows and parts, as whoever does the step may read; ``"outside"`` in its definition says its words are strangers'.
 # 1.316: ``nova.table`` reads a CSV file too, and takes ``start`` and ``count``. An action that does says ``requires_core`` "1.316".
+# 1.318: a record's JSON export says its marks (``meta.unread``, ``meta.kept``), and an NDJSON import puts them back, never takes one off, and brings in no unread record as one in force. A workflow state's ``tone`` that is not one of the tones is refused when the workflow is proposed; one already in force is drawn neutral.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

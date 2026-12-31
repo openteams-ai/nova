@@ -150,6 +150,16 @@ def test_a_mark_does_not_name_a_field_the_exporter_may_not_read_and_still_counts
     assert said["fields"] == [] and said["words"] is True
 
 
+def test_a_record_withheld_whole_keeps_its_marks_and_names_nobody(marked):
+    hub, refs = marked
+    held = rec(hub, refs["sheet"])
+    held = {**held, "meta": {**held["meta"], "withheld": {"whole": True, "note": "Withheld", "fields": []}}}
+    said = export.plain_json(hub, M(hub, "amara"), held)["meta"]
+    assert said["kept"]["by"] == agent_writes.SOMEONE and said["kept"]["outside"] is True
+    assert said["unread"]["by"] == agent_writes.SOMEONE and said["unread"]["step"] == agent_writes.SOME_STEP
+    assert said["unread"]["run"] == "" and said["unread"]["fields"] == [] and said["unread"]["words"] is True
+
+
 def test_the_revision_in_force_shown_in_a_drafts_place_has_no_unread_mark(marked, monkeypatch):
     hub, refs = marked
     ref = refs["sheet"]
