@@ -50,7 +50,6 @@ def test_two_dates_are_compared_by_the_day(day, how, other, days, holds):
 class Asks(gates.GatesMixin):
     """A hub that is what a gate on plain data reads: a type, who is in which group, and today."""
     former_checks = lambda self, rt: []   # no types' history here
-    _worked_out = lambda self, key, work: {}   # and no permission specification that limits a field
     pack = None
     _worked_out = lambda self, key, work: work()   # nothing is kept from one question to the next
     engine = SimpleNamespace(now=lambda: datetime(2026, 11, 20, 9, 0))
