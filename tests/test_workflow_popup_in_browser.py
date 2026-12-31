@@ -187,14 +187,23 @@ def test_a_definition_that_is_only_read_opens_in_the_same_popup_with_close_alone
 
 # ------------------------------------------------------------------------------------------------ a whole workflow
 def option(page, selector, text):
-    """``text`` picked in the list ``selector`` with the arrow keys, as a person at the keyboard picks it."""
-    page.until(f"[...(document.querySelector({json.dumps(selector)}) || {{ options: [] }}).options].some((o) => o.textContent === {json.dumps(text)})")
-    want, now = (page.run(f"(() => {{ const s = document.querySelector({json.dumps(selector)}), t = [...s.options].map((o) => o.textContent);"
-                          f" return [t.indexOf({json.dumps(text)}), s.selectedIndex]; }})()"))
-    page.run(f"document.querySelector({json.dumps(selector)}).focus()")
-    for _ in range(abs(want - now)):
-        page.key("ArrowDown" if want > now else "ArrowUp")
-    page.until(f"document.querySelector({json.dumps(selector)}).selectedOptions[0].textContent === {json.dumps(text)}")
+    """``text`` picked in the list ``selector`` as a person at the keyboard picks it: with the arrow keys, or, in a list that says which module
+    a choice came from (#787), by typing its name."""
+    sel = f"document.querySelector({json.dumps(selector)})"
+    page.run(f"window.saysIt = (o) => o.textContent.replace(/ \\(from .*\\)$/, '') === {json.dumps(text)}")
+    page.until(f"[...({sel} || {{ options: [] }}).options].some(saysIt)")
+    if page.run(f"!!{sel}.closest('.picker')"):
+        page.run(f"document.querySelectorAll('[data-typed]').forEach((n) => n.removeAttribute('data-typed')); "
+                 f"{sel}.closest('.picker').querySelector('input[role=combobox]').dataset.typed = '1'")
+        write(page, "[data-typed]", text)
+        page.until("[...document.querySelectorAll('.live-menu:not([hidden]) li[aria-selected=true] b')].some((b) => b.textContent === " + json.dumps(text) + ")")
+        page.key("Enter")
+    else:
+        want, now = (page.run(f"(() => {{ const s = {sel}; return [[...s.options].findIndex(saysIt), s.selectedIndex]; }})()"))
+        page.run(f"{sel}.focus()")
+        for _ in range(abs(want - now)):
+            page.key("ArrowDown" if want > now else "ArrowUp")
+    page.until(f"saysIt({sel}.selectedOptions[0])")
 
 
 def write(page, selector, text):
@@ -232,7 +241,7 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         press(page, "Add an automation")
         page.until("document.querySelector('dialog.sp [data-back]')")
         write(page, NAME, "Make the quality package")
-        option(page, "dialog.sp [data-k=action] select", "Make package, Document control")
+        option(page, "dialog.sp [data-k=action] select", "Make package")
         write(page, "dialog.sp [data-param=template] input", "Quality pack")
         write(page, "dialog.sp [data-param=into] input", "Station documents/Quality")
         option(page, "dialog.sp [data-param=make_folders] select", "yes")
@@ -289,7 +298,7 @@ def test_the_first_automation_on_the_way_in_is_set_as_what_makes_the_record(hub)
         page.click(pick("start"))
         press(page, "Add an automation")
         write(page, NAME, "Make the pack")
-        option(page, "dialog.sp [data-k=action] select", "Make package, Document control")
+        option(page, "dialog.sp [data-k=action] select", "Make package")
         write(page, "dialog.sp [data-param=template] input", "Quality pack")
         write(page, "dialog.sp [data-param=into] input", "Station documents/Quality")
         page.click(PRIMARY)                                                       # back to the start
