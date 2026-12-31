@@ -24,10 +24,10 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G2 | An action reads a file field as bytes (the export a person attached, a template). It gets the words only (`nova.text`), and `reads` refuses a file field. | The same call as G1, reading | build |
 | G3 | An action reads the organization's settings (`organization.sbir`). It has only the `settings` written in its own definition. | Settings named in the definition (#770 lists this) | build |
 | G4 | An agent's step is shown something worked out (`context: ["provider:..."]`), in sections and parts, marked as strangers' words. No action can be a provider, and an earlier step's output is not marked as outside words. | An action as provider, with `OUTSIDE` said in its definition and held by `web_access` | build; marking is a safety rule |
-| G5 | An agent's answer is written before a person reads it (`"unread": true`, `save`). Refused for an organization's own action. | Its approver approves what is written unread | **owner** |
+| G5 | An agent's answer is written before a person reads it (`"unread": true`). | **Built** for an organization's own action: only into a draft, and the record says so until a person has read it. An action's own `save` script is not built. | decided |
 | G6 | An agent's answer is checked and refused with words (skill guards), against what it read and searched. No action can be that check. | An action as answer check (a gate's `{"ok","message"}` form, given the answer and the sources) | build |
 | G7 | A workflow refuses a start and says why (`start_guard`, `start_note`). Only a `GUARDS` name is taken. | The same as G6, at the start | build |
-| G8 | A step after an agent's work runs an action. The action gets only what the **agent** may read; the module writes as the automation, and these agents have no grant on batches or submissions. | A rule for what an approved step may do after an agent's work | **owner** |
+| G8 | A step after an agent's work runs an action, which got only what the **agent** may read. | **Built**: the step says `"as": "workflow"` and names with `tells_agent` what flows to where an agent may read. Where an agent's answer is passed to the action, it is given only the run's record, what that belongs to and what belongs to it. | decided |
 | G9 | An action moves another record's state (supersede a profile). No action moves a record. | The workflow's `record.update`, for each of a list an action gave | build (no new power) |
 | G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
 | G11 | Work on a clock every minute, going on by itself (collection). A workflow's schedule is monthly or daily per record; fetching is branch 770-fetch. | A schedule by the minute, fetch | build |
@@ -87,6 +87,10 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | save-score | 27/340 | action | G5, G8; document control keeps scores (`dmslib.scores`) |
 | scoring-next | 11/53 | action | only old runs need it |
 | leave-suggestions | 12/38 | action | G1 (comments in files) |
+
+With G5 and G8 built, and G1 to G3 and G6, what the table above still waits for on write-draft, write-research, write-profile,
+write-dossier, save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an
+agent's answer and asks for records outside the run's own tree is refused. fill-document also waits for G15.
 
 ## The other tables of pack.py
 
