@@ -40,7 +40,7 @@ from .states import ARRIVE, FAILED, moved_by
 from .store import ASC
 
 _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
-                 "step.skipped", "step.waiting", "step.failed", "step.withdrawn", "step.timed_out", "step.retried",
+                 "step.skipped", "step.waiting", "step.failed", "step.refused", "step.withdrawn", "step.timed_out", "step.retried",
                  "step.queued", "step.started", "step.later", "item.claimed", "item.completed", "item.held", "item.released",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]

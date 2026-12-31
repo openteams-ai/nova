@@ -63,7 +63,10 @@ from . import decimals
 #        nothing. Only a policy owner writes one.
 # 1.340: an import's column may say ``words`` (what a word in the file means, for a choice, a member or the state), and may
 #        fill the state where a workflow gives the type its states.
-CORE_CONTRACT = "1.340"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.342: an own action may say ``refuses`` and answer ``{"refuse": words}``: it writes nothing and is no fault. On a way out whose move
+#        comes after its automations, and while nothing on it is out yet, the answered work is open again for whoever answered it, with the
+#        words (``step.refused``); elsewhere the step fails with them. A module with one says ``requires_core`` ">=1.342,<2".
+CORE_CONTRACT = "1.342"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

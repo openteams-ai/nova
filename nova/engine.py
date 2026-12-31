@@ -2704,6 +2704,9 @@ class Engine:
         else:
             who = (hub.db.members.get(last["actor"]) or {}).get("name") or "Other work"
         words = f"{who} changed the record after {hub.member(signed['by'])['name']} signed it: read it again and sign"
+        for sid in self._after_it(wf, task):   # what its answer passed over is asked again of the next one
+            if run["steps"][sid]["state"] == "skipped":
+                run["steps"][sid] = {"state": "pending"}
         run["steps"][task] = {"state": "pending", "again": words}
         run["ctx"].pop(task, None)
         self._save(run)
@@ -2711,6 +2714,77 @@ class Engine:
                                data={"step": task, "record": ref, "why": words})
         self.alert(run, wf.step(task), notices.when(words, opens=[ref]), assignee=signed["by"], cause=seq, priority="urgent")
         return True
+
+    MAX_REFUSED_AGENT = 3   # times one agent's answer is refused and given back to it, before the step is left to fail
+
+    @staticmethod
+    def _after_it(wf, sid: str) -> list[str]:
+        """The steps that wait for the step ``sid``, directly or by way of another, in the workflow's order."""
+        after, more = {sid}, True
+        while more:
+            found = {s.id for s in wf.steps if s.id not in after and after & set(s.needs or ())}
+            after, more = after | found, bool(found)
+        return [s.id for s in wf.steps if s.id in after and s.id != sid]
+
+    def _answered_for(self, run: dict, wf, step) -> str | None:
+        """The one step of a person's or an agent's work whose answer set going the way ``step`` is on; None when there is none,
+        or more than one, or it was done in parts."""
+        found, seen, todo = set(), set(), list(step.needs or [])
+        while todo:
+            if (sid := todo.pop()) in seen:
+                continue
+            seen.add(sid)
+            s = wf.step(sid)
+            if s.on_edge == step.on_edge and not s.at_state:
+                todo += s.needs or []
+            elif s.kind in ("task", "gate") and (run["steps"].get(sid) or {}).get("state") == "done":
+                found.add(sid)
+        sid = found.pop() if len(found) == 1 else None
+        return sid if sid and not (wf.step(sid).for_each or wf.step(sid).subtasks) and (run["ctx"].get(sid) or {}).get("by") else None
+
+    def _open_again(self, run: dict, wf, step, exc, cause) -> int | None:
+        """An automation on a way out refused (``actions.Refusal``). Where the record has not moved and nothing on the way has been
+        written, sent or started for this answer, the work that was answered is open again for whoever answered it: their answer is
+        kept for its form, a signature given for it counts no longer, and the way's automations run again after the next answer.
+        Returns the event's number, or None where it is to fail as any automation does."""
+        if not step.on_edge or step.at_state or not run.get("record") or gates.way_out(wf, step.on_edge) is None \
+                or self.left_for(run, wf, step.on_edge) or (run["steps"].get(step.id) or {}).get("later"):
+            return None
+        task = self._answered_for(run, wf, step)
+        way = [s.id for s in wf.steps if s.on_edge == step.on_edge and not s.at_state]
+        if task is None or any((run["steps"].get(sid) or {}).get("wrote") for sid in way):
+            return None
+        hub, answer, was = self.hub, run["ctx"][task], run["steps"][task]
+        who = hub.db.members.get(answer["by"]) or {}
+        refusals = was.get("refusals", 0) + 1
+        if who.get("kind") != "person" and refusals > self.MAX_REFUSED_AGENT:   # an agent is not asked without end
+            return None
+        signatures = [n for n in (answer.get("signature"), (was.get("signed") or {}).get("seq")) if n]
+        for sid in self._after_it(wf, task):
+            if sid in way or run["steps"][sid]["state"] == "skipped":
+                run["steps"][sid] = {"state": "pending"}
+                run["ctx"].pop(sid, None)
+        words, details = str(exc), exc.details
+        run["steps"][task] = {"state": "pending", "again": words, "from": step.id, "version": details.get("action_version"),
+                              "refusals": refusals, "back_to": answer["by"],
+                              "kept": {k: v for k, v in answer.items() if k not in (
+                                  "by", "by_kind", "by_name", "event", "approved_by", "signature", "meaning", "outside")}}
+        run["ctx"].pop(task)
+        self._save(run)
+        actor = self.automation_actor(run)
+        self._hist_note(run, step, outcome="refused", by=actor["id"])
+        seq = hub.track.append(actor, "step.refused", f"step:{step.id}", run_id=run["id"], cause=cause,
+                               data={"step": step.id, "action": step.action, "error": words, "reopened": task,
+                                     "record": run["record"], **({"signatures": signatures} if signatures else {}),
+                                     **{k: v for k, v in details.items() if k in ("action_version", "code_sha256", "log")}})
+        if exc.outside:
+            _mark_fetched(self, run["record"], step.title)
+        said = words
+        if who.get("kind") == "agent" and exc.outside:
+            said = web_access.framed(f"written by the automation {step.title}, which reads outside words", words)
+        self.alert(run, step, notices.when(said, step=step.id, opens=[run["record"]]), assignee=answer["by"], cause=seq,
+                   about=run["record"], priority="urgent")
+        return seq
 
     def _make_signed_move(self, run: dict, task: str, signed: dict, ref: str, rec: dict, cause, along) -> None:
         """The move a person signed, made as that person once the way's automations have run: what their dialog gave, the
@@ -3167,8 +3241,10 @@ class Engine:
             held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **read}.items()}
         if extra.get("outside") and step.id not in (said := run["ctx"].setdefault("run", {}).setdefault("outside", [])):
             said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
+        harmless = not step.action or (self._is_own(step) and "later" not in extra and not any((extra.get("writes") or {}).values())
+                                       and not ((a := self.hub.written_action(step.action)) and a.fetches))
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
-                                 **(more or {})}
+                                 **({} if harmless else {"wrote": True}), **(more or {})}
         for st in run["steps"].values():   # a signed move waits: the first automation to change what was signed is named
             if (signed := st.get("signed")) and not signed.get("changed_by") and st.get("state") == "done":
                 ref = run.get("record") or ""
@@ -3214,6 +3290,8 @@ class Engine:
         """An automation failed: the step stops with what went wrong (``more``: a job's times, that it was cut
         short), the organization is told, and its record goes where ``on_fail`` says if it says (not ``over``: the way out
         was not taken, so nothing on it failed). Returns the event's number."""
+        if isinstance(exc, actionsmod.Refusal) and (seq := self._open_again(run, wf, step, exc, cause)) is not None:
+            return seq
         problems = getattr(exc, "problems", None)
         if problems and problems != [str(exc)]:
             exc = ValueError(f"{exc}: {'; '.join(problems)}")
@@ -4707,6 +4785,8 @@ class Engine:
             answer = res.get("output")
             if going and isinstance(answer, dict):   # not done: it gives nothing back yet
                 answer = {k: v for k, v in answer.items() if k != "output"}
+            if isinstance(answer, dict) and "refuse" in answer and block.asks is not None and (going or any(True for _ in block.asks.changes_to_make())):
+                raise ValueError("refuse: words, with nothing else beside it")
             # (how far it is, said by one that read as the workflow, would be shown to who may not read what it read)
             later = self._later(run, step, block, going, cause, told and not step.as_workflow) if going else None
             # (a space the definition names by name is the one its approval settled, by id and by nothing else)
@@ -4806,6 +4886,10 @@ class Engine:
                 agent_writes.flows_kept(self.hub, run, block, step, written, made_refs)
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())
+        except actionsmod.Refusal as exc:
+            refused = actionsmod.Refusal(str(exc) if told else actionsmod.NOT_SAID, actionsmod.details_of(block, log=log))
+            refused.outside = outside
+            raise refused from None
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
             more = getattr(exc, "problems", None)
             said = f"{exc}: {'; '.join(more)}" if more and more != [str(exc)] else str(exc)
@@ -5104,7 +5188,7 @@ class Engine:
             tz = self.zone()  # counted in real time, from the instant: a due time across a clock change is not off
             due_at = clock.stamp(clock.utc(self.now(), tz) + timedelta(seconds=secs), tz)
         assignee = None
-        who = person
+        who = person or (run["steps"].get(step.id) or {}).get("back_to")   # (whose answer an automation refused)
         if who is None and not step.assign_to:  # chosen by whoever made the move that set it going, used once
             key = f"{run['workflow_id']}/{step.id}"
             kept = run.get("picks") or {}
@@ -7476,7 +7560,8 @@ class Engine:
         of what a decision signs. [] when it names none or its provider says nothing; a provider that is not running, or
         fails, is said in words, as what could not be checked."""
         unread = agent_writes.warning(self, run, step, member)
-        if again := (run["steps"].get(step.id) or {}).get("again"):   # what was signed is no longer what the record says (``_sign_again``)
+        wf = self.hub.workflow_of(run)[0]   # why it is open again (``_sign_again``, ``_open_again``)
+        if again := visibility.Viewer(self.hub, member).again_words(wf, run, step.id):
             unread = [f"{again}.", *unread]
         if not step.warn:
             return unread
@@ -7736,6 +7821,12 @@ class Engine:
         kept = self._answers_readable(member, item).get("agent_draft")
         if isinstance(kept, dict) and kept.get("step") == item["step_id"]:  # what an agent had when it passed this up
             out["agent_draft"] = {"by": kept.get("by"), "answer": kept.get("answer")}
+        was = (run["steps"].get(step.id) or {})
+        if was.get("from"):   # an automation refused the last answer (``_open_again``): why, and that answer for whoever gave it
+            why = visibility.Viewer(hub, member).again_words(wf, run, step.id)
+            out["refused"] = web_access.framed("written by an automation of this work", why) if member.get("kind") == "agent" else why
+            if was.get("back_to") == member["id"]:
+                out["answered"] = was.get("kept")
         said = item.get("asked_again")
         if isinstance(said, dict) and said.get("step") == item["step_id"]:  # a person sent this work back to the agents
             out["sent_back"] = {k: said.get(k) for k in ("by", "note", "agent", "agent_note")}
@@ -8781,7 +8872,8 @@ class Engine:
             run["ctx"][step.id] = answer
             run["steps"][step.id] = {"state": "done", "item": item["id"], "by": member["id"],
                                      **{k: st[k] for k in ("about", "over", "planned") if step.subtasks and st.get(k)},
-                                     **({"signed": st["signed"]} if st.get("signed") else {})}   # (the move to make, ``Hub._hold_signed``)
+                                     **({"signed": st["signed"]} if st.get("signed") else {}),   # (the move to make, ``Hub._hold_signed``)
+                                     **({"refusals": st["refusals"]} if st.get("refusals") else {})}
         if way:
             gates.mark_asked(run, way)
         self._save(run)

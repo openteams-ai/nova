@@ -1291,6 +1291,7 @@ def run(input, nova):
 | `groups` | the groups whose people it may ask the names of |
 | `limits_from` | spaces, as `Type/id`, whose limits a space it makes may take |
 | `goes_on` | `true`: it may [go on later](#going-on-later) |
+| `refuses` | `true`: it may [refuse](#refusing) what it is given |
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
 | `organization` | the [organization's settings](#the-organizations-settings) it is given, each as `group.field` |
@@ -1423,6 +1424,13 @@ A space it creates gets the organization's record, workflow and screen specifica
 first item made, so what is made can be kept in what was made before it. An action may be a start's `makes`: it is given no record
 (`input["record"]` is `None`), and `{{run.started_by_kind}}` says whether a person started the run. They are copied as a person set them there, when the space is made and never after,
 and only if whoever set the action going may see that space. If it has none, the new one has none.
+
+#### Refusing
+
+An action with `"refuses": true` may answer `{"refuse": "words"}`, with nothing beside it: it writes nothing, and it is no fault. Use it
+when the person who answered can put it right (a name missing from a table). The words are plain text of at most 300 characters, read by
+whoever may read what the action read. Answering this without saying `refuses` is an error. On a way out of somebody's work the work is
+open again ([workflows](workflows.md)); elsewhere it is a failed step with those words.
 
 #### Going on later
 

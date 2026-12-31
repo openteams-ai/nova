@@ -3939,6 +3939,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             raise Denied(self.holder_refusal(me, item, why))
         if item.get("status") not in ("open", "claimed"):
             raise Invalid("this decision has already been made")
+        was = run["steps"].get(step.id) or {}
+        if not kept and was.get("back_to") == me["id"]:   # what they said, before an automation refused it
+            kept = {"comment": (was.get("kept") or {}).get("comment") or ""}
         label = self.outcome_word(step, outcome)
         need = ' <span class="req" aria-hidden="true">*</span>' if outcome in step.say_why else ""  # a comment this decision needs
         required = f"Required: {e(step.why_words.get(outcome) or 'say why')}. " if need else ""
@@ -3998,6 +4001,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         # own draft, then what was typed, are laid over it
         prefill = dict((ctx.get("agent_draft") or {}).get("answer") or {})
         prefill.update(ctx.get("draft") or {})
+        prefill.update(ctx.get("answered") or {})   # what was answered before an automation refused it
         prefill.update(self._form_output(kept, {f["name"] for f in ctx["fields"] if f["type"] == "list"}))
         drawn: dict[str, str] = {}   # by group: "" is the form itself; any other is folded under its name, after it
         for f in ctx["fields"]:
@@ -4331,7 +4335,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         "run.deadline_missed": "noted that this work missed its deadline",
         "run.moved_version": "moved this work to the version of its workflow in force", "action.ran": "did an automatic step", "action.fetched": "read something from the web",
         "step.activated": "started a step", "step.done": "finished a step", "step.skipped": "found a step not needed",
-        "step.waiting": "is waiting", "step.failed": "could not do a step", "step.retried": "tried a step again",
+        "step.waiting": "is waiting", "step.failed": "could not do a step", "step.refused": "refused a step", "step.retried": "tried a step again",
         "step.queued": "put an automatic step in the queue", "step.started": "began an automatic step",
         "step.requeued": "put a step that was cut short back in the queue",
         "step.late": "got the answer to a step after it was over",
@@ -5121,7 +5125,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         (``Hub.stage_warning``; none while it cannot be read)."""
         try:
             wf = wfmod.parse(source)
-            why, unsaid, signed = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf), changes_signed(wf)
+            why, unsaid, signed = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf), [*changes_signed(wf), *self.hub.refuses_late(wf)]
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
         return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]

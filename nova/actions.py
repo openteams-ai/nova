@@ -90,6 +90,8 @@ def id_of(key: str) -> str:
 
 LIST = "list"   # ``gives``
 LIST_WORDS = "gives a list; changes nothing"
+REFUSES_WORDS = "may refuse what it is given, in words of its own, and then writes nothing"
+MAX_REFUSAL = 300                    # characters of an action's words when it refuses
 LIST_KINDS = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "reference")
 MAX_LIST_COLUMNS = 8
 
@@ -116,6 +118,7 @@ class Action:
     move: dict[str, list[str]] = field(default_factory=dict)   # the records it may move, and into which states
     within: str = ""   # "own-space": of what it asks for, it is given only records of the run's own space
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
+    refuses: bool = False   # it may answer ``{"refuse": words}``: it writes nothing, and it is no fault (:class:`Refusal`)
     output: list[dict] = field(default_factory=list)
     gives: str = ""   # "list": it only gives rows, which a screen or a view shows (``nova/list_actions.py``); ``output`` says their columns
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
@@ -215,7 +218,8 @@ class Action:
         if self.tell_people:
             said.append("tells the people named in " + ", ".join(sorted(self.tell_people)) + " of a record it was given, each who may open it")
         said += [f"moves any {t} its step lets it to {', '.join(sorted(to))}" for t, to in sorted(self.move.items())]
-        return "; ".join(said) or (LIST_WORDS if self.gives else "writes nothing")
+        words = "; ".join(said) or (LIST_WORDS if self.gives else "writes nothing")
+        return f"{words}; {REFUSES_WORDS}" if self.refuses else words
 
 
 def _names(value, where: str, problems: list[str]) -> list[str]:
@@ -310,6 +314,8 @@ def parse(source: str) -> Action:
         problems.append("within: says which records it is given of what it asks for, and it asks for none (asks, writes.change)")
     if not isinstance(doc.get("goes_on", False), bool):
         problems.append("goes_on: true or false")
+    if not isinstance(doc.get("refuses", False), bool):
+        problems.append("refuses: true or false")
     outside = doc.get("outside", "")
     if "outside" in doc and not (isinstance(outside, str) and outside.strip() and len(outside) <= 200 and outside.isprintable()):
         problems.append('outside: one line of up to 200 characters that says what its words from outside are and who wrote them')
@@ -325,6 +331,7 @@ def parse(source: str) -> Action:
                tell_people=_names(tells.get("people"), "writes.tells.people", problems),
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
                goes_on=doc.get("goes_on") is True, within=OWN_SPACE if doc.get("within") == OWN_SPACE else "",
+               refuses=doc.get("refuses") is True,
                outside=str(outside).strip(), code=code, source=source,
                gives=LIST if doc.get("gives") == LIST else "")
     if doc.get("gives") not in (None, "", LIST):
@@ -867,6 +874,13 @@ class ActionRefused(ValueError):
         self.details = dict(details or {})
 
 
+class Refusal(ActionRefused):
+    """An action answered ``{"refuse": words}``: it wrote nothing, and it is no fault. The message is its words, plain text of at most
+    :data:`MAX_REFUSAL`. ``outside``: it read outside words, so these are kept as its other words are."""
+
+    outside = False
+
+
 class KeptApart(ValueError):
     """What an action would write may not go where it would: said in words that quote nothing it was given."""
 
@@ -1039,6 +1053,17 @@ def _notice_text(text) -> bool:
                                                  for p in pieces) and any(p if isinstance(p, dict) else p.strip() for p in pieces)
 
 
+def _refusal(a: Action, answer: dict) -> ValueError:
+    """What an answer with ``refuse`` in it raises: a :class:`Refusal`, or why it is not one."""
+    if not a.refuses:
+        return ValueError('the action refused, which its definition does not say it may ("refuses": true)')
+    words = answer["refuse"]
+    if set(answer) != {"refuse"} or not isinstance(words, str) or not words.strip():
+        return ValueError('refuse: words, with nothing else beside it')
+    words = " ".join(words.split())
+    return Refusal(words if len(words) <= MAX_REFUSAL else words[:MAX_REFUSAL - 1] + "\u2026")
+
+
 def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
     """What an action's code returned, checked against what it declared. Raises ValueError (in words) at the first thing
     it may not do: a key that is not one of ``set``, ``create``, ``comment``, ``notice`` and ``output``, a field it did not declare, a
@@ -1047,6 +1072,8 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
     ``written``: the bytes of the files it put in records while it ran, which count with those of the records it makes."""
     if not isinstance(answer, dict):
         raise ValueError("the action answered with something that is not an object")
+    if "refuse" in answer:
+        raise _refusal(a, answer)
     unknown = sorted(k for k in answer if k not in WRITE_WORDS)
     if unknown:
         raise ValueError(f"the action wrote {', '.join(unknown)}, which an action may not (it may return "

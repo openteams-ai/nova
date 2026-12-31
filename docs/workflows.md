@@ -257,7 +257,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **An automation may refuse the answer.** With `"refuses": true` an action that fails refuses the answer that took the edge, in its own words: an export that
   cannot be read, a form that is not released yet. Nothing of the answer is kept, signed or moved, and the work stays open with whoever gave it, who reads why
   in the dialog. It is for an edge out of a person's or an agent's work, and goes with no `to`, `on_fail`, `unread` or `run_anyway`. A block and an own action
-  run after the answer is taken, so they cannot refuse it.
+  run after the answer is taken, so they cannot refuse it this way.
+- **An own action may refuse what it is given.** One whose definition says `"refuses": true` may answer `{"refuse": "words"}`
+  ([customizing](customizing.md#refusing)). On a way out whose move comes after its automations, the work that was answered is then open
+  again for whoever answered it, with the words on the record, their answer in its form and a notice; a signature given for it counts no
+  longer. The way's automations all run again after the next answer. It is so only while nothing is out yet: the record has not moved, and
+  no earlier automation of that way wrote, sent or started anything. An automation that did stands for a failed step with those words
+  ("Try it again"), and the check of a proposal says to put the refusing one first. A step of an agent's is given back to it three times.
+  Anywhere else (a state's own automation, a schedule, a button) a refusal is a failed step with those words.
 - **Every way out changes the state.** An edge, a diversion or an `on_fail` that leads back to the state it leaves is refused in a new version of a workflow
   (one in force since before still runs). What looked like a move to the same state is one of these: a try that came to nothing (`refuses`), a list of pieces done one
   after the other (`subtasks`), a script before or after someone's work (`in_order`), or a state that has no name yet. Loop back to an *earlier*

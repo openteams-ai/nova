@@ -1552,6 +1552,14 @@ class Viewer:
             return "if-needed"
         return state
 
+    def again_words(self, wf: Workflow | None, run: dict, sid: str) -> str | None:
+        """Why the work of the step ``sid`` is open again, as the member may know it: an action's words of refusal are kept from whoever
+        may not read what it read, as its errors are (``own_kept``)."""
+        st = (run.get("steps") or {}).get(sid) or {}
+        if not st.get("from"):
+            return st.get("again")
+        return self.own_kept(run, wf, st["from"], {"error": st.get("again"), "action_version": st.get("version")}).get("error")
+
     def run_steps(self, wf: Workflow | None, run: dict) -> dict:
         """The run's steps as the member may know them: hidden steps left out, conditional ones masked. ``wf`` is None when
         the version of the workflow can't be read: which steps are an own action's isn't known then, so what a step of a run
@@ -1562,8 +1570,10 @@ class Viewer:
             if shown is None:
                 continue
             # which worker has a job, and the token it answers with, are the hub's own
-            out[sid] = {k: v for k, v in self.own_kept(run, wf, sid, st).items() if k not in ("worker", "job")} \
-                if shown == st.get("state") else {"state": shown}
+            said = {k: v for k, v in self.own_kept(run, wf, sid, st).items() if k not in ("worker", "job", "kept", "back_to", "from")}
+            if st.get("from"):
+                said["again"] = self.again_words(wf, run, sid)
+            out[sid] = said if shown == st.get("state") else {"state": shown}
         return out
 
     # what an own action's step or event may say that quotes a value it was given; any automation's, of an input it was given
@@ -1711,7 +1721,7 @@ class Viewer:
             # input, a step's params or result, a title made from one): what is left is only that the step happened
             keep = {k: data[k] for k in self.STRUCTURE if k in data and not isinstance(data[k], (dict, list))}
             return {**ev, "data": {**keep, "hidden": "content kept from you"}}
-        if action in ("item.completed", "gate.decided", "action.ran", "step.failed", "item.held", "step.started",
+        if action in ("item.completed", "gate.decided", "action.ran", "step.failed", "step.refused", "item.held", "step.started",
                       "step.late") and wf and data.get("step"):
             ok, missing = self.step_visible(wf, data["step"])
             if not ok:

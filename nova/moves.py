@@ -1363,7 +1363,7 @@ class MovesMixin:
         if not runs:
             return []
         acts = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
-                "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran",
+                "step.skipped", "step.waiting", "step.failed", "step.refused", "item.completed", "gate.decided", "action.ran",
                 "item.claimed", "item.released", "item.escalated", "item.taken_over", "item.passed_on", "item.overdue"]
         out, events = [], self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)])
         apart = Elsewhere(self, viewer, ref).set_apart([e for e in events if e["action"].startswith("run.")])   # nobody is named there, nor why
@@ -1390,7 +1390,7 @@ class MovesMixin:
                     step = None
             if step is None:
                 continue
-            if step.on_edge and not step.at_state:
+            if step.on_edge and not step.at_state and act != "step.refused":
                 continue  # an edge's automation: the move it belongs to tells it (``_move_rows``)
             if act == "action.ran" and not step.state and not step.at_state:
                 continue  # an automation's inner workings: its move shows as the record's own
@@ -1428,6 +1428,8 @@ class MovesMixin:
                 text, actor = f"{name} skipped", ""
             elif act == "step.failed":
                 text, actor = f"{name} did not go through", ""
+            elif act == "step.refused":
+                text, actor = f"{name} refused: the work before it is open again", ""
             elif act == "gate.decided":
                 outcome = (data.get("output") or {}).get("outcome")
                 text = f"{name} decided" + (f": {schema.state_words(outcome).lower()}" if outcome else "")

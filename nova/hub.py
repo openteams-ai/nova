@@ -129,7 +129,7 @@ from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
 from .anchors import choose as anchors_for
-from .states import changes_signed, leads_back, marked_states, terminal_states
+from .states import changes_signed, leads_back, marked_states, terminal_states, ways as ways_out
 from .track import Track, hub_secret, with_older
 from . import settings_forms
 from . import decimals
@@ -13221,6 +13221,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         now = self._record_digests(rec)
         out = []
         named = self.refs_of(ref)  # the refs it had before a module renamed its type
+        # given for an answer that an automation then refused: it counts no longer (``Engine._open_again``)
+        void = {n for e in self.db.events.find({"action": "step.refused", "data.record": {"$in": named}}) for n in e["data"].get("signatures", ())}
         rows = self.db.events.find({"$or": [{"action": "record.signed", "subject": {"$in": named}},
                                             {"action": {"$in": ["gate.decided", "hold.decided"]},
                                              "data.signed.record": {"$in": named}}]},
@@ -13239,6 +13241,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # A decision's own run carries it out (publishes, dates it): it covers the record as that run left
                 # it, whatever moved it or noted on it since.
                 current = self._covered_since(rec, sg["version"], sg.get("run"), sg["record_sha256"], sg.get("manifest"))
+            current = current and e["seq"] not in void
             out.append({"seq": e["seq"], "at": e["at"], "by": e["actor"], "name": who["name"] if who else e["actor"],
                         "meaning": sg.get("meaning"), "version": sg.get("version"), "comment": _signed_comment(d),
                         "outcome": (sg.get("decision") or sg.get("outcome")) if gate else None,
@@ -14564,6 +14567,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .engine import CORE_ACTIONS
         return bool(name) and (name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and name not in (self.pack.actions if self.pack else {})
                                and self.db.action_versions.exists({"action_id": name}))
+
+    def refuses_late(self, wf) -> list[str]:
+        """The ways out of ``wf`` on which an action that may refuse stands after one that writes: a refusal there is a failed step, not
+        the work open again (``Engine._open_again``)."""
+        out: list[str] = []
+        for way in ways_out(wf.shape or {}):
+            wrote = None
+            for s in (x for x in wf.steps if x.on_edge == way["id"] and not x.at_state):
+                a = self.written_action(s.action) if s.action and self.action_is_written(s.action) else None
+                if wrote and a is not None and a.refuses:
+                    out.append(f"“{s.title}” may refuse, but “{wrote}” writes before it on the way “{way['label']}”: put it first")
+                if s.action and (a is None or a.writes_any() or a.fetches or a.goes_on):
+                    wrote = wrote or s.title
+        return out
 
     def own_action_params(self, key: str) -> list[dict] | None:
         """The parameters that the action a step names by ``key`` declares (its version in force), or None when none is in force."""
