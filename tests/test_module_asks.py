@@ -7,12 +7,16 @@ import pytest
 
 from conftest import M
 from nova import approval_rules, remarks, setup_flow
+from nova import module_package as mp
 from nova import pack as packmod
 from nova.hub import Denied, Hub, member_ref
 from nova.setup_flow import KIND, MODULES
+from test_connector_install import _files, _installed  # an invented connector, installed
 from test_load_order import make_module, modules_dir  # noqa: F401 - modules_dir is a fixture
+from test_module_added import keys, trusting  # noqa: F401 - keys: what its file is signed with
 from test_module_added_pages import _get
 from test_module_controls import firm  # noqa: F401  (the modules alpha and beta; Lee and Kai are its policy owners)
+from test_module_kept import _organization, shipped_modules
 from test_overlay_scripts import AUTOMATE, HERE, IGNORE, _overlay
 
 WHY = "nobody else is in today"
@@ -214,3 +218,31 @@ def test_the_overlay_goes_by_it_too(tmp_path, monkeypatch):
     again.review_pack(M(again, by))
     again.upgrade_pack(M(again, by))
     assert again.verify()["ok"]
+
+
+def test_where_a_connector_reaches_goes_by_it(tmp_path, keys, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.setenv("NOVA_RELAY_TOKEN", "kept-in-the-environment-only")
+    trusting(keys, tmp_path, monkeypatch)
+    _, hub = _organization(tmp_path, shipped_modules(tmp_path, monkeypatch))
+    _installed(hub, mp.build(_files(tmp_path / "made"), key=keys["acme"].file, publisher="acme")[1])
+
+    def ask(server: str) -> None:
+        hub.set_connector_settings(M(hub, "lee"), "relay", {"server": server})
+
+    def approve() -> None:
+        hub.approve_connector_settings(M(hub, "lee"), "relay")
+    ask("https://halifax.example.org")
+    with pytest.raises(Denied, match="does not approve it"):
+        approve()
+    say(hub, gates=[])
+    with pytest.raises(Denied, match="does not approve it"):   # it keeps the rule it was asked under
+        approve()
+    ask("https://fredericton.example.org")   # asked again in its place: no less than the one that waited
+    with pytest.raises(Denied, match="does not approve it"):
+        approve()
+    hub.withdraw_connector_settings(M(hub, "lee"), "relay")
+    ask("https://fredericton.example.org")
+    assert "New settings of the relay connector" in waits(hub, "lee")
+    approve()
+    assert hub.connector_values("relay") == {"server": "https://fredericton.example.org"}
