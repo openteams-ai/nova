@@ -435,3 +435,102 @@ def test_checking_fetches_nothing_and_the_pages_name_the_places(world):
         assert says in page and urllib.parse.urlsplit(site.url).netloc in page, path
     edit = app.handle("GET", "/actions/look/edit", as_, b"")[2].decode()
     assert 'name="fetches"' in edit and "the open topics" in edit
+
+
+# ------------------------------------------------------------------------------------------------ a place that is a form
+PAGE = b'<form method="post" action="/search"><input type="hidden" name="build" value="b-1"><input type="text" name="words"></form>'
+SENDS = {"state": "Open", "agency": "{agency}"}
+
+
+def form(url, **over):
+    return {"id": "topics", "address": url + "/search", "send": SENDS, "values": {"agency": {"one_of": ["A", "B"]}}, "why": "the open topics", **over}
+
+
+class _Form(_Stub):
+    def do_GET(self):
+        self.server.hits.append(("GET", self.path, dict(self.headers)))
+        self._say(200, "text/html", PAGE)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.server.hits.append(("POST", self.path, urllib.parse.parse_qsl(body), dict(self.headers)))
+        how = self.server.how
+        if how == "wait":
+            self._say(429, "text/plain", b"", {"Retry-After": "120"})
+        elif how == "away":
+            self._say(302, "text/plain", b"", {"Location": "https://elsewhere.example.org/"})
+        else:
+            self._say(200, "text/csv", b"x" * 3_000_000 if how == "big" else self.server.said.encode())
+
+    def _say(self, status, kind, body, more=None):
+        self.send_response(status)
+        for name, value in {"Content-Type": kind, "Content-Length": str(len(body)), **(more or {})}.items():
+            self.send_header(name, value)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+
+FORM_CODE = CODE.replace("start=0", "").replace(", )", ")")
+
+
+@pytest.fixture
+def forms(hub, site):
+    site.RequestHandlerClass, site.how = _Form, ""
+    refs = _world(hub)
+    approved(hub, fetching([form(site.url)], FORM_CODE))
+    return hub, refs, site
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"send": {"state": "a {agency} b"}}, "or one {value}"),
+    ({"send": {"{agency}": "x"}}, "a plain name"),
+    ({"send": ["state"]}, "send is the fields"),
+    ({"send": {}}, "send is the fields"),
+    ({"address": "https://www.example.org/search?x=1"}, "without a query"),
+    ({"send": {"agency": "{agency}", "more": "{other}"}}, "has {other}, which values does not say"),
+    ({"values": {"agency": {"type": "string"}}}, "never free text"),
+])
+def test_a_form_is_written_whole_and_takes_no_free_text(hub, over, says):
+    _world(hub)
+    doc = fetching([form("https://www.example.org", **over)], FORM_CODE)
+    a_problem(problems(hub, doc), says)
+
+
+def test_a_form_is_sent_once_approved_with_what_its_approver_read(forms):
+    hub, refs, site = forms
+    ask = ask_of(hub, refs)
+    with pytest.raises(sandbox.Refused, match="waits for the organization"):
+        get(ask, agency="A")
+    assert site.hits == []
+    said = hub.policy_words(approve_place(hub))["lines"][0]
+    assert "its form, sent state = Open, agency = {agency}" in said
+    assert get(ask, agency="B") == {"status": 200, "content_type": "text/csv", "text": SAID, "truncated": False}
+    (_, page, first), (_, to, sent, headers) = site.hits
+    assert (page, to, sent) == ("/search", "/search", [("build", "b-1"), ("state", "Open"), ("agency", "B")])
+    assert "Cookie" not in headers and "Authorization" not in headers and "Cookie" not in first
+    with pytest.raises(sandbox.Refused, match="not one of those it may be"):
+        get(ask, agency="Z")
+
+
+def test_a_form_that_says_to_wait_a_redirect_and_a_long_answer(forms):
+    hub, refs, site = forms
+    approve_place(hub)
+    ask = ask_of(hub, refs)
+    site.how = "wait"
+    got = get(ask, agency="A")
+    assert got["status"] == 429 and got["wait_until"].endswith("Z") and got["text"] == ""
+    for how, says in (("away", "redirect"), ("big", "larger than")):
+        site.how = how
+        with pytest.raises(sandbox.Refused, match=says):
+            get(ask, agency="A")
+
+
+def test_a_form_that_is_sent_something_else_is_approved_again(forms):
+    hub, _, site = forms
+    approve_place(hub)
+    place_ = actions.parse(fetching([form(site.url)], FORM_CODE)).fetches[0]
+    assert hub.place_approved("look", place_)
+    assert not hub.place_approved("look", {**place_, "send": {**SENDS, "state": "Closed"}})

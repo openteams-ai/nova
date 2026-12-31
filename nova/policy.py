@@ -24,7 +24,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlsplit
 
-from . import field_lines
+from . import fetches, field_lines
 from . import permission_lines
 from .credentials import CODE
 from .db import utcnow
@@ -844,7 +844,7 @@ class PolicyMixin:
         for row in self.db.action_versions.find({"status": "active"}, sort=[("action_id", 1)]):
             a = actionsmod.parse(row["source"])
             for p, said in zip(a.fetches, a.fetches_in_words()):
-                name, spec = f"fetch:{a.id}:{p['id']}", {"address": p["address"], "values": p["values"]}
+                name, spec = f"fetch:{a.id}:{p['id']}", fetches.spec(p)
                 out.append({"name": name, "title": f"{a.title}: {p['id']}", "about": p["why"], "by": [a.title], "spec": spec, "said": said,
                             "state": "approved" if approved.get(name) == spec else "asked"})
         return out
@@ -852,7 +852,7 @@ class PolicyMixin:
     def place_approved(self, aid: str, place: dict) -> bool:
         """Whether the organization approved this place as the action names it. Read at each fetch, so a withdrawal stops the next one."""
         approved = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("places") or {}
-        return approved.get(f"fetch:{aid}:{place['id']}") == {"address": place["address"], "values": place["values"]}
+        return approved.get(f"fetch:{aid}:{place['id']}") == fetches.spec(place)
 
     @staticmethod
     def _place_said(x: dict) -> str:

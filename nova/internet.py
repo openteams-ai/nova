@@ -611,7 +611,12 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
         text, truncated = text[:limit], True
     return {"url": final, "status": status, "content_type": ctype.split(";", 1)[0].strip().lower(),
             "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {}),
-            **({"size": len(body)} if raw else {})}
+            **({"size": len(body)} if raw else {}), **({"wait_until": until.strftime("%Y-%m-%dT%H:%M:%SZ")} if raw and (until := _wait_until(status, headers)) else {})}
+
+
+def _wait_until(status: int, headers: dict):
+    from .outside import _wait_until as said   # (one reading of what a service says about waiting)
+    return said(status, headers)
 
 
 # ------------------------------------------------------------------------------------------------- search

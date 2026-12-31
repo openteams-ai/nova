@@ -445,6 +445,8 @@ CORE_CONTRACT = "1.310"  # 1.1: a decimal field (exact text) and a table field (
 #        connector may ship in ``settings/<id>.json``; a settings field may be ``long``, ``amount``, ``date`` or ``group``.
 # 1.310: an action that says ``"goes_on": true`` may not be done at once (#770): ``nova.later(minutes, words)`` keeps its step open and Nova runs it
 #        again then, at most 1,000 times and 14 days for one step. A module with one says ``requires_core`` "1.310".
+#        A place in ``fetches`` may be a form (``"send"``: the fields it is sent, fixed or ``{value}``), which Nova reads and posts; an answer that says
+#        to wait carries ``wait_until``.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

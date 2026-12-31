@@ -1428,6 +1428,9 @@ The definition names each place whole. The code gives only the values that the p
   code chooses can still carry something: whoever approves the code sees what it sends. No path or listed value has a `..` segment.
 - It is a GET with no header, cookie, key or body of the code's own. Private, loopback and link-local addresses are refused, and a redirect is followed
   only on the same host. `text` is what was sent (an HTML page with its markup); a PDF is given as its words.
+- A place with `send` is a form: `"send": {"state": "Open", "agency": "{agency}"}`. The address is the page that has the form; Nova reads it, keeps its
+  hidden fields, adds these and posts it to the same host. A field is a fixed text or one `{value}`. The answer is what a fetch gives. A service
+  that says to wait is answered with `wait_until`, and the code waits (`nova.later`) before it asks again.
 - A server whose `NOVA_ALLOW_INTERNET` is not `1` fetches nothing, whatever was approved, and Where data goes says so.
 - **Two approvals.** The action's approver reads each place and why. The organization approves it too: a policy owner proposes it on **Settings, Where
   data goes**, under **What actions ask to fetch**, and another approves it (the organization's owner may alone, with a reason). Until then the step

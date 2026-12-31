@@ -40,8 +40,10 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 
-from . import acting, agent_writes, decimals, fetches, hooks, internet, limits, listing, schema, visibility, web_access
-from . import acting, decimals, fetches, filetext, hooks, internet, limits, listing, schema, visibility, web_access
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, schema, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -365,6 +367,7 @@ class Asks:
             raise Refused(f"it fetches {str(id)[:48]!r}, which its definition does not name (fetches)")
         address = fetches.address(place, values or {}, coerce(self.a.settings, {}))
         if not web_access.server_allows():   # the server's own key, over whatever was approved
+        send = fetches.sent(place, values or {}, coerce(self.a.settings, {})) if place.get("send") else None
             raise Refused(f"this server does not reach the internet ({web_access.ENV} is not 1): {place['id']} is not fetched")
         if not hub.db.action_versions.exists({"action_id": self.a.id, "status": "active"}):
             raise Refused(f"{self.a.title} is not an approved action any more: it fetches nothing")
@@ -379,19 +382,34 @@ class Asks:
             fetches.turn(internet._split(address)[1])
             if (left := fetches.WAIT - self.waited - (fetches._clock() - began)) <= 0:
                 raise Refused(f"it waited {fetches.WAIT:g} seconds for the network in one run, and fetches no more")
-            got = internet.fetch(address, {}, https_only=True, same_host=True, raw=True, max_bytes=fetches.MAX_BYTES,
-                                 timeout=min(fetches.EACH, left))
-        except internet.InternetError as exc:
+            got = self._submit(address, send) if send else internet.fetch(address, {}, https_only=True, same_host=True, raw=True,
+                                                                          max_bytes=fetches.MAX_BYTES, timeout=min(fetches.EACH, left))
+        except (internet.InternetError, outside.Blocked, outside.Failed) as exc:
             failed = type(exc).__name__
             raise Refused(f"{place['id']} was not fetched: {exc}") from None
         finally:
             self.waited += fetches._clock() - began
             if got is not None or failed:   # what was asked for and how it went, never what came back
-                data = {"action": self.a.key, "version": self.block.version, "place": place["id"], "address": address,
+                data = {"action": self.a.key, "version": self.block.version, "place": place["id"], "address": address, **({"sent": send} if send else {}),
                         "status": got["status"] if got else None, "size": got["size"] if got else 0, **({"error": failed} if failed else {})}
                 # it was asked for whether or not the step is kept, so the event stays when the step is undone
                 hub.db.surviving(lambda: hub.track.append(self.actor, "action.fetched", self.ref, run_id=self.run_id, cause=self.cause, data=data))
-        return {k: got[k] for k in ("status", "content_type", "text", "truncated")}
+        return {k: got[k] for k in ("status", "content_type", "text", "truncated", "wait_until") if k in got}
+
+    @staticmethod
+    def _submit(address: str, send: dict) -> dict:
+        """The form on the page at ``address``, sent: answered as a fetch is."""
+        parts = urlsplit(address)
+        service = outside.Service(f"{parts.scheme}://{parts.netloc}", public=True, forms=(parts.path,))
+        got = {"status": 200, "content_type": "", "text": "", "truncated": False, "size": 0}
+        try:
+            status, headers, raw = service.submit_form(parts.path, fields=send, max_bytes=fetches.MAX_BYTES)
+        except outside.RateLimited as exc:
+            return {**got, "status": 429, "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
+        except outside.Refused as exc:
+            return {**got, "status": exc.status}
+        return {**got, "status": status, "content_type": headers.get("content-type", "").split(";")[0].strip().lower(),
+                "text": raw.decode("utf-8-sig", "replace"), "size": len(raw)}
 
     # ------------------------------------------------------------------------------------------------ where it stopped
     def _place(self) -> str:
