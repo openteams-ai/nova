@@ -137,7 +137,7 @@ class PermissionPages:
 
     def _copy_lines(self, me: dict, ref: str, records: str | None) -> str:
         said = self._copy_choices(me, ref)
-        if ref == permission_lines.STANDARD or not said or (not records and permission_lines.linkable(self.hub)):
+        if ref == permission_lines.STANDARD or not said or (self._record_closed(me, records) if records else permission_lines.linkable(self.hub)):
             return ""
         which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()],
                        permission_lines.STANDARD if permission_lines.STANDARD in said else next(iter(said)), blank=None)
@@ -149,10 +149,13 @@ class PermissionPages:
         hub, me, f = self.hub, req["me"], self.form(req)
         ref, rec = self._draft_of(me, rid)
         like = str(f.get("like") or "")
+        records = permission_lines.linked(rec)
         if ref == permission_lines.STANDARD or like not in self._copy_choices(me, ref):
             raise Invalid("choose one that is in force to copy from")
+        if records and self._record_closed(me, records):   # (what is filled in would say what it lists)
+            raise Denied("you may not open the record specification it is written for")
         lines = rec.get("lines") or []
-        for line in permission_lines.copy_of(hub, like, permission_lines.linked(rec)):
+        for line in permission_lines.copy_of(hub, like, records):
             lines = permission_lines.with_line(lines, None, line)
         if lines != rec.get("lines"):
             hub.update_record(me, ref, {**rec, "lines": lines}, expected_version=(rec.get("meta") or {}).get("versionId"))

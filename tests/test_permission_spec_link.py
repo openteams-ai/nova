@@ -183,7 +183,8 @@ def test_the_page_names_no_record_specification_its_reader_may_not_open(yard):
     say_access(yard, specifications.SCHEME, {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")})
     reader = next(m["id"] for m in yard.members() if yard.may(m, "view", spec) and not yard.may(m, "view", loans))
     said = section(_get(yard, reader, f"/records/{spec}"), "who-may")
-    assert "Record specification you may not open" in said and "Loans" not in said and not re.search(r"(Equipment loan|Sketch) Add a line", said)
+    assert "Record specification you may not open" in said and "Loans" not in said and NOT_USED not in said
+    assert "Copy the lines" not in said   # (what it would fill in says what that one lists)
 
 
 def test_one_that_names_none_says_so_and_goes_on_working(yard):
@@ -229,7 +230,8 @@ def test_who_approves_a_permission_specification_sees_what_it_is_written_for(yar
     yard.approve_record(M(yard, "amara"), spec, approved.IN_FORCE)
     yard.move_record(M(yard, "rana"), spec, approved.DRAFT)
     yard.update_record(M(yard, "rana"), spec, {LINK: {"reference": sketches}})
-    said = text_of(_get(yard, "amara", f"/records/{spec}"))
+    yard.move_record(M(yard, "rana"), spec, approved.REVIEW)
+    said = text_of(_get(yard, "amara", f"/records/{spec}/move?to={approved.IN_FORCE}"))
     assert "written for the record specification Sketches" in said and "Until now it was written for Loans" in said
 
 
