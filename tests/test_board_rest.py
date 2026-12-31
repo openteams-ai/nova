@@ -10,7 +10,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from measure_page import _measure
 from nova import listing
 from nova import views as viewmod
@@ -64,7 +64,6 @@ list = true
 name = "cost"
 type = "decimal"
 scale = 2
-scheme = "workshop-service"
 [[field]]
 name = "place"
 rank = true
@@ -94,6 +93,7 @@ def jobs(hub):
     """Twelve jobs: six to do, four under way, two done; their other fields spread over them."""
     for src, tid in ((CLIENT, "Client"), (JOB, "Job")):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    limit_field(hub, "Job", "cost", "workshop-service")
     amara, made = M(hub, "amara"), {}
     clients = [f"Client/{hub.create_record(amara, 'Client', {'name': n})['id']}" for n in ("Acme", "Bolt")]
     for i in range(12):
@@ -314,9 +314,10 @@ def test_a_condition_on_a_field_the_reader_may_not_read_draws_no_column_to_link_
     todo = _rest(_page(hub, where=where))[0]
     assert todo[1].startswith("1 of 6 shown.") and _listed(hub, todo[2]) == {f"job {i}" for i in range(6)}
     page = _page(hub, "jo", where=where)  # cost is kept from Jo: the board is not worked out for them, and says what it needs
-    assert _rest(page) == [] and "Not shown: needs access to workshop-service records" in page and "href" not in page
+    assert _rest(page) == [] and "Not shown: needs access to a field that not everyone may read" in page and "href" not in page
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # the quays give a field a list of its own, as a type from before #782 could
 @pytest.mark.parametrize("where_it_is", ["a column", "a lane", "Other", "the condition"])
 @pytest.mark.parametrize("field", ["crew", "sponsor"])
 def test_a_column_of_records_the_reader_may_not_open_says_how_many_and_gives_no_address(quays, field, where_it_is):  # noqa: F811
@@ -376,6 +377,7 @@ def test_a_column_of_records_the_reader_may_not_open_says_how_many_and_gives_no_
         assert [titles("una", h) for _, _, h in cut("una", **only)[1]] == [pointed]
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # the quays give a field a list of its own, as a type from before #782 could
 @pytest.mark.parametrize("field, closed", [("crew", "gang"), ("sponsor", "acme")])
 def test_an_address_of_a_record_the_reader_may_not_open_is_refused_whatever_the_list_takes(quays, monkeypatch, field, closed):  # noqa: F811
     """The list refuses a reference its reader can't open, so no such address would open anything. The column does not count on

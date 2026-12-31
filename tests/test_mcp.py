@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, a_document_space
+from conftest import M, a_document_space, limit_field
 from nova import acting, mcp, remarks
 from nova.mentions import mentions_of
 from nova.hub import Denied
@@ -475,6 +475,7 @@ def test_query_records_finds_what_the_search_page_finds_for_the_same_member(hub)
     from test_search_advanced_page import names as listed, total
     from test_web import token as web_token
     _in_force(hub, CHORE, "Chore")
+    limit_field(hub, "Chore", "cost", "workshop-service")
     _in_force(hub, DOSSIER, "Dossier")
     amara = M(hub, "amara")
     for title, due, cost in (("A", "2026-01-10", "10.00"), ("B", "2026-02-01", "250.50"), ("C", "2026-03-15", "99.99")):

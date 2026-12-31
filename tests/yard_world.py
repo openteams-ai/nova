@@ -1,7 +1,7 @@
 """A yard with sites, some of them private, and jobs at every depth under them: what the tests of a picture's data are drawn from.
 Three types of a workshop's own (invented), so nothing here is a module's. Amara reads everything and is on every site; Liam reads
 every type and is on no private site; Jo may not read a job's cost (its scheme is not theirs)."""
-from conftest import M
+from conftest import M, limit_field
 
 YARD = """id = "Yard"
 label = "Yard"
@@ -62,7 +62,6 @@ name = "cost"
 type = "decimal"
 scale = 2
 unit = "CAD"
-scheme = "workshop-service"
 [[field]]
 name = "who"
 type = "member"
@@ -115,6 +114,7 @@ class Yard:
         self.hub = hub
         for src in (YARD, SITE, JOB):
             approved(hub, src)
+        limit_field(hub, "Job", "cost", "workshop-service")   # what a job cost: not for whoever only reads jobs
         self.yard, self.other = self.make("Yard", name="North yard"), self.make("Yard", name="South yard")
         self.open = self.make("Site", name="Open site", owned_by=at(self.yard))
         self.shut = self.make("Site", name="Shut site", owned_by=at(self.yard), people=["amara"], private=True)

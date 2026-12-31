@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from nova import clock, remarks
 from nova import views as viewmod
 from test_view_numbers import _type
@@ -23,11 +23,9 @@ type = "date"
 name = "margin"
 type = "decimal"
 scale = 2
-scheme = "workshop-billing"
 [[field]]
 name = "paid_on"
 type = "date"
-scheme = "workshop-billing"
 [[field]]
 name = "lines"
 type = "table"
@@ -73,6 +71,8 @@ def shop(hub, monkeypatch):
     monkeypatch.setattr(clock, "real", lambda: FROZEN)
     _type(hub, LEDGER, "Ledger")
     _type(hub, ORDER, "Purchase")
+    for name in ("margin", "paid_on"):
+        limit_field(hub, "Purchase", name, "workshop-billing")
     _purchase(hub, "Bench order", ("Vise", "2026-12-11", "40.00"), ("Clamp", None, "5.00"), margin="3.00", due="2026-12-10")
     _purchase(hub, "Paint order", ("Primer", "2026-12-01", "12.50"), margin="1.00")
     return hub
@@ -157,11 +157,10 @@ def test_a_record_the_reader_may_not_open_gives_no_line_to_count_or_add_up(shop,
 
 
 def test_a_table_the_reader_may_not_read_is_not_listed_or_counted(shop):
-    shut = ORDER.replace('type = "table"', 'type = "table"\nscheme = "workshop-billing"')
-    _type(shop, shut, "Purchase")
+    limit_field(shop, "Purchase", "lines", "workshop-billing")
     for kind in ("table", "count"):
         got = _show(shop, "noor", kind=kind, columns=COLUMNS if kind == "table" else [])
-        assert got["note"] == "needs access to workshop-billing records" and not got["rows"] and not got["total"]
+        assert got["note"] == "needs access to a field that not everyone may read" and not got["rows"] and not got["total"]
     assert _show(shop, "amara")["total"] == 3
 
 
@@ -171,7 +170,7 @@ def test_a_column_the_reader_may_not_read_is_left_out_and_orders_and_filters_not
     assert [c["path"] for c in theirs["columns"]] == ["title", "lines.*.item", "lines.*.needed_by", "lines.*.needed_by"]
     assert theirs["sort"] is None and theirs["total"] == 3
     got = _show(shop, "noor", columns=cols, where="record.margin > 2")
-    assert got["note"] == "needs access to workshop-billing records" and not got["rows"]
+    assert got["note"] == "needs access to a field that not everyone may read" and not got["rows"]
     assert [r[-2] for r in _cells(shop, _show(shop, "amara", columns=cols, sort="margin"))] == ["1.00", "3.00", "3.00"]
 
 

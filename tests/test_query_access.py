@@ -7,7 +7,7 @@ from conftest import M, tree_org
 from dmstree import doc, folder, link, pdf, proposal_template, read, ref, space
 from nova import listing, owners, query
 from test_dms_revision import _released_then_revised
-from test_listing import _customers, _in_force, _lockbox, chores  # noqa: F401 - a fixture
+from test_listing import CHORE, _customers, _in_force, _lockbox, chores  # noqa: F401 - a fixture
 from test_query import BINDER, SHEET, found, names, refused, rows
 
 
@@ -101,7 +101,10 @@ def test_words_a_directive_withholds_are_not_counted(chores):
     assert [r["title"] for r in first.rows] == ["P2"]                      # and no page is short for what it leaves out
 
 
-def test_a_field_a_directive_withholds_is_not_found_by_its_words_nor_counted(chores):
+def test_a_field_a_directive_withholds_is_not_found_by_its_words_nor_counted(chores, field_lists_of_old):
+    # a directive withholds by class, and a field has one of those only where its type gave it a list of its own, as before #782
+    cost = 'name = "cost"\ntype = "decimal"\nscale = 2\n'
+    _in_force(chores, CHORE.replace(cost, cost + 'scheme = "workshop-service"\n'), "Chore")
     amara = M(chores, "amara")
     p1, _ = _customers(chores)
     chores.create_record(amara, "Chore", {"title": "Dear", "cost": "7341.00", "customer": {"reference": p1}})

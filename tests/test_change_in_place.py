@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from nova import views as viewmod
 from nova.web.server import App
 from test_manual_order import _types, _versions, _writes
@@ -46,7 +46,6 @@ change_by = { fields = ["lead"], roles = ["workshop-technician"] }
 [[field]]
 name = "fault"
 label = "Fault"
-scheme = "workshop-service"
 [[field]]
 name = "tags"
 label = "Tags"
@@ -80,6 +79,7 @@ TABLE = {"kind": "table", "title": "Chores", "type": "Chore", "columns": COLUMNS
 @pytest.fixture
 def chores(hub):
     _types(hub, CHORE)
+    limit_field(hub, "Chore", "fault", "workshop-service")
     return hub
 
 

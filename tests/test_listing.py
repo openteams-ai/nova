@@ -12,7 +12,7 @@ from decimal import Decimal
 import pytest
 
 import panel_yard as py
-from conftest import M, off_the_list, private, snapshot_onto
+from conftest import M, off_the_list, private, snapshot_onto, limit_field
 from nova import listing
 from nova import views as viewmod
 from nova.hub import Denied, Invalid, NotFound
@@ -60,7 +60,6 @@ list = true
 name = "cost"
 type = "decimal"
 scale = 2
-scheme = "workshop-service"
 [[field]]
 name = "customer"
 type = "reference"
@@ -92,6 +91,7 @@ def chores(hub):
 
 def _six_chores(hub):
     _in_force(hub, CHORE, "Chore")
+    limit_field(hub, "Chore", "cost", "workshop-service")
     _in_force(hub, DOSSIER, "Dossier")
     amara = M(hub, "amara")
     rows = [

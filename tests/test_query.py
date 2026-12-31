@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from nova import owners, query
 from nova.query import QueryError
 from test_listing import CHORE, DOSSIER, _in_force, _lockbox, _customers, chores, firms, sealed  # noqa: F401 - fixtures
@@ -546,9 +546,10 @@ def test_a_place_may_hold_any_number_of_records_and_only_the_places_below_it_are
 
 
 def test_where_a_record_is_kept_finds_nothing_for_who_may_not_read_that_field(hub):
-    apart = SHEET + '[[field]]\nname = "owned_by"\ntype = "reference"\ntarget = ["Binder", "Sheet"]\nscheme = "workshop-service"\n'
+    apart = SHEET + '[[field]]\nname = "owned_by"\ntype = "reference"\ntarget = ["Binder", "Sheet"]\n'
     _in_force(hub, BINDER, "Binder")
     _in_force(hub, apart, "Sheet")
+    limit_field(hub, "Sheet", "owned_by", "workshop-service")   # where a sheet is kept is not for jo
     one = f"Binder/{hub.create_record(M(hub, 'amara'), 'Binder', {'name': 'Binder one'})['id']}"
     hub.create_record(M(hub, "amara"), "Sheet", {"title": "s1", "owned_by": {"reference": one}})
     assert found(hub, "type = Sheet", who="jo") == ["s1"]   # the sheet itself they read
