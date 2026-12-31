@@ -149,6 +149,9 @@ def test_the_organization_chooses_what_records_in_no_space_go_by_and_who_makes_a
     assert h.may(M(h, "sam"), "view", free) and lines.usual(h) == lines.STANDARD   # it waits
     approve(h, ORGANIZATION)
     assert h.may(M(h, "jo"), "view", free) and h.may(M(h, "jo"), "edit", free) and not h.may(M(h, "sam"), "view", free)
+    said = _get(h, "rana", "/records/Setup/setup").split('id="records-h"', 1)[1].split("</section>", 1)[0]
+    assert f'records kept in no space is said by <a href="/records/{to}">Open yard</a>.' in said
+    assert f'which no space can hold, it is always <a href="/records/{lines.STANDARD}">Standard</a>.' in said
     assert (may_now(h, [here, yard]), may_now(h, [there, shed])) == others   # each space goes on as it did
     seen = lambda who: {r["title"] for r in h.search_records(M(h, who), "Chit", limit=None)}   # noqa: E731
     assert seen("sam") == {"In the yard"} and seen("jo") == {"On the tally"} and h.count_records(M(h, "jo"), "Chit") == 1

@@ -76,6 +76,7 @@ def test_setup_s_page_lists_them_with_how_many_and_the_way_to_make_one(hub):
     section = page.split('id="records-h"', 1)[1].split("</section>", 1)[0]
     assert re.search(r'href="/records/WatchedPage">Watched pages</a></th><td class="num">1</td>', section)
     assert 'href="/records/Mooring/new"' in section
+    assert 'Who may do what with records kept in no space is said by <a href="/records/PermissionSpecification/standard">Standard</a>.' in section
 
 
 def test_a_type_that_is_given_a_space_leaves_setup(hub):

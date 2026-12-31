@@ -122,7 +122,24 @@ class SetupMake:
                      f'<td>{new}</td></tr>')
         return ('<section class="children contents setup-records" id="records" aria-labelledby="records-h"><h2 id="records-h">Records</h2>'
                 '<div class="tablewrap"><table><thead><tr><th scope="col">Kind</th><th scope="col" class="num">How many</th>'
-                f'<th scope="col"><span class="visually-hidden">Add one</span></th></tr></thead><tbody>{rows}</tbody></table></div></section>') if rows else ""
+                f'<th scope="col"><span class="visually-hidden">Add one</span></th></tr></thead><tbody>{rows}</tbody></table></div>'
+                f'<p class="muted">{self._no_space_goes_by(me, [x.type for x in lines])}</p></section>') if rows else ""
+
+    def _no_space_goes_by(self, me, types: list[str]) -> str:
+        """Which permission specification holds for the records kept in no space, linked for whoever may read it; and Standard for the kinds
+        that no space can hold, whatever the organization chose (``permission_lines.usual_for``)."""
+        hub = self.hub
+
+        def said(ref: str) -> str:
+            if not permission_lines.holds(hub, me, "viewer"):
+                return "Standard" if ref == permission_lines.STANDARD else "the permission specification the organization chose"
+            name = str((specifications.says(hub, ref) or {}).get("name") or ref.partition("/")[2])
+            return f'<a href="/records/{e(ref)}">{e(name)}</a>'
+        usual = permission_lines.usual(hub)
+        out = f"Who may do what with records kept in no space is said by {said(usual)}."
+        if usual != permission_lines.STANDARD and (apart := [hub.record_type(t).plural for t in types if t not in permission_lines.held(hub)]):
+            out += f" For {e(', '.join(apart))}, which no space can hold, it is always {said(permission_lines.STANDARD)}."
+        return out
 
     def setup_pick(self, me, *, spaces: bool) -> str:
         """What there is to make in Setup, to choose from in a dialog, with or without ``spaces``: Start work offers those among the records."""
