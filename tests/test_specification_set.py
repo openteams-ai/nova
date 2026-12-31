@@ -185,6 +185,7 @@ def test_the_page_says_each_part_and_who_may_do_what_and_approves_all(yard):
         assert f'data-part="{r}"' in said
     who = re.search(r'<table class="list set-who".*?</table>', said, re.S).group(0)
     assert "Sketches" in who and ">Create</th>" in who
+    assert all(t in who for t in ("Sketches", "Equipment loans", "Loan notes"))   # every line, whatever the reader is in
     assert "Workflows and screens" in said and ">Approve all</button>" in said
     code, _, answer = _post(yard, "amara", f"{url}/approve", _sign_ok="1", passphrase=passphrase(yard, "amara"), **{f"seen:{p}": d for p, d in seen(yard, got[SPEC]).items()})
     assert code == 303 and specifications.says(yard, got[SPEC]), re.sub(r"<[^>]+>", " ", answer[answer.find('role="alert"'):][:400])

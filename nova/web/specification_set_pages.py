@@ -98,7 +98,7 @@ class SpecificationSetPages:
     def _set_types(self, me: dict, named: dict[str, str]) -> list:
         records = self._set_said(me, named, specifications.RECORDS)
         types = written_for.types_of(self.hub, records) if records else []
-        return [rt for t in types if (rt := self.hub.record_type(t)) is not None and self.hub.may_read(me, t)]
+        return [rt for t in types if (rt := self.hub.record_type(t)) is not None]   # (every line that is signed, as on its own page)
 
     def _set_who(self, me: dict, named: dict[str, str]) -> str:
         said = self._set_said(me, named, specifications.PERMISSIONS)
