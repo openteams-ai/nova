@@ -403,6 +403,27 @@ def test_where_something_else_edits_office_files_the_connector_is_not_installed(
     assert "collabora" not in hub.installed_modules()
 
 
+def test_what_the_version_in_force_named_is_not_added_by_approving_it_again(hub, own_modules):
+    _quill(own_modules)
+    _install(hub, "quill")
+    _install(hub, "dms")
+    _remove(hub, "quill")
+    assert hub.brought_with(hub.module_looked_at("dms")) == []
+
+
+def test_all_of_it_names_the_connector_an_upgrade_installs(from_119):
+    h = from_119[1]()
+    [dms] = [x for x in h.what_waits()["parts"] if x["id"] == "dms"]
+    assert dms["what"].endswith("with the collabora connector it installs")
+
+
+def test_settings_other_than_the_page_showed_stop_an_install(hub):
+    hub.approve_module_code(M(hub, "amara"), "dms")
+    with pytest.raises(Invalid, match="settings have changed"):
+        hub.install_module(M(hub, "rana"), "dms", settings_seen="something else")
+    assert "collabora" not in hub.installed_modules() and "dms" not in hub.installed_modules()
+
+
 # ------------------------------------------------------------------------------------------ installed with document control
 def test_an_install_brings_it_with_one_approval_and_the_page_says_so_before(hub):
     hub.approve_module_code(M(hub, "amara"), "dms")
