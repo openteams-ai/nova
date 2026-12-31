@@ -32,7 +32,7 @@ def _act(part, name):
 
 
 ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-export": _act("collect", "act_load_export"),
-          "sbir.write-draft": _act("pages", "act_write_draft"),
+           "sbir.write-draft": _act("pages", "act_write_draft"),
            "sbir.keep-review": _act("pages", "act_keep_review"),
            "sbir.pick-research": _act("research", "act_pick_research"),
            "sbir.write-research": _act("research", "act_write_research"),

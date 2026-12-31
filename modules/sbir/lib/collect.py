@@ -341,8 +341,11 @@ def collect(hub, now) -> dict:
     """``TICKS["sbir.collect"]``: for the oldest batch that waits for its topics and is worked on, the file its lead attached, or
     the next ask of SBIR.gov. One batch at a time, in the order they were opened (their ids sort so): the second of two started
     together is given only what the first one does not hold."""
-    waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None) if _waits(hub, b) and _worked(hub, b)),
-                     key=lambda b: (str(b.get("period") or ""), b["id"]))
+    waits = [b for b in hub.records.search("SbirBatch", limit=None) if _waits(hub, b)]
+    kept = _load(hub)
+    if any(k not in {b["id"] for b in waits} for k in kept):   # how far the reading got for a batch that waits no longer (sbir.stop-collecting)
+        _save(hub, {b["id"]: kept[b["id"]] for b in waits if b["id"] in kept})
+    waiting = sorted((b for b in waits if _worked(hub, b)), key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
         return {}   # nothing to collect: the settings are not read, so a tick with nothing to do stays quiet
     try:

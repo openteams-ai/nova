@@ -1266,8 +1266,10 @@ def test_the_export_is_read_after_the_timeout_too_and_a_page_that_comes_in_late_
     b = read(firm, ref)
     assert "did not finish reading SBIR.gov within 3 days" in b["fetch_error"] and not b.get("snapshot") and not b.get("topics")
     assert not fake.calls                                    # the batch was stopped before the clock asked
+    firm._lib.collect._save(firm, {b["id"]: {"pages": 2}})    # how far a reading had got when the wait ended
     firm._lib.collect.collect(firm, NOON + timedelta(days=4, minutes=5))
     assert not fake.calls and not read(firm, ref).get("topics")
+    assert firm._lib.collect._load(firm) == {}                # nothing is kept of a batch that waits no longer
     assert item_for(firm, run_of(firm, ref, "sbir-batch"), "load")
     settings_with(firm, agencies=["DOE", "NSF", "NASA"])   # an export holds every agency: the three are followed
     attach(firm, ref, json.dumps(standin_solicitations(firm)).encode())

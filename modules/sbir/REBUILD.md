@@ -103,7 +103,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | guards sbir-research, -improve, -reviewer, -solicitation | 29 to 180 | answer-check actions | G6 |
 | guard sbir-template | 13/17 | a `gates` condition or action | likely works today with an action as a gate |
 | guards sbir.start, sbir.start-note | 14, 76 | condition or action at the start | G7 |
-| check sbir.final-once-released | 20 | a `check` condition | G13 |
+| gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | a gate with a condition, or an action as gate | G13 |
 | panel sbir.still-open, page sbir.still-open | screen.py 559 | a view and a record's panel | G12 |
 | page sbir.month | month.py 304 | a view | G12 |
 | clock sbir.collect | collect.py `collect` | a workflow on a schedule | G11, G3, G1 |
