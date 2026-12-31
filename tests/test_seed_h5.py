@@ -17,7 +17,7 @@ import bson
 import pytest
 from bson import Binary, Decimal128, Int64, ObjectId
 
-from conftest import TEST_URI, M, workshop_overlay
+from conftest import TEST_URI, M, copy_of_database, put_database, workshop_overlay
 from nova import cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
@@ -42,15 +42,9 @@ def _run(*argv):
     cli.main(list(argv))
 
 
-@pytest.fixture
-def seeded(monkeypatch, tmp_path):
-    """A hub with a record, stored files, a signed event and a collection of every kind of value, saved as a directory
-    seed and as an HDF5 one under SECRET_ONE. Databases made by ``target()`` are dropped afterwards."""
-    monkeypatch.delenv("NOVA_ANCHORS", raising=False)
-    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
-    monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
-    src_db = os.environ["NOVA_DATABASE_NAME"]
-    state = tmp_path / "state-one"
+def _build(state: Path, seed_dir: Path, seed: Path) -> str:
+    """The organization the tests save from, made in the test's database: a record, stored files, a signed event and a
+    collection of every kind of value, saved as a directory seed and as an HDF5 one. Returns the record's reference."""
     _run("--state", str(state), "init", "--overlay", workshop_overlay())
     hub = Hub(state)
     jo = M(hub, "jo")
@@ -64,17 +58,44 @@ def seeded(monkeypatch, tmp_path):
     hub.track.append(jo, "test.signed", "test", signed={"meaning": "I agree"})
     hub.track.anchor()
     assert hub.verify()["ok"]
-    seed_dir, seed = tmp_path / "seed", tmp_path / "out" / "seed.h5"
     _run("--state", str(state), "seed", "save", str(seed_dir))
     _run("--state", str(state), "seed", "save", "--hdf5", str(seed))
+    return f"Customer/{rec['id']}"
+
+
+@pytest.fixture(scope="module")
+def built():
+    """What the first test here made (``seeded``), for the others: the folder of its files, what its database held and the
+    record's reference."""
+    return {}
+
+
+@pytest.fixture
+def seeded(monkeypatch, tmp_path, tmp_path_factory, built):
+    """A hub with a record, stored files, a signed event and a collection of every kind of value, saved as a directory
+    seed and as an HDF5 one under SECRET_ONE. Made once, and each test is given a copy of its own of the files and of the
+    database. Databases made by ``target()`` are dropped afterwards."""
+    monkeypatch.delenv("NOVA_ANCHORS", raising=False)
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
+    monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
+    src_db = os.environ["NOVA_DATABASE_NAME"]
+    state = tmp_path / "state-one"
+    seed_dir, seed = tmp_path / "seed", tmp_path / "out" / "seed.h5"
+    if not built:
+        ref = _build(state, seed_dir, seed)
+        folder = tmp_path_factory.mktemp("seed-h5")
+        shutil.copytree(tmp_path, folder, dirs_exist_ok=True)
+        built.update(folder=folder, ref=ref, database=copy_of_database(Hub(state)))
+    else:
+        shutil.copytree(built["folder"], tmp_path, dirs_exist_ok=True)
+        put_database(src_db, built["database"])
     targets = []
 
     def target() -> str:
         name = f"nova_test_seedh5_{secrets.token_hex(4)}"
         targets.append(name)
         return name
-    yield {"state": state, "dir": seed_dir, "seed": seed, "src_db": src_db, "ref": f"Customer/{rec['id']}",
-           "target": target}
+    yield {"state": state, "dir": seed_dir, "seed": seed, "src_db": src_db, "ref": built["ref"], "target": target}
     for name in targets:
         client_for(TEST_URI).drop_database(name)
 

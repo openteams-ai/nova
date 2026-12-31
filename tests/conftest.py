@@ -740,6 +740,24 @@ def _snapshot(h) -> dict:
     return snap
 
 
+def copy_of_database(hub) -> dict:
+    """What ``hub``'s database holds, for ``put_database`` to give another test: for a set-up that is made by the command line
+    and so is no ``snapshot_onto``."""
+    return _snapshot(hub)
+
+
+def put_database(name: str, snap: dict) -> None:
+    """``copy_of_database`` put into the test's own database ``name`` (``NOVA_DATABASE_NAME``), which it finds empty and
+    which is emptied after it as ever."""
+    from nova.store import client_for
+    db = client_for(TEST_URI)[_given(name)]
+    for coll, (docs, indexes) in snap.items():
+        if indexes:
+            db[coll].create_indexes([pymongo.IndexModel(k, **o) for k, o in indexes])
+        if docs:
+            db[coll].insert_many(docs, ordered=False)
+
+
 def _as_built(h, modules) -> None:
     """The hub's memory as the build left it: the modules it installed (in memory), no cached parse."""
     from nova import pack as packmod
