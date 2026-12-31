@@ -1259,6 +1259,6 @@ def test_a_chat_is_told_how_the_parts_hang_together_before_it_writes(hub):
         assert said in flow, said
     assert "do not write it on a new one" in writing("type") and "workflow" not in told("type")["example"]
     assert "do not go in one call" in writing("workflow-specification")
-    assert "people are refused it" in writing("permission-specification")
+    assert "agents' group beside the people's" in writing("permission-specification")
     assert "a few calls at a time" in mcp._instructions(hub, SETUP, M(hub, "jo"))
     assert "a few calls at a time" not in mcp._instructions(hub, "organization", M(hub, "jo"))

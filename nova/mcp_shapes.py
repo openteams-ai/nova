@@ -127,8 +127,8 @@ _SPEC = {
     specifications.PERMISSIONS: ["lines [{types: [ids], view, create, edit, move, delete}], each a list of groups (\"everyone\" among them) or [] for "
                                  "nobody; comment \"view\"; limit [..] or \"edit\". A type no line names is closed to everybody. Name \"<space>\" in a "
                                  "line, or nobody can open a space that follows it.",
-                                 "Where a type has work for an agent, move lists the groups of the people and the agents' group: with everyone "
-                                 "beside an agents' group, the work is given to that group and people are refused it."],
+                                 "Where a type has work for an agent, move lists the agents' group beside the people's: \"everyone\" is every person, "
+                                 "never an agent."],
     specifications.WORKFLOWS: ["workflows [{type, workflow}]: the workflow each type follows in the space; one not named follows its own.",
                               "A workflow is approved before the next version of a specification names it: the two do not go in one call. Where "
                               "records of the type are there already, what becomes of them is said by a person on the specification's page."],
