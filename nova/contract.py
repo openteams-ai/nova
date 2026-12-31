@@ -71,7 +71,11 @@ from . import decimals
 # 1.345: a module's pack.py may bring ``ACTION_SAID``, what a step of its action does in words. A parameter that is one record may say
 #        ``named_by``, the parameter that names it in words instead, and its ``offer`` ``named``, which finds such records for the
 #        editor's fields.
-CORE_CONTRACT = "1.345"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.349: a record type is its fields (#791): who may do what with its records is said by permission specifications alone. A proposed or
+#        drafted type version no longer keeps ``lines``, and ``type.proposed`` no longer says them. A module still says suggested ``lines``. A
+#        type made in the organization that names no scheme gets no line. An own action that copies from a type no specification in force
+#        names is approved, and asks at each write.
+CORE_CONTRACT = "1.349"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

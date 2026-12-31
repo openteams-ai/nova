@@ -20,7 +20,8 @@ scheme's lists, changes no access to records. What Nova still writes into it, at
 (:func:`keep_in_step`):
 
 * **a type that is new** and that no line covers gets a line, with the groups on its scheme's lists at that moment, else closed. One under a type
-  that a line names goes by that line only where its scheme is that type's;
+  that a line names goes by that line only where its scheme is that type's. One made here that names no scheme, with nobody to put on a list, gets
+  none (:func:`_left_unnamed`): it is closed until a specification names it;
 * **an overlay or a module that changes a scheme's lists** changes the lines made from that scheme (``from``) that the organization has not
   changed since (:func:`followed_by`);
 * **a type that was renamed** goes on in its line under the new name.
@@ -738,6 +739,8 @@ def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, se
         if above == t or rt.abstract and not rt.data_class or above is not None and rt.data_class in (
                 over.data_class for a in (above, *rt.ancestors[:1]) if (over := types.get(a) or hub.record_type_for_reading(a)) is not None):
             continue
+        if above is None and _left_unnamed(hub, t, rt, lists):
+            continue
         at = (rt.data_class or "", limited_by_editors(hub, t))
         if at in made:
             out[made[at]] = {**out[made[at]], "types": sorted([*out[made[at]]["types"], t])}
@@ -745,6 +748,15 @@ def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, se
             made[at] = len(out)
             out.append(line_from(hub, [t], at[0], lists.get(at[0], {})))
     return out
+
+
+def _left_unnamed(hub, tid: str, rt, lists: dict) -> bool:
+    """Whether a new type is in no line: it names no scheme, nobody is on the lists of the one it has for that, and it was made here, on the
+    organization's own pages. What a module or an organization's pack brings has its line as it is put in."""
+    if rt.data_class not in {schema.unsaid_scheme(t) for t in (tid, *rt.ancestors)} or any((lists.get(rt.data_class) or {}).values()):
+        return False
+    versions = hub.db.type_versions.find({"type_id": tid}, fields=["module"])
+    return bool(versions) and not any(x.get("module") for x in versions) and not hub.db.events.exists({"subject": f"type:{tid}", "action": "type.installed"})
 
 
 def _only_proposed(hub, tid: str) -> bool:

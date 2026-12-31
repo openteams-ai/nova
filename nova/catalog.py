@@ -3307,12 +3307,11 @@ class CatalogMixin:
         return out
 
     def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None, *,
-                shortcut: bool = True, extra: dict | None = None, lines: dict | None = None) -> dict:
+                shortcut: bool = True, extra: dict | None = None) -> dict:
         """Propose a version of a record type, screen, gate or skill. Agents may propose them (they are data, never code);
         only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
         approval whose text this one carries on (its author is no second person for this one either).
-        ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event. ``lines``: of a new record type, who may do what with its records
-        (``{act: [groups]}``), fixed with the text and approved with it."""
+        ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event."""
         from .hub import Denied, Invalid
         if kind not in DEFINITIONS:
             raise Invalid(f"there is no kind of definition {kind!r}")
@@ -3330,9 +3329,6 @@ class CatalogMixin:
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
         if kind == "type":
             self._not_renamed_away([d.id])
-        if lines is not None:
-            self.check_type_lines(d.id, source, lines)
-            extra = {**(extra or {}), "lines": lines}
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
@@ -3363,8 +3359,6 @@ class CatalogMixin:
             if kind == "type":
                 self._scopes_given(before, did)
                 self._assignees_ready()
-                if before is None and row.get("lines"):   # who may do what with it, as whoever made it said (``set_type_lines``)
-                    self._say_lines(actor, {did: row["lines"]}, set(), None)
         if kind == "screen":
             self._screen_picked(did, version)
         if kind == "type":
@@ -3411,13 +3405,7 @@ class CatalogMixin:
         row = self._def_row(kind, did, version)
         if not row:
             return []
-        old = self._def_get(kind, did)
-        notes = self.impact_of(kind, did, old, self._def_parse(kind, row["source"]))
-        if kind == "type" and old is None and row.get("lines"):
-            notes = [n for n in notes if not n.startswith(("A new record type", "Standard gets a line", f"{self._def_parse(kind, row['source']).label} goes by"))]
-            notes.insert(0, f"A new record type. Who may do what with its records, written in Standard as you approve it: "
-                            f"{permission_lines.line_words(self, row['lines'])}.")
-        return notes
+        return self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, row["source"]))
 
     def impact_of(self, kind: str, did: str, old, new) -> list[str]:
         """What a definition ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None
@@ -3999,8 +3987,6 @@ class CatalogMixin:
                     moving += [(did, row["version"], going, chose)] if going else []
                 self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
             self._defs_reset()
-            self._say_lines(actor, {did: row["lines"] for kind, did, row in rows if kind == "type" and before[did] is None and row.get("lines")},
-                            set(), None)
             for wid, cur in flows.items():
                 wf = self.workflow(wid)[0]
                 self._check_hand_over(wf, cur)

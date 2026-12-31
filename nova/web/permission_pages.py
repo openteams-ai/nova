@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import approved, field_lines, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
+from .. import actions, approved, field_lines, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..access_edit import ACTION_LABELS, EVERYONE, HELP
@@ -412,7 +412,24 @@ class PermissionPages:
         against = "" if now is not None else ", compared with Standard"
         goes = self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
         return (self._link_said(self.reader(), ref, rec, bool(hid)) + f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
-                + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes)
+                + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes
+                + self._copies_stopped(ref, rec.get("lines") or []))
+
+    def _copies_stopped(self, ref: str, lines: list[dict]) -> str:
+        """The actions in force, with the workflows that run them, whose copies would be refused at the write once ``ref`` says ``lines``,
+        of those the reader may open."""
+        hub, me, rows = self.hub, self.reader(), ""
+        stopped = flows.stopped_by(hub, ref, lines)
+        running = [w["workflow"] for w in hub.workflows()] if stopped else []
+        for aid, title, source, target in stopped:
+            if (at := hub.definition_ref("action", aid)) is None or not hub.may(me, "view", at):
+                continue
+            by = [wf.title for wf in running if any(s.action and hub.action_is_written(s.action) and actions.id_of(s.action) == aid for s in wf.steps)]
+            runs = f" Run by the workflow {', '.join(by)}." if by else ""
+            rows += (f"<li><b>{e(title)}</b> would be refused when it writes what {e(schema.mid_sentence(source.plural))} say into "
+                     f"{e(schema.mid_sentence(target.plural))}: not everybody who may open {e(schema.a_an(schema.mid_sentence(target.label)))} "
+                     f"could open the {e(schema.mid_sentence(source.label))}.{e(runs)}</li>")
+        return f'<ul class="plain copies-stopped">{rows}</ul>' if rows else ""
 
     def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict], exits: dict[str, list[str]] | None = None) -> str:
         """How much open work changes hands with a change, in a line: in numbers alone, for whoever approves it may not open what it is about.
@@ -476,7 +493,8 @@ class PermissionPages:
         said = lambda r: (specifications.says(self.hub, self.hub.lines_of_choice(ref, r)) or {}).get("lines") or []   # noqa: E731
         rows = "".join(f"<li>{x}</li>" for x in self._compared(said(was), said(to)))
         return which + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") \
-            + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to)) + self.space_setup_changes(me, row)
+            + self._work_that_goes(self.hub.kept_there(ref), said(was), said(to)) \
+            + self._copies_stopped(self.hub.lines_of_choice(ref, to), said(to)) + self.space_setup_changes(me, row)
 
     def page_space_permissions(self, req, ref, error: str = "", kept: dict | None = None):
         """The form that proposes another set-up for a space, or another permission specification for records in no space: those in force,

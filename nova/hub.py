@@ -3713,34 +3713,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if bad := sorted({a for lists in chosen.values() for a in lists} - set(permission_lines.SUGGESTED)):
             raise Invalid(f"a line has no list {', '.join(bad)}")
 
-    def check_type_lines(self, did: str, source: str, lists: dict) -> None:
-        """Refused what Standard's own form refuses of a line, in its words, for a record type that is only proposed: asked with the type
-        of ``source`` as if in force."""
-        if not permission_lines.written(self):
-            raise Invalid("a new type gets its line once the permission specification Standard is written")
-        if self.record_type(did) is not None:
-            raise Invalid("a line is chosen for a new record type: for one in force it is changed in Standard")
-        self._lists_of_lines({did: lists})
-        with self._as_if_in_force([("type", did, source)]):
-            found = permission_lines.new_problems(self, {did: lists})
-        if found:
-            raise Invalid("; ".join(found), found)
-
-    def set_type_lines(self, actor: dict, did: str, version: int, lists: dict | None) -> None:
-        """Who may do what with a new record type, on a draft of it (``{act: [groups]}``; None: nothing of their own). A version that
-        waits for approval says what it was proposed with: withdrawn and proposed again to change it."""
-        table, col = self.KINDS["type"]
-        self._lists_of_lines({did: lists or {}})
-        if not self.db[table].update({col: did, "version": version, "author": actor["id"], "status": "draft"}, {"$set": {"lines": lists}}):
-            raise Invalid("who may do what is changed on your own draft: one that waits is withdrawn and proposed again")
-
-    def _require_lines(self, did: str, version: int, row: dict) -> None:
-        """Fail closed: the lines that are written are those the version was proposed with."""
-        said = next((ev["data"].get("lines") for ev in self.track.trusted(
-            {"subject": f"type:{did}", "action": "type.proposed", "data.version": version}, sort=[("seq", DESC)], limit=1)), None)
-        if said != row.get("lines"):
-            raise Invalid(f"who may do what with {did}, version {version}, is not as it was proposed: propose it again")
-
     @upgrades.one_step
     def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
                        lines: dict | None = None) -> dict:
@@ -13767,7 +13739,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         it is proposed with (``propose_together``, which alone builds on a version that has one)."""
         table, col = self.KINDS[kind]
         source = self._written(source)
-        lines = (extra or {}).get("lines")
         with self.db:
             if based_on is not None:
                 under = self.db[table].find_one({col: did, "version": based_on})
@@ -13777,16 +13748,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if under.get("together") and not together:
                     raise Invalid(f"version {based_on} was proposed together with {self._others_together(kind, under)}: "
                                   f"a change built on it is proposed together with one built on each of them")
-                if lines is None and under.get("lines") is not None:   # its text is carried on, and so is who may do what
-                    lines = under["lines"]
-                    extra = {**(extra or {}), "lines": lines}
             version = (self.db[table].max("version", {col: did}) or 0) + 1
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
                                    "approved_by": None, "approved_at": None, "module": module or "",
                                    **({"based_on": based_on} if based_on is not None else {}),
                                    **({"together": together} if together else {}),
-                                   **({"lines": lines} if lines is not None else {}),
                                    # (one written from now on says what becomes of the records there are, ``nova/state_moves.py``)
                                    **({"asks_records": True} if kind == "workflow" and not module else {}),
                                    **({"rules": self.rules_by_state()} if self._by_setup_flow(kind) else {})})
@@ -14116,9 +14083,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         what is signed names (``approve_together``)."""
         table, col = self.KINDS[kind]
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
-        if kind == "type":
-            self._require_lines(did, version, row)
-        lines = {"lines": row["lines"]} if kind == "type" and row.get("lines") is not None else {}
         newer = self.db[table].find_one({col: did, "status": "active", "version": {"$gt": version}})
         if newer:  # approving it would quietly undo what was approved since
             raise Invalid(f"version {newer['version']} was approved after this was proposed: propose the change again "
@@ -14140,10 +14104,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         **({"together": earlier["together"]} if earlier.get("together") else {})})
         alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
-                          data={"version": version, "source_sha256": digest, **lines, **(extra or {}), **alone, **order,
+                          data={"version": version, "source_sha256": digest, **(extra or {}), **alone, **order,
                                 **({"comment": row["_comment"]} if row.get("_comment") else {}),
                                 **({"together": together["id"]} if together else {})},
-                          signed={kind: did, "version": version, "source_sha256": digest, **lines,
+                          signed={kind: did, "version": version, "source_sha256": digest,
                                   "meaning": self._alone_meaning(meaning) if alone else meaning,
                                   **({"together": together} if together else {})})
 

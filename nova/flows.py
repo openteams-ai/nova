@@ -109,6 +109,63 @@ def between(hub, source, names, target, into=(), *, one_record: bool = False) ->
                for here in places(hub, source) for there in ([here] if one_record else places(hub, target)))
 
 
+def given_nobody(hub, rt) -> bool:
+    """Whether no permission specification in force names the type, or one above it: who may read its records is not said yet."""
+    if not permission_lines.written(hub):
+        return False
+    said = [permission_lines.named(hub) or {}, *permission_lines.others(hub).values()]
+    return all(permission_lines.line_for(x, rt) == permission_lines.NOBODY for x in said)
+
+
+def not_said(source, target) -> str:
+    """The same of a flow from a type that nobody is given yet (:func:`given_nobody`)."""
+    return (f"What {schema.mid_sentence(source.plural)} say goes into {schema.mid_sentence(target.plural)}. Who may see "
+            f"{schema.mid_sentence(source.plural)} isn't said yet: this is asked again at each write")
+
+
+def _by_lines(hub, rt, ref: str, lines: list[dict], fields, *, certain: bool = False):
+    """:func:`readers` by the lines ``lines`` of a specification ``ref`` that is not in force yet, which holds for ``rt``."""
+    gone = hub.undefined_role_ids() if certain else set()
+    clause = lambda groups: _clause(f"g:{g}" for g in set(groups) - gone)   # noqa: E731
+    out = {clause(permission_lines.on(permission_lines.by_type_of(lines)(rt), "view"))}
+    for name in fields:
+        if (f := rt.field(name)) is None:
+            continue
+        if (own := rt.field_class(f)) != rt.scheme:
+            out |= {_on(hub, obj, certain) for obj in hub.class_lists(own, under=permission_lines.STANDARD)}
+        for line in lines:
+            out |= {clause(said[name]["view"]) for t, said in (line.get("fields") or {}).items() if rt.is_a(t) and "view" in said.get(name, {})}
+    return frozenset(out - {None})
+
+
+def stopped_by(hub, ref: str, lines: list[dict]) -> list[tuple]:
+    """The copies of the actions in force that would be refused at the write once the specification ``ref`` says ``lines``, as
+    ``(action id, its title, source type, target type)``: those that may be written now, and those approved while who may see the source
+    was not said (:func:`given_nobody`). Where ``lines`` name a type, ``ref`` holds for it; else what holds now."""
+    from . import actions
+    named_, out = permission_lines.by_type_of(lines), {}
+
+    def of(rt, fields, where, certain=False):
+        if where is None:
+            return _by_lines(hub, rt, ref, lines, fields, certain=certain)
+        return readers(hub, rt, where, fields, certain=certain)
+    for aid in hub.db.action_versions.distinct("action_id", {"status": "active"}):
+        a, _ = hub.action(aid)
+        if (rt := hub.record_type(a.record)) is None:
+            continue
+        for source, name, target, into, one in actions.flow_pairs(hub, a, rt):
+            if source is None or target is None or source.abstract or target.abstract or named_(source) is None and named_(target) is None:
+                continue
+            fields = [name] if name else []
+            if not (given_nobody(hub, source) or between(hub, source, fields, target, into, one_record=one)):
+                continue   # (refused as things are)
+            here = [None] if named_(source) is not None else places(hub, source)
+            if not all(within(of(target, into, there), of(source, fields, at, True)) for at in here
+                       for there in ([at] if one else [None] if named_(target) is not None else places(hub, target))):
+                out[aid, source.id, target.id] = (aid, a.title, source, target)
+    return list(out.values())
+
+
 def in_words(source, target) -> str:
     """One flow, as its approver reads it."""
     return (f"What {schema.mid_sentence(source.plural)} say goes into {schema.mid_sentence(target.plural)}. Everybody who may open "

@@ -29,7 +29,23 @@ class SpecificationChanges:
                 + (self.line_records(me, ref, rec) if rt.id in (specifications.RECORDS, specifications.WORKFLOWS) else ""))
 
     def changes_said(self, me: dict, rt, ref: str, rec: dict) -> str:
-        """Each thing that holds otherwise by ``rec`` than now, as a sentence."""
+        """Each thing that holds otherwise by ``rec`` than now, as a sentence; and of a space specification, the copies that the permission
+        specification it names would refuse at the write."""
+        said = self._holds_otherwise(me, rt, ref, rec)
+        return said + self._copies_by(me, rec) if rt.id == specifications.SPACE else said
+
+    def _copies_by(self, me: dict, rec: dict) -> str:
+        named = schema.ref_of(rec.get(specifications.NAMES[specifications.PERMISSIONS]))
+        if not named:
+            return ""
+        says = specifications.says(self.hub, named)
+        if says is None:   # not approved yet: what it would say, for who may open it
+            if self._record_closed(me, named):
+                return ""
+            says = self.hub.read_record(me, named)
+        return self._copies_stopped(named, says.get("lines") or [])
+
+    def _holds_otherwise(self, me: dict, rt, ref: str, rec: dict) -> str:
         kind, (was, itself) = rt.id, effects.compared_with(self.hub, ref)
         if not itself and self._record_closed(me, f"{kind}/{specifications.STANDARD}"):
             was = None

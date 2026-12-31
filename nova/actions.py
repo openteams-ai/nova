@@ -715,7 +715,9 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     word = _scheme_words(hub)
     kept, carried = [], {}
     for said, source, (stype, name), (ttype, into) in refused:
-        if flowsmod.between(hub, stype, [name] if name else [], ttype, into):   # (who may read the target may read the source)
+        if not (stype.abstract or ttype.abstract) and flowsmod.given_nobody(hub, stype):   # (nobody is told of yet: the write asks)
+            carried[flowsmod.not_said(stype, ttype)] = None
+        elif flowsmod.between(hub, stype, [name] if name else [], ttype, into):   # (who may read the target may read the source)
             carried[flowsmod.in_words(stype, ttype)] = None
         else:
             kept.append(f"reads/writes: it {said}: a value kept in scheme {word(source)} goes only to {word(source)}")

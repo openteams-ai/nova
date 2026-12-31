@@ -288,7 +288,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
                                  f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
-                    f'{self._still_to_say(v["source"], None, v.get("lines")) if kind == "type" else ""}'
+                    f'{self._still_to_say(v["source"], None) if kind == "type" else ""}'
                                  f'{self.views_note(hub.fields_removed_by(did, v["source"])) if kind == "type" else ""}{self.reach_note(me, [(kind, did)])}'
                                  f'<div class="filters">{buttons}</div>{self._join_form(me, kind, v)}</div>')
             back = ""
@@ -314,19 +314,32 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
         return Says(name, "".join(main), (f"/define/{kinds}", title), edit + (self.skill_file_link(did) if kind == "skill" and active else ""))
 
-    def _still_to_say(self, source: str, in_force: str | None, lines: dict | None = None) -> str:
-        """Of a type that names no access scheme (#783), what is still to be said of its records, a line each with where: the
-        states they move through, while it has no lifecycle and no workflow is given it, and who may see and make them, while
-        nobody is on a list. ``in_force``: the type's id where ``source`` is the version in force; None for a proposed one. ``lines``: of a
-        proposed new type, who may do what with its records, written in Standard as it is approved."""
+    def _still_to_say(self, source: str, in_force: str | None) -> str:
+        """What is still to be said of a type's records, a line each with where: the states they move through, while one that names no access
+        scheme (#783) has no lifecycle and no workflow is given it, and who may see and make them, while nobody is on a list. One that names
+        no scheme and goes by the line of a type above it says that. ``in_force``: the type's id where ``source`` is the version in force; None
+        for a proposed one."""
         hub = self.hub
         try:
             rt = hub.record_types()[in_force] if in_force else \
                 hub.check_definition("type", hub.with_module_additions("type", source), legacy=True)
         except Exception:  # noqa: BLE001 - one that no longer checks is said so beside this
             return ""
+        own = remarks.raw(schema.own_text(source)).get("scheme")
+        line = above = None
+        if not own and permission_lines.written(hub):
+            line = permission_lines.by_type_of(permission_lines.in_force(hub, permission_lines.STANDARD))(rt)
+            if line is not None and rt.id not in line["types"]:
+                above = next((t for t in rt.ancestors if t in line["types"]), None)
+                if above and rt.data_class != hub.record_types_for_reading()[above].data_class:
+                    above = None
+        inherited = ""
+        if above:
+            said = hub.record_types_for_reading()[above].label
+            inherited = (f'<p class="muted fb-still">Who may do what with its records: as {e(said)} has it, by '
+                         f'<a href="/records/{permission_lines.STANDARD}">Standard</a>.</p>')
         if rt.data_class not in {schema.unsaid_scheme(t) for t in (rt.id, *rt.ancestors)}:
-            return ""
+            return inherited
         out = []
         if not rt.lifecycle and not remarks.raw(schema.own_text(source)).get("workflow") \
                 and not any(x["type"] in (rt.id, *rt.ancestors) for x in specifications.workflows_given(hub)):
@@ -335,14 +348,14 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                        f'in a <a href="/records/{kind}">{schema.mid_sentence(specifications.KINDS[kind].label)}</a>.')
         nobody = []   # what of seeing and making its records nobody will be able to do
         if rt.id not in hub.record_types():
-            nobody = [verb for act, verb in (("view", "see"), ("create", "make")) if not (lines or {}).get(act)]
+            nobody = [verb for act, verb in (("view", "see"), ("create", "make")) if not (above and permission_lines.on(line, act))]
         elif not any(hub.scheme_viewers(x.partition(":")[2]) for x in hub.lists_anywhere(rt.id)):
             nobody = ["see", "make"]
         if nobody:
             where = '<a href="/records/PermissionSpecification">permission specification</a>'
             tab = f': say who on its <a href="/define/types/{e(urllib.parse.quote(rt.id))}/access">Access tab</a>' if in_force else ""
             out.append(f"Nobody may {' or '.join(nobody)} its records until a {where} says who{tab}.")
-        return "".join(f'<div class="flash warning fb-still"><p>{x}</p></div>' for x in out)
+        return inherited + "".join(f'<div class="flash warning fb-still"><p>{x}</p></div>' for x in out)
 
     @staticmethod
     def _impact_notes(impact: list[str]) -> str:
@@ -968,7 +981,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         to_form = ('<button class="secondary" formaction="/define/views/design-from-text" formnovalidate>'
                    'Edit on the canvas</button>') if kind == "view" else ""
         views = self._type_views("json") if kind == "type" else ""
-        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card"{' id="type-text"' if kind == "type" else ""}>{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
+        editor = (f'<form method="post" action="/define/{kinds}/propose" class="card">{self._begun_field(begun)}{views}<label>{e(noun.capitalize())} '
                   f'({"Markdown" if kind == "skill" else "JSON"}) *<textarea name="source" rows="28" class="code" spellcheck="false" required '
                   f'data-check="/api/define/{kinds}/check{f"?space={e(urllib.parse.quote(space, safe=''))}" if space else ""}" data-status="def-status" aria-describedby="def-status">'
                   f'{e(source)}</textarea></label><div class="status" id="def-status" aria-live="polite" '
@@ -981,8 +994,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             self.then_approved(req["me"])
         body = (f'<p class="muted">{said}</p>{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK if kind != "skill" else ""}</ul></details>'
-                + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor)
-                + (self._type_lines(req, did, source, "type-text") if kind == "type" else ""))
+                + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
         return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs,
@@ -1065,7 +1077,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         doc = made(f) if made and "source" not in f else None   # the form's controls, not the text
         try:
             out = self._kept_or_proposed(req["me"], kind, f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""),
-                                         self._begun(req, kind, None), bool(f.get("keep")), self._said_lines(req))
+                                         self._begun(req, kind, None), bool(f.get("keep")))
         except Invalid as exc:
             if doc is not None:
                 drawn = self.gate_form if kind == "gate" else self.settings_form_page
@@ -1078,35 +1090,6 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return self.page_definition_edit(req, kinds, did, source=f.get("source", ""), note=f.get("note", ""),
                                              problems=exc.problems or [str(exc)])
         raise self._redirect(f"/define/{kinds}/{out[f'{kind}_id']}#v{out['version']}")
-
-    # ------------------------------------------------------------------------------------------ who may do what with a new type
-    def _type_lines(self, req, did, source: str, form: str) -> str:
-        """In the form that makes a record type: who may do what with its records, approved with it. Filled in with what it would get
-        anyway (the line of the type it is under, where it names no other); closed where that is left empty."""
-        hub = self.hub
-        if not permission_lines.written(hub) or did and any(v["status"] == "active" for v in hub.definition_versions("type", did)):
-            return ""
-        try:
-            suggested = permission_lines.suggested(hub, [hub.with_module_additions("type", source)])
-        except Exception:  # noqa: BLE001 - a type that does not read yet: what is wrong is said beside this
-            suggested = {}
-        was = next(iter(suggested.values()))["lists"] if suggested else {a: [] for a in permission_lines.SUGGESTED}
-        f = self.form(req) if req.get("method") == "POST" else {}
-        sent = self._lines_chosen(f).get("new")
-        waiting = next((v for v in hub.definition_versions("type", did) if v["status"] in ("proposed", "draft")), None) if did else None
-        lists = sent if sent is not None else (waiting or {}).get("lines") if "line.new.was" not in f else None
-        names = {"everyone": "Everyone", **hub.group_names()}
-        said = permission_lines.line_words(hub, lists or was) if any((lists or was).values()) else "closed to everybody"
-        return (f'<div class="card new-lines"><h3>Who may do what with its records</h3><p>{e(said)}</p>'
-                f'<input type="hidden" form="{form}" name="line.new.was" value="{e(json_dumps(was))}">'
-                f'<details><summary>Change it</summary>{self._line_boxes(form, "new", lists or was, names)}</details>'
-                f'<p class="muted">It is approved with the type and written in Standard. Left empty, nobody may open its records until Standard '
-                f'gives them a line.</p></div>')
-
-    def _said_lines(self, req) -> dict | None:
-        """What ``_type_lines`` sent, for ``_kept_or_proposed``."""
-        f = self.form(req)
-        return {"lines": self._lines_chosen(f).get("new")} if "line.new.was" in f else None
 
     # ------------------------------------------------------------------------------------------ the type builder
     @staticmethod
@@ -1144,8 +1127,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 + (f'<input type="hidden" name="did" value="{e(did)}">' if did else "") + f'</form>{said}{drawn}'
                 f'<div class="card"><label>What changes and why *<input form="type-draft" name="note" value="{e(note)}" required>'
                 f'</label><div class="actions"><button form="type-draft" class="primary">Propose</button>'
-                f'<button form="type-draft" class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></div></div>'
-                f'{self._type_lines(req, did, source, "type-draft")}')
+                f'<button form="type-draft" class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></div></div>')
         return self._type_page(req, did, body)
 
     def _type_page(self, req, did, body: str):
@@ -1196,7 +1178,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
             if verb in ("propose", "keep"):
-                out = self._kept_or_proposed(req["me"], "type", source, note, self._begun(req, "type", did), verb == "keep", self._said_lines(req))
+                out = self._kept_or_proposed(req["me"], "type", source, note, self._begun(req, "type", did), verb == "keep")
             else:
                 self.hub.check_definition("type", self.hub.with_module_additions("type", source))
         except Invalid as exc:
@@ -1219,7 +1201,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         begun = self._begun(req, "type", did)
         body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
-        return self._type_page(req, did, body + self._type_lines(req, did, json_dumps(doc), "type-builder"))
+        return self._type_page(req, did, body)
 
     def _builder_form(self, did, doc, *, fresh=False, note="", problems=None, notice="", ok=False, focus=""):
         """The type builder's form for ``doc``, the module additions beside it, and the labels of the types."""
