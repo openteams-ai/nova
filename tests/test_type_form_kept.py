@@ -8,7 +8,7 @@ from nova.web import definitions_kept
 from nova.web.definitions_pages import _many, _one
 
 from conftest import M, tree_org
-from specs import approve
+from specs import approve, picking
 from test_permission_spec_link import written
 from test_web import _BuilderForm, _textarea, call, server, token  # noqa: F401 (server: a fixture)
 
@@ -95,7 +95,7 @@ def test_a_type_made_on_the_form_without_touching_either_has_records_in_a_space(
     everyone = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
     spec = written(hub, rows=[{"types": ["Deal"], "comment": "view", **everyone}])
     approve(hub, spec, by="rana")
-    room = hub.create_record(M(hub, "rana"), "Space", {"name": "Sales", "permission_specification": {"reference": spec}})
+    room = hub.create_record(M(hub, "rana"), "Space", {"name": "Sales", **picking(hub, {"permission_specification": {"reference": spec}})})
     rec = hub.create_record(M(hub, "rana"), "Deal", {"customer": "Sarah Martin", "owned_by": {"reference": f"Space/{room['id']}"}})
     assert hub.title(rec) == "Sarah Martin"
 
