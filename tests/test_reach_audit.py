@@ -63,6 +63,16 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/written_for.py", "unborn"): "whether a specification was never in force: yes or no, to judge a draft that names it; nothing it says comes back",
+    ("nova/written_for.py", "said"): "what a specification says, for writing and judging one that names it: asked by the checks of a write, and by pages that "
+                                     "have asked whether the reader may open it",
+    ("nova/specification_set.py", "_read"): "the parts of a set, for its own checks: a page or a write asks whether the reader may open each part before anything "
+                                            "of one is shown, and a part they may not open is called by its kind alone (``_called``)",
+    ("nova/web/specification_set_pages.py", "_set_parts"): "whether the space specification is there: nothing of it is told, and whether the reader may open it "
+                                                           "and each part is asked in the same function",
+    ("nova/web/specification_set_pages.py", "page_specification_set"): "drawn after ``_set_parts`` has asked whether the reader may open every part",
+    ("nova/web/specification_set_pages.py", "_set_list"): "each part it draws is one ``_set_parts`` found the reader may open",
+    ("nova/web/specification_set_pages.py", "_set_acts"): "the digest alone of each part ``_set_parts`` found the reader may open, to say what they sign",
     ("nova/doable_more.py", "_rec"): "the record's state and its type, to work out whether the chat's person may do one thing to it: the answer is that or nothing, "
                                      "and each asks the record's own rule for the person",
     ("nova/web/records_pages.py", "_withdraw_ask"): "the state alone, to tell the Retire move of the page that is open; nothing of the record is shown",

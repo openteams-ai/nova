@@ -7,6 +7,9 @@ its spaces were given it for the record specification it names, so another one i
 """
 from __future__ import annotations
 
+import contextlib
+from contextvars import ContextVar
+
 from . import approved, schema
 
 LINK = "record_specification"
@@ -14,6 +17,43 @@ RECORD_SPECS = "RecordSpecification"   # (``specifications.RECORDS``, which impo
 STANDARD_ID = "standard"
 STANDARD_RECORDS = f"{RECORD_SPECS}/{STANDARD_ID}"
 FIELD = {"name": LINK, "type": "reference", "target": [RECORD_SPECS], "label": "Record specification", "help": "the types it has a line for"}
+
+
+# the specifications that Nova is sending or approving together (``nova/specification_set.py``), for the length of that one write
+_TOGETHER: ContextVar[frozenset] = ContextVar("nova_specifications_together", default=frozenset())
+
+
+@contextlib.contextmanager
+def together(refs):
+    """While these are sent for approval, or approved, as one: each may name another of them, which is not in force yet."""
+    token = _TOGETHER.set(frozenset(refs))
+    try:
+        yield
+    finally:
+        _TOGETHER.reset(token)
+
+
+def unborn(hub, ref: str) -> bool:
+    """Whether ``ref`` is a specification that was never in force: a draft, or one that waits for its first approval."""
+    tid, _, rid = ref.partition("/")
+    rec = hub.records.read(tid, rid) if rid else None
+    return rec is not None and rec.get(approved.STATUS) not in (approved.IN_FORCE, approved.RETIRED) and not hub.deleted_mark(rec) \
+        and hub.db.record_versions.find_one({"type": tid, "id": rid, f"data.{approved.STATUS}": {"$in": [approved.IN_FORCE, approved.RETIRED]}}) is None
+
+
+def takes(hub, ref: str, rec: dict) -> bool:
+    """Whether the specification ``rec`` may name ``ref``, which was never in force: while ``rec`` is a draft, or as the two are sent or
+    approved together. Anywhere else a specification names what is in force."""
+    return unborn(hub, ref) and (rec.get(approved.STATUS) in (None, approved.DRAFT) or ref in _TOGETHER.get())
+
+
+def said(hub, ref: str | None) -> dict | None:
+    """What a specification says, for writing and judging one that names it: the version in force, else, of one that never was, its draft.
+    Never asked about who may do what (``specifications.says`` is)."""
+    from . import specifications
+    if not ref:
+        return None
+    return specifications.says(hub, ref) or (hub.records.read(*ref.split("/", 1)) if unborn(hub, ref) else None)
 
 
 def linkable(hub, kind: str) -> bool:
@@ -60,8 +100,7 @@ def unlisted(hub, said: dict):
 def newly_unlisted(hub, records: str, named: list, before: set) -> list[str]:
     """Of the types a draft names, those its record specification doesn't list and no version of it named ``before``: a line that is there
     for one stays."""
-    from . import specifications
-    left = unlisted(hub, specifications.says(hub, records))
+    left = unlisted(hub, said(hub, records) or {})
     return [t for t in dict.fromkeys(named) if isinstance(t, str) and t not in before and left(t)]
 
 
@@ -74,7 +113,7 @@ def problems(hub, kind: str, rec: dict) -> list[str]:
         return ["say which record specification it is written for"]
     if rec.get("id") == STANDARD_ID and records != STANDARD_RECORDS:
         return ["Standard is written for the record specification Standard: it is about every type"]
-    if approved.in_force(hub, records) is None:
+    if approved.in_force(hub, records) is None and not takes(hub, records, rec):
         return ["Record specification: it is not in force: name one that was approved"]
     return []
 

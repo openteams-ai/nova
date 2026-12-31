@@ -275,7 +275,7 @@ def space_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
             out.append(f"{what}: that is not one")
         elif to_come(hub, ref):
             continue
-        elif (said := says(hub, ref)) is None:
+        elif (said := says(hub, ref) or (written_for.said(hub, ref) if written_for.takes(hub, ref, rec) else None)) is None:
             out.append(f"{what}: it is not in force: name one that was approved")
         elif k != RECORDS and records and (written_for.linked(said) or written_for.STANDARD_RECORDS) != records:
             out.append(f"{what}: {called(hub, ref, writer)} is written for another record specification than the one named here")

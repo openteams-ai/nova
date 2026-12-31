@@ -366,11 +366,11 @@ ENTRIES = (
     _e("definition.approve", "Approve", "Approve a definition, or put an earlier one back into force.", DEFINITION,
        "post_definition_verb:approve post_definition_verb:rollback post_workflow_verb:approve post_block_verb:approve "
        "post_action_verb:approve post_action_verb:rollback post_together:approve api_approve api_approve_block "
-       "post_definition_retire:approve-retire post_not_used:approve post_version_move", never(APPROVAL), "approve"),
+       "post_definition_retire:approve-retire post_not_used:approve post_version_move post_specification_set:approve", never(APPROVAL), "approve"),
     _e("definition.draft", "Send or discard", "Send a draft for approval, discard it, or withdraw a proposal.", DEFINITION,
        "post_definition_verb:send post_definition_verb:drop post_definition_verb:withdraw post_workflow_verb:send "
        "post_workflow_verb:drop post_workflow_verb:withdraw post_block_verb:send post_block_verb:drop post_block_verb:withdraw "
-       "post_action_verb:send post_action_verb:drop post_action_verb:withdraw post_together:withdraw", later(2), "withdraw"),
+       "post_action_verb:send post_action_verb:drop post_action_verb:withdraw post_together:withdraw post_specification_set:send", later(2), "withdraw"),
     _e("definition.together", "Approve together", "Join changes so that they are approved as one.", DEFINITION, "post_join", later(2), "join_together"),
     _e("definition.retire", "Retire", "Ask that a definition be retired or not used, or take that back.", DEFINITION,
        "post_definition_retire:retire post_definition_retire:withdraw-retire post_not_used:propose post_not_used:withdraw", later(2), "retire"),

@@ -17,7 +17,7 @@ class SpecificationPages:
         of one in force."""
         if rt.id in specifications.KINDS:
             says = self.permission_section(me, ref, rec) if rt.id == specifications.PERMISSIONS else self.specification_says(me, rt, rec, draft)
-            return (self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.written_for_it(me, rt, ref)
+            return (self.set_link(me, ref) + self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.written_for_it(me, rt, ref)
                     + self.default_section(me, rt.id, rec["id"]))
         return self.space_section(me, rt, ref, rec)
 

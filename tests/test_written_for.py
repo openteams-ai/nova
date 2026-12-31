@@ -60,7 +60,8 @@ def loan(hub, space_ref: str) -> str:
 def test_one_is_written_for_a_record_specification_that_is_in_force(yard):
     refused("say which record specification it is written for", yard.create_record, M(yard, "liam"), WORKFLOWS, {"name": "For nothing"})
     waiting = draft(yard, RECORDS, name="Waiting", types=offers("EquipmentLoan"))
-    refused("it is not in force", flows, yard, records=waiting)
+    early = flows(yard, records=waiting)   # a draft may name a draft, to be approved with it; on its own it is not sent
+    refused("it is not in force", yard.move_record, M(yard, "liam"), early, approved.REVIEW)
 
 
 def test_a_line_is_only_written_for_a_type_the_record_specification_lists(yard):

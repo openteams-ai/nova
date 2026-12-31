@@ -41,6 +41,7 @@ KNOWN = {
     "hub.py:approval_refusal": (7, "a second person as the workflow kept it; their sponsor and whoever gave them a way in are that person "
                                    "(stays: the record is true), and a way in to one's own account (stays)"),
     "moves.py:power_refusal": (2, FLOW), "moves.py:approve_record": (3, FLOW), "moves.py:move_refusal": (1, FLOW),
+    "specification_set.py:approve": (1, FLOW), "specification_set.py:judged": (2, FLOW),
     "moves.py:_signs_alone": (1, FLOW), "moves.py:_records_waiting": (1, FLOW),
     "hub.py:not_by_refusal": (2, "a gate of a workflow (not_by) says it"),
     "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),

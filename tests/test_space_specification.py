@@ -70,9 +70,11 @@ def test_one_that_names_what_is_written_for_another_record_specification_is_refu
 
 
 def test_it_names_only_what_is_in_force(yard):
+    """A draft may name one that was never in force, to be approved with it (``nova/specification_set.py``); on its own it is not sent."""
     drafted = specs.draft(yard, WORKFLOWS)
+    ref = written(yard, workflow_specification=drafted)
     with pytest.raises(Invalid) as no:
-        written(yard, workflow_specification=drafted)
+        yard.move_record(M(yard, "rana"), ref, approved.REVIEW)
     assert "Workflow specification: it is not in force" in "; ".join(no.value.problems)
 
 

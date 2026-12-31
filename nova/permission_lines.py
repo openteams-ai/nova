@@ -247,7 +247,7 @@ def problems(hub, rec: dict) -> list[str]:
     lines = [line for line in lines if line not in fixed]
     named_ = [t for line in lines for t in line["types"]]
     out += [f"{label(t)} is not a type of record that is kept in a space" for t in dict.fromkeys(map(str, named_)) if t not in may]
-    if not standard_ and records and linkable(hub) and approved.in_force(hub, records) is not None:
+    if not standard_ and records and linkable(hub) and written_for.said(hub, records) is not None:
         out += [f"{label(t)}: the record specification doesn't list this type" for t in _newly_unlisted(hub, ref, records, named_)]
     out += [f"{label(t)} is named twice" for t in dict.fromkeys(map(str, named_)) if named_.count(t) > 1]
     for line in lines:
