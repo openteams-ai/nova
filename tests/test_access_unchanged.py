@@ -26,6 +26,7 @@ NEWER = (
          "type:UserGroup:", "type:Member:", *(f"type:{t}:" for t in KIND_TYPES.values()),
          # #577: what a space is set up by. Any person writes one, and it counts once a policy owner who did not write it approves it
          "type:RecordSpecification:", "type:WorkflowSpecification:", "type:ScreenSpecification:",
+         "type:SpaceSpecification:",   # #791: the one a space picks, which names those; ``specified`` says who has a part in it
          "type:Drawing:", "type:SpacePicture:",   # #511: a picture of what a space holds, and the code one is drawn with
          "type:Setup:", *(f"type:{type_of(k)}:" for k in Hub.KINDS if k != "view"),   # #623: the definitions' records and the space they are in, which every person may view
          "type:NovaModule:view",   # #755: which modules are installed, which every person may read. Nobody makes, changes, moves or deletes one: that would show

@@ -24,7 +24,7 @@ def test_the_type_s_page_lists_each_permission_specification_with_a_line_for_it(
 def test_a_reader_who_may_open_none_of_them_is_told_that_some_say_it(two, monkeypatch):  # noqa: F811
     h = two[0]
     may = h.may
-    monkeypatch.setattr(h, "may", lambda who, act, ref: not ref.startswith(f"{lines.TYPE}/") and may(who, act, ref))
+    monkeypatch.setattr(h, "may", lambda who, act, ref, *a, **kw: not str(ref).startswith(f"{lines.TYPE}/") and may(who, act, ref, *a, **kw))
     page = _get(h, "rana", "/define/types/Quote")
     assert "said by permission specifications you may not open." in page and "permission-naming" not in page and "Shed" not in page
 
