@@ -77,7 +77,7 @@ def test_which_topics_a_batch_takes_is_said_in_the_browser_and_the_start_says_wh
     assert (now["keywords"], now["programs"], now["max_topics"]) == (["river gauge", "flood"], ["STTR"], 5)
     assert "of every agency that name one of the words it asks for, up to 5." in form()
     page = app.handle("GET", "/settings/declared/sbir", at, b"")[2].decode()
-    assert page.count("said here") == 3 and "overlay" not in page[page.index('<table class="kv">'):page.index("</table>")]
+    assert page.count("said here") == 3 and "overlay" not in page[page.index('<table class="kv"'):page.index("</table>")]
     for bad in ("0", "201"):
         with pytest.raises(Invalid, match="from 1 to 200"):
             hub.propose_setting(owner, "sbir", {"max_topics": bad})
