@@ -126,7 +126,7 @@
       }
     },
     {
-      "say": "Once it is approved, the check appears every Monday at 8:00 and waits for a caretaker like any other repair.",
+      "say": "Once it is approved, the check comes every Monday at 8:00 in the spaces whose workflow specification names the workflow.",
       "do": "read"
     }
   ]
