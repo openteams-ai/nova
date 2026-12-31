@@ -118,10 +118,13 @@ class PermissionPages:
         records = permission_lines.linked(rec)
         return None if not records or self._record_closed(me, records) else specifications.says(self.hub, records)
 
-    def _link_said(self, me: dict, ref: str, rec: dict) -> str:
-        """For whoever approves one, or reads what it would change: the record specification it is written for, and the one in force before."""
+    def _link_said(self, me: dict, ref: str, rec: dict, changed_only: bool = False) -> str:
+        """For whoever approves one, or reads what it would change: the record specification it is written for, and the one in force before.
+        ``changed_only``: on its own page, which names it already."""
         now, was = permission_lines.linked(rec), specifications.says(self.hub, ref)
         then = permission_lines.linked(was) if was else None
+        if changed_only and (was is None or then == now):
+            return ""
         if not now:
             return "<p>Names no record specification yet.</p>" if permission_lines.linkable(self.hub) else ""
         said = f"It is written for the record specification {self.record_link(now)}."
@@ -405,7 +408,7 @@ class PermissionPages:
         rows = "".join(f"<li>{line}</li>" for line in self._compared(base.get("lines") or [], rec.get("lines") or [], ref))
         against = "" if now is not None else ", compared with Standard"
         goes = self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
-        return (self._link_said(self.reader(), ref, rec) + f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
+        return (self._link_said(self.reader(), ref, rec, bool(hid)) + f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
                 + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes)
 
     def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict], exits: dict[str, list[str]] | None = None) -> str:
