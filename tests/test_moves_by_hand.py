@@ -7,6 +7,7 @@ import pytest
 from conftest import M, set_access
 from nova import state_moves
 from nova.hub import Denied, Invalid
+from nova.web.records_pages import REQ
 from nova.workflows import DefinitionError
 from tasks_yard import a_yard, has, reviewed, status, stored, task, work
 from test_module_added_pages import _get
@@ -109,6 +110,23 @@ def test_an_edge_taken_by_hand_from_a_state_with_work_closes_the_work(yard):
     assert offered(hub, "bo", one)["Walk away"] is None
     hub.move_record(M(hub, "bo"), one, "lost", comment="Bought elsewhere")
     assert status(hub, one) == "lost" and mine(hub, one) == 0 and not hub.db.runs.count({"record": one, "status": "running"})
+
+
+def test_a_move_that_says_comment_is_refused_without_one_however_it_is_made(yard):
+    hub, sales = yard
+    one = task(hub, sales, "A ketch", due="2030-05-01")
+    hub.move_record(M(hub, "bo"), one, "quoted")
+    hub.move_record(M(hub, "bo"), one, "negotiating")
+    for said in (None, "", "   "):
+        with pytest.raises(Invalid, match="Walk away needs a comment: say why."):
+            hub.move_record(M(hub, "bo"), one, "lost", comment=said)
+    with pytest.raises(Invalid, match="Walk away needs a comment: say why."):   # as a change of its state, as the API writes it
+        hub.update_record(M(hub, "bo"), one, {"status": "lost"})
+    assert status(hub, one) == "negotiating"
+    page = _get(hub, "bo", f"/records/{one}/move?to=lost")
+    assert f'>Comment{REQ}<textarea name="_comment" rows="3" required>' in page
+    hub.update_record(M(hub, "bo"), one, {"status": "lost"}, comment="Bought elsewhere")
+    assert status(hub, one) == "lost"
 
 
 def test_the_work_s_own_edge_is_taken_as_ever(yard):

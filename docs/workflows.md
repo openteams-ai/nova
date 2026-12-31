@@ -371,7 +371,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   - Whoever takes it is on the type's Move list, and on the exit's own list where it has one. Its `gates` are asked, and it is
     offered only while its `when` holds of the record.
   - The work open on the record is closed. The edge's automations (`do`) then run.
-  - It may say `comment`, `confirm`, `stamp` (fields set to who and when) and `sign` (what a person's signature means).
+  - It may say `comment`, `confirm`, `stamp` (fields set to who and when) and `sign` (what a person's signature means). With
+    `comment`, a person or an agent who makes the move says why: without a comment it is refused, wherever it is asked.
   - Nobody is asked to take it: it is in no one's Your work, and no agent is given it.
 - **Pulling a record back** (core contract 1.183). An edge out of a marked state that holds no work, to a state that is not marked,
   is a *pull back*: `{ "id": "pull-back", "label": "Pull back", "from": "withdrawn", "to": "draft" }`. No run takes it, since the work

@@ -569,6 +569,16 @@ class MovesMixin:
         return [f for f in self.engine.fields_for(step, run) if f["name"] != "outcome" and f["name"] not in asked
                 and fieldmod.asked(f, "")]
 
+    @staticmethod
+    def needs_comment(rt, t: dict) -> bool:
+        """Whether the move ``t``, made by hand, is refused without a comment: a workflow's edge taken by hand that says ``comment``.
+        Not of one that puts the record aside, which asks why it is deleted, in words of its own (``_check_said_why``)."""
+        return bool(t.get("hand") and t.get("comment") and t["to"] not in (rt.lifecycle.get("gone") or ()))
+
+    def comment_refusal(self, rt, t: dict, said) -> str | None:
+        """What is missing, when the move ``t`` needs a comment (``needs_comment``) and ``said`` says nothing."""
+        return f"{t['label']} needs a comment: say why." if self.needs_comment(rt, t) and not str(said or "").strip() else None
+
     @permission_lines.counts_whole
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                      comment: str | None = None, expected_version: str | None = None, cause: int | None = None,
@@ -622,7 +632,10 @@ class MovesMixin:
             if why:
                 self.track.append(actor, "access.denied", ref, data={"what": f"move to {to}", "why": why})
                 raise Denied(why)
-            if why := self.setup_comment_refusal(rt, t, comment or (sig or {}).get("comment") or (_sole or {}).get("alone_reason")):
+            said = comment or (sig or {}).get("comment") or (_sole or {}).get("alone_reason")
+            if why := self.setup_comment_refusal(rt, t, said):
+                raise Invalid(why)
+            if actor.get("kind") != "automation" and (why := self.comment_refusal(rt, t, said)):   # (asked here too: a signed move may wait)
                 raise Invalid(why)
             retiring = actor.get("kind") != "automation" and self.retires(rtype, t)
             if retiring and expected_version is not None and str(expected_version) != str((rec.get("meta") or {}).get("versionId", "")):
@@ -668,7 +681,7 @@ class MovesMixin:
                 going = state_moves.of_line_change(self, actor, ref, after, old, to)
             # the first workflow or screen specification for its record specification is written into the spaces that have none (#785)
             takes = specifications.takes_on(self, ref, after) if to == approved.IN_FORCE and rtype in specifications.REPLACED else []
-            out = self.update_record(actor, ref, after, _signature=seq, comment=comment, cause=cause,
+            out = self.update_record(actor, ref, after, _signature=seq, comment=comment or (said if self.needs_comment(rt, t) else None), cause=cause,
                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
             if takes:
                 specifications.take_on(self, actor, ref, takes)
@@ -767,7 +780,7 @@ class MovesMixin:
                         "assign": self.move_assignments(ref, t["to"], actor),
                         "answers": (self.move_answers(actor, ref, t["to"], opened)
                                     if opened and self.step_makes_move(opened[2], t["to"]) else []),
-                        "sign": t.get("sign"), "comment": t.get("comment", False), "why": self.asks_why(rt, t, cur), "forward": t["to"] == forward,
+                        "sign": t.get("sign"), "comment": t.get("comment", False), "needs_comment": self.needs_comment(rt, t), "why": self.asks_why(rt, t, cur), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
 

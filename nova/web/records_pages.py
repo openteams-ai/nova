@@ -5449,7 +5449,9 @@ class RecordPages:
         typed = typed if isinstance(typed, str) else ""
         comment = ""
         if m["comment"] or m["sign"] or m["why"]:   # one that opens a finished record again says why
-            comment = (f'<label>{"Why it is opened again" + REQ if m["why"] else "Comment"}<textarea name="_comment" rows="3"{" required" * m["why"]}>'
+            need_said = m["why"] or m["needs_comment"]
+            label = "Why it is opened again" if m["why"] else "Comment"
+            comment = (f'<label>{label}{REQ * need_said}<textarea name="_comment" rows="3"{" required" * need_said}>'
                        f'{e(typed)}</textarea><small>Kept with the move in the record\'s history.</small></label>')
         sign = ""
         if m["sign"]:
