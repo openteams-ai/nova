@@ -478,6 +478,7 @@ WRITES = {
     ("nova/records.py", "LocalRecordStore.update"): "what every write here goes through: its callers are in this list",
     ("nova/records.py", "LocalRecordStore.place"): "where a record is kept, not its state",
     ("nova/records.py", "LocalRecordStore.moved_over"): "its key and which workflow it follows in the space it was moved to: never its state",
+    ("nova/hub.py", "Hub.rewrite_record"): "a pack's upgrade step, keeping a record as its new definitions say it; never one in a final state",
     ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
     ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
     ("nova/specifications.py", "_give"): "the specifications a space follows, references: never its state",
