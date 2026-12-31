@@ -9,9 +9,10 @@ repo=${NOVA_REPO:-openteams-ai/nova}
 here=${NOVA_TEST_USES:-${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-uses}
 servers=${XDG_CONFIG_HOME:-$HOME/.config}/nova/test-servers
 
-# the newest run, of the night or started by hand, that kept one (a run that failed has a record too)
+# the newest run, of the night or started by hand, that kept one (a run that failed has a record too); of this repository only: the branch
+# of a fork may be called main as well
 run=$(gh api "repos/$repo/actions/artifacts?name=test-uses-0&per_page=30" \
-      --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty')
+      --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
 [ -n "$run" ] || { echo "no run on main has kept a record yet (the nightly makes one)" >&2; exit 1; }
 into=$here/run-$run
 if [ ! -d "$into" ]; then
