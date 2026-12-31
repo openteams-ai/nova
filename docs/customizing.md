@@ -1507,7 +1507,10 @@ automation is then a document action, and `through` names an action of your own 
   worked out once more, and then refused. A worker that stops in between leaves nothing written, and the job runs again.
 - What the action reads goes into the document only where an action of your own that copied it could: asked at approval, and again at
   every write, of the records themselves. With `"as": "workflow"` it takes `tells_agent` as any step does.
-- Nova says who answered (`by`); the action cannot.
+- Nova says who answered (`by`); the action cannot. A step that is not written through says `by` as `{{<work>.by}}` of a work of its own
+  workflow, or leaves it out.
+- What the template says a person answers never takes an agent's words or figure, with `mark` or without: it stays as it is, the document's
+  history names it and the run says how many.
 - Whoever approves the workflow reads which answer goes through which action into what.
 
 **Reading as the workflow, after an agent's step.** Set going by an agent, an action is given only what the agent may read. A step may say

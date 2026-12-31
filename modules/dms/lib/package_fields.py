@@ -1084,7 +1084,7 @@ def _add_rows(data: bytes, ext: str, defs: dict, rows: list, bold: bool = False)
 
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
                   said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None, over=(),
-                  rows: list | None = None, bold: bool = False) -> dict | None:
+                  rows: list | None = None, bold: bool = False, held=()) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. None when the document
     is not a draft, is marked as intentionally left blank, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
@@ -1120,6 +1120,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     table's last row, its cells ``cells``; ``from`` is the documents it was written from, with a ``source`` by tag. A cell with no words,
     and a column a person answers, is marked. The new cells are fields of the document from then on, ``<tag>.row3`` and so on, filled by
     whoever filled the rest. The answer then has ``rows``, how many were added, and ``rows_left``, ``[(row, why)]``.
+
+    ``held``: fields a person answers that the caller was given words for and kept out (an agent's); a version that is written says so.
 
     ``bold``: ``values`` and the rows' cells are what an agent or a person answered (:func:`fill_file`). Leave it off for words from a
     fact, a record or a page."""
@@ -1186,6 +1188,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     for_person = [k for k in marked if k in person]   # of those, what the template says only a person answers
     if for_person:
         words.append(f"The template says a person answers: {titles(for_person)}.")
+    if kept_out := [k for k in held if k not in for_person]:
+        words.append(f"Left for a person, as the template says: {titles(kept_out)}.")
     if noted:
         words.append(f"Added {noted} comment{'' if noted == 1 else 's'} in the file.")
     wrote = None

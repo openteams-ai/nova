@@ -2,6 +2,7 @@
 automation of the way out of the agent's work. All invented: the bid of ``tests/test_dms_required_fields.py`` and the sheets of
 ``tests/builders/agent_writes.py``."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -218,7 +219,9 @@ def test_who_answered_is_not_the_action_s_to_say(made_):
     approved(h, work_out(output=[*OUTPUT, {"name": "by", "type": "string"}, {"name": "why", "type": "string"}],
                          code=CODE.replace("'document': p['doc']", "'document': p['doc'], 'by': 'sam', 'why': 'Not needed'")))
     step = writing(letter)
-    step["params"] = {**step["params"], "by": "{{through.by}}", "left_blank": "{{through.why}}"}
+    said = {**step, "params": {**step["params"], "by": "{{through.by}}"}}
+    assert any("says who answered" in p for p in refused(h, drafting(said)))
+    step["params"] = {**step["params"], "left_blank": "{{through.why}}"}
     run, st = run_(h, refs, step)
     assert st["state"] == "failed", st   # (an agent leaves blank only what its template says is needed at times)
     assert not read(h, letter).get("left_blank")
@@ -490,3 +493,35 @@ def test_a_draft_that_is_not_the_run_s_reads_as_one_that_is_not_there(made_):
     step = writing(other)
     force(h, step)
     _refused_alike(h, refs, other, step)
+
+
+BOTH = CODE.replace("{'client': p['body']}", "{'client': p['body'], 'theme': p['body']}")
+
+
+def a_person_answers(h, monkeypatch, tag):
+    """The template says a person answers the field ``tag``."""
+    monkeypatch.setattr(dlib(h).package_fields, "definitions_of_document", lambda hub, doc: {tag: {"by": "person"}})
+
+
+def test_an_agent_s_answer_never_goes_into_a_field_a_person_answers_marked_or_not(made_, monkeypatch):
+    h, refs, letter = made_
+    a_person_answers(h, monkeypatch, "client")
+    approved(h, work_out(code=BOTH))
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "done", st
+    held = dlib(h).package_fields.held_words(file_of(h, letter), "docx")
+    assert SECRET in str(held.get("theme")) and SECRET not in str(held.get("client"))
+    assert "Filled: Theme." in history(h, letter) and "Left for a person, as the template says: Client." in history(h, letter)
+    assert run["ctx"]["keep"]["for_a_person"] == 1 and run["ctx"]["keep"]["summary"].endswith("1 field left for a person.")
+    assert "Client" not in json.dumps(run["ctx"]["keep"])   # (which field is for the document's readers)
+
+
+@pytest.mark.parametrize("by", ["Sarah", "{{send.by}}", "{{write.by_name}}", "Practitioner/{{write.by}}"])
+def test_who_answered_is_said_by_nova_never_by_the_workflow_s_words(made_, by):
+    h, refs, letter = made_
+    step = {"action": "dms.fill-document", "params": {"document": letter, "by": by}}
+    assert any("says who answered" in p for p in refused(h, drafting(step)))
+    run, _ = run_(h, refs, writing(letter))
+    taken = SimpleNamespace(action="dms.fill-document", params={"by": by})
+    with pytest.raises(ValueError, match="says who answered"):
+        h.engine._said_who_answered(run, taken, {"by": M(h, "amara")["id"]})

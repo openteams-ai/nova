@@ -1331,6 +1331,16 @@ def render(value, ctx: dict, names=None):
     return value
 
 
+def answering_work(text, wf) -> str:
+    """The work of ``wf`` whose doer ``text`` names, ``{{<work>.by}}`` and nothing else; "" for anything else. Only of work somebody
+    does (a task or a decision): an automation's ``by`` is whatever its action gave back."""
+    m = TEMPLATE.fullmatch(text.strip()) if isinstance(text, str) else None
+    if not m or m.group(2):
+        return ""
+    sid, _, rest = m.group(1).partition(".")
+    return sid if rest == "by" and any(s.id == sid and s.kind in ("task", "gate") for s in wf.steps) else ""
+
+
 def _who_did(m, text: str) -> bool:
     """The placeholder is who did a step (``{{<step>.by}}``), not part of a reference (``Type/{{x.by}}``)."""
     return m.group(1).rsplit(".", 1)[-1] == "by" and not m.group(2) and not text[:m.start()].endswith("/")

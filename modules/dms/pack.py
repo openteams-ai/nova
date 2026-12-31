@@ -1281,7 +1281,7 @@ UNREAD = {"dms.fill-document": {
     "words": "writes what an action that changes nothing worked out from the agent's answer into draft documents' own files, each of which then "
              "says that nobody has read it",
     "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "target": ["document", "documents"], "answered_by": "by",
-                "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted"]}}}
+                "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted", "for_a_person"]}}}
 
 ACTION_PARAMS = {
     "dms.notify": [
@@ -1500,7 +1500,8 @@ ACTION_PARAMS = {
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "from", "label": "Document keys", "type": "string"}],
          "help": "said beside each field in the document's history"},
-        {"name": "by", "label": "Answered by", "type": "string", "help": "who answered: a person or agent, {{<step>.by}}"},
+        {"name": "by", "label": "Answered by", "type": "string", "who_did": True,
+         "help": "who answered: {{<work>.by}} of a work of this workflow, and nothing else; through says it itself"},
         {"name": "said", "label": "Said in the history", "type": "string", "help": "what leads the list of fields filled"},
         {"name": "left_blank", "label": "Why the document is left blank", "type": "text",
          "help": "in place of values, why the whole document is not needed; only where its template says it is needed at times"},

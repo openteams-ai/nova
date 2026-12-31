@@ -410,11 +410,12 @@ class Pack:
         got = self.action_params.get(action)
         return (got, False) if isinstance(got, list) else (None, False)
 
-    def _param_problems(self, step, where: str) -> list[str]:
+    def _param_problems(self, step, where: str, wf=None) -> list[str]:
         """What a step gives its action that the action's declared parameters refuse: a name it does not have, one it
         needs and is not given, a literal of the wrong type. A value that holds ``{{...}}`` is filled in when the step runs
         and passes. An action that declares nothing is not checked."""
         from .fields import given_problem, param_literal_problem
+        from .workflows import answering_work
         literal_problem = given_problem if self.is_written(step.action) else param_literal_problem
         specs, is_open = self.action_param_specs(step.action) if step.action else (None, False)
         if specs is None:
@@ -434,6 +435,9 @@ class Pack:
             why = literal_problem(by_name[k], v) if k in by_name else None
             if why:
                 problems.append(f"{where}: {step.action}: {why}")
+            if wf is not None and by_name.get(k, {}).get("who_did") and v not in (None, "") and not answering_work(v, wf):
+                problems.append(f"{where}: {step.action}: {k} says who answered, so it is exactly {{{{<work>.by}}}} of a work of this "
+                                f"workflow, or is left out: Nova says who answered, never a workflow's own words")
         return problems
 
     def known_actions(self) -> str:
@@ -463,13 +467,13 @@ class Pack:
         for s in getattr(wf, "on_cancel", None) or []:
             if s.action and not self.knows_action(s.action):
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
-            problems += self._param_problems(s, f"on_cancel {s.id}")
+            problems += self._param_problems(s, f"on_cancel {s.id}", wf)
         given = {f["name"] for f in wf.inputs}
         for s in wf.steps:
             if t := s.through:   # (what it goes through is an action a step names, with its parameters)
                 if not self.knows_action(t.action):
                     problems.append(f"step {s.id}: there is no action {t.action!r} (actions: {self.known_actions()})")
-                problems += self._param_problems(t, f"step {s.id}: through")
+                problems += self._param_problems(t, f"step {s.id}: through", wf)
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no group {r!r} (groups: {', '.join(sorted(roles))})")
@@ -486,7 +490,7 @@ class Pack:
                                         f"{', '.join(sorted(roles))})")
             if s.action and not self.knows_action(s.action):
                 problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
-            problems += self._param_problems(s, f"step {s.id}")
+            problems += self._param_problems(s, f"step {s.id}", wf)
             for c in s.context:
                 if c.startswith("record:"):
                     if c[7:] not in classes and not (c[7:].startswith(field_lines.PREFIX)   # (a field's own class: the hub

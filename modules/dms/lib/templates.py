@@ -1373,9 +1373,32 @@ def _fill_each(engine, run, step, params: dict, actor) -> dict:
         mine = {t: v for t, v in values.items() if t in tags.get(ref, ())}
         done.append(_fill_fully(engine, run, step, {**params, "documents": None, "document": ref, "values": mine or None}, actor))
     wrote = [d for d in done if d["filled"] or d["marked"] or d.get("noted")]
+    person = list(dict.fromkeys(t for d in done for t in d.get("person") or []))
     return {"documents": [d["document"] for d in wrote], "filled": [t for d in wrote for t in d["filled"]],
-            "marked": [t for d in wrote for t in d["marked"]],
+            "marked": [t for d in wrote for t in d["marked"]], **({"person": person, "for_a_person": len(person)} if person else {}),
             "summary": f"Filled {len(wrote)} of {len(refs)} document(s)." if refs else "No document was named."}
+
+
+def _by_agent(engine, params: dict) -> bool:
+    """Whether what is being written is an agent's answer: worked out from one (``through``), or given as answered by an agent
+    (``by``, or a task's ``answer``)."""
+    if (writing := engine.writing_unread()) is not None:
+        return writing.agent
+    answer = params.get("answer")
+    given = (params.get("by"), answer.get("by") if isinstance(answer, dict) else None)
+    return any((engine.hub.db.members.get(str(m)) or {}).get("kind") == "agent" for m in given if m)
+
+
+def _kept_for_a_person(hub, doc: dict, data: bytes, ext: str, tags) -> dict[str, str]:
+    """Of ``tags``, those of a field the template says a person answers, each with the field's title."""
+    pf = lib.package_fields   # noqa: F821
+    defs = pf.definitions_of_document(hub, doc)
+    titles = {f["key"]: f["title"] for f in pf.file_fields(data, ext) or []}
+    return {t: titles.get(t, t) for t in tags if (d := pf.definition_of(defs, t)) and d["by"] == "person"}
+
+
+def _left_to_a_person(titles) -> str:
+    return f" Left for a person, as the template says: {', '.join(titles)}." if titles else ""
 
 
 def _fill_fully(engine, run, step, params: dict, actor) -> dict:
@@ -1417,6 +1440,8 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
     if problems:
         raise ValueError(" ".join(problems))
     values = {t: v for t, v in values.items() if str(v or "").strip()}
+    theirs = _kept_for_a_person(hub, doc, data, ext, values) if _by_agent(engine, params) else {}   # never written by an agent
+    values = {t: v for t, v in values.items() if t not in theirs}
     bold = _bold_tags(hub, run, step, params)
     by_name = str((hub.db.members.get(by) or {}).get("name") or by)
     sources = {str(r.get("field") or ""): [s.strip() for s in str(r.get("from") or "").split(",") if s.strip()] for r in _lines(params, "sources")}
@@ -1433,18 +1458,21 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
         said = _words_on_a_line(said)[:200]
     got = pf.fill_document(hub, actor, ref, doc, values, mark=set(shown) if params.get("mark") in (True, "true") else False,
                            run_id=run.get("id"), said=said, source=sources if "sources" in params else "",
-                           by=by_name, notes=notes if "notes" in params else None, rows=rows, bold=bold is True or bool(bold))
+                           by=by_name, notes=notes if "notes" in params else None, rows=rows, bold=bold is True or bool(bold),
+                           held=list(theirs))
     got = got or {}
     left_out += [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in got.get("rows_left") or []]
     unplaced = [f"{', '.join(n.get('keys') or [])}: {n.get('text')}" for n in got.get("unplaced") or []]
     found, told = pf.check_workbooks(hub, [ref])[ref] if ext == "xlsx" and got else (None, "")
     filled, marked = list(got.get("filled") or []), list(got.get("marked") or [])
+    person = list(dict.fromkeys([*(got.get("person") or []), *theirs.values()]))
     return {"document": ref, "reference": ref, "filled": filled, "marked": marked, "rows": int(got.get("rows") or 0),
             "noted": int(got.get("noted") or 0), "unplaced": " ".join(unplaced), "rows_left": " ".join(left_out), **(found or {}),
             **({"more": pf.next_to_fill(hub, str(run["record"])) is not None} if chunk else {}),
+            **({"person": person, "for_a_person": len(person)} if person else {}),
             "summary": (f"Filled in {len(filled)} field(s) of {hub.short_title(doc)}" + (f", marked {len(marked)} for a person" if marked else "")
                         + (f", added {got['rows']} row(s)" if got.get("rows") else "") + "." if got else
-                        f"Nothing was written into {hub.short_title(doc)}.") + (f" {told}" if told else "")}
+                        f"Nothing was written into {hub.short_title(doc)}.") + _left_to_a_person(theirs.values()) + (f" {told}" if told else "")}
 
 
 def act_fill_document(engine, run, step, params, actor):
@@ -1490,6 +1518,15 @@ def act_fill_document(engine, run, step, params, actor):
         raise ValueError(" ".join(problems))
     kind = "xlsx" if sheet else "pptx" if slides else "docx"
     pf = lib.package_fields   # noqa: F821
+    theirs = {}
+    if _by_agent(engine, params):   # what the template says a person answers takes neither an agent's words nor its figure
+        theirs = _kept_for_a_person(hub, doc, data, kind, [*values, *(f["tag"] for f in figures)])
+        values = {t: v for t, v in values.items() if t not in theirs}
+        figures = [f for f in figures if f["tag"] not in theirs]
+        if theirs and not values and not figures:
+            return {"reference": f"{doc['resourceType']}/{doc['id']}", "blob": doc["file"]["blob"], "person": list(theirs.values()),
+                    "left": [f["key"] for f in pf.file_fields(data, kind) or [] if f["state"] != "filled"],
+                    "summary": f"Nothing was written into {hub.short_title(doc)}." + _left_to_a_person(theirs.values())}
     ref = f"{doc['resourceType']}/{doc['id']}"
     answer = params.get("answer") if isinstance(params.get("answer"), dict) else {}
     seen = hub.db.get_file(str(answer[SHOWN])) if answer.get(SHOWN) else None
@@ -1534,10 +1571,10 @@ def act_fill_document(engine, run, step, params, actor):
                       + (f"; {_figure_words(figures)}" if figures and values else "")
                       + (f"; still to fill: {', '.join(left)}." if left else ".") + (f" {clashed}" if clashed else ""))
     found, told = pf.check_workbooks(hub, [ref])[ref] if sheet else (None, "")
-    return {"reference": ref, "blob": new["blob"], "left": left, **(found or {}),
+    return {"reference": ref, "blob": new["blob"], "left": left, **(found or {}), **({"person": list(theirs.values()), "for_a_person": len(theirs)} if theirs else {}),
             "summary": f"Filled in {hub.short_title(doc)}" + (f" ({_figure_words(figures)})" if figures else "")
                        + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")
-                       + (f" {clashed}" if clashed else "") + (f" {told}" if told else "")}
+                       + _left_to_a_person(theirs.values()) + (f" {clashed}" if clashed else "") + (f" {told}" if told else "")}
 
 
 # ------------------------------------------------------------------------------------------ a file's fields, through a chat

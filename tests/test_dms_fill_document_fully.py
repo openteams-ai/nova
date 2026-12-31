@@ -47,3 +47,19 @@ def test_a_note_that_says_no_time_that_is_one_writes_nothing(dms, fake):
     assert file_of(h, ref_) == was
     with pytest.raises(ValueError, match="not both"):
         fill(h, pkg, next_part=True, document=ref_, values={})
+
+
+def test_an_agent_s_words_never_go_into_a_field_a_person_answers(dms, fake, monkeypatch):
+    h = dms
+    pkg = made(h)
+    ref_ = docs_of(h, pkg)["Cover letter"][0]
+    attach(h, ref_, cover(), "Cover.docx")
+    monkeypatch.setattr(dlib(h).package_fields, "definitions_of_document", lambda hub, doc: {"client": {"by": "person"}})
+    agent = next(m["id"] for m in h.db.members.find({"kind": "agent"}))
+    got = fill(h, ref_, by=agent, values={"client": "Harbour Yard", "theme": "Tidal power"})
+    assert got["person"] == ["Client"] and got["filled"] == ["Theme"] and "Left for a person" in got["summary"]
+    assert "Harbour Yard" not in str(dlib(h).package_fields.held_words(file_of(h, ref_), "docx"))
+    was = file_of(h, ref_)
+    again = fill(h, ref_, by=agent, values={"client": "Harbour Yard"}, said="Filled by the agent")
+    assert again["person"] == ["Client"] and not again["filled"] and file_of(h, ref_) == was
+    assert fill(h, ref_, by="sam", values={"client": "Harbour Yard"})["filled"] == ["Client"]   # a person's words go in

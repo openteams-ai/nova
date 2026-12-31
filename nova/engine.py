@@ -4398,12 +4398,26 @@ class Engine:
         if writing := self.writing_unread():
             writing.about_to(ref)
 
+    def _said_who_answered(self, run, step, params) -> None:
+        """A parameter that says who answered (``who_did``) takes what the step writes as ``{{<work>.by}}`` of work of its own
+        workflow, or nothing: checked with the workflow, and again here, as it runs. (What ``through`` writes, Nova says itself.)"""
+        if step is None or not getattr(step, "action", None) or self.writing_unread() is not None:
+            return
+        specs = self.hub.pack.action_param_specs(step.action)[0]
+        for sp in specs or ():
+            name = sp.get("name")
+            if sp.get("who_did") and (params or {}).get(name) not in (None, ""):
+                if not wfmod.answering_work((step.params or {}).get(name), self.hub.workflow_of(run)[0]):
+                    raise ValueError(f"{name} says who answered, so the workflow writes it as {{{{<work>.by}}}} of its own work, "
+                                     f"and here it does not: nothing was done")
+
     def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
         step was not done for, so its titles are worded for no one in particular, who is told only what is open to
         every reader, not for whoever's move happened to run the automation. A notice made for one person words its
         titles for them (``Mentions._send``, ``reading_as`` there), as before. Nobody is at a page while it runs, whoever's act there set it going."""
+        self._said_who_answered(run, step, params)
         before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
         try:
             with self.hub.reading_as(None), acting.at_a_page(None):

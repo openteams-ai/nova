@@ -167,6 +167,7 @@ class Writing:
     outside: bool
     members: tuple = ()   # who chose what is written where: each must be able to open a record it goes into
     around: str = ""   # as the workflow (``as``): only the record the run works on, those it belongs to and those belonging to it, instead
+    agent: bool = True   # an agent answered, or nobody is known to have: what only a person answers is not written
     written: dict = dataclasses.field(default_factory=dict)   # ref -> (the limits that held before, the unread mark it had)
 
     def about_to(self, ref: str) -> None:
@@ -294,8 +295,10 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
     outside = block.asks.outside or any(isinstance(got.get("outside"), dict) and got["outside"].get("kind") for got in answered)
     going = set_going_by(hub, cause)
     choosers = {got.get("by") for got in answered} | ({going["actor"]} if going else set())
+    who = [got.get("by") for got in answered]
     writing = Writing(engine, run_["id"], title, by, outside, tuple(m for c in choosers if c and (m := hub.db.members.get(c))),
-                      str(run_.get("record") or "") if s.as_workflow else "")
+                      str(run_.get("record") or "") if s.as_workflow else "",
+                      agent=not who or any((hub.db.members.get(c or "") or {}).get("kind") != "person" for c in who))
     head = hub.track.head()["_id"]
     before, engine._local.writing = getattr(engine._local, "writing", None), writing
     try:
@@ -326,4 +329,7 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
         extra["read_for"] = agent_writes.given_to(hub, run_, block)
     kept = {k: out[k] for k in spec.get("keeps") or () if k in out}
     n = len(changed)
-    return {**kept, "summary": f"Wrote into {n} draft{'' if n == 1 else 's'}, not read by anybody yet." if n else "Nothing was written."}, extra
+    said = f"Wrote into {n} draft{'' if n == 1 else 's'}, not read by anybody yet." if n else "Nothing was written."
+    if left := kept.get("for_a_person"):   # (how many, never which: who reads the run may not read the document)
+        said += f" {left} field{'' if left == 1 else 's'} left for a person."
+    return {**kept, "summary": said}, extra
