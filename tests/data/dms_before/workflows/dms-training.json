@@ -1,0 +1,81 @@
+{
+  "remark": [
+    "The TrainingRecord type names this workflow: document control makes one record per person per revision in force",
+    "(dms.ask-trainees, on dms-document's approve edge, and each morning for anyone given a role since: dms-training-ask),",
+    "and making it starts this. One item walks the run: the reading is the trainee's own work (assign_to, with everyone on the read exit),",
+    "done by their signature, on the training record's page or on the document itself (dms-read-signed makes this",
+    "record's move by that signature). The record's status is where the work is. Two moves are made by other runs while",
+    "the reading waits: overdue (dms-training-due, the morning after its due date: the reading stays theirs, and still",
+    "open), and withdrawn (dms-document, when the revision is replaced or superseded before it was read: the reading is",
+    "withdrawn and the run ends there, the evidence kept)."
+  ],
+  "id": "dms-training",
+  "title": "Read a controlled document",
+  "summary": [
+    "One person asked to read one revision of a controlled document that came into force: they read it and",
+    "sign that they understood it. Only they do it; nobody signs for another. Not read by its due date, it is overdue and",
+    "the document's owner is told; replaced or superseded before it was read, it is withdrawn."
+  ],
+  "record": "TrainingRecord",
+  "start": {
+    "gates": [
+      {
+        "gate": "dms-training-named"
+      }
+    ],
+    "to": "assigned",
+    "label": "Asked to read it"
+  },
+  "state": [
+    {
+      "id": "assigned",
+      "label": "To read",
+      "tone": "active",
+      "work": [
+        {
+          "remark": [
+            "assign_to: their own reading, which nobody takes over or does for them: the organization lists everyone on the read exit, and only the trainee named is given it",
+            "due: by the record's own Due date (the end of that day), as the Training view says",
+            "when: withdrawn (replaced or superseded): nothing left to read",
+            "moves: made by other runs while it waits: late, or withdrawn"
+          ],
+          "id": "read",
+          "title": "Read the document and sign that you understood it",
+          "kind": "task",
+          "assign_to": "{{record.trainee}}",
+          "due": "{{record.due_on}}",
+          "when": "record.status in ['assigned', 'overdue']",
+          "moves": ["overdue", "withdrawn"],
+          "context": ["record:documents"],
+          "instructions": [
+            "Read the revision of the document named on this training record, in full. Then sign on this record's",
+            "page (Read and understood), or on the document's own page (I have read and understood this document): either one is",
+            "your signature, and only you can give it. If something in it is unclear, ask the document's owner before you sign."
+          ],
+          "fields": [
+            {
+              "name": "note",
+              "label": "Questions about it",
+              "type": "text",
+              "help": "optional: signing on the record's page or on the document does this step"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "completed",
+      "label": "Read and understood",
+      "tone": "done",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "read",
+      "label": "Read and understood",
+      "from": "assigned",
+      "to": "completed"
+    }
+  ]
+}

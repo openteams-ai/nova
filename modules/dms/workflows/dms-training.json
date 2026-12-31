@@ -64,18 +64,99 @@
       ]
     },
     {
+      "remark": "the morning after its due date (dms-training-due): the reading stays theirs, and still open",
+      "id": "overdue",
+      "label": "Overdue",
+      "tone": "attention"
+    },
+    {
+      "remark": "final: the evidence stays as it is; a later revision is a record of its own",
       "id": "completed",
       "label": "Read and understood",
       "tone": "done",
-      "terminal": true
+      "final": true
+    },
+    {
+      "remark": "the revision was replaced, or the document superseded, before it was read",
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "ended",
+      "final": true
     }
   ],
   "edge": [
     {
+      "remark": [
+        "The trainee's own signature: on this record's page, or on the document (dms-read-signed makes this move by that",
+        "signature). The gate named-in keeps it theirs: a signature by anyone else does not complete it."
+      ],
       "id": "read",
       "label": "Read and understood",
       "from": "assigned",
-      "to": "completed"
+      "to": "completed",
+      "sign": "I have read and understood this document",
+      "stamp": ["completed_by", "completed_on"],
+      "confirm": "Sign only once you have read this revision of the document in full.",
+      "gates": [
+        {
+          "gate": "named-in",
+          "fields": ["trainee"]
+        }
+      ]
+    },
+    {
+      "remark": [
+        "The trainee's own signature: on this record's page, or on the document (dms-read-signed makes this move by that",
+        "signature). The gate named-in keeps it theirs: a signature by anyone else does not complete it."
+      ],
+      "id": "read-late",
+      "label": "Read and understood",
+      "from": "overdue",
+      "to": "completed",
+      "sign": "I have read and understood this document",
+      "stamp": ["completed_by", "completed_on"],
+      "confirm": "Sign only once you have read this revision of the document in full.",
+      "gates": [
+        {
+          "gate": "named-in",
+          "fields": ["trainee"]
+        }
+      ]
+    },
+    {
+      "id": "late",
+      "label": "Overdue",
+      "from": "assigned",
+      "to": "overdue",
+      "by_automation": true
+    },
+    {
+      "id": "withdraw",
+      "label": "Withdraw",
+      "from": "assigned",
+      "to": "withdrawn",
+      "by_automation": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-late",
+      "label": "Withdraw",
+      "from": "overdue",
+      "to": "withdrawn",
+      "by_automation": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "withdrawn_because",
+          "is": "filled"
+        }
+      ]
     }
   ]
 }

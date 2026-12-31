@@ -1,0 +1,8 @@
+{
+  "id": "dms-folder-removable",
+  "title": "The folder holds nothing, and what it is in is a draft",
+  "about": "record",
+  "types": ["DocumentFolder"],
+  "code": "dms.folder-removable",
+  "message": "only an empty folder is removed, and one in a template or a document package only while that is a draft"
+}

@@ -1,0 +1,157 @@
+{
+  "remark": [
+    "One person's training on one revision of a controlled document (ISO 13485 6.2, kept as a record, 4.2.5): they were",
+    "asked to read it when it came into force, by when, and whether they signed that they read and understood it. One",
+    "record per person per revision, made by document control (the dms.ask-trainees action) for each active person the",
+    "document's \"Who must read it\" names who has not signed that revision; never made by hand, and never for an agent or",
+    "a service. Its workflow (dms-training) gives the reading to that person alone. Only they complete it, with their own",
+    "signature: on this record (\"Read and understood\", stamped with who signed and when, and refused to anyone but the",
+    "trainee), or on the document itself (its \"I have read and understood this document\" signature completes their open",
+    "record for that revision, by that signature). Not read by its due date, it is overdue and the document's owner (or a",
+    "document controller) is told. A revision replaced or superseded before they read it withdraws the record; they are",
+    "asked to read the new revision instead. Completed and withdrawn records are final: the evidence is kept as it is.",
+    "one record per person per revision: asked again, a person who has one is not asked twice"
+  ],
+  "id": "TrainingRecord",
+  "key": "TRN",
+  "label": "Training record",
+  "plural": "Training records",
+  "scheme": "documents",
+  "date": "due_on",
+  "assignee": "trainee",
+  "flag": "status",
+  "order": 20,
+  "workflow": {
+    "id": "dms-training",
+    "when": "record.status in ['assigned', 'overdue']"
+  },
+  "title": "{document_title}[, revision {revision}][: {trainee_name}]",
+  "unique": [
+    ["document", "revision", "trainee"]
+  ],
+  "summary": "One person's reading of one revision of a controlled document, signed as understood.",
+  "field": [
+    {
+      "name": "document",
+      "type": "reference",
+      "target": ["Document"],
+      "by": "workflow"
+    },
+    {
+      "name": "revision",
+      "type": "number",
+      "by": "workflow",
+      "help": "the revision of the document they are to read"
+    },
+    {
+      "name": "trainee",
+      "label": "Who reads it",
+      "type": "member",
+      "by": "workflow"
+    },
+    {
+      "name": "asked_as",
+      "label": "Asked as",
+      "by": "workflow",
+      "help": "why they must read it: the group the document names that they are in, or that it names them"
+    },
+    {
+      "remark": [
+        "withdrawn, nobody owes the reading: its page says why it was withdrawn, not a date it was due by (the date is kept;",
+        "read, it stays, to show whether it was read in time)"
+      ],
+      "name": "due_on",
+      "label": "Due",
+      "type": "date",
+      "by": "workflow",
+      "show": "record.status != 'withdrawn'"
+    },
+    {
+      "remark": "the document and the person as they were named when it was asked (its title, and the lists of training, say them)",
+      "name": "document_title",
+      "label": "Document title",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "trainee_name",
+      "label": "Name",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["assigned", "overdue", "completed", "withdrawn"]
+    },
+    {
+      "name": "completed_by",
+      "label": "Signed by",
+      "type": "member"
+    },
+    {
+      "name": "completed_on",
+      "label": "Read on",
+      "type": "date"
+    },
+    {
+      "name": "withdrawn_because",
+      "label": "Withdrawn because",
+      "type": "text",
+      "by": "workflow"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "final: the evidence stays as it is: a later revision is a record of its own",
+      "the two its workflow holds no work in (made by other runs while the reading waits, or ends): its states name the rest"
+    ],
+    "field": "status",
+    "initial": "assigned",
+    "final": ["completed", "withdrawn"],
+    "terminal": ["withdrawn"],
+    "labels": {
+      "overdue": "Overdue",
+      "withdrawn": "Withdrawn"
+    },
+    "tones": {
+      "overdue": "attention",
+      "withdrawn": "ended"
+    },
+    "transition": [
+      {
+        "remark": "by: the morning after its due date (dms-training-due)",
+        "from": ["assigned"],
+        "to": "overdue",
+        "label": "Overdue",
+        "by": "workflow"
+      },
+      {
+        "remark": [
+          "The trainee's own signature: on this record's page, or on the document (dms-read-signed makes this move by that",
+          "signature). The move's check keeps it theirs: a signature by anyone else does not complete it."
+        ],
+        "from": ["assigned", "overdue"],
+        "to": "completed",
+        "label": "Read and understood",
+        "sign": "I have read and understood this document",
+        "stamp": ["completed_by", "completed_on"],
+        "confirm": "Sign only once you have read this revision of the document in full.",
+        "check": [
+          {
+            "must": "record.completed_by == record.trainee",
+            "message": "only the person asked to read it signs their own training record: nobody signs for another"
+          }
+        ]
+      },
+      {
+        "remark": "by: the revision was replaced, or the document superseded, before it was read",
+        "from": ["assigned", "overdue"],
+        "to": "withdrawn",
+        "label": "Withdraw",
+        "by": "workflow",
+        "requires": ["withdrawn_because"]
+      }
+    ]
+  }
+}

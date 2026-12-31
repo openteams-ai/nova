@@ -1,0 +1,44 @@
+{
+  "remark": [
+    "A document folder goes through no stages: it is there (active) until it is removed, by hand. Only an empty folder is",
+    "removed, and one in a template or a document package only while that is a draft (the gate dms-folder-removable), by",
+    "whoever may put it aside, who says why. Removed, it is put aside and never erased: it leaves the tree, the lists, the",
+    "places offered, and what the next release signature covers, and its versions stay, so an earlier released revision still",
+    "reads back as it was signed. No work stands on a folder."
+  ],
+  "id": "dms-folder",
+  "title": "A folder of documents",
+  "summary": "A folder is there until someone removes it: an empty one, out of the tree and the lists, its history kept.",
+  "record": "DocumentFolder",
+  "start": {
+    "to": "active",
+    "label": "Made"
+  },
+  "state": [
+    {
+      "id": "active",
+      "label": "Active"
+    },
+    {
+      "id": "removed",
+      "label": "Removed",
+      "terminal": true,
+      "put_aside": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "remove",
+      "label": "Remove folder",
+      "from": "active",
+      "to": "removed",
+      "comment": true,
+      "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
+      "gates": [
+        {
+          "gate": "dms-folder-removable"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "remark": [
+    "A document folder: a folder (the core's Folder: a page that holds pages and has no text of its own) in a space,",
+    "or in another folder of it. It holds controlled documents and more folders. Every folder is owned by a space (a folder",
+    "at the top of it) or by the folder it sits in: its owner and its parent are one record, as a document's are. A folder",
+    "has no review and no signature; whoever may write controlled documents makes one, renames it and moves it, and each move is",
+    "on the track as any write is.",
+    "lifecycle: a folder goes through no stages: it is there (active) until it is removed. Only an empty folder is removed, and one",
+    "in a template or a document package only while that is a draft (code dms.folder-removable), by whoever is on the Delete list,",
+    "who says why (the core asks it of every move into a gone state). It is put aside, never erased: it leaves the tree, the",
+    "lists, the places offered, and what the next release signature covers and a new package is made from, and its versions stay, so an",
+    "earlier released revision still reads back as it was signed. A folder made before it had a status holds none and is active",
+    "owner: not hidden: a folder is listed and searched as any record is",
+    "navigator: the column beside a document, a folder or a space lists the spaces, then the open space's folders and",
+    "documents, and no other kind of page"
+  ],
+  "id": "DocumentFolder",
+  "extends": "Folder",
+  "owner": ["Space", "DocumentFolder", "Template", "DocumentPackage"],
+  "key": "DFOLD",
+  "label": "Document folder",
+  "plural": "Document folders",
+  "scheme": "documents",
+  "title": "{title}",
+  "parent": "parent",
+  "order": 11,
+  "summary": "A folder of controlled documents, in a space or in another folder.",
+  "navigator": {
+    "remark": "a second column beside the page: the spaces (the folders' and documents' owners), then the open space's folders and documents",
+    "tops": "Spaces"
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Name",
+      "required": true,
+      "max_length": 200
+    },
+    {
+      "name": "parent",
+      "label": "Folder",
+      "type": "reference",
+      "target": ["DocumentFolder", "Template", "DocumentPackage"],
+      "rel": "parent",
+      "help": "the folder, template or document package this one is in (its owner); leave it empty for a folder at the top of its space"
+    },
+    {
+      "remark": "name: the core's reference to the owner: only its words are said here. Its form asks one Location (this field: a space, or a folder shown by its path, only places the record may go) and not the parent, which follows it",
+      "name": "owned_by",
+      "label": "Location",
+      "help": "where it is kept: a space, or a folder in it"
+    },
+    {
+      "remark": "show: said by where it is (in the tree, or removed), so it is not on the form or the page",
+      "name": "status",
+      "type": "choice",
+      "choices": ["active", "removed"],
+      "show": false
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "active",
+    "terminal": ["removed"],
+    "gone": ["removed"],
+    "transition": [
+      {
+        "from": ["active"],
+        "to": "removed",
+        "label": "Remove folder",
+        "comment": true,
+        "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
+        "check": [
+          {
+            "remark": "code: it holds nothing, and a template or a document package it is in is a draft",
+            "code": "dms.folder-removable"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -224,7 +224,7 @@ def test_only_the_trainee_completes_their_training_and_only_by_their_own_signatu
     item = item_for(hub, run, "read")
     with pytest.raises(Invalid, match="signed"):   # the queue does not sign for them: they sign on the record's page
         hub.engine.complete(M(hub, "sam"), item, {})
-    with pytest.raises(Denied, match="is assigned to Sam Comeau"):   # a document controller does not sign for sam: it is his
+    with pytest.raises(Denied, match="only someone named in Who reads it"):   # a document controller does not sign for sam: it is his
         hub.move_record(M(hub, "rana"), rec["ref"], "completed", signature=READ)
     with pytest.raises((Denied, Invalid)):   # agents never sign
         hub.move_record(M(hub, "billing-agent"), rec["ref"], "completed", signature=READ)

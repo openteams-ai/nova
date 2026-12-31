@@ -325,7 +325,8 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     specifications with the standard one, written twice (#682: 66 reads and 20 writes), and the type of the
     connectors' records (#771: 3 reads), and the three workflows of what is asked for (#772: 5 reads), and which workflows the types named before,
     in one read each time the definitions change (#768: 7 reads), and the checks an earlier version of a type had (#768: 1 read), and the connector
-    that document control is installed with (#771: 2 reads). The tuples went one trip each (79)."""
+    that document control is installed with (#771: 2 reads), and the seals of a document folder's workflow and its gate (#768: 2 reads). The tuples
+    went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
@@ -343,7 +344,7 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
-    assert max(r for r, _ in kept) <= 395 and max(w for _, w in kept) <= 120
+    assert max(r for r, _ in kept) <= 397 and max(w for _, w in kept) <= 120
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 15   # (who may see Setup comes with the first thing kept in it)
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there

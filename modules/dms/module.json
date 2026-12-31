@@ -132,7 +132,7 @@
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "124",
+    "version": "125",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -235,6 +235,7 @@
       }
     },
     "changes": [
+      "125: a document folder's states are said by the workflow dms-folder: active, and removed, by hand, as before (#768). A folder stays in the state it is in. Needs core 1.308.",
       "124: the workflow editor finds the records its actions take by their key or title, offering only released templates where one is filled or made from. Workflows written before read as they did. No stored data changes. Needs core 1.313.",
       "121: the Collabora connector is installed with this module, by the same approval, whether or not a server is set: by an install, and by an upgrade from a version that did not name it. It is not installed where it is here already, where something else edits office files, or where the organization removed it. No stored data changes. Needs core 1.296.",
       "122: **words** in what an agent or a person answers for a fill-in field are bold in the Word file, in a rich-text field; a plain-text field, a sheet and a slide show the words without the marks. package_fields.fill_file and fill_document take bold=True for such answers, off by default, so words from a fact or a record are written as they stand. dms.fill-document and dms.fill-template do it for an answer, not for values. No stored data changes.",

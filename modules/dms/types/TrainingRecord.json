@@ -22,8 +22,7 @@
   "flag": "status",
   "order": 20,
   "workflow": {
-    "id": "dms-training",
-    "when": "record.status in ['assigned', 'overdue']"
+    "id": "dms-training"
   },
   "title": "{document_title}[, revision {revision}][: {trainee_name}]",
   "unique": [
@@ -80,11 +79,6 @@
       "show": false
     },
     {
-      "name": "status",
-      "type": "choice",
-      "choices": ["assigned", "overdue", "completed", "withdrawn"]
-    },
-    {
       "name": "completed_by",
       "label": "Signed by",
       "type": "member"
@@ -100,58 +94,5 @@
       "type": "text",
       "by": "workflow"
     }
-  ],
-  "lifecycle": {
-    "remark": [
-      "final: the evidence stays as it is: a later revision is a record of its own",
-      "the two its workflow holds no work in (made by other runs while the reading waits, or ends): its states name the rest"
-    ],
-    "field": "status",
-    "initial": "assigned",
-    "final": ["completed", "withdrawn"],
-    "terminal": ["withdrawn"],
-    "labels": {
-      "overdue": "Overdue",
-      "withdrawn": "Withdrawn"
-    },
-    "tones": {
-      "overdue": "attention",
-      "withdrawn": "ended"
-    },
-    "transition": [
-      {
-        "remark": "by: the morning after its due date (dms-training-due)",
-        "from": ["assigned"],
-        "to": "overdue",
-        "label": "Overdue",
-        "by": "workflow"
-      },
-      {
-        "remark": [
-          "The trainee's own signature: on this record's page, or on the document (dms-read-signed makes this move by that",
-          "signature). The move's check keeps it theirs: a signature by anyone else does not complete it."
-        ],
-        "from": ["assigned", "overdue"],
-        "to": "completed",
-        "label": "Read and understood",
-        "sign": "I have read and understood this document",
-        "stamp": ["completed_by", "completed_on"],
-        "confirm": "Sign only once you have read this revision of the document in full.",
-        "check": [
-          {
-            "must": "record.completed_by == record.trainee",
-            "message": "only the person asked to read it signs their own training record: nobody signs for another"
-          }
-        ]
-      },
-      {
-        "remark": "by: the revision was replaced, or the document superseded, before it was read",
-        "from": ["assigned", "overdue"],
-        "to": "withdrawn",
-        "label": "Withdraw",
-        "by": "workflow",
-        "requires": ["withdrawn_because"]
-      }
-    ]
-  }
+  ]
 }
