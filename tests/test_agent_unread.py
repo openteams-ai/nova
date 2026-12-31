@@ -425,3 +425,12 @@ def test_a_comment_written_unread_says_it_was_written_after_reading_outside_word
     assert said["outside"] and not said.get("fetched")
     with acting.acting_for(hub, M(hub, "amara"), "assistant") as mine:
         assert mcp_comments.read(hub, mine, refs["sheet"])["comments"][-1]["words"] != "Order the brooms"
+
+
+def test_no_file_is_made_of_words_nobody_has_read(made):
+    hub, refs = made
+    code = "def run(input):\n    return {'set': {'extract': {'name': 'a.txt', 'text': input['params']['body']}}}\n"
+    approved(hub, world.keep(writes={"set": ["extract"]}, code=code))
+    _, st = kept(hub, refs)
+    assert st["state"] == "failed" and "writes a file" in st["error"] and "nobody has read" in st["error"], st
+    assert not rec(hub, refs["sheet"]).get("extract")

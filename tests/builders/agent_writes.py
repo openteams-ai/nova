@@ -11,7 +11,7 @@ OUTSIDE = {"agents": [AGENT], "mcp": []}
 BATCH = {"id": "Batch", "scheme": "workshop-service", "label": "Batch", "plural": "Batches",
          "field": [{"name": "title", "type": "string"}, {"name": "note", "type": "string"}]}
 SHEET = {"id": "Sheet", "scheme": "workshop-service", "label": "Sheet", "owner": "Batch",
-         "field": [{"name": "title", "type": "string"}, {"name": "summary", "type": "text"}, {"name": "status", "type": "choice", "choices": ["draft", "released", "held", "filed"]}],
+         "field": [{"name": "title", "type": "string"}, {"name": "summary", "type": "text"}, {"name": "extract", "type": "attachment", "by": "workflow"}, {"name": "status", "type": "choice", "choices": ["draft", "released", "held", "filed"]}],
          "lifecycle": {"field": "status", "initial": "draft", "states": ["draft", "released", "held", "filed"], "in_use": "released",
                        "locked": ["held"], "terminal": ["filed"],
                        "transition": [{"from": ["draft"], "to": to} for to in ("released", "held", "filed")] + [{"from": ["released"], "to": "draft"}, {"from": ["held"], "to": "draft"}]}}

@@ -4942,6 +4942,9 @@ class Engine:
                     unread, by = True, by or found["by"]
             says = {"by": by, "step": step.title or a.title, "run": run["id"]}
             wrote = bool(step.unread and by)   # its comments are words written after reading words from outside, and say so
+            if unread and any(f["type"] == "attachment" and f["path"] in writes["set"] for f in self.hub.record_type(a.record).fields):
+                raise actionsmod.KeptApart("the action writes a file, and what it was given holds an agent's words nobody has read: only the "
+                                           "document control action that fills a template writes those into a file")
             if writes["moves"] and unread:
                 raise actionsmod.KeptApart("an action moves no record when what it writes holds an agent's words nobody has read")
 
@@ -4985,7 +4988,13 @@ class Engine:
                     # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
                     # not the record.update parameter of that name)
                     shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
-                    as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
+                    rt = self.hub.record_type(a.record)
+                    sets, why = dict(writes["set"]), {}
+                    for f in rt.fields:
+                        if f["type"] == "attachment" and f["path"] in sets:   # kept as a file a person adds is, with the same checks
+                            sets[f["path"]] = actionsmod.kept_value(self.hub, actor, rt, f, sets[f["path"]])
+                            why = {"_why": f"Written by the action {a.title}"}
+                    as_run(act_record_update, {"set": sets, "_quiet": not shown & set(writes["set"]), **why}, dataclasses.replace(step, params={}))
                     mark(str(run["record"]))
                 if run["record"] and (writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values())
                                       or later and later["words"]):

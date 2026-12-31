@@ -45,6 +45,12 @@ label = "Signed copy"
 type = "attachment"
 accept = ["docx"]
 [[field]]
+name = "extract"
+label = "Extract"
+type = "attachment"
+accept = ["csv"]
+by = "workflow"
+[[field]]
 name = "status"
 type = "choice"
 choices = ["open", "review"]
@@ -306,3 +312,27 @@ def test_a_step_reads_a_csv_file_through_nova(world):
     ref = "Filing/" + hub.create_record(M(hub, "liam"), "Filing", {"title": "A", "scan": scan})["id"]
     run, st = run_it(hub, ref)
     assert st["state"] == "done" and run["ctx"]["copy"]["said"] == "3", st
+
+
+KEEP = "def run(input, nova):\n    return {'set': {'extract': {'name': input['params']['name'], 'text': input['params']['name'] + '\\n'}}}\n"
+
+
+def keeping(**over):
+    return copying(**{"reads": [], "asks": {}, "writes": {"set": ["extract"]}, "output": [], "code": KEEP, **over})
+
+
+def test_it_sets_a_file_only_a_workflow_writes_on_its_own_record_through_a_person_s_checks(world):
+    hub = world
+    approved(hub, keeping())
+    assert "Extract of the record it works on" in actions.parse(keeping()).files_in_words(hub)
+    ref = filing(hub)
+    _, st = run_it(hub, ref, {"name": "month.csv"}, writes=False)
+    assert st["state"] == "done", st
+    assert held(hub, ref, "extract") == ("month.csv", b"month.csv\n")
+    _, st = run_it(hub, ref, {"name": "month.exe"}, writes=False)
+    assert st["state"] == "failed" and "is not a kind of file it takes" in st["error"], st
+    assert held(hub, ref, "extract")[0] == "month.csv"
+
+
+def test_a_file_a_person_attaches_is_not_set_by_an_action(world):
+    a_problem(problems(world, keeping(writes={"set": ["scan"]})), "scan cannot be set by an action: it is a file")

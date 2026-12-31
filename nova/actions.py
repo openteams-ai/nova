@@ -190,7 +190,7 @@ class Action:
             return [f["label"] for n in names if rt is not None and (f := rt.field(n)) is not None and f["type"] == "attachment"]
         own = hub.record_type(self.record)
         opens = [f"{x} of the record it works on" for x in files(own, self.reads)]
-        puts = []
+        puts = [f"{x} of the record it works on" for x in files(own, self.set)]
         for t, names in sorted(self.asks.items()):
             if (rt := hub.record_type(t)) is not None:
                 opens += [f"{x} of {schema.mid_sentence(rt.plural)}" for x in files(rt, names)]
@@ -442,6 +442,11 @@ def _one_file(f: dict) -> bool:
     return f["type"] == "attachment" and "*" not in f["path"] and not any(part.isdigit() for part in f["path"].split("."))
 
 
+def _workflow_file(rt, f: dict) -> bool:
+    """A field of one file that only a workflow writes: an action sets it on the record it works on, since no person and no tool attaches it."""
+    return _one_file(f) and schema.written_by(rt, f) == "workflow"
+
+
 def unchangeable(hub, rt) -> dict[str, str]:
     """The fields no action changes with ``nova.change``, with why: what one never sets, but for a file (it writes a new one), and what nobody
     changes by hand."""
@@ -651,7 +656,7 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
         f = rt.field(name)
         if f is None:
             problems.append(f"writes.set: {rt.label} has no field {name!r}")
-        elif name in banned:
+        elif name in banned and not _workflow_file(rt, f):
             problems.append(f"writes.set: {name} cannot be set by an action: {banned[name]}")
         elif name in decides:
             problems.append(f"writes.set: {name} cannot be set by an action: {decides[name]}")
@@ -1169,7 +1174,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         if name in decides:
             raise ValueError(f"the action set {name}, which it may not: {decides[name]}")
         spec = rt.field(name)
-        if names_made(value):
+        if spec["type"] != "attachment" and names_made(value):
             out_set[spec["path"]], later[spec["path"]] = value, spec
             continue
         try:
@@ -1181,7 +1186,8 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         raise ValueError("create: a list of {type, data}")
     if len(creates) > (most := a.creates or MAX_CREATES):
         raise ValueError(f"the action asked for {len(creates)} records to be made; at most {most}")
-    out_create, files = [], written
+    out_create, files = [], written + sum(len(bytes_of(v)) for p, v in out_set.items() if p not in later and isinstance(v, dict) and "name" in v
+                                          and ("bytes" in v or "text" in v))
     for item in creates:
         if not isinstance(item, dict) or set(item) - {"type", "data", "limits_from"} or not isinstance(item.get("data", {}), dict):
             raise ValueError("create: each is {type, data}, and for a space limits_from")

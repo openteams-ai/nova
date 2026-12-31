@@ -1558,9 +1558,11 @@ the action going: somebody who may not open the record or the field, an agent wh
 file and 40 MB a run.
 
 **Writing one.** `{"name": "report.docx", "bytes": ...}` in a file field that `nova.change` changes (of the action's own record too, with its type in
-`writes.change` and the step's `writes`), or of a record in `create`. A file field is not in `writes.set`. Nova keeps it as it keeps a file somebody adds, through the same
+`writes.change` and the step's `writes`), or of a record in `create`. A file field is in `writes.set` only when it is one only a workflow writes (`by: workflow`), on the record the
+action works on. Nova keeps it as it keeps a file somebody adds, through the same
 checks, as a new version whose comment names the action. At most 20 MB a file and 40 MB a run.
 
+- No file is set from an agent's words that nobody has read: `dms.fill-document` alone writes those into a file.
 - A change is checked as a change by hand of whoever set the action going: a locked record (a controlled document in review or released), a record they may not edit and a
   field they may not change are refused. Set going by the clock, a locked record is refused too.
 - A file somebody has open in an editor is not replaced: the action is refused, to be run again once it is closed.
