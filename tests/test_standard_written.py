@@ -170,10 +170,35 @@ def test_a_new_type_gets_a_line_that_its_approver_is_told_of_and_the_others_stay
     assert line_of(org, "Berth")["view"] == org.scheme_lists("workshop-billing")["view"]
 
 
-def test_a_type_that_is_under_another_goes_by_that_one_s_line(org):
+def proposed(h, doc: dict) -> tuple[int, list[str]]:
+    """A type proposed by Rana: its version, and what Amara is told of it."""
+    version = h.propose("type", M(h, "rana"), json.dumps(doc))["version"]
+    return version, h.impact("type", doc["id"], version)
+
+
+@pytest.mark.parametrize("scheme", [None, "same"], ids=["names no scheme", "names the same"])
+def test_a_type_under_another_with_its_scheme_goes_by_that_one_s_line(org, scheme):
+    was, above = said(org), line_of(org, "Document")
+    doc = {"id": "Memo", "extends": "Document", "label": "Memo", **({"scheme": org.record_type("Document").data_class} if scheme else {})}
+    version, told = proposed(org, doc)
+    names = org.group_names()
+    of = next(x for x in told if x.startswith("Memo goes by Standard's line for "))
+    for act in ACTS:
+        if above.get(act) and isinstance(above[act], list) and act != "comment":
+            assert f"{act} {', '.join(names.get(g, g) for g in above[act])}" in of, act
+    org.approve(M(org, "amara"), "type", "Memo", version)
+    assert line_of(org, "Memo") == above and said(org) == was
+
+
+def test_a_type_under_another_with_a_scheme_of_its_own_gets_a_line_of_its_own(org):
     was = said(org)
-    in_force(org, {"id": "Memo", "extends": "Document", "label": "Memo", "scheme": "workshop-billing"})
-    assert line_of(org, "Memo") == line_of(org, "Document") and said(org) == was
+    version, told = proposed(org, {"id": "Memo", "extends": "Document", "label": "Memo", "scheme": "workshop-billing"})
+    names, view = org.group_names(), org.scheme_lists("workshop-billing")["view"]
+    assert any(x.startswith("Standard gets a line for Memo: ") and f"view {', '.join(names.get(g, g) for g in view)}" in x for x in told)
+    org.approve(M(org, "amara"), "type", "Memo", version)
+    assert said(org)[:len(was)] == was and line_of(org, "Memo")["types"] == ["Memo"] and line_of(org, "Memo")["view"] == view
+    kept = [m["id"] for m in org.members() if org.may(m, "view", "Document") and not org.may(m, "view", "Memo")]
+    assert kept   # whoever reads documents and is on no list of the scheme
 
 
 def test_a_type_taken_out_of_standard_stays_out(org):
@@ -186,9 +211,12 @@ def test_a_type_taken_out_of_standard_stays_out(org):
 def test_a_version_being_written_stays_a_draft_when_a_type_arrives(org):
     org.move_record(M(org, "rana"), lines.STANDARD, approved.DRAFT)
     rec = org.read_record(M(org, "rana"), lines.STANDARD, stored=True)
-    org.update_record(M(org, "rana"), lines.STANDARD, {**rec, "lines": give("Document", view=["everyone"])(rec["lines"])})
+    rows = give("Document", view=["everyone"])(rec["lines"])
+    org.update_record(M(org, "rana"), lines.STANDARD, {**rec, "about": "Being rewritten.", "lines": rows})
     in_force(org, QUOTE)
     draft = org.records.read(*lines.STANDARD.split("/"))
+    counts = approved.in_force(org, lines.STANDARD)[0]["data"]   # what else each says is its own
+    assert draft["about"] == "Being rewritten." and counts.get("about") == rec.get("about")
     assert draft["status"] == approved.DRAFT and "Quote" in line_of(org, "Quote")["types"]
     assert any("Quote" in x["types"] for x in draft["lines"]) and line_of(org, "Document")["view"] != ["everyone"]
     assert lines.by_type_of(draft["lines"])(org.record_type("Document"))["view"] == ["everyone"]

@@ -136,8 +136,8 @@ What follows from them:
   - **From an earlier Nova,** the first start takes the lists as they stand and gives Standard lists of its own. It compares every type, group and
     act first; if anybody would do more, or less, nothing is changed, the policy owners are told, and access goes on as before.
   - **What Nova still writes in it:** a line for a type that is new and that no line covers (with the groups of its scheme at that moment,
-    else closed; a type under another goes by its line), and the change of an overlay or a module to a scheme's lists, in the lines made from
-    that scheme which the organization has not changed. Whoever approves either is told first.
+    else closed; a type under another goes by its line where it names no scheme of its own or the same one, and otherwise gets a line of its own), and the change of an overlay or a module to a scheme's lists, in the lines made from
+    that scheme which the organization has not changed. Whoever approves either is told first, with the groups by name for each act.
   - **A record type's scheme decides nothing else.** Fields that name a scheme of their own still go by that scheme's lists, on the **Access**
     tab of the type whose scheme it is.
   - **Going back to the Nova before** shows access as it was on the day of the upgrade: the schemes' own lists are left as they were, and

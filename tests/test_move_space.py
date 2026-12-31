@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import M, notices_told, own_line
+from conftest import M, notices_told
 from nova import approved, limits, move_words, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Invalid, MoveAsks
@@ -432,7 +432,6 @@ def quiet(tmp_path_factory, monkeypatch):
 def test_what_is_under_it_and_hidden_from_whoever_moves_it_is_said_without_a_count_and_never_named(tmp_path_factory, monkeypatch):
     hub = quiet(tmp_path_factory, monkeypatch)
     in_force(hub, "type", {"id": "Claim", "extends": "Task", "scheme": "quiet", "label": "Claim", "plural": "Claims"})
-    own_line(hub, "Claim")   # (a type under another goes by that one's line until it has its own)
     home, other = reviewed(hub, "Website", types=("Task", "Claim")), space(hub, "Winter storage")
     sign = task(hub, home, "Paint the sign")
     claims = [f"Claim/{hub.create_record(M(hub, 'una'), 'Claim', {'title': 'Overcharged', 'owned_by': {'reference': sign}})['id']}" for _ in (1, 2)]

@@ -16,7 +16,8 @@ line for each, with the lists as they are then), and from then on a scheme says 
 scheme's lists, changes no access to records. What Nova still writes into it, at the end of the change that brings it
 (:func:`keep_in_step`):
 
-* **a type that is new** and that no line covers gets a line, with the groups on its scheme's lists at that moment, else closed;
+* **a type that is new** and that no line covers gets a line, with the groups on its scheme's lists at that moment, else closed. One under a type
+  that a line names goes by that line only where its scheme is that type's;
 * **an overlay or a module that changes a scheme's lists** changes the lines made from that scheme (``from``) that the organization has not
   changed since (:func:`followed_by`);
 * **a type that was renamed** goes on in its line under the new name.
@@ -40,6 +41,7 @@ from __future__ import annotations
 import functools
 import logging
 import threading
+from types import SimpleNamespace
 
 from . import acting, approved, field_lines, remarks, schema
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
@@ -601,20 +603,22 @@ def line_from(hub, types: list[str], sid: str, lists: dict[str, set[str]]) -> di
 
 
 def new_lines(hub, lines: list[dict], types: dict, lists: dict[str, dict[str, set[str]]]) -> list[dict]:
-    """The lines that the new types ``types`` (by id) need: for each that no line covers, its own, or that of the type above it, by the lists of
-    its scheme. Types that share a scheme share the line that is made for them."""
+    """The lines that the new types ``types`` (by id) need: for each that no line covers, its own, by the lists of its scheme. A type under
+    one that a line names goes by that line where its scheme is that of the type it is under (one it does not name is); one whose scheme is
+    another never does, whatever the line says. Types that share a scheme share the line that is made for them."""
     out, made = [*lines], {}
     for t, rt in sorted(types.items(), key=lambda kv: (len(kv[1].ancestors), kv[0])):
-        above = next((made[a] for a in (t, *rt.ancestors) if a in made), None)
-        if by_type_of(out)(rt) is not None or above is not None or rt.abstract and not rt.data_class:
+        named_ = {x for line in out for x in line["types"]}
+        above = next((a for a in (t, *rt.ancestors) if a in named_), None)
+        if above == t or rt.abstract and not rt.data_class or above is not None and rt.data_class in (
+                over.data_class for a in (above, *rt.ancestors[:1]) if (over := types.get(a) or hub.record_type_for_reading(a)) is not None):
             continue
         at = (rt.data_class or "", limited_by_editors(hub, t))
-        if at not in made.values():
-            out.append(line_from(hub, [t], at[0], lists.get(at[0], {})))
+        if at in made:
+            out[made[at]] = {**out[made[at]], "types": sorted([*out[made[at]]["types"], t])}
         else:
-            n = next(i for i, line in enumerate(out[len(lines):], len(lines)) if (line["from"], limited_by_editors(hub, line["types"][0])) == at)
-            out[n] = {**out[n], "types": sorted([*out[n]["types"], t])}
-        made[t] = at
+            made[at] = len(out)
+            out.append(line_from(hub, [t], at[0], lists.get(at[0], {})))
     return out
 
 
@@ -668,7 +672,9 @@ def _write(hub, lines_of, why: str) -> list[dict]:
     tid, _, rid = STANDARD.partition("/")
     draft = hub.records.read(tid, rid)
     draft = None if draft.get(approved.STATUS) == approved.IN_FORCE else draft
-    said = {k: v for k, v in got[0]["data"].items() if k not in ("resourceType", "id", "meta", approved.STATUS)} if draft else {}
+    # what is in force says what it said, whatever the version being written says by now: only its lines are other ones
+    said = {f["name"]: got[0]["data"].get(f["name"]) for f in hub.record_type(tid).fields
+            if f["name"] != approved.STATUS and (f["name"] in got[0]["data"] or f["name"] in draft)} if draft else {}
     approved.put_again(hub, STANDARD, {**said, "lines": lines}, why)
     if draft:
         with hub.db:
@@ -804,26 +810,36 @@ def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
     lines = in_force(hub, STANDARD)
     types, names = hub.record_types_for_reading(), hub._review_labels()
     out = []
-    for line, takes in followed_by(lines, was, now)[1]:
+    lines, about = followed_by(lines, was, now)   # as they will be
+    for line, takes in about:
         of = ", ".join(sorted((names.get(t, t) for t in line["types"]), key=str.casefold))
         out.append(f"Standard's line for {of} takes the change: {line_words(hub, line)}" if takes else _stands(hub, line["types"]))
-    new = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources) if raw.get("id") not in types}
-    for tid, raw in sorted(new.items()):
-        sid, above, at = raw.get("scheme"), None, raw
-        while at.get("extends"):
-            parent = at["extends"]
-            if parent in new:
-                at = new[parent]
-                sid = sid or at.get("scheme")
-                continue
-            if parent in types:
-                sid, above = sid or types[parent].data_class, by_type_of(lines)(types[parent])
-            break
-        label = raw.get("label") or tid
-        if above is not None:
-            out.append(f"{label} goes by Standard's line for {', '.join(sorted((names.get(t, t) for t in above['types']), key=str.casefold))}")
-        elif not raw.get("abstract"):
-            out.append(f"Standard gets a line for {label}: {line_words(hub, line_from(hub, [tid], sid or '', now.get(sid, {})))}")
+    raws = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources) if raw.get("id") not in types}
+    new = {}
+
+    def read(tid: str):
+        """A new type as far as :func:`new_lines` asks: what it is under, and its scheme."""
+        if tid not in new:
+            raw = raws[tid]
+            up = raw.get("extends")
+            over = read(up) if up in raws else types.get(up)
+            new[tid] = SimpleNamespace(id=tid, abstract=raw.get("abstract"), ancestors=(over.id, *over.ancestors) if over else (),
+                                       data_class=raw.get("scheme") or (over.data_class if over else schema.unsaid_scheme(tid)))
+        return new[tid]
+
+    for tid in raws:
+        read(tid)
+    after = new_lines(hub, lines, new, now)
+    for tid, rt in sorted(new.items()):
+        line = by_type_of(after)(rt)
+        if line is None:
+            continue
+        label = raws[tid].get("label") or tid
+        if tid in line["types"]:
+            out.append(f"Standard gets a line for {label}: {line_words(hub, line)}")
+        else:
+            of = ", ".join(sorted((names.get(t) or raws.get(t, {}).get("label") or t for t in line["types"]), key=str.casefold))
+            out.append(f"{label} goes by Standard's line for {of}: {line_words(hub, line)}")
     return out
 
 

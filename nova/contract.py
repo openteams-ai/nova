@@ -378,7 +378,8 @@ CORE_CONTRACT = "1.302"  # 1.1: a decimal field (exact text) and a table field (
 #   approved like any other, and it may name types that are kept in no space. The upgrade writes it from the schemes as they stand, and only
 #   when nobody would do more, or less. After that a scheme's lists (``access.schemes``) decide: the line of Standard that is made for a new
 #   type, the lines that were made from the scheme and that the organization has not changed since (an overlay or a module that changes the
-#   lists), and the fields that name a scheme of their own. Changing a record type's ``scheme`` changes no access to its records.
+#   lists), and the fields that name a scheme of their own. A new type under another goes by that one's line only where it names no scheme of
+#   its own or the same one. Changing a record type's ``scheme`` changes no access to its records.
 # 1.281: marks (#768, ``nova/states.py``): a workflow's state may say ``in_force``, ``locked`` or ``put_aside`` (true or false), beside
 # ``terminal``; ``RecordType.marked``, ``RecordType.is_marked`` and ``Hub.marked(record, mark)`` answer for the marks ``finished``,
 # ``in_force``, ``locked`` and ``put_aside``. What a type's lifecycle says (``in_use``, ``locked``, ``gone``) still counts.
