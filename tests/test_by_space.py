@@ -363,33 +363,37 @@ def test_a_space_whose_own_is_no_longer_in_force_is_closed(two):
 def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(places, server):  # noqa: F811
     h, at = places
     by = specification(h, "Shed", Quote=all_of(DESK))
-    rana, standard = M(h, "rana"), {"reference": lines.STANDARD}
-    says = lambda r: h.records.read(*r.split("/"))["permission_specification"]   # noqa: E731
-    assert says(at["space"]) == standard and h.space_defaults("Space")["permission_specification"] == standard
-    with pytest.raises(Invalid) as no:
-        space(h, "The shed", f"{lines.TYPE}/not-there")
-    assert no.value.problems
+    rana, spec, field = M(h, "rana"), specifications.SPACE, "space_specification"
+    standard = {"reference": f"{spec}/standard"}
+    picked = lambda r: h.records.read(*r.split("/"))[field]   # noqa: E731
+    follows = lambda r: specifications.followed(h, lines.TYPE, h.records.read(*r.split("/")))   # noqa: E731
+    assert picked(at["space"]) == standard and h.space_defaults("Space")[field] == standard and follows(at["space"]) == lines.STANDARD
     draft = ref(h.create_record(rana, lines.TYPE, {"name": "Not approved", **lines.standard_link(h), "lines": lines.copy_of(h, by)}))
-    for other in (draft, f"{lines.TYPE}/not-there"):
+    unapproved = ref(h.create_record(rana, spec, {"name": "Not approved", "record_specification": {"reference": f"{specs.RECORDS}/standard"},
+                                                  "permission_specification": {"reference": by}}))
+    named = [{"permission_specification": {"reference": x}} for x in (draft, f"{lines.TYPE}/not-there")]
+    for says in (*named, {field: {"reference": unapproved}}, {field: {"reference": f"{spec}/not-there"}}):
         with pytest.raises(Invalid) as no:
-            specs.space(h, "The shed", permission_specification=other)
-        assert no.value.problems, other
+            h.create_record(rana, "Space", {**(h.space_defaults("Space") if field in says else {}), "name": "The shed", **says})
+        assert no.value.problems, says
     shed = specs.space(h, "The shed", permission_specification=by)
-    for at_, other in ((shed, lines.STANDARD), (at["space"], by)):
-        was = says(at_)
+    theirs = picked(shed)["reference"]
+    assert follows(shed) == by
+    other_of = {shed: standard["reference"], at["space"]: theirs}
+    for at_, other in other_of.items():
+        was = picked(at_)
         for who in (rana, M(h, "amara"), NOVA):   # nobody by an edit, a workflow's no more than a person's
             with pytest.raises((Denied, Invalid)):
-                h.update_record(who, at_, {"permission_specification": {"reference": other}})
+                h.update_record(who, at_, {field: {"reference": other}})
         with pytest.raises((Denied, Invalid)):
-            h.update_record(rana, at_, {"permission_specification": None})
-        assert says(at_) == was
+            h.update_record(rana, at_, {field: None})
+        assert picked(at_) == was
         h.update_record(rana, at_, {"description": "What we mend"})   # the rest of it is edited as before
     tk = token(h, "rana")
     form, new = call(server, "GET", f"/records/{shed}?edit=1", tk)[1], call(server, "GET", "/records/Space/new", tk)[1]
-    assert 'value="The shed"' in form and 'name="permission_specification"' not in form
-    offered = re.findall(r'value="(PermissionSpecification/[^"]+)" required( checked)?> ([^<]*)</label>', new)
-    assert offered == [(lines.STANDARD, " checked", "Standard"), (by, "", "Shed")]
-    assert draft not in new
+    assert 'value="The shed"' in form and f'name="{field}"' not in form
+    offered = re.findall(rf'value="({spec}/[^"]+)"', new)
+    assert offered == [standard["reference"], theirs] and unapproved not in new and draft not in new
 
 
 # ------------------------------------------------------------------------------------------------ work
@@ -557,8 +561,7 @@ def test_a_space_is_made_and_opened_also_while_standard_cannot_be_made(places, m
     page = _get(h, "rana", "/records/Space/new")
     assert 'name="name"' in page
     starts = h.space_defaults("Space")
-    offered = {k: v for k, v in starts.items() if k != "permission_specification"}   # a form offers what there is
-    made = {"by its form": ref(h.create_record(M(h, "rana"), "Space", {**offered, "name": "The loft"})),
+    made = {"by its form": ref(h.create_record(M(h, "rana"), "Space", {**starts, "name": "The loft"})),
             "by code": ref(h.create_record(NOVA, "Space", {**starts, "name": "The cellar"}))}
     for how, s in made.items():
         assert {(m["id"], a): bool(h.may(m, a, s)) for m in h.members("person") for a in ACTIONS} == now, how
