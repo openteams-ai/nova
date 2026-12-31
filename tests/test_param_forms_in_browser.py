@@ -139,17 +139,19 @@ def test_a_figure_from_an_earlier_automation_and_a_value_are_added_as_rows_saved
         page.until(READY)
         fill(page)
         page.click(f"{FIGURES} [data-add]")
-        page.until("[...document.querySelectorAll('dialog.sp select[aria-label=\"Put after the field, Figures 1\"] option')]"
+        page.until("[...document.querySelectorAll('dialog.sp select[aria-label=\"Put after the field, Figure 1\"] option')]"
                    ".some((o) => o.value === 'approach')")                            # the chosen template's fields, by label
-        pick_value(page, cell("Put after the field, Figures 1"), "approach")
-        pick_value(page, cell("Kind, Figures 1"), "dot")
-        pick_value(page, cell("Insert from the run into What it is drawn from, Figures 1"), "opening.picture")
+        pick_value(page, cell("Put after the field, Figure 1"), "approach")
+        pick_value(page, cell("Kind, Figure 1"), "dot")
+        pick_value(page, cell("Insert from the run into What it is drawn from, Figure 1"), "opening.picture")
         page.until(f"document.querySelector('{FIGURES} .run-chip')")
-        write(page, cell("Caption, Figures 1"), "The theme")
+        write(page, cell("Caption, Figure 1"), "The theme")
+        assert page.run("(d => { d.querySelector('.rows-box').scrollIntoView(); d.scrollTop = 40; return d.scrollTop })"
+                        "(document.querySelector('dialog.sp'))") == 0   # its title and its buttons stay where they are
         page.click("dialog.sp [data-param=values] [data-add]")
-        pick_value(page, cell("Field, Values 1"), "due")
-        page.until(f"document.querySelector('{cell('Words, Values 1')}')?.type === 'date'")   # the template's field takes a date
-        pick_value(page, cell("Insert from the run into Words, Values 1"), "run.today")
+        pick_value(page, cell("Field, Value 1"), "due")
+        page.until(f"document.querySelector('{cell('Words, Value 1')}')?.type === 'date'")   # the template's field takes a date
+        pick_value(page, cell("Insert from the run into Words, Value 1"), "run.today")
         page.click(PRIMARY)
         page.click(PRIMARY)
         shut(page)
@@ -158,8 +160,8 @@ def test_a_figure_from_an_earlier_automation_and_a_value_are_added_as_rows_saved
                 "values": {"due": "{{run.today}}"}}
         assert model(page)["start"]["do"][1]["params"] == want
         fill(page)
-        page.until(f"document.querySelector('{cell('Kind, Figures 1')}')")
-        assert page.run(f"document.querySelector('{cell('Kind, Figures 1')}').value") == "dot"
+        page.until(f"document.querySelector('{cell('Kind, Figure 1')}')")
+        assert page.run(f"document.querySelector('{cell('Kind, Figure 1')}').value") == "dot"
         assert page.run(f"document.querySelector('{FIGURES} .run-chip').textContent").startswith("Picture source, from Opening sums")
         page.click(PRIMARY)
         page.click(PRIMARY)

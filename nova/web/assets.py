@@ -900,7 +900,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .details h3{margin:12px 0 0;color:var(--fg)}
 /* ---- settings in a popup (settingsPopup): one dialog, its head and foot in place, the fields between */
 dialog.sp{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);padding:0;border:0;border-radius:var(--radius);
-background:var(--raised);color:var(--fg);box-shadow:var(--shadow-overlay,var(--shadow-raised));overflow:hidden}
+background:var(--raised);color:var(--fg);box-shadow:var(--shadow-overlay,var(--shadow-raised));overflow:hidden;overflow:clip}
 dialog.sp[open]{display:flex;flex-direction:column}
 dialog.sp:focus{outline:0}
 dialog.sp::backdrop{background:var(--backdrop)}
@@ -3704,8 +3704,11 @@ function editor(root, boot) {
   // ---- a parameter that is rows: a table whose entries the columns say, a row for each
   const fieldsSeen = new Map();  // the fields of a fixed record, by parameter and address
   const isTable = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  // what a definition says of a setting, as the popup says things: a sentence (its first word stays as written when it is code)
+  const sentence = (t) => (/^[a-z][a-z'’-]*[\s,]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t) + (/[.!?)}]$/.test(t) ? "" : ".");
   function rowsControl(s, f) {
     const label = f.label || f.name, keyed = f.columns.find((c) => c.name === f.key), rest = f.columns.filter((c) => c !== keyed);
+    const oneOf = (f.one || label).replace(/^an? /, ""), rowName = (row) => `${oneOf[0].toUpperCase()}${oneOf.slice(1)} ${row + 1}`;
     const cur = s.params[f.name], flat = f.value;
     const shows = cur === undefined || (isTable(cur) && Object.values(cur).every((v) => (flat ? typeof v === "string"
       : isTable(v) && Object.entries(v).every(([k, x]) => typeof x === "string" && rest.some((c) => c.name === k)))));
@@ -3733,7 +3736,7 @@ function editor(root, boot) {
       changed(false);
     }
     function cell(row, key, was, col) {   // one cell of the row ``row``: the key's, or a column's
-      const name = `${col.label}, ${label} ${row + 1}`, isKey = col === keyed;
+      const name = `${col.label}, ${rowName(row)}`, isKey = col === keyed;
       const known = fields.find((x) => x.name === key);
       const holds = isKey ? key : flat ? was : was[col.name] || "";
       const set = (v) => {
@@ -3785,12 +3788,12 @@ function editor(root, boot) {
       note.textContent = "";
       const list = entries();
       const tool = (row, how, words, run, off) => el("button", { type: "button", class: "subtle", "data-move": how, disabled: off || null,
-        "aria-label": `${words} ${label} ${row + 1}`, onclick: run }, words);
+        "aria-label": `${words} ${rowName(row)}`, onclick: run }, words);
       box.replaceChildren(...list.map(([key, was], row) => el("fieldset", { class: "rows-row", "data-row": row },
-        el("legend", {}, `${label} ${row + 1}`),
+        el("legend", {}, rowName(row)),
         [keyed, ...rest].map((col) => cell(row, key, was, col)),
-        el("div", { class: "rows-tools" }, tool(row, "up", "Move up", () => move(row, -1), row === 0),
-          tool(row, "down", "Move down", () => move(row, 1), row === list.length - 1),
+        el("div", { class: "rows-tools" }, list.length > 1 ? [tool(row, "up", "Move up", () => move(row, -1), row === 0),
+          tool(row, "down", "Move down", () => move(row, 1), row === list.length - 1)] : null,
           tool(row, "remove", "Remove", () => { const l = entries(); l.splice(row, 1); write(l);
             draw(l.length ? `[data-row="${Math.min(row, l.length - 1)}"] :is(select, input, textarea)` : "[data-add]"); })))),
         el("button", { type: "button", class: "secondary", "data-add": true, onclick: () => {
@@ -3871,7 +3874,7 @@ function editor(root, boot) {
           const control = paramControl(s, f);
           return el(f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
             el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
-            control, f.help ? el("small", {}, f.help) : null); });
+            control, f.help ? el("small", {}, sentence(f.help)) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x)]).sort((p, q) => p[1].localeCompare(q[1])),
         { blank: "choose", rebuild: true }),
@@ -3912,7 +3915,7 @@ function editor(root, boot) {
       return el("label", { "data-param": f.name }, el("span", {}, el("code", {}, f.name), " ", f.required ? el("span", { class: "muted" }, "required") : null),
         el("input", { type: "text", value: cur === undefined ? "" : String(cur), placeholder: ph,
           oninput: (ev) => { const v = paramValue(f, ev.target.value); if (v === undefined) delete s.params[f.name]; else s.params[f.name] = v; changed(false); } }),
-        f.help ? el("small", {}, f.help) : null);
+        f.help ? el("small", {}, sentence(f.help)) : null);
     });
     const tip = b.kind === "task"
       ? "A plain value is written into the agent's prompt. A value in double braces, e.g. {{sort.reason}}, is read from the run and stays data: the work must also read it (What it reads)."
