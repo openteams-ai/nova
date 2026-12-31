@@ -167,7 +167,7 @@ class ActivityMixin:
             fails = [FAILED.format(step=s) for s in own if _has(wf, FAILED.format(step=s))]
             arrive = ARRIVE.format(edge=edge["id"])
             every = own + fails + ([arrive] if _has(wf, arrive) else [])
-            if not any((steps.get(s) or {}).get("state") in ("done", "failed", "queued", "running") for s in every):
+            if not any((steps.get(s) or {}).get("state") in ("done", "failed", "queued", "running", "waiting") for s in every):
                 continue  # not taken
             landed = self._landed(wf, run, every, evs)
             first = min((evs[(run["id"], s)][0] for s in every if (run["id"], s) in evs),
@@ -190,6 +190,8 @@ class ActivityMixin:
                     state = "done"
                 elif st == "failed":
                     state = "failed"
+                elif st == "waiting" and running:
+                    state = "running"  # it goes on later
                 elif st in ("queued", "running") and running:
                     state = st  # a block a worker runs: in the queue, then under way
                 elif st == "pending" and running:

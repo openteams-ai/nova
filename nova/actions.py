@@ -63,6 +63,9 @@ BYTE_KINDS = {**TEXT_KINDS, "docx": office_write.DOCX, "xlsx": office_write.XLSX
 MAX_FILE_BYTES = 20 * 1024 * 1024    # of one file an action reads or writes as bytes
 MAX_FILES_BYTES = 40 * 1024 * 1024   # of all it reads in one run, and of all it writes
 MAX_COMMENT = 4000
+MAX_LATER = 1440                     # minutes one go of a step may wait for the next (``goes_on``)
+MAX_GOES, MAX_GOING_DAYS = 1000, 14  # the goes, and the days from its first, of one step
+GOES_ON = f"it may go on by itself, running again at times it chooses until it says it is done: at most {MAX_GOES} times and {MAX_GOING_DAYS} days for one step"
 MAX_PIECES, NAMED_BY = 20, {"key", "title"}   # of a notice's words, and how one of them names a record
 # how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
 MAX_SOURCE = 256 * 1024
@@ -94,6 +97,7 @@ class Action:
     fetches: list[dict] = field(default_factory=list)   # the places on the internet it may fetch from (``nova/fetches.py``)
     comment: bool = False
     notice: bool = False   # it may tell whoever has the record
+    goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
@@ -257,13 +261,15 @@ def parse(source: str) -> Action:
     if not isinstance(code, str):
         problems.append("code: the action's Python, as text")
         code = ""
+    if not isinstance(doc.get("goes_on", False), bool):
+        problems.append("goes_on: true or false")
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
                reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
-               code=code, source=source)
+               goes_on=doc.get("goes_on") is True, code=code, source=source)
     if len(a.organization) > MAX_ORGANIZATION:
         problems.append(f"organization: at most {MAX_ORGANIZATION} settings")
     problems += [f'organization: {name!r} is not a setting written as "group.field"' for name in a.organization if not ORGANIZATION_NAME.fullmatch(name)]
@@ -273,7 +279,7 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches)) if on and not takes_nova(a.code)]:
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
         raise DefinitionError(problems)
@@ -653,6 +659,8 @@ def _targets(hub, a: Action, rt) -> dict:
             targets |= {f"change {n} of {schema.a_an(schema.mid_sentence(at.label))}": (field_lines.guards(hub, at, f), False, True) for n in names if (f := at.field(n))}
     if a.comment:
         targets["comment"] = ({rt.scheme}, False, False)
+    if a.goes_on:
+        targets["say how far it is"] = ({rt.scheme}, False, False)
     if a.notice:
         targets["tell whoever has the record"] = ({rt.scheme}, False, False)
     if a.output:

@@ -41,7 +41,7 @@ from .store import ASC
 
 _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
                  "step.skipped", "step.waiting", "step.failed", "step.withdrawn", "step.timed_out", "step.retried",
-                 "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
+                 "step.queued", "step.started", "step.later", "item.claimed", "item.completed", "item.held", "item.released",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved", "record.rekeyed",
@@ -940,6 +940,9 @@ class _Journey:
                 line.update(status="done", done_at=closing["at"] if closing else None)
             elif state == "failed":
                 line.update(status="failed", error=None if withheld else self.view.step_error(wf, run, sid))
+            elif state == "waiting" and st.get("later"):   # not done: it says how far it is, and runs again then
+                line.update(status="waiting" if running else undone,
+                            later=None if withheld or not running else self.hub.engine.goes_on_words(st))
             elif state in _GOING:
                 line.update(status=state if running else undone)
                 self.busy = self.busy or running

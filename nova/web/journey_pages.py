@@ -314,6 +314,8 @@ class JourneyPages:
                 said += f' <span class="muted small">{e(str(ln["error"])[:200])}</span>'
         elif status in ("queued", "running"):
             said = agent_work_mark(status, words=self.STEP_WORDS[status])
+        elif status == "waiting" and ln.get("later"):   # an action that is not done: how far it says it is
+            said = e(ln["later"])
         elif status == "open":
             # who it is waiting for: the one it is assigned to, else whoever of the role takes it
             to = ln.get("assigned")

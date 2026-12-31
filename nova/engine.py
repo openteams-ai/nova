@@ -3081,7 +3081,7 @@ class Engine:
                                data={"step": step.id, "block": block.id, "engine": engine, "attempt": attempt,
                                      "block_version": (run["ctx"]["run"].get("blocks") or {}).get(block.id)})
         run["steps"][step.id] = {"state": "queued", "queued_at": utcnow(), "engine": engine, "attempt": attempt,
-                                 "cause": seq, **acting.mark()}
+                                 "cause": seq, **{k: st[k] for k in ("later",) if k in st}, **acting.mark()}
         self._save(run)
         hub.wake_jobs()
 
@@ -3185,12 +3185,15 @@ class Engine:
                     with hub.db:  # a savepoint: outputs that do not fit, or a move refused, leave nothing behind
                         output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
                                                            cause=job["cause"])
-                        if step.state and self._move_record(run, step, actor, job["cause"]):
+                        if step.state and "later" not in extra and self._move_record(run, step, actor, job["cause"]):
                             times = {**(times or {}), "within": True}
                 except Exception as e:  # noqa: BLE001
                     failed = e
             if failed is not None:
                 seq = self._step_failed(run, wf, step, actor, failed, job["cause"], times)
+            elif "later" in extra:
+                self._go_later(run_id, step, actor, extra, job["cause"])
+                return
             else:
                 seq = self._step_done(run_id, step, actor, output, job["params"], {**extra, "ms": ms,
                                                                                    "attempt": st.get("attempt")},
@@ -3255,7 +3258,7 @@ class Engine:
                                          "why": "the worker running it stopped before it finished"})
             run["steps"][sid] = {"state": "queued", "queued_at": utcnow(), "engine": "local",
                                  "attempt": attempt + 1, "cause": seq,
-                                 **({"model": st["model"]} if st.get("model") else {})}
+                                 **{k: st[k] for k in ("later", "model") if k in st}}
             self._save(run)
             hub.wake_jobs()
             return
@@ -3286,6 +3289,13 @@ class Engine:
                 run = self.run(run_id)
             for step in wf.steps:
                 st = run["steps"][step.id]
+                if st["state"] == "waiting" and st.get("later"):   # an action that goes on (``goes_on``): its time has come
+                    if self.instant() < _parse(st["wake_at"]):
+                        continue
+                    run["steps"][step.id] = {"state": "pending", **{k: st[k] for k in ("later", "came", "spent", "model") if k in st}}
+                    self._save(run)
+                    progressed = True
+                    break
                 if st["state"] == "waiting":
                     if self._wait_over(run, step, cause):
                         progressed = True
@@ -3333,18 +3343,21 @@ class Engine:
                     break
                 if step.kind == "automation":
                     actor = self.automation_actor(run)
+                    later = st.get("later") or {}
+                    mine = later.get("cause", cause)   # a later go is set going by whoever set the first going
                     if self._in_background(step):  # a block: a worker runs it, outside this request
-                        self._queue_job(run, wf, step, actor, cause)
+                        with acting.caused_by(later.get("model")):
+                            self._queue_job(run, wf, step, actor, mine)
                         break
                     live = self._live_ctx(run)
                     params = self._render(step.params, live) if not step.for_each else {}
                     extra: dict = {}
                     try:
-                        with hub.db:  # a savepoint: an automation that fails halfway leaves nothing behind
+                        with hub.db, acting.caused_by(later.get("model")):  # a savepoint: an automation that fails halfway leaves nothing behind
                             if step.block:
                                 output, extra = self._run_block(run, step, params)
                             elif self._is_own(step):
-                                output, extra = self._run_block(run, step, params, actor=actor, cause=cause)
+                                output, extra = self._run_block(run, step, params, actor=actor, cause=mine)
                             elif not step.action:  # a step that only moves the record, or chooses the way on
                                 output = {"edge": next((e for e, c in step.route if expr.holds(c, live)), None)} \
                                     if step.route else {}
@@ -3365,15 +3378,18 @@ class Engine:
                                     self._take_made(run, wf, step, output)
                                 if listed:  # kept or not at one with what is left: a list that cannot be read keeps nothing
                                     output = {**output, "left": self._left(self.run(run_id), listed)}
-                            within = bool(step.state) and self._move_record(run, step, actor, cause)
+                            within = bool(step.state) and "later" not in extra and self._move_record(run, step, actor, mine)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
                         if step.refuses and self._answering(run_id) in (step.needs or ()):   # or refuses the answer being given: nothing of it is kept
                             from .hub import Invalid
                             raise Invalid(str(exc), [p for p in getattr(exc, "problems", None) or [] if p != str(exc)]) from exc
-                        self._step_failed(run, wf, step, actor, exc, cause)
+                        self._step_failed(run, wf, step, actor, exc, mine)
                         progressed = True  # steps that do not wait on this one go on: an urgent call is not held
                         break
-                    cause = self._step_done(run_id, step, actor, output, params, extra, cause, {"within": True} if within else None)
+                    if "later" in extra:
+                        self._go_later(run_id, step, actor, extra, mine)
+                        break
+                    cause = self._step_done(run_id, step, actor, output, params, extra, mine, {"within": True} if within else None)
                 else:
                     seq = hub.track.append(self.automation_actor(run), "step.activated", f"step:{step.id}",
                                            run_id=run_id, cause=cause,
@@ -4305,6 +4321,9 @@ class Engine:
         hub = self.hub
         block = self._own_block(run, step)
         a = block.action
+        if later := ((run.get("steps") or {}).get(step.id) or {}).get("later"):
+            if why := self._no_longer_goes(run, a, later, cause):
+                raise actionsmod.ActionRefused(why, actionsmod.details_of(block))
         try:
             checked = coerce(a.params, params)
         except FieldError as exc:
@@ -4414,8 +4433,15 @@ class Engine:
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
         unread = bool(step.unread) and a.key.startswith(actionsmod.PREFIX)   # it writes an agent's words nobody has read
+        going = block.asks.going if block.asks is not None else None
         try:
-            writes = actionsmod.check_writes(self.hub, a, res.get("output"), block.asks.wrote if block.asks is not None else 0)
+            answer = res.get("output")
+            if going and isinstance(answer, dict):   # not done: it gives nothing back yet
+                answer = {k: v for k, v in answer.items() if k != "output"}
+            # (how far it is, said by one that read as the workflow, would be shown to who may not read what it read)
+            later = self._later(run, step, block, going, cause, told and not step.as_workflow) if going else None
+            writes = actionsmod.check_writes(self.hub, dataclasses.replace(a, output=[]) if going else a, answer,
+                                             block.asks.wrote if block.asks is not None else 0)
             as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
             changed, written, made_refs = [], {}, []
             by = agent_writes.author(self, run, step, cause) if unread else None
@@ -4460,7 +4486,8 @@ class Engine:
                 shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
                 as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
                 mark(str(run["record"]))
-            if writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values()):
+            if writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values()) \
+                    or later and later["words"]:
                 self._own_writes_kept(run, block, before, bool(writes["set"]))
             self._own_scope_kept(run, block, writes["create"])
             for made in writes["create"]:
@@ -4500,7 +4527,99 @@ class Engine:
         if step.as_workflow and block.asks is not None:   # who may be given its answer (``agent_writes.answer_closed``)
             given = agent_writes.given_to(self.hub, run, block)
             extra["read_for"] = given
+        if later:
+            extra["later"] = later
         return writes["output"], extra
+
+    # ------------------------------------------------------------------ an action that goes on later (``goes_on``)
+    def _later(self, run: dict, step, block, going: tuple, cause, told: bool) -> dict:
+        """What is kept of a step whose action is not done: when it goes on, how far it says it is, and what a later go is held to."""
+        minutes, words = going
+        before = ((self.run(run["id"]).get("steps") or {}).get(step.id) or {}).get("later") or {}
+        now = self.instant()
+        goes = before.get("goes", 0) + 1
+        since = before.get("since") or clock.stamp(now, self.zone())
+        at = now + timedelta(minutes=minutes)
+        if goes >= actionsmod.MAX_GOES:
+            raise ValueError(f"it has run {goes} times and is not done: a step goes on at most {actionsmod.MAX_GOES} times")
+        if at > _parse(since) + timedelta(days=actionsmod.MAX_GOING_DAYS):
+            raise ValueError(f"it is not done, and a step goes on for at most {actionsmod.MAX_GOING_DAYS} days")
+        if block.asks is not None and limits.missing(self.hub, {*block.given_limits, *limits.holding(self.hub, *block.given)}, on=str(run["record"])):
+            told = False
+        cause = before.get("cause", cause)
+        return {"goes": goes, "since": since, "at": clock.stamp(at, self.zone()), "words": words if told else "", "cause": cause,
+                "held": before["held"] if "held" in before else self._held_by_setter(run, cause),
+                **({"model": before["model"]} if before.get("model") else acting.mark())}
+
+    def _held_by_setter(self, run: dict, cause) -> dict | None:
+        """What whoever set the step going may do that bears on it: may read the record, and may still do what set it going. None: the clock
+        set it going, or Nova. A later go needs each of these that held at the first."""
+        hub = self.hub
+        ev = asksmod.set_going_by(hub, cause)
+        if ev is None:
+            return None
+        member = hub.member(ev["actor"])
+        ref, action = str(run.get("record") or ""), ev["action"]
+        rt = ref.partition("/")[0]
+        try:
+            hub.read_record(member, ref)
+            reads = True
+        except Exception:  # noqa: BLE001 - refused, or not there for them
+            reads = False
+        held = {"member": member["id"], "reads": reads}
+        data = ev.get("data") or {}
+        if action == "run.started":
+            held["may"] = bool(hub.can(member, "starter", f"workflow:{data.get('workflow')}"))
+        elif action in ANSWERS and (item := hub.db.items.get(str(ev.get("subject") or "").partition(":")[2])):
+            wf = hub.workflow_of(self.run(item["run_id"]))[0]
+            step = wf.step(item["step_id"])
+            outcome = (data.get("output") or {}).get("outcome")
+            edge = next((e for e in (wf.shape or {}).get("edges") or [] if e.get("id") == outcome and e.get("from") == step.at_state), None)
+            held["may"] = bool(hub.takes_exit(member, step, item.get("role"), edge["id"]) if edge else hub.takes_work(member, step, item.get("role")))
+        elif action == "step.retried":
+            held["may"] = bool(hub.is_policy_owner(member))
+        elif action.startswith("record."):
+            held["may"] = bool(hub.allowed(member, {"record.transitioned": "move", "record.created": "create"}.get(action, "edit"), ("type", rt)))
+        else:
+            held["groups"] = sorted(member.get("roles") or [])
+        return held
+
+    def _no_longer_goes(self, run: dict, a, later: dict, cause) -> str | None:
+        """Why a later go of a step does not run, in words that name nobody and nothing, or None."""
+        hub = self.hub
+        if not hub.db.action_versions.exists({"action_id": a.id, "status": "active"}):
+            return f"{a.title} is not an approved action any more, so it does not go on"
+        if not (held := later.get("held")):
+            return None
+        stopped = "whoever set it going may no longer do what they did then, so it does not go on"
+        member = hub.db.members.get(held["member"])
+        if member is None or member.get("status") != "active":
+            return stopped
+        now = self._held_by_setter(run, cause)
+        if now is None or now["member"] != held["member"] or any(held.get(k) and not now.get(k) for k in ("reads", "may")) \
+                or set(held.get("groups") or ()) - set(now.get("groups") or ()):
+            return stopped
+        return None
+
+    def _go_later(self, run_id: str, step, actor: dict, extra: dict, cause, more: dict | None = None) -> None:
+        """Keep the step open until its action's next go (``_advance`` runs it again, woken by the clock as a wait is)."""
+        later = {k: v for k, v in extra["later"].items() if k != "at"}
+        at = extra["later"]["at"]
+        run = self.run(run_id)
+        st = run["steps"][step.id]
+        run["steps"][step.id] = {"state": "waiting", "wake_at": at, "later": later,
+                                 **{k: st[k] for k in ("came", "spent") if k in st},
+                                 **({"model": later["model"]} if later.get("model") else {}), **(more or {})}
+        self._save(run)
+        self.hub.track.append(actor, "step.later", f"step:{step.id}", run_id=run_id, cause=cause,
+                              data={"step": step.id, "action": step.action, "until": at, "words": later["words"], "go": later["goes"],
+                                    **{k: extra[k] for k in ("action_version", "code_sha256", "writes", "log") if k in extra}})
+        self._place(run_id, cause)
+
+    def goes_on_words(self, st: dict) -> str:
+        """How far a step that goes on says it is, and when it goes on."""
+        said = (st.get("later") or {}).get("words")
+        return (f"{said}, " if said else "") + f"goes on at {clock.shown(st['wake_at'], self.zone())}"
 
     def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:
         """What a block is run with: the block, its engine, its inputs (checked) and what the engine is told of the
@@ -4997,8 +5116,10 @@ class Engine:
         for state, words in self.WAIT_WORDS.items():
             for s in wf.steps:
                 if run["steps"][s.id]["state"] == state:
-                    wake = run["steps"][s.id].get("wake_at") if state == "waiting" else None
-                    parts.append([s.id, state, f"waiting until {clock.shown(wake, tz)}" if wake else words.format(s.title)])
+                    st = run["steps"][s.id]
+                    wake = st.get("wake_at") if state == "waiting" else None
+                    said = f"{s.title}: {self.goes_on_words(st)}" if wake and st.get("later") else None
+                    parts.append([s.id, state, said or (f"waiting until {clock.shown(wake, tz)}" if wake else words.format(s.title))])
         return parts
 
     def wait_given(self, member: dict | None, item: dict, viewer=None) -> dict:

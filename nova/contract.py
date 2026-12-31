@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.307"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.310"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -443,6 +443,8 @@ CORE_CONTRACT = "1.307"  # 1.1: a decimal field (exact text) and a table field (
 #        ``nova/agent_writes.py``).
 # 1.307: a form of settings made in the browser is a definition of kind ``settings`` (#770, ``nova/settings_forms.py``), which a module or a
 #        connector may ship in ``settings/<id>.json``; a settings field may be ``long``, ``amount``, ``date`` or ``group``.
+# 1.310: an action that says ``"goes_on": true`` may not be done at once (#770): ``nova.later(minutes, words)`` keeps its step open and Nova runs it
+#        again then, at most 1,000 times and 14 days for one step. A module with one says ``requires_core`` "1.310".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

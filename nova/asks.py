@@ -7,6 +7,7 @@
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
+    nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
@@ -41,7 +42,7 @@ from contextlib import contextmanager
 
 from . import acting, agent_writes, decimals, fetches, hooks, internet, limits, listing, schema, visibility, web_access
 from . import acting, decimals, fetches, filetext, hooks, internet, limits, listing, schema, visibility, web_access
-from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
+from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
 from .sandbox import NEVER, Refused
@@ -51,6 +52,7 @@ MAX_FOUND = 200   # the records of one answer
 MAX_MS = 5000     # of the database's time, for one search
 MAX_CHANGED = 50  # the records one run may change
 MAX_KEPT = 64 * 1024   # bytes of what it keeps for the next time
+MAX_WORDS = 200   # characters of what it says of how far it is
 
 
 class Unknown(Refused):
@@ -87,6 +89,7 @@ class Asks:
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
         self.steered = False   # what it was given may hold an agent's answer, which could name what it asks for (``agent_writes.steered``)
         self.keeping: str | None = None   # what it would keep for the next time, as JSON
+        self.going: tuple[int, str] | None = None   # it is not done: ``(minutes until it runs again, how far it is)``
         self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
         self.read, self.wrote = 0, 0   # the bytes of the files it was given, and of those it put in records
 
@@ -419,6 +422,18 @@ class Asks:
             raise Refused(f"what it keeps for the next time is at most {MAX_KEPT // 1024} KiB")
         self.keeping = text
 
+    def later(self, member: dict, minutes=None, words=None) -> dict:
+        """Not done: its step stays open and it runs again in ``minutes``. Answers with what ``run`` may return when it writes nothing."""
+        if not self.a.goes_on:
+            raise Refused("it would go on later, which its definition does not say (goes_on)")
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_LATER:
+            raise Refused(f"it goes on in a whole number of minutes, from 1 to {MAX_LATER}")
+        said = " ".join("".join(c if c.isprintable() else " " for c in words).split()) if isinstance(words, str) else ""
+        if not said:
+            raise Refused('say in words how far it is, as in "40 of 300 read"')
+        self.going = (minutes, said[:MAX_WORDS])
+        return {}
+
     def keep_it(self, run_id: str, at: str) -> None:
         """Keep it, with everything else the action writes (``Engine._own_result``)."""
         if self.keeping is not None:
@@ -427,7 +442,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall}
+CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later}
 
 
 def _filter(value) -> str:

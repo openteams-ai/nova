@@ -31,7 +31,8 @@ RECORD_KEYS = ("ref", "key", "type", "state", "finished", "fields")
 ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.records.find": "those that match, as in find(\"Task\", {\"status\": \"open\"})",
              "nova.text": "the words of the file in a field of a record, or None",
              "nova.change": "change fields of a record, made when the action has ended: change(ref, {field: value})",
-             "nova.keep": "keep where it stopped, for the next time this step runs on this record", "nova.kept": "what it kept the last time, or None"}
+             "nova.keep": "keep where it stopped, for the next time this step runs on this record", "nova.kept": "what it kept the last time, or None",
+             "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -351,9 +352,10 @@ class ActionPages:
                     + "</table></div>") if a.settings else ""
         places = ("<p>It may fetch from these places on the internet, each once the organization approves it on Settings, Where data goes:</p><ul>"
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
+        goes = f"<p>{e(actionsmod.GOES_ON[:1].upper() + actionsmod.GOES_ON[1:])}.</p>" if a.goes_on else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
-                f'{asks}{files}{given}{places}'
+                f'{asks}{files}{given}{places}{goes}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'
