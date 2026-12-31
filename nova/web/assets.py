@@ -4433,7 +4433,7 @@ function editor(root, boot) {
     if (placesAsked) return;
     placesAsked = true;
     fetch("/api/workflows/places", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
-      .then((res) => { cat.places = res.places || {}; renderPanel(); });
+      .then((res) => { cat.places = res.places || {}; if (pop.isOpen()) inEachSpace(); renderPanel(); });  // (asked once the type is chosen: ticked then)
   }
   function startPanel(st) {
     const starts = triggerFields();
