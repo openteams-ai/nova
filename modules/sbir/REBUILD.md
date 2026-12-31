@@ -137,7 +137,7 @@ finished without them.
      tick runs too: a copy would be a second source. (An action now reads the CSV itself: `nova.table`.)
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
      holds 64 KiB, fewer than the topics read page by page.
-2. **Views** (`screen.py`): the panel and page of what is still open. Waits G12. (The month's page is a view.)
+2. **Views** (`screen.py`): the panel and page of what is still open. The card is written (`own/still-open`); the page, a second list, is not. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
