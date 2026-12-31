@@ -105,6 +105,9 @@ from . import decimals
 # 1.356 also: work waits under the first group on the ways out of its state that can do it (``Hub.waits_under``): an agent's task never under a
 #        group for people only, any other never under one for agents only, and one that passes the ways' own ``in-group`` gates. Who may take
 #        it is as it was. Open work under another group moves as the server starts.
+# 1.356: no field is given an access list of its own any more (#782): a type proposed, and a module reviewed, installed or upgraded, with
+#        a ``scheme`` on a field that is not in that list already is refused, and told to say it in a permission specification. A type's
+#        own ``scheme`` stays: the class its records go by in a step's reading and in restrictions.
 CORE_CONTRACT = "1.356"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
