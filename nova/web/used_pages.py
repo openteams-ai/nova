@@ -94,7 +94,7 @@ class UsedPages:
         if not kinds:
             return ""
         rows = "".join(f'<tr><th scope="row">{self.record_link(s)}</th>'
-                       + "".join(f"<td>{self.record_link(spaces[s][k.type]) if k.type in spaces[s] else ''}</td>" for k in kinds) + "</tr>" for s in seen)
+                       + "".join(f"<td>{self.record_link(spaces[s][k.type]) if spaces[s].get(k.type) else ''}</td>" for k in kinds) + "</tr>" for s in seen)
         what = ", ".join(dict.fromkeys(self.hub.record_type(s.partition("/")[0]).label for s in seen))
         table = (f'<div class="tablewrap"><table><thead><tr><th scope="col">{e(what)}</th>{"".join(f"<th scope=col>{e(k.label)}</th>" for k in kinds)}'
                  f'</tr></thead><tbody>{rows}</tbody></table></div>') if rows else ""
