@@ -7,7 +7,10 @@
   "title": "Say what is left of the filling",
   "record": "SbirPackage",
   "asks": {
-    "Document": {"fields": ["file", "left_blank", "blank_because", "owned_by"], "leaves_out": true}
+    "Document": {
+      "fields": ["file", "left_blank", "blank_because", "owned_by"],
+      "leaves_out": true
+    }
   },
   "params": [
     {

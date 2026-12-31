@@ -8,7 +8,10 @@
   "title": "See which documents have fields for a person left to mark",
   "record": "SbirPackage",
   "asks": {
-    "Document": {"fields": ["file", "left_blank", "owned_by"], "leaves_out": true}
+    "Document": {
+      "fields": ["file", "left_blank", "owned_by"],
+      "leaves_out": true
+    }
   },
   "output": [
     {
