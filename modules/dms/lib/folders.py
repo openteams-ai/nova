@@ -552,7 +552,8 @@ def _use_into(hub, run, params, actor) -> dict:
     if pkg.get("made_from") or any(_is(hub, r, "Document") or _is(hub, r, "DocumentFolder") for r in hub.owned_below(package)):
         return {**empty, "reference": package, "package": package, "summary": "It has its documents already."}
     rt = hub.record_type(package.split("/", 1)[0])
-    if schema.first(pkg, rt.lifecycle["path"]) not in rt.package.get("editable", ()):
+    prt = hub.package_type_of(rt, pkg)
+    if hub.package_hold(prt, prt.state_of(pkg)) != "editable":
         raise ValueError(f"{NOT_MADE}: the package is not in a state in which its documents may be changed.")
     if not _is(hub, tpl, "Template") or not hub.records.read(*tpl.split("/", 1)):
         raise ValueError(f"{NOT_MADE}: it is made from a template, and no template that is there was named.")

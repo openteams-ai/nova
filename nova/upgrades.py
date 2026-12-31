@@ -417,7 +417,7 @@ class UpgradesMixin:
                 at = said.get(at) or (rt.extends if rt else None)
         return [(row["module"], "type", did, row["source"]) for did, row in waiting.items() if did in above]
 
-    def held_words(self, p) -> list[tuple[str, str, list[str]]]:
+    def held_along(self, p) -> list[tuple[str, str, list[str]]]:
         """``held_beneath``, as whoever approves ``p``'s upgrade reads it: ``(module, "kind id", what it changes)`` each."""
         flows = {(w := self._workflow_in_force(did)) and w.id: self._active_row("workflow", did)["source"]
                  for did in {(getattr(self._def_parse("type", src), "workflow", None) or {}).get("id") for *_, src in self.held_beneath(p)}
