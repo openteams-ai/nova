@@ -9,7 +9,7 @@ import pytest
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, SKILL, drafting, item
 from conftest import M, off_the_list, set_access
-from nova import context_actions, keep, visibility, web_access
+from nova import actions, context_actions, gates, keep, visibility, web_access
 from nova.hub import Invalid, ProviderMissing
 from nova.web.server import App, make_handler
 from test_own_actions import a_problem, approved, in_force
@@ -97,6 +97,18 @@ def test_an_action_that_does_more_than_answer_is_refused_where_it_would_show_a_s
     hub, _ = made
     approved(hub, showing(**over))
     a_problem(refused(hub, looking()), words)
+
+
+def test_whatever_an_action_may_write_keeps_it_from_being_one_that_only_answers():
+    said = {"set": ["note"], "create": ["Task"], "comment": True, "notice": True, "change": {"Task": ["title"]}, "comments": ["Task"],
+            "tells": {"groups": ["manager"]}, "move": {"Task": ["done"]}}
+    assert set(said) == set(actions.WRITE_KEYS)   # (a new key is added here too)
+    assert not actions.parse(showing()).writes_any()
+    for key, value in [*said.items(), ("tells", {"people": ["owner"]})]:
+        one = actions.parse(showing(writes={key: value}))
+        assert one.writes_any(), key
+        for why in (context_actions.unfit(one), gates.unfit(one)):
+            assert why and "writes" in why, key
 
 
 def test_a_step_names_only_an_action_of_the_organization_in_force(made):

@@ -378,12 +378,14 @@
         "comment": {
           "type": "boolean"
         },
+        "comments": {},
         "create": {
           "type": "array",
           "items": {
             "type": "string"
           }
         },
+        "move": {},
         "notice": {
           "type": "boolean"
         },
@@ -393,6 +395,7 @@
             "type": "string"
           }
         },
+        "tells": {},
         "remark": {
           "anyOf": [
             {
