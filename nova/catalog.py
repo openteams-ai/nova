@@ -4076,7 +4076,7 @@ class CatalogMixin:
         own = two and bool(self.no_second_person(actor["id"], req["by"]))
         extra = self._alone_data(actor, alone, own and may)
         if own and not extra:
-            raise Denied("a retirement is approved by a policy owner other than the one who proposed it")
+            raise Denied(self.held_words(actor["id"], req["by"]) or "a retirement is approved by a policy owner other than the one who proposed it")
         row = self._retirable(kind, did)
         self._setup_retires(actor, kind, did)
         if row["version"] != req["version"]:

@@ -4346,6 +4346,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         "picture.not_drawn": "could not draw a picture that was asked for",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
+        "record.retirement_asked": "asked to retire it", "record.retirement_approved": "agreed to retire it",
+        "record.retirement_withdrawn": "withdrew the ask to retire it",
         "access.asked": "asked why someone may not open it",
         "record.deleted": "deleted", "record.restored": "restored", "record.read": "said what an agent wrote was read", "record.placed": "put in order", "record.moved": "moved to another place",
         "record.rekeyed": "gave another key", "record.handed_over": "put on another workflow", "record.workflow_changed": "moved as the workflow changed", "record.not_moved": "could not move", "record.kept_ours": "kept the text as it was changed here",
@@ -7101,6 +7103,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if me["id"] != mid and (me["id"] == req["by"] or hub.is_policy_owner(me)):  # never the one it is about
             btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-disable" class="inline">'
                      f'<button class="secondary">{"Withdraw" if me["id"] == req["by"] else "Decline"}</button></form>')
+        if two and me["id"] != mid and (held := hub.held_words(me["id"], req["by"])):
+            btns = f'<p class="muted">{e(held)}</p>' + btns
         return [f'<div class="card"><p><b>Waiting for {second(two)}:</b> {self.member_name(req["by"])} asked '
                 f'to switch {e(m["name"])} off: {e(req["reason"])}.' + (f' {e("; ".join(what))}.' if what else "")
                 + f'</p>{btns}</div>']
@@ -7292,6 +7296,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}"><button class="secondary">'
                          f'{"Withdraw" if me["id"] == prop["author"] else "Decline"}</button></form>')
+            if two and (held := hub.held_words(me["id"], prop["author"])):
+                btns = f'<p class="muted">{e(held)}</p>' + btns
             out.append(f'<div class="card" id="proposed-profile"><p><b>Waiting for {second(two)}:</b> '
                        f'{self.member_name(prop["author"])} proposed version {prop["version"]} of what {e(m["name"])} '
                        f'may do{": " + e(prop["note"]) if prop["note"] else ""}. Nothing changes until it is approved.'
@@ -7388,6 +7394,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             elif (not groups and hub.is_policy_owner(me) and (mid != me["id"] or hub.holds_key(me)) and (mid == me["id"] or asker)
                   and (may or not two) and hub.may_approve_alone(me, "you asked for it")):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-roles")
+            if two and me["id"] != mid and (held := hub.held_words(me["id"], pending["by"], *pending.get("asked_by", []))):
+                btns = f'<p class="muted">{e(held)}</p>' + btns
             if admin or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-roles" class="inline">'
                          f'<button class="secondary">Withdraw the request</button></form>')

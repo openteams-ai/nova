@@ -22,7 +22,7 @@ from . import expr, gates, notices, permission_lines, schema, specifications, st
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
-from .store import ASC, DESC, RUNS_NEWEST
+from .store import ASC, DESC, RUNS_NEWEST, utcnow
 
 
 class MovesMixin:
@@ -85,6 +85,65 @@ class MovesMixin:
         rec = self.records.read(tid, rid) or {}
         return tuple(kept.get(rec.get(approved.STATUS), (True, True)))
 
+    # ------------------------------------------------------------------ taking one out of force
+    def retires(self, tid: str, t: dict) -> bool:
+        """Whether ``t`` is the Retire move of a specification or a drawing, which goes by Setup's Retire move."""
+        return t.get("to") == approved.RETIRED and self.goes_by_setup_into_force(tid)
+
+    def retire_ask(self, ref: str) -> dict | None:
+        """What was asked of the record and not yet agreed: ``{"by", "at", "reason", "rule"}``."""
+        return self.db.get_setting(f"retire_ask:{ref}")
+
+    def retire_rule_of(self, ref: str) -> list[bool]:
+        """``[a second person is asked, the owner may approve alone]`` of retiring it now: what Setup's workflow says, and never less than
+        what an ask that waits was made under."""
+        ask = self.retire_ask(ref)
+        return setup_flow.strictest([self.retire_rule(), *([ask["rule"]] if ask else [])])
+
+    def retires_now(self, actor: dict, ref: str) -> bool:
+        """Whether the Retire move by ``actor`` takes it out of force now (else it asks for that): a policy owner, where no second person
+        is asked, or a second person to whoever asked."""
+        if actor.get("kind") != "person" or not self.is_policy_owner(actor):
+            return False
+        if not self.retire_rule_of(ref)[0]:
+            return True
+        ask = self.retire_ask(ref)
+        return bool(ask) and not self.no_second_person(actor["id"], ask["by"])
+
+    def retire_refusal(self, actor: dict, ref: str) -> str | None:
+        """Why ``actor`` may not make the Retire move now, where it was asked for already, or None."""
+        ask = self.retire_ask(ref)
+        if not ask or self.retires_now(actor, ref):
+            return None
+        who = (self.db.members.get(ask["by"]) or {}).get("name") or "someone"
+        if not self.is_policy_owner(actor):
+            return f"{who} asked to retire it already: a policy owner agrees to it"
+        if ask["by"] == actor["id"]:
+            return "you asked to retire it: another policy owner agrees to it"
+        return self.held_words(actor["id"], ask["by"]) or f"{who} asked to retire it: another policy owner agrees to it"
+
+    def _ask_to_retire(self, actor: dict, rt, ref: str, reason: str) -> None:
+        self.db.set_setting(f"retire_ask:{ref}", {"by": actor["id"], "at": utcnow(), "reason": reason, "rule": list(self.retire_rule())})
+        seq = self.track.append(actor, "record.retirement_asked", ref, data={"comment": reason, "version": self.record_version(ref)})
+        label = schema.mid_sentence(rt.label)
+        self._tell_approvers(actor, seq, set(), notices.when([f"{rt.label} to retire: ", notices.named(ref)], f"Something to retire: {notices.RECORD}", opens=[ref]),
+                             [notices.who(actor), " asked to retire ", notices.when(schema.with_article(label), notices.RECORD, opens=[ref]),
+                              ". It stays in force until a second policy owner agrees."], f"/records/{ref}/move?to={approved.RETIRED}", waits=f"retire:{ref}")
+
+    def withdraw_retire_ask(self, actor: dict, ref: str) -> None:
+        """Whoever asked, or a policy owner, takes the ask back."""
+        from .hub import Invalid
+        ask = self.retire_ask(ref)
+        self.require_listed(actor, "view", ref, f"read {self.records_words(ref.partition('/')[0])}")
+        if not ask:
+            raise Invalid("nobody has asked to retire it")
+        if actor["id"] != ask["by"]:
+            self.require(actor, "policy_owner", "organization:main", "withdraw an ask to retire")
+        with self.db:
+            self.db.del_setting(f"retire_ask:{ref}")
+            self._settle_approval(f"retire:{ref}")
+            self.track.append(actor, "record.retirement_withdrawn", ref, data={"version": self.record_version(ref)})
+
     def power_refusal(self, actor: dict, sig: dict | None, ref: str) -> str | None:
         """Why ``actor`` may not give a signature that is a power's (a signature's ``power``: a policy owner's), in words, or None.
         It puts the record into force as an approval does a definition, by the same rules: a policy owner, and, where a second person
@@ -107,6 +166,11 @@ class MovesMixin:
         from .hub import Invalid
         rec = self.read_record(actor, ref, raw=True)
         rt = self.type_for(self._type(ref.partition("/")[0]), rec)
+        t = rt.transition(rt.state_of(rec), to) if rt.lifecycle else None
+        if t is not None and self.retires(rt.id, t):
+            why, ask = self.retire_refusal(actor, ref), self.retire_ask(ref) or {}
+            sole = self._alone_data(actor, alone, bool(why) and self.retire_rule_of(ref)[1]) if self.is_policy_owner(actor) else {}
+            return self._move_record(actor, ref, to, None, None, comment=comment or ask.get("reason"), _sole=sole)
         t = next((t for t in self.power_moves(rt, rt.state_of(rec)) if t["to"] == to), None) if rt.lifecycle else None
         if t is None:
             raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} is not approved to {schema.mid_sentence(rt.state_label(to))} from where it is")
@@ -170,7 +234,8 @@ class MovesMixin:
             if not self.way_offered(t, self.records.read(*ref.split("/", 1))):
                 return f"'{t['label']}' is not offered now"
         why = (self.only_by_refusal(actor, rt, t, rec) or self.change_limit_refusal(actor, rec, f"move this {label}", reach=self._reach_now(actor))
-               if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t)
+               if actor.get("kind") != "automation" else None) or self.setup_record_refusal(actor, rt, ref, t) \
+            or (self.retire_refusal(actor, ref) if not _sole and actor.get("kind") != "automation" and self.retires(rt.id, t) else None)
         if why:
             return why
         # a way out of its workflow with the same two ends: its gates are this move's too
@@ -556,6 +621,17 @@ class MovesMixin:
                 raise Denied(why)
             if why := self.setup_comment_refusal(rt, t, comment or (sig or {}).get("comment") or (_sole or {}).get("alone_reason")):
                 raise Invalid(why)
+            retiring = actor.get("kind") != "automation" and self.retires(rtype, t)
+            if retiring and expected_version is not None and str(expected_version) != str((rec.get("meta") or {}).get("versionId", "")):
+                retiring = False   # the write below refuses it
+            if retiring and not _sole and not self.retires_now(actor, ref):
+                self._ask_to_retire(actor, rt, ref, (comment or "").strip())
+                return self.read_record(actor, ref)
+            agreed = self.retire_ask(ref) if retiring else None
+            if retiring and (agreed or _sole):   # a second person's agreement, or the owner's alone, is signed
+                self.track.append(actor, "record.retirement_approved", ref,
+                                  data={"asked_by": agreed["by"] if agreed else actor["id"], **(_sole or {})},
+                                  signed={"retirement": ref, "version": self.record_version(ref), "meaning": "I retire it"})
             seq = at = None
             if t.get("sign"):
                 if not sig or (sig.get("meaning") or t["sign"]) != t["sign"]:
@@ -672,7 +748,7 @@ class MovesMixin:
             entry = {"to": t["to"], "label": t["label"], "state_label": rt.state_label(t["to"])}
             if why:
                 if not any(m["label"] == t["label"] and m["why"] == why for m in may_not):  # an action once
-                    may_not.append({**entry, "why": why, **({"alone": True, "sign": t["sign"]} if self._signs_alone(actor, rt, ref, raw, t, opened) else {})})
+                    may_not.append({**entry, "why": why, **({"alone": True, "sign": t.get("sign")} if self._signs_alone(actor, rt, ref, raw, t, opened) else {})})
                 continue
             asks, fields, kept = [], self.move_fields(rt, t, raw), self.move_kept(actor, rt, ref, t)
             for n in fields:
@@ -695,6 +771,9 @@ class MovesMixin:
     def _signs_alone(self, actor: dict, rt, ref: str, raw: dict, t: dict, opened) -> bool:
         """Whether the organization's owner may make a move refused to them by signing it alone, with a reason: the rule of two
         people is all that stops them."""
+        if self.retires(rt.id, t):
+            return bool(self.retire_ask(ref) and self.retire_rule_of(ref)[1] and self.may_approve_alone(actor, self.retire_refusal(actor, ref))
+                        and not self.move_refusal(actor, rt, ref, schema.put(dict(raw), rt.lifecycle["path"], t["to"]), t, opened, bare=True, _sole=True))
         sig = rt.signature(t["sign"]) if t.get("sign") else None
         return bool((sig or {}).get("power") and self.signing_rule(ref)[1]
                     and self.may_approve_alone(actor, self.power_refusal(actor, sig, ref)) and not self.move_refusal(
@@ -714,8 +793,19 @@ class MovesMixin:
                                   f" {'for approval' if moved[0] else 'that waits for approval'}. Read it, then approve it or send it back."], f"/records/{ref}", waits=f"record:{ref}")
 
     def _records_waiting(self, actor: dict, skip, alone: bool) -> list[dict]:
-        """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are."""
+        """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are, and those asked to be retired."""
         out = []
+        for row in self.db.settings.find({"_id": {"$regex": "^retire_ask:"}}):
+            ref, ask = row["_id"].removeprefix("retire_ask:"), row["value"] or {}
+            tid, _, rid = ref.partition("/")
+            rec = self.records.read(tid, rid)
+            if not rec or self.deleted_mark(rec) or not self.may_read(actor, tid) or self.reach(actor).keeps_from(ref):
+                continue
+            if skip(bool(self.retire_refusal(actor, ref))) or alone and not self.retire_rule_of(ref)[1]:
+                continue
+            rt = self.record_type(tid)
+            out.append({"what": f"Retiring the {schema.mid_sentence(rt.label)} {self.title(rec)}", "by": ask.get("by"),
+                        "at": ask.get("at") or "", "href": f"/records/{ref}/move?to={approved.RETIRED}"})
         for tid in self.record_types():
             rt = self.record_type(tid)
             if rt is None or rt.abstract or not rt.lifecycle or not any(g.get("power") for g in rt.signatures) or not self.may_read(actor, tid):

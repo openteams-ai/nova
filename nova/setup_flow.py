@@ -688,23 +688,27 @@ class SetupFlowMixin:
 
     def setup_record_refusal(self, actor: dict, rt, ref: str, t: dict) -> str | None:
         """Why Setup's workflow keeps this member from the move ``t`` of a record that goes by it, or None: a specification's every
-        move, and the one that puts a drawing into force."""
+        move, and those that put a drawing into force and retire it. Who is a second person for a retirement is asked of whoever
+        asked for it (``Hub.retire_refusal``), not of who wrote the record."""
         from .drawings import DRAWING_TYPE   # (which imports this)
-        drawn = rt.id == DRAWING_TYPE and t["to"] == IN_FORCE
+        drawn = rt.id == DRAWING_TYPE and t["to"] in (IN_FORCE, RETIRED)
         if actor.get("kind") == "automation" or not (drawn or rt.id in self.specification_types()):
             return None
         froms = t["from"][:1]
-        if drawn:   # it waits in its own state: by the move out of it, or, where Setup's workflow has none, by all that approve
+        if drawn and t["to"] == IN_FORCE:   # it waits in its own state: by the move out of it, or, where Setup's workflow has none, by all that approve
             flow = self.setup_flow()
             froms = [REVIEW] if flow.move(REVIEW, IN_FORCE) else flow.approves_from
-        asked = lambda: (ref, self.records.read(*ref.split("/", 1)) or {}, self.revision_authors(ref))   # noqa: E731
+        asked = lambda: (ref, self.records.read(*ref.split("/", 1)) or {},   # noqa: E731
+                         () if t["to"] == RETIRED else self.revision_authors(ref))
         return next((why for frm in froms if (why := self.setup_move_refusal(actor, frm, t["to"], asked))), None)
 
     def setup_comment_refusal(self, rt, t: dict, said: str | None) -> str | None:
         """What is missing, when Setup's workflow asks for a comment on the move ``t`` of such a record and none was given."""
         from .drawings import DRAWING_TYPE
         flow, frm = self.setup_flow(), t["from"][0]
-        if rt.id == DRAWING_TYPE and t["to"] == IN_FORCE:
+        if rt.id == DRAWING_TYPE and t["to"] == RETIRED:
+            move = flow.move(IN_FORCE, RETIRED)
+        elif rt.id == DRAWING_TYPE and t["to"] == IN_FORCE:
             move = flow.move(REVIEW, IN_FORCE) or next((m for m in flow.moves if m["to"] == IN_FORCE and m["comment"]), None)
         else:
             move = flow.move(frm, t["to"]) if rt.id in self.specification_types() else None

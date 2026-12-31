@@ -490,7 +490,13 @@ has: where no move leads from there into force, all that do are asked. A definit
 changed is approved by the workflow like any other.
 
 **Who is a second person** is one question, asked the same way of every approval, a code review and an install included: not the one who
-asked or wrote, not their sponsor, and not someone who gave them a way to sign in.
+asked or wrote, not their sponsor, and not someone who gave them a way to sign in. Nor is it someone the one who asked can still sign
+in as: a credential they issued, a setup code of theirs not yet used, or a passphrase set with their code and not changed since. So
+in a new organization each person sets a passphrase of their own once before approving what whoever gave them their code asks for.
+
+**A specification or a drawing is retired** by the *Retire* move: where it asks a second person, the first to make it asks for it,
+and it stays in force until a policy owner who is a second person makes it too (the owner alone, with a reason, where the move says
+that). Whoever asked, or a policy owner, may take the ask back.
 
 Setup lists, under **Who approves**, each rule about a second person and the workflow that says it, with a link, or that Nova's code does.
 `tests/test_rules_in_code.py` lists every place in the code that asks for one, each with why, and fails on a new one.

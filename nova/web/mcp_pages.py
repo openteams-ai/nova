@@ -247,6 +247,8 @@ class McpPages:
                 if owner:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/withdraw" '
                              f'class="inline"><button class="secondary">Withdraw</button></form>')
+                if owner and two and (held := hub.held_words(me["id"], req_["by"], *req_.get("asked_by", []))):
+                    btns = f'<p class="muted">{e(held)}</p>' + btns
                 waiting.append(f'<div class="card"><p><b>{e(s["name"])}: waiting for {second(two)}.</b> '
                                f'{self.member_name(req_["by"])} asked to let {self._who_may(req_, inline=True)} '
                                f'connect, because: {e(req_["reason"])}</p><div class="mcp-btns">{btns}</div></div>')

@@ -443,3 +443,36 @@ def test_one_question_says_who_is_a_second_person_of_what_is_asked_for(yard):  #
         yard.approve_switch_off(M(yard, "amara"), "noor")
     assert "/team/noor" not in [w["href"] for w in yard.waiting_approvals(M(yard, "amara"))]
     assert "approve-disable" not in _get(yard, "amara", "/team/noor")
+
+
+def signs_in_with_a_code_of(hub, who: str, giver: str) -> None:
+    """``who`` has the passphrase they set with the code ``giver`` gave them."""
+    hub._store_passphrase(M(hub, who), who, "a first long passphrase", how="with a setup code", issued_by=giver)
+
+
+def test_nobody_is_a_second_person_beside_who_holds_a_way_in_as_them(yard):  # noqa: F811
+    """A new organization: rana, its owner, gave amara the code. What rana asks for waits for amara's own passphrase."""
+    signs_in_with_a_code_of(yard, "amara", "rana")
+    yard.request_switch_off(M(yard, "rana"), "noor", "left")
+    said = "Your passphrase was set with a code from Rana"
+    with pytest.raises(Denied, match=said):
+        yard.approve_switch_off(M(yard, "amara"), "noor")
+    assert said in _get(yard, "amara", "/team/noor") and "approve-disable" not in _get(yard, "amara", "/team/noor")
+    yard.set_passphrase(M(yard, "amara"), "amara", "one of my own, long enough", current="a first long passphrase")
+    yard.approve_switch_off(M(yard, "amara"), "noor")
+    assert yard.member("noor")["status"] == "disabled"
+
+
+def test_a_credential_or_an_unused_code_of_the_asker_stands_in_the_way_too(yard):  # noqa: F811
+    yard.request_switch_off(M(yard, "rana"), "noor", "left")
+    yard.db.tokens.insert({"_id": "t1", "token_hash": "t1", "member": "amara", "issued_by": "rana", "revoked": 0, "label": "",
+                           "created_at": "2026-01-01T00:00:00Z", "scope": "api"})
+    with pytest.raises(Denied, match="still in use. Revoke it"):
+        yard.approve_switch_off(M(yard, "amara"), "noor")
+    yard.db.tokens.set("t1", {"revoked": 1})
+    yard.db.setup_codes.insert({"_id": "c1", "code_hash": "c1", "member": "amara", "issued_by": "rana", "used_at": None,
+                                "expires_at": "2099-01-01T00:00:00Z"})
+    with pytest.raises(Denied, match="not used yet"):
+        yard.approve_switch_off(M(yard, "amara"), "noor")
+    yard.db.setup_codes.set("c1", {"expires_at": "2000-01-01T00:00:00Z"})
+    yard.approve_switch_off(M(yard, "amara"), "noor")

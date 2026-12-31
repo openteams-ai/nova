@@ -126,7 +126,8 @@ SHAPES = {
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
     # issued_by, approved_by: who gave the code it was set with, and the second policy owner who approved that code (nova/credentials.py)
-    "passphrases": ("member", "member hash set_at set_by issued_by approved_by"),
+    # own: the member has changed it themselves since (``Hub.way_held``)
+    "passphrases": ("member", "member hash set_at set_by issued_by approved_by own"),
     # waits: the proposal (``policy_changes``) that has to be approved before the code does anything
     "setup_codes": ("code_hash", "code_hash member issued_by created_at expires_at used_at approved_by waits"),
     "sessions": ("session_hash", "session_hash member created_at expires_at revoked"),

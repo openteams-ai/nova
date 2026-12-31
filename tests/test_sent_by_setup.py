@@ -4,8 +4,8 @@ import pytest
 
 from conftest import M
 from nova import approved, remarks, setup_flow, specifications
-from nova.hub import Denied
-from nova.setup_flow import DRAFT, IN_FORCE, REVIEW
+from nova.hub import Denied, Invalid
+from nova.setup_flow import DRAFT, IN_FORCE, RETIRED, REVIEW
 from specs import WORKFLOWS, draft
 from test_drawings import wall  # noqa: F401 - a fixture, on the workshop: rana and amara own policy
 from test_module_added_pages import _get
@@ -133,3 +133,66 @@ def test_what_an_upgrade_proposes_asks_what_the_move_asks(harbour, mods):  # noq
     with pytest.raises(Denied, match="comment"):
         harbour.approve(M(harbour, "lee"), "type", "Loan", v)
     harbour.approve(M(harbour, "lee"), "type", "Loan", v, comment="as it came")
+
+
+# ------------------------------------------------------------------------------------------ taking one out of force
+def test_a_specification_is_retired_by_two_where_setup_s_move_asks_a_second_person(yard):  # noqa: F811
+    ref = sent(yard, one_of_amara_s(yard), "amara")
+    signs(yard, ref, "rana")
+    yard.move_record(M(yard, "liam"), ref, RETIRED, comment="no longer lent")
+    assert approved.in_force(yard, ref)
+    yard.move_record(M(yard, "amara"), ref, RETIRED, comment="agreed")
+    assert approved.in_force(yard, ref) is None and yard.verify()["ok"]
+
+
+def test_a_drawing_is_retired_by_two_the_same_way(wall):  # noqa: F811
+    ref = wall.approved()
+    wall.move(ref, "retired", "amara", comment="old")
+    assert wall.runs(ref, "liam")
+    wall.move(ref, "retired", "rana", comment="agreed")
+    assert not wall.runs(ref, "noor") and wall.hub.verify()["ok"]
+
+
+def test_what_is_in_force_is_not_deleted_round_its_retirement(wall):  # noqa: F811
+    ref = wall.approved()
+    with pytest.raises((Denied, Invalid)):
+        wall.hub.delete_record(M(wall.hub, "liam"), ref, "gone")
+
+
+def test_a_retirement_that_was_asked_for_waits_and_can_be_taken_back(yard):  # noqa: F811
+    ref = sent(yard, one_of_amara_s(yard), "amara")
+    signs(yard, ref, "rana")
+    page = f"/records/{ref}/move?to={RETIRED}"
+    assert "making this move asks for that" in _get(yard, "liam", page)
+    with pytest.raises(Denied, match="retired by its Retire move"):
+        yard.update_record(M(yard, "rana"), ref, {approved.STATUS: RETIRED}, comment="old")
+    yard.move_record(M(yard, "amara"), ref, RETIRED, comment="no longer lent")
+    assert any(w.startswith("Retiring") for w in waits(yard, "rana")) and not waits(yard, "amara")
+    with pytest.raises(Denied, match="you asked to retire it"):
+        yard.move_record(M(yard, "amara"), ref, RETIRED, comment="now")
+    assert "Making this move agrees to it" in _get(yard, "rana", page)
+    assert "Withdraw the ask to retire" in _get(yard, "amara", page)
+    with pytest.raises(Denied):
+        yard.withdraw_retire_ask(M(yard, "liam"), ref)
+    yard.withdraw_retire_ask(M(yard, "amara"), ref)
+    assert not any(w.startswith("Retiring") for w in waits(yard, "rana")) and approved.in_force(yard, ref)
+
+
+def test_the_owner_retires_alone_with_a_reason(yard):  # noqa: F811
+    ref = sent(yard, one_of_amara_s(yard), "amara")
+    signs(yard, ref, "rana")
+    yard.move_record(M(yard, "rana"), ref, RETIRED, comment="no longer lent")
+    assert [w["what"] for w in yard.waiting_approvals(M(yard, "rana"), alone=True) if w["what"].startswith("Retiring")]
+    yard.approve_record(M(yard, "rana"), ref, RETIRED, alone=WHY)
+    assert approved.in_force(yard, ref) is None and yard.verify()["ok"]
+    assert yard.approved_alone()[0]["reason"] == WHY
+
+
+def test_with_the_gate_off_one_policy_owner_retires(yard):  # noqa: F811
+    ref = sent(yard, one_of_amara_s(yard), "amara")
+    signs(yard, ref, "rana")
+    follow(yard, ask(IN_FORCE, RETIRED, gates=[]))
+    yard.move_record(M(yard, "liam"), ref, RETIRED, comment="old")   # not a policy owner: asked for
+    assert approved.in_force(yard, ref)
+    yard.move_record(M(yard, "amara"), ref, RETIRED, comment="old")
+    assert approved.in_force(yard, ref) is None

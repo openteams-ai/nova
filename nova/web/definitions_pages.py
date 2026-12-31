@@ -698,6 +698,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                          f'<button class="danger" data-confirm="Retire {e(did)}?">Approve and retire</button></form>')
             elif owner and may and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/define/{kinds}/{e(did)}/approve-retire")
+            if owner and two and (held := hub.held_words(me["id"], asked["by"])):
+                btns = f'<p class="muted">{e(held)}</p>' + btns
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
@@ -755,6 +757,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         elif owner and may and hub.may_approve_alone(me, "you proposed it"):
             btns += self._alone_form(me, f"/define/not-used/{ask['kind']}/{e(ask['id'])}/approve",
                                      f'<input type="hidden" name="back" value="{e(back)}">')
+        if owner and two and (held := hub.held_words(me["id"], ask["by"])):
+            btns = f'<p class="muted">{e(held)}</p>' + btns
         if owner or ask["by"] == me["id"]:
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/withdraw" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="secondary">Withdraw the proposal'

@@ -241,13 +241,14 @@ class CredentialsMixin:
         # issued the code stays on it (and who approved it), so roles given later that they do not reach still clear it
         prev = self.db.passphrases.get(mid) or {}
         self._store_passphrase(actor, mid, new, how="set by the member", issued_by=prev.get("issued_by"),
-                               approved_by=prev.get("approved_by"))
+                               approved_by=prev.get("approved_by"), own=True)
 
     def _store_passphrase(self, actor: dict, mid: str, new: str, how: str, cause: int | None = None,
-                          issued_by: str | None = None, approved_by: str | None = None) -> None:
+                          issued_by: str | None = None, approved_by: str | None = None, own: bool = False) -> None:
         with self.db:
             self.db.passphrases.replace({"_id": mid, "member": mid, "hash": hash_passphrase(new), "set_at": utcnow(),
-                                         "set_by": actor["id"], "issued_by": issued_by, "approved_by": approved_by})
+                                         "set_by": actor["id"], "issued_by": issued_by, "approved_by": approved_by,
+                                         **({"own": True} if own else {})})
             self.db.sessions.update({"member": mid, "revoked": 0}, {"$set": {"revoked": 1}}, many=True)
             self._clear_failures(mid)
             self.track.append(actor, "credential.passphrase_set", f"member:{mid}", cause=cause, data={"how": how})

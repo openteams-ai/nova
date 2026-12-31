@@ -5419,11 +5419,20 @@ class RecordPages:
             body = (f'<div data-modal-body>' + (f'<div class="flash error" role="alert">{self.refusal_html(problem)}'
                                                  f'</div>' if problem and not said else "")
                     + told + f'<p>{e(hub.short_title(rec))} is {here}.</p>'
-                    + (self._sign_alone(me, rt, ref, rec, no, url, back) if no.get("alone") else "") +
+                    + (self._sign_alone(me, rt, ref, rec, no, url, back) if no.get("alone") else "")
+                    + self._withdraw_ask(me, rt, ref, to, url) +
                     f'<div class="filters"><a class="btn secondary" '
                     f'href="{e(back or url)}" data-modal-close>Back</a></div></div>')
             return self.layout(req, heading, body, crumbs=crumbs + [(None, heading)])
         t = rt.transition(screen["state"], to)
+        asking = ""
+        if t and hub.retires(rt.id, t):
+            if (ask := hub.retire_ask(ref)) is not None:
+                why = f": {ask['reason']}" if ask.get("reason") else ""
+                asking = f'<p class="muted">{self.who(ask["by"])} asked to retire it{e(why)}. Making this move agrees to it.</p>'
+            elif not hub.retires_now(me, ref):
+                two = hub.retire_rule_of(ref)[0]
+                asking = (f'<p class="muted">It stays in force until {second(two)} agrees: making this move asks for that.</p>')
         names = [a["name"] for a in m["asks"]]
         shown = rec
         if form is not None:  # after a refusal: what the member typed, not what is saved
@@ -5465,7 +5474,7 @@ class RecordPages:
         if m.get("does") and (opened := hub.open_step(rt, ref)):  # what that step warns of, here as in its own dialog
             does += self.step_warning(me, opened[0], opened[2])
         body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))}: from {here} to '
-                f'{e(self._state_in_text(to, rt))}.</p>{does}'
+                f'{e(self._state_in_text(to, rt))}.</p>{asking}{does}'
                 + (f'<p class="move-follows">{e(said)}</p>' if said else "") +
                 f'<form method="post" action="{url}/move" class="card stack">'
                 f'<input type="hidden" name="to" value="{e(to)}"><input type="hidden" name="_version" '
@@ -5476,6 +5485,16 @@ class RecordPages:
                 f'<a class="btn secondary" href="{e(back or url)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
         return self.layout(req, m["label"], body, crumbs=crumbs + [(None, m["label"])])
+
+    def _withdraw_ask(self, me, rt, ref: str, to: str, url: str) -> str:
+        """On the refused Retire move: the ask that waits, and for who asked or a policy owner the button that takes it back."""
+        hub = self.hub
+        t = rt.transition(rt.state_of(hub.records.read(*ref.split("/", 1)) or {}), to)
+        ask = hub.retire_ask(ref) if t and hub.retires(rt.id, t) else None
+        if not ask or not (ask["by"] == me["id"] or hub.is_policy_owner(me)):
+            return ""
+        return (f'<form method="post" action="{url}/move" class="inline"><input type="hidden" name="to" value="{e(to)}">'
+                f'<input type="hidden" name="withdraw" value="1"><button class="secondary">Withdraw the ask to retire</button></form>')
 
     def _sign_alone(self, me, rt, ref: str, rec: dict, no: dict, url: str, back: str) -> str:
         """For the organization's owner, a move only the rule of two people keeps from them: what they would sign, and the form that
@@ -5585,11 +5604,17 @@ class RecordPages:
                 return self.post_item({**req, "body": urllib.parse.urlencode({k: v for k, v in sent.items() if v}).encode()},
                                       offer["item"], "complete")
         try:
+            if f.get("withdraw"):
+                hub.withdraw_retire_ask(me, ref)
+                raise self._redirect(back or f"{self.record_href(ref)}")
             no = None
             if t:  # a move this member may not make is refused for that, before anything asked of them
                 no = next((x for x in hub.transition_screen(me, ref)["may_not"] if x["to"] == to), None)
                 if no and not (no.get("alone") and f.get("alone")):
                     raise Denied(no["why"])
+            if no and t and hub.retires(rtype, t):   # the organization's owner agrees alone to what they asked
+                hub.approve_record(me, ref, to, comment=str(f.get("_comment") or ""), alone=self._alone_reason(req, f))
+                raise self._redirect(back or f"{self.record_href(ref)}")
             values = self._changed_values(rt, f, rec, asked) if asked else {}
             signature = None
             if t and t.get("sign"):
@@ -6482,7 +6507,10 @@ class RecordPages:
                    f'{f"all {len(parts)}? You sign each of them in" if many else e(parts[0]["what"]) + "? You sign it in"}.">'
                    f'{"Upgrade all of it" if many else "Upgrade it"}</button></form>')
         else:
+            held = hub.held_words(me["id"], *{r for x in parts for r in x["reviewed_by"]})
             act = f'<p class="muted">It can be upgraded once {another(two)} has reviewed {e("; ".join(missing))}.</p>'
+            if held:
+                act += f'<p class="muted">{e(held)}</p>'
             if all(x["reviewed_by"] and (x["rule"][1] or hub.review_stands(me, x["reviewed_by"], x["rule"])) for x in parts) and hub.may_approve_alone(me, "you reviewed it"):
                 act += self._alone_form(me, "/modules/upgrade", hidden, label="Upgrade alone, as the organization's owner")
         left = "".join(f"<li>{e(why[0].upper() + why[1:])}.</li>" for why in waits["left"])
@@ -6683,10 +6711,12 @@ class RecordPages:
                             f'in.">{what}</button></form>')
             elif reviewers and not may_put and not barred:
                 alone = may and not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it")
+                held = hub.held_words(me["id"], *reviewers)
                 whose = ("You reviewed it" if me["id"] in reviewers else
                          "Whoever reviewed it signs in by what you gave them, or answers to you")
-                buttons += (f"<p class='muted'>{whose}: another policy owner puts it into force"
-                            + (", or you alone, as the organization's owner, with a reason" if alone else "") + ".</p>")
+                said = e(held) if held else f"{whose}: another policy owner puts it into force."
+                buttons += (f"<p class='muted'>{said}"
+                            + (" Or you alone, as the organization's owner, with a reason." if alone else "") + "</p>")
                 if alone:
                     if plan["lines"]:
                         out.append(self._new_lines_html(look, plan["lines"]))
@@ -6787,6 +6817,7 @@ class RecordPages:
             refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
                     f'this {noun} ({e(asked.get("reason") or "no reason given")}). {e(schema.sentence(second(two)))} approves it.</p>'
+                    + (f'<p class="muted">{e(held)}</p>' if two and (held := hub.held_words(me["id"], asked["by"])) else "")
                     + ("" if refused or barred else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')

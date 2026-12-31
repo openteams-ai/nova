@@ -31,6 +31,8 @@ KNOWN = {
     "setup_flow.py:_told_of": (1, FLOW), "hub.py:_review_alone": (4, FLOW),
     "hub.py:_people_waiting": (2, FLOW), "leaveout.py:leave_out_waiting": (1, FLOW),
     "hub.py:holder_approves_switch_off": (1, ONE), "hub.py:review_stands": (1, ONE),
+    "hub.py:_ask_move": (1, FLOW), "moves.py:retires_now": (1, FLOW), "moves.py:retire_refusal": (2, FLOW),
+    "moves.py:_ask_to_retire": (1, WORDS),
     # the owner's exception itself, which only the gate owner-alone or a row below reaches
     "hub.py:_owner_alone": (1, "stays: who the organization's owner is, asked in person"), "hub.py:_alone_data": (1, FLOW),
     "hub.py:may_approve_alone": (1, "stays: whether a page offers it"), "setup_flow.py:restore_setup_flow": (1,
@@ -38,7 +40,7 @@ KNOWN = {
     # what Nova's code still asks for by itself
     "hub.py:approval_refusal": (7, "a second person as the workflow kept it; their sponsor and whoever gave them a way in are that person "
                                    "(stays: the record is true), and a way in to one's own account (stays)"),
-    "moves.py:power_refusal": (2, FLOW), "moves.py:approve_record": (2, FLOW), "moves.py:move_refusal": (1, FLOW),
+    "moves.py:power_refusal": (2, FLOW), "moves.py:approve_record": (3, FLOW), "moves.py:move_refusal": (1, FLOW),
     "moves.py:_signs_alone": (1, FLOW), "moves.py:_records_waiting": (1, FLOW),
     "hub.py:not_by_refusal": (2, "a gate of a workflow (not_by) says it"),
     "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),
@@ -52,7 +54,7 @@ KNOWN = {
     # words
     "actions.py:check_definition": (1, WORDS), "approval_rules.py:listed": (3, WORDS), "approval_rules.py:reviewed": (1, WORDS),
     "catalog.py:check_together": (1, WORDS), "catalog.py:retire": (1, WORDS), "hub.py:APPROVAL_SOURCE": (1, WORDS),
-    "hub.py:approve_module_code": (1, WORDS), "hub.py:uninstall_module": (1, WORDS), "hub.py:member_admin_warning": (1, WORDS),
+    "hub.py:approve_module_code": (2, FLOW), "hub.py:uninstall_module": (1, WORDS), "hub.py:member_admin_warning": (1, WORDS),
     "hub.py:_check_profile": (1, WORDS), "hub.py:propose_agent_profile": (1, WORDS), "leaveout.py:propose_leave_out": (1, WORDS),
     "mcp_setup.py:tools": (1, WORDS), "mcp_setup.py:_proposed": (2, WORDS), "mcp_setup.py:_propose_together": (2, WORDS),
     "models.py:backend": (1, WORDS), "setup_flow.py:second": (1, WORDS), "setup_flow.py:another": (1, WORDS),

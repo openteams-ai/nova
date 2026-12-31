@@ -129,6 +129,7 @@ class InstalledPages:
             refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             out.append(f'<div class="flash warning" role="status"><p>{self.who(asked["by"])} asked to change them. '
                        f'{e(schema.sentence(second(two)))} approves it.</p><ul>{said}</ul>'
+                       + (f'<p class="muted">{e(held)}</p>' if two and (held := hub.held_words(me["id"], asked["by"])) else "")
                        + ("" if refused or barred else f'<form method="post" action="/modules/{e(mid)}/approve-settings" class="inline">{seen}'
                           '<button class="primary" data-confirm="Approve the new settings?">Approve them</button></form> ')
                        + (self._alone_form(me, f"/modules/{e(mid)}/approve-settings", seen) if refused and may and not barred and hub.may_approve_alone(me, "you asked for it") else "")

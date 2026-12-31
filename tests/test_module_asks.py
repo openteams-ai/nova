@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from conftest import M
+from conftest import M, notices_told
 from nova import approval_rules, remarks, setup_flow
 from nova import module_package as mp
 from nova import pack as packmod
@@ -261,3 +261,9 @@ def test_a_review_by_whoever_signs_in_by_what_you_gave_them_is_no_second_person(
         gamma.install_module(M(gamma, "lee"), "gamma")
     gamma.install_module(M(gamma, "lee"), "gamma", WHY)
     assert installed_event(gamma)["alone"] == "owner"
+
+
+def test_who_is_told_that_it_can_be_installed_can_install_it(gamma):
+    gave_a_way_in(gamma, "lee", "kai")
+    gamma.approve_module_code(M(gamma, "kai"), "gamma")
+    assert not [t for t in notices_told(gamma, {"kind": "notice", "status": "open", "assignee": "lee"}) if "gamma" in t["title"]]

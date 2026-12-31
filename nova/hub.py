@@ -68,7 +68,7 @@ from .db import Database, open_database, utcnow
 from .integrations import convert
 from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Shut, Store, Transient
 from .catalog import CatalogMixin, holds_unsaid, lifecycle_fit
-from .credentials import CODE, CredentialsMixin
+from .credentials import CODE, CredentialsMixin, _parse
 from .outbox import OutboxMixin
 from .move_space import KEYED_BY, MoveSpaceMixin
 from .moves import MovesMixin
@@ -94,6 +94,7 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
+from .integrations import gateway
 from . import permission_lines, setup_flow, specification_pick, specification_split, specifications
 from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
@@ -1640,7 +1641,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rule = self.review_rule("organization", p.organization.get("id", p.id), p)
             extra = self._review_alone(actor, self.pack_reviewers(p), alone, rule)
             if extra is None:
-                raise Denied(f"the organization pack as it is on disk has not been reviewed{' by another policy owner' if rule[0] else ''}")
+                raise Denied(self.held_words(actor["id"], *self.pack_reviewers(p))
+                             or f"the organization pack as it is on disk has not been reviewed{' by another policy owner' if rule[0] else ''}")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         new_grants = {tuple(t) for t in self._grant_tuples(p)}
@@ -3379,11 +3381,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                                f"definitions"})
             if not self._digest_ok(self._module_digest(m.id), m):
                 name = m.organization.get("name", m.id)
-                self._tell_approvers(actor, seq, set(self.module_code_reviewers(m.id, m)),
-                                     f"The {name} {m.kind} waits for {second(self.review_rule('module', m.id, m)[0])}",
+                reviewers, rule = self.module_code_reviewers(m.id, m), self.review_rule("module", m.id, m)
+                for _, c in brought:   # one approval puts both into force, so it takes a review that stands for both
+                    reviewers = [r for r in reviewers if r in self.module_code_reviewers(c.id, c)]
+                    rule = strictest([rule, self.review_rule("module", c.id, c)])
+                can = [p for p in self.policy_owners() if self.review_stands(p, reviewers, rule) and not self.ask_refusal(p, MODULES)]
+                self._tell_approvers(actor, seq, set(),
+                                     f"The {name} {m.kind} waits for {second(rule[0])}",
                                      [notices.who(actor), f" reviewed the {name} {m.kind}, version {m.version}. "
-                                      f"{'A policy owner who did not review it' if self.review_rule('module', m.id, m)[0] else 'A policy owner'} "
-                                      "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}")
+                                      f"{'A policy owner who did not review it' if rule[0] else 'A policy owner'} "
+                                      "puts it into force (or leaves it) on its page under Modules."], f"/modules/{m.id}", waits=f"module:{m.id}", to=can)
         return {"module": m.id, "version": m.version, "digest": m.digest}
 
     # ------------------------------------------------------------------ connectors
@@ -3499,7 +3506,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rule = self.review_rule("connector", cid, read)
         extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone, rule)
         if extra is None:
-            raise Denied(self._connector_unreviewed(cid, rule))
+            raise Denied(self.held_words(actor["id"], *self.connector_code_reviewers(cid, read)) or self._connector_unreviewed(cid, rule))
         try:
             new = connectors.load_connector(cid, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -3560,7 +3567,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rule = self.review_rule("connector", cid, read)
             extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone, rule)
             if extra is None:
-                raise Denied(self._connector_unreviewed(cid, rule))
+                raise Denied(self.held_words(actor["id"], *self.connector_code_reviewers(cid, read)) or self._connector_unreviewed(cid, rule))
         try:
             new = connectors.load_connector(old.dir, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -3672,7 +3679,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone, rule)
         if extra is None:
             who = f"by another policy owner: one of them reviews it first" if rule[0] else "yet: a policy owner reviews it first"
-            raise Denied(f"the {m.id} {m.kind} as it is on disk has not been reviewed {who} (Review on its modules page, or module review {m.id})")
+            raise Denied(self.held_words(actor["id"], *self.module_code_reviewers(m.id, m))
+                         or f"the {m.id} {m.kind} as it is on disk has not been reviewed {who} (Review on its modules page, or module review {m.id})")
         return extra
 
     @staticmethod
@@ -6593,7 +6601,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(f"another policy owner puts you in {_and(sorted(map(self._role_name, shut)))}: it opens what somebody limited, or made private")
         extra = self._alone_data(actor, alone, excused and (may or not two)) if not own or self.with_key(actor, "member", member_ref(mid)) else {}
         if excused and not extra:
-            raise Denied("a group change is approved by a policy owner other than the one who asked, and not by the "
+            raise Denied(self.held_words(actor["id"], *sorted(asked)) or "a group change is approved by a policy owner other than the one who asked, and not by the "
                          "member it is for" if two else "a group change is not approved by the member it is for")
         if target["status"] != "active":
             raise Invalid(f"{target['name']} is switched off")
@@ -7098,7 +7106,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         asker = two and bool(self.no_second_person(actor["id"], req["by"]))
         extra = self._alone_data(actor, alone, asker and may) if actor["id"] != mid else {}
         if actor["id"] == mid or asker and not extra:
-            raise Denied("switching someone off is approved by a policy owner other than the one who asked, and not "
+            raise Denied(asker and self.held_words(actor["id"], req["by"]) or "switching someone off is approved by a policy owner other than the one who asked, and not "
                          "by the member it is for" if two else "switching someone off is not approved by the member it is for")
         target = self.member(mid)
         if target["status"] != "active":
@@ -7125,7 +7133,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{target['name']} is already switched off")
         two = self.asked_two(req)[0]
         others = [m for m in self.policy_owners()
-                  if m["id"] not in (req["by"], mid) and not (two and self.no_second_person(m["id"], req["by"]))]
+                  if m["id"] not in (req["by"], mid)   # (what the asker holds they can end, and then approve: they still count)
+                  and not (two and self.no_second_person(m["id"], req["by"]) not in (None, "held"))]
         if others:
             raise Denied(f"{', '.join(m['name'] for m in others)} can approve it: the server holder approves only "
                          "when no other policy owner can")
@@ -7543,7 +7552,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         own = two and bool(self.no_second_person(actor["id"], row["author"]))
         extra = self._alone_data(actor, alone, own and may)
         if own and not extra:
-            raise Denied("whoever proposed a change does not approve it")
+            raise Denied(self.held_words(actor["id"], row["author"]) or "whoever proposed a change does not approve it")
         target = self.member(mid)
         base = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "active"})
         if base and row["based_on"] != base["version"]:
@@ -11531,6 +11540,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if by_hand and not asked:
                 if why := self.move_refusal(member, rt, ref, after, t):
                     raise Denied(why)
+                if member.get("kind") != "automation" and self.retires(rt.id, t) and not self.retires_now(member, ref):
+                    raise Denied("it is retired by its Retire move, which asks a second policy owner")
                 if why := self.setup_comment_refusal(rt, t, comment):
                     raise Invalid(why)
         return after
@@ -11825,6 +11836,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                              **({"comment": comment.strip()} if comment and comment.strip() else {})})
                 if moved[0] == approved.DRAFT and self.goes_by_setup_into_force(rt.id):   # it is sent
                     self.keep_signing_rule(rt.id, ref)
+                if self.goes_by_setup_into_force(rt.id):   # (what was asked of where it stood is over)
+                    self.db.del_setting(f"retire_ask:{ref}")
+                    self._settle_approval(f"retire:{ref}")
             self.work_goes_back(member, others_open, cause=ev)
             self.limit_as_said(member, rec, cause=ev)
             noted = self._note_owner_changed(member, rt, ref, before, rec, ev, run_id)
@@ -13827,8 +13841,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         when it was proposed (``second_person_asked``), nobody is refused here. Whoever said last what becomes of the records that are
         there (``moves``, ``nova/state_moves.py``) counts as its author does."""
         own_way = "another policy owner approves a setup code for your own account"
-        if not self.second_person_asked(row)[0]:   # (nobody approves a way in to their own account, whatever a workflow says)
-            return own_way if row.get("kind") == CODE and row.get("key") == actor["id"] else None
+        if row.get("kind") == CODE and row.get("key") == actor["id"]:   # (nobody approves a way in to their own account, whatever a workflow says)
+            return own_way
+        if not self.second_person_asked(row)[0]:
+            return None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
         for i, proposal, who in [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
                                  for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]:
@@ -13844,15 +13860,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         f"approves it (or revoke that credential first)")
             if how == "code":
                 return f"you gave whoever proposed this change{mine} a setup code, so another policy owner approves it"
-        if row.get("kind") == CODE and row.get("key") == actor["id"]:
-            return own_way
+            if how == "held":
+                return self.held_words(actor["id"], who)
         return None
 
     def no_second_person(self, actor: str, *others: str | None) -> str | None:
         """How ``actor`` is no second person beside one of ``others``, or None: the one question for who is a second person, of every
         approval that asks for one. ``own``: they are that one. A second person is someone who could not have written it: not their
         sponsor (``sponsor``), who answers for the agent and may hold its credential, nor anyone who issued them a credential still in
-        use (``credential``), nor a passphrase set with their code or a setup code not yet used (``code``)."""
+        use (``credential``), nor a passphrase set with their code or a setup code not yet used (``code``). And it is asked the other way
+        round too (``held``): nobody is a second person beside one who holds a way in as them (``way_held``)."""
         for who in others:
             if not who:
                 continue
@@ -13866,7 +13883,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if (self.db.passphrases.exists({"_id": who, "issued_by": actor})
                     or self.db.setup_codes.exists({"member": who, "issued_by": actor, "used_at": None})):
                 return "code"
+            if self.way_held(who, actor):
+                return "held"
         return None
+
+    def way_held(self, holder: str, member: str) -> str | None:
+        """What ``holder`` has that could sign in as ``member``, in words to ``member`` that say what ends it, or None: a credential they
+        issued that is still in use, a setup code of theirs not yet used or expired, or a passphrase set with their code that
+        ``member`` has not since changed themselves."""
+        if holder == member:
+            return None
+        name = (self.db.members.get(holder) or {}).get("name") or "Someone"
+        if self.db.tokens.exists({"member": member, "issued_by": holder, "revoked": 0}):
+            return f"{name} issued a credential for your account that is still in use. Revoke it, then approve."
+        if gateway.signs_people_in():   # nobody signs in by a passphrase or a code here
+            return None
+        for code in self.db.setup_codes.find({"member": member, "issued_by": holder, "used_at": None}):
+            if code.get("waits"):
+                return f"{name} asked for a setup code for your account, and it waits for approval. Decline it, then approve."
+            if code.get("expires_at") and _parse(code["expires_at"]) > clock.real():
+                return (f"{name} holds a setup code for your account that is not used yet. Approve once it has expired, or use it "
+                        f"and then set a new passphrase yourself.")
+        row = self.db.passphrases.get(member) or {}
+        if row.get("issued_by") == holder and not row.get("own"):
+            return f"Your passphrase was set with a code from {name}. Set a new one yourself, then approve."
+        return None
+
+    def held_words(self, actor: str, *others: str | None) -> str | None:
+        """What to tell ``actor``, who is no second person beside one of ``others`` for what that one holds (``way_held``), or None."""
+        return next((words for who in others if who and (words := self.way_held(who, actor))), None)
 
     def review_stands(self, actor: dict, reviewers: list[str], rule) -> bool:
         """Whether a review that is there lets ``actor`` put those files into force under ``rule`` (``review_rule``): one by a second
