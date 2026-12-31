@@ -484,7 +484,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.later": (), "nova.group": ("id",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.later": (), "nova.group": ("id",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -886,10 +886,44 @@ class OwnEngine:
             raise ActionRefused(str(exc), {**details_of(block), **exc.details}) from None
 
 
+def _is_named(hub, ref: str, named: list[str]) -> bool:
+    """Whether the space ``ref`` is one ``named`` says: by ``Type/id``, or as ``Type/`` and its name or key, when that is no other's."""
+    if ref in named:
+        return True
+    kind, _, rid = ref.partition("/")
+    rec = hub.records.read(kind, rid) if kind in hub.space_types() else None
+    if rec is None:
+        return False
+    fold = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
+    for entry in named:
+        t, _, name = entry.partition("/")
+        if t != kind:
+            continue
+        if hub.key_of(ref) == name:
+            return True
+        if fold(rec.get("name")) == fold(name) and sum(fold(r.get("name")) == fold(name) for r in hub.records.search(kind, limit=None)) == 1:
+            return True
+    return False
+
+
+def with_made(value, made: list[str]):
+    """``value`` with each ``{"reference": "$2"}`` in it as the record the third item of ``create`` made (``made``: those made so far)."""
+    if isinstance(value, list):
+        return [with_made(v, made) for v in value]
+    if not isinstance(value, dict):
+        return value
+    named = value.get("reference")
+    if isinstance(named, str) and named.startswith("$"):
+        if not named[1:].isdecimal() or int(named[1:]) >= len(made):
+            raise ValueError(f"the action named {named!r}, which is not a record it made before this one")
+        return {**value, "reference": made[int(named[1:])]}
+    return {k: with_made(v, made) for k, v in value.items()}
+
+
 def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
     """All the code is given, as data: its parameters, what it is set to, the declared fields of the run's record, and the day and time."""
-    rt = hub.record_type(ref.split("/", 1)[0])
-    return {"params": params, "settings": coerce(a.settings, {}), "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads),
+    rt = hub.record_type(ref.split("/", 1)[0]) if rec is not None else None
+    return {"params": params, "settings": coerce(a.settings, {}), "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads) if rec is not None else None,
             **({"organization": organization_values(hub, a)} if a.organization else {})}
 
 
@@ -1022,6 +1056,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
             raise ValueError(f"the action made {item.get('type')!r}, which it did not declare (it declares: "
                              f"{', '.join(a.create) or 'no type'})")
         data = item.get("data") or {}
+        with_made(data, [""] * len(out_create))   # (``$n``: only a record made before this one)
         ct = hub.record_type(item["type"])
         rest = data
         for name, why in unsettable(ct).items():  # made as a person's form would: at its first state, with no stamp
@@ -1041,7 +1076,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
             owner = (data.get("owned_by") or {}) if isinstance(data.get("owned_by"), dict) else {}
             if item["type"] not in hub.space_types():
                 raise ValueError(f"the action gave limits_from for {schema.a_an(ct.label)}, which is not a space")
-            if not isinstance(source, str) or source not in a.limits_from and source != owner.get("reference"):
+            if not isinstance(source, str) or source != owner.get("reference") and not _is_named(hub, source, a.limits_from):
                 raise ValueError("the action gave limits_from a space its definition does not name (limits_from) and that it does not make the new one in")
         if item["type"] in hub.space_types():   # as a person's form would: the organization's specifications, where it names none
             data = data if specifications.OLD_FIELD in data else {**hub.space_defaults(item["type"]), **data}

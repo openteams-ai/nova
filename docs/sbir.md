@@ -102,6 +102,9 @@ reference (the setting `sbir_months`), never by their names: a folder a person r
 name somewhere else is not, and one that was removed or moved out of the month is made again the next time the month needs it.
 Making them twice makes nothing new. A space made before this layout keeps its old `Proposals` folder as it was; nothing new is put in it.
 
+An organization that opens the month with the action `own/open-batch` in place of the module's first makes a space named SBIR by hand and
+limits it to the SBIR groups: the action takes the two SBIR spaces' limit from it, and refuses without it.
+
 The SBIR space is private: the module makes it with a [limit](spaces.md#private-spaces) on who may see it, the four SBIR groups. Whoever may edit the space changes that on its page, and the monthly collection never puts it back. A space of that name that is there already and that everybody may see is not used: the collection stops and says who has to limit it first. No other private space is open to these groups, so a Quality space kept to two people stays theirs. Only the lead, the managers, the SMEs and the analyst agent reach it and everything in it (its folders,
 batches and submissions); reading and writing still need the document grants (`documents`), so a person who is in none of the SBIR groups
 sees neither the space, nor a batch, nor a submission, nor a mention of them in a tree, a search, a title link or by key. A document

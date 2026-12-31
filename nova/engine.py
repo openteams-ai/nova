@@ -289,7 +289,10 @@ def act_record_create(engine, run, step, params, actor):
     data = params.get("data") or {}
     if not rtype:
         raise ValueError("record.create: no type")
-    rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step), sent_about=portal.sent_about(engine.hub, run))
+    # the record an own action makes for its run to be about is walked by that run, not by one its type would start
+    start = not (step is not None and step.action.startswith("own.") and engine._makes(run, step) and engine.hub.is_a(rtype, engine.hub.workflow_of(run)[0].record))
+    rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step), start_workflow=start,
+                                   sent_about=portal.sent_about(engine.hub, run))
     ref = f"{rtype}/{rec['id']}"
     if params.get("attest"):  # filed under a signature given earlier in this run (a note signed as a draft)
         engine.hub.attest(actor, ref, run, str(params["attest"]))
@@ -1760,6 +1763,7 @@ class Engine:
         start_state = schema.first(got, lc_type.lifecycle["path"]) if record and lc_type and lc_type.lifecycle else \
             None
         ctx = {"run": {"id": run_id, "record": record, "subject": subject, "started_by": began or actor["id"],
+                       "started_by_kind": (hub.db.members.get(str(began or actor["id"])) or {}).get("kind") or "automation",
                        "start_state": start_state, **({"previous": previous} if previous else {}),
                        "workflow": wid, "parent": parent, **({"origin": origin} if origin else {}),
                        **({"before": before} if before else {}), **({"space": space} if space else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
@@ -3266,6 +3270,9 @@ class Engine:
                     with hub.db:  # a savepoint: outputs that do not fit, or a move refused, leave nothing behind
                         output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
                                                            cause=job["cause"])
+                        if step.id == wf.makes and "later" not in extra:
+                            self._take_made(run, wf, step, output)
+                            run = self.run(run_id)
                         if step.state and "later" not in extra and self._move_record(run, step, actor, job["cause"]):
                             times = {**(times or {}), "within": True}
                 except Exception as e:  # noqa: BLE001
@@ -3439,6 +3446,8 @@ class Engine:
                                 output, extra = self._run_block(run, step, params)
                             elif self._is_own(step):
                                 output, extra = self._run_block(run, step, params, actor=actor, cause=mine)
+                                if step.id == wf.makes and "later" not in extra:
+                                    self._take_made(run, wf, step, output)
                             elif not step.action:  # a step that only moves the record, or chooses the way on
                                 output = {"edge": next((e for e, c in step.route if expr.holds(c, live)), None)} \
                                     if step.route else {}
@@ -4412,28 +4421,33 @@ class Engine:
                                            actionsmod.details_of(block)) from None
         ref = str(run.get("record") or "")
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-        if rec is None:
+        makes = not ref and self._makes(run, step)   # (the run's first automation: there is no record yet, and it is given none)
+        if rec is None and not makes:
             raise actionsmod.ActionRefused(f"{a.key} works on a record, and this run has none",
                                            actionsmod.details_of(block))
-        if not hub.is_a(ref.split("/", 1)[0], a.record):
+        if rec is not None and not hub.is_a(ref.split("/", 1)[0], a.record):
             raise actionsmod.ActionRefused(f"{a.key} works on {a.record}, not on {ref.split('/', 1)[0]}",
                                            actionsmod.details_of(block))
         block.params = checked
         block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
         rt = hub.record_type(ref.split("/", 1)[0])
-        block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
-        block.follows = hub.reach(None).follows(ref)
+        block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and rec and (f := rt.field(n))}
+        block.follows = hub.reach(None).follows(ref if rec else "")   # (with no record yet: the usual specification)
         block.beyond = actionsmod.beyond_schemes(hub, a)
-        block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
+        block.limits, block.given = limits.holding(hub, ref) if rec else set(), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
         block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
         block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
         # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
-        block.asks.outside = bool(a.fetches or (rec.get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)
+        block.asks.outside = bool(a.fetches or ((rec or {}).get("meta", {}).get("kept") or {}).get("fetched")) or self._reads_outside(run, step)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
+
+    def _makes(self, run: dict, step) -> bool:
+        """Whether the step is the one that makes the record its run is about (``start.makes``)."""
+        return step is not None and self.hub.workflow_of(run)[0].makes == step.id
 
     def _reads_outside(self, run: dict, step) -> bool:
         """Whether the step reads what a step of this run answered that fetched from the internet, or was given what one fetched."""
@@ -4595,7 +4609,7 @@ class Engine:
                 self._own_change_kept(run, block, ref, held, fields=list(new))
                 mark(ref)
                 changed.append(rt.id)
-            before = limits.holding(self.hub, str(run["record"]))
+            before = limits.holding(self.hub, *filter(None, [run["record"]]))
             own = [*((res.get("output") or {}).get("set") or {}), *(["comment"] if writes["comment"] else []), *(["notice"] if writes["notice"] else [])]
             if own:
                 written[str(run["record"])] = [*written.get(str(run["record"]), ()), *own]
@@ -4615,13 +4629,14 @@ class Engine:
                 shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
                 as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
                 mark(str(run["record"]))
-            if writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values()) \
-                    or later and later["words"]:
+            if run["record"] and (writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values())
+                                  or later and later["words"]):
                 self._own_writes_kept(run, block, before, bool(writes["set"]),
                                       [f["name"] for f in self.hub.record_type(a.record).fields if f["path"] in writes["set"]]
                                       if not (writes["comment"] or writes["notice"]) and all(v is None for v in writes["output"].values()) else [])
             self._own_apart_made(block, writes["create"])
             for made in writes["create"]:
+                made = {**made, "data": actionsmod.with_made(made["data"], made_refs)}
                 ct = self.hub.record_type(made["type"])
                 for f in ct.fields:
                     if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
@@ -4674,6 +4689,14 @@ class Engine:
         made = [*before_later.get("made", ()), *made_refs]
         untold = before_later.get("untold", 0) + len(left)
         output = dict(writes["output"])
+        if self._makes(run, step) and not output.get("reference"):   # (the one of its own records the run is about from now on)
+            mine = self.hub.workflow_of(run)[0].record
+            output["reference"] = next((r for r in made_refs if self.hub.is_a(r.partition("/")[0], mine)), None)
+        if not run["record"] and output:
+            if self._makes(run, step) and output.get("reference") in made_refs:   # what it answers is read by whoever reads that record
+                self._own_writes_kept({**run, "record": output["reference"]}, block, set(), False)
+            elif not told:   # (nothing to say who may read it: its words are not kept)
+                output = {k: v for k, v in output.items() if isinstance(v, bool)}
         if later:
             later |= {**({"made": made} if made else {}), **({"untold": untold} if untold else {})}   # (a count: no name is kept)
             extra["later"] = later

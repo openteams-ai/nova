@@ -7,6 +7,7 @@
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
+    nova.limited(ref)                                                     whether a limit on who may see holds for a record it may read
     nova.group("manager")                                                 [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
@@ -199,6 +200,8 @@ class Asks:
 
     def kept(self) -> bool:
         """Whether what it was given may be read by whoever reads the record it works on: what it says may be kept there then."""
+        if not self.ref:   # (its run has no record yet: anybody's words may be kept from somebody)
+            return not self.apart and not self.elsewhere and not self.limits
         under = limits.missing(self.hub, {*self.limits, *limits.holding(self.hub, *self.given)}, on=self.ref)
         if self.apart or not (under or self.elsewhere or self.block.beyond):
             return not self.apart
@@ -515,6 +518,15 @@ class Asks:
             raise Refused(f"what it keeps for the next time is at most {MAX_KEPT // 1024} KiB")
         self.keeping = text
 
+    def limited(self, member: dict, ref=None) -> bool:
+        """Whether a limit on who may see holds for the record: asked of one whoever set it going may read, of a type the definition names,
+        which is what its page says to them."""
+        t, _, rid = str(ref or "").partition("/")
+        rt, _fields = self._type(t)
+        if self._read(member, rt, rid) is None:
+            raise Refused(f"there is no {ref} for whoever set it going")
+        return bool(limits.holding(self.hub, str(ref)))
+
     def group(self, member: dict, id=None) -> list[dict]:
         """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
         (the clock: every one). Their name and which they are, and nothing else of them. It gives nobody work."""
@@ -555,7 +567,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group}
+CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
 
 
 SHOWING = ("records.one", "records.find", "text", "file", "table", "group")   # what one that shows a step may ask: reading, and nothing kept
@@ -584,11 +596,6 @@ class Shows(Asks):
             mark = (face.get("meta") or {}).get("kept") or {}
             self.strangers = self.strangers or bool(mark.get("outside") or mark.get("fetched"))
         return got
-
-    def kept(self) -> bool:
-        if not self.ref:
-            return not self.apart and not self.elsewhere and not self.limits
-        return super().kept()
 
 
 def _filter(value) -> str:

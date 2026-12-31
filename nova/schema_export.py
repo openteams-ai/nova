@@ -326,7 +326,7 @@ def schema_for(path: Path) -> str | None:
         return f"{path.stem}.json"
     if path.parent.parent.name == "extends" or (len(parts) > 2 and parts[-3] == "extends"):
         return "extension.json"
-    return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json", "actions": "action.json",
+    return {"types": "type.json", "workflows": "workflow.json", "skills": "skill.json", "blocks": "block.json", "actions": "action.json", "own": "action.json",
             "views": "view.json", "prompts": "prompt.json", "gates": "gate.json", "screens": "screen.json", "settings": "settings.json", "base": "type.json"}.get(path.parent.name)
 
 

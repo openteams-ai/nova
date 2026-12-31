@@ -1293,6 +1293,7 @@ while it runs:
 | `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or of a CSV file, or `None`; `start` and `count` give a piece |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |
 | `nova.group("manager")` | `[{"id", "name", "kind"}]`: the people and agents in a group the definition names in `groups`, those whoever set it going may see. Their names, nothing else; it gives nobody work |
+| `nova.limited("Space/space-1")` | whether a limit on who may see holds for a record whoever set it going may read |
 | `nova.keep({"page": 7})` | nothing: it is kept for the next time this step runs on this record |
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
@@ -1372,7 +1373,9 @@ about, or a record whose next version is being drafted goes nowhere else.
 #### A space it makes
 
 A space it creates gets the organization's record, workflow and screen specifications where its data names none, as the form does. An action never writes limits. A space it creates may take over those of the space it is made in, or of one its definition names in `limits_from`:
-`{"type": "Space", "data": {...}, "limits_from": "Space/9"}`. They are copied as a person set them there, when the space is made and never after,
+`{"type": "Space", "data": {...}, "limits_from": "Space/9"}`. `limits_from` may name a space as `Space/<its name or key>`, so long as no other has that name. In `create`, `{"reference": "$0"}` names the record the
+first item made, so what is made can be kept in what was made before it. An action may be a start's `makes`: it is given no record
+(`input["record"]` is `None`), and `{{run.started_by_kind}}` says whether a person started the run. They are copied as a person set them there, when the space is made and never after,
 and only if whoever set the action going may see that space. If it has none, the new one has none.
 
 #### Going on later

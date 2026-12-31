@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.313",
+    "requires_core": "1.319",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "45",
+    "version": "47",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",

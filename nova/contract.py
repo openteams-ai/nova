@@ -506,6 +506,9 @@ CORE_CONTRACT = "1.326"  # 1.1: a decimal field (exact text) and a table field (
 # 1.326: a record moved to another space whose workflow doesn't take it up as it is, is taken up in the state whoever moves it says (#768): ``Hub.place(states=)``, the question's ``states`` (key, choices, the one of the same id and name; else only the start and states no gate, condition or work to be done stands before), ``states`` of the tool ``move_to_place``, ``_states`` of an API write. Without it such a move is refused. Everyone's view of record specifications is not closed.
 # 1.319: an own action may carry what it reads into another access scheme, or to where another permission specification holds, where
 # everybody who may read the target may read the source too: asked at approval and at every write (``nova/flows.py``).
+#        Also under 1.319: ``nova.limited(ref)``; in ``create``, ``{"reference": "$0"}`` names a record the same answer made before;
+#        ``limits_from`` may name a space as ``Space/<name or key>``; an own action may be a start's ``makes``;
+#        ``{{run.started_by_kind}}``. An action that uses one says ``requires_core`` "1.319".
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

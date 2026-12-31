@@ -127,11 +127,11 @@ First, in `nova/`, one builder each, in this order: **G3** (settings), **G1+G2**
 finished without them.
 
 1. **Collection** (`collect.py`, `source.py`, `config.py`): open-batch, load-export, the tick. Waits G3, G2, G11 and 770-fetch.
-   What still keeps it from an own action, with G11 built:
-   - open-batch: one action may not both read in one access scheme and write in another (`reads/writes`, `nova/actions.py` `class_flows`), and this
-     one reads spaces and writes folders and the batch (scheme documents), and reads batches while it makes spaces. It is refused at approval. A new
-     organization's limit comes from a space named SBIR that a person makes; Nova would also have to take its name in `limits_from`, make a batch
-     in a folder made in the same answer, and run an own action as a start's `makes`.
+   Where it stands:
+   - open-batch is written as an action of an organization's own (`own/open-batch`) and held to the module's results
+     (`tests/test_sbir_open_batch_own.py`). The module does not run it yet. A batch is made by `sbir-batch` alone, so it runs as that
+     workflow's own version. Two differences: its two spaces take their limit from a space named SBIR that a person makes by hand (the
+     templates space is then open to the researcher and reviewer groups too), and it finds a space by its name as written.
    - load-export: it needs `source.py`'s `parse_export`, `narrow`, `rows_of`, `own_pages` and `topic_key`, and `collect.py`'s `build`, which the
      tick runs too: a copy would be a second source. (An action now reads the CSV itself: `nova.table`.)
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
