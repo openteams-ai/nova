@@ -402,4 +402,3 @@ def test_a_chat_marks_a_message_delivered_or_drops_a_held_one(desk):
     chat.ok(chat.do(hub, "gus", "outbox.delivered", message=str(first), note="Phoned them"))
     chat.ok(chat.do(hub, "gus", "outbox.drop", tool="remove_it", message=str(held)))
     assert (desk.row(first)["status"], desk.row(held)["status"]) == ("delivered", "dropped")
-
