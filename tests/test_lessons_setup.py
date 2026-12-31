@@ -134,3 +134,47 @@ def test_the_picture_has_the_five_steps_each_with_its_sentence_and_lessons(centr
 
 def test_the_picture_is_there_before_any_lesson_is_recorded(centre):
     assert links(seen(centre, "emily", "/learn/setup")) == [] and "Set up Nova" not in seen(centre, "emily", "/learn")
+
+
+# ------------------------------------------------------------------------------------------------ the end of a lesson
+def end_of(hub, who: str, lid: str, monkeypatch) -> list[tuple]:
+    """What a lesson offers when it is over: each link's address and words."""
+    monkeypatch.setattr(learn, "to_play", lambda it: {"id": it.id, "pages": [], "steps": []})
+    code, _, body = App(hub, dev=True).handle("GET", f"/learn/{lid}", {"cookie": f"nova_as={who}"}, b"")
+    assert code == 200
+    after = re.search(r'<span id="lesson-after" hidden>(.*?)<button', body.decode(), re.S)[1]
+    return re.findall(r'href="([^"]*)">([^<]*)</a>', after)
+
+
+def test_a_lesson_of_a_part_leads_to_the_next_and_to_the_real_page(centre, few, monkeypatch):
+    assert end_of(centre, "david", "over", monkeypatch) == [("/learn/a-type", "Next: A Type"), ("/learn", "More lessons")]
+    assert end_of(centre, "david", "a-type", monkeypatch) == [
+        ("/learn/a-space", "Next: A Space"), ("/define/types/new", "Do it for real"), ("/learn", "More lessons")]
+    assert end_of(centre, "david", "a-space", monkeypatch) == [("/records/Space/new", "Do it for real"), ("/learn", "More lessons")]
+    assert end_of(centre, "david", "of-no-part", monkeypatch) == [("/learn", "More lessons")]
+
+
+@pytest.mark.parametrize("who", ["emily", "michael"])
+def test_the_real_page_is_offered_to_nobody_it_is_not_theirs_to_use(centre, few, monkeypatch, who):
+    for lid in ("a-type", "a-space"):
+        assert "Do it for real" not in [words for _, words in end_of(centre, who, lid, monkeypatch)]
+
+
+def every_real() -> list:
+    return [x for x in test_lessons.record.every() if x.real]
+
+
+def test_every_real_page_is_one_nova_has(centre):
+    app = App(centre, dev=True)
+    for x in every_real():
+        assert any(method == "GET" and rx.match(x.real) for method, rx, *_ in app.routes), (x.id, x.real)
+    assert not any(method == "GET" and rx.match("/define/nothing/new") for method, rx, *_ in app.routes)
+
+
+@pytest.mark.parametrize("who", PEOPLE)
+def test_whoever_is_offered_a_real_page_can_open_it(centre, who):
+    app = App(centre, dev=True)
+    for x in every_real():
+        if learn.may(centre, centre.member(who), x):
+            code, _, _ = app.handle("GET", x.real, {"cookie": f"nova_as={who}"}, b"")
+            assert code in (200, 303), (x.id, who, code)

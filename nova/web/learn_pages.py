@@ -125,6 +125,11 @@ class LearnPages:
         """A lesson, on a page of its own: nothing of Nova's own page is around it, as the frame shows Nova. All the lesson needs is
         sent with it, so from here on the browser works alone."""
         it = self._lesson(lid)
+        following = learn.after(self.hub, it)
+        real = it.real if it.real and learn.may(self.hub, req["me"], it) else ""
+        onward = ((f'<a class="btn primary" href="/learn/{e(following.id)}">Next: {e(following.title)}</a>' if following else "")
+                  + (f'<a class="btn" href="{e(real)}">Do it for real</a>' if real else "")
+                  + f'<a class="btn{"" if following else " primary"}" href="/learn">More lessons</a>')
         theme = self.hub.preferences(req["me"]["id"]).get("theme")
         theme = theme if theme in ("light", "dark") else ""
         given = {**learn.to_play(it), "theme": theme, "finished": f"/learn/{it.id}/finished"}
@@ -140,7 +145,7 @@ class LearnPages:
                 f'<button type="button" id="lesson-show">Show me</button>'
                 f'<button type="button" class="primary" id="lesson-next" hidden>Next</button>'
                 f'<button type="button" id="lesson-play">Play</button>'
-                f'<span id="lesson-after" hidden><a class="btn primary" href="/learn">More lessons</a>'
+                f'<span id="lesson-after" hidden>{onward}'
                 f'<button type="button" id="lesson-again">Start again</button></span>'
                 f'<a class="btn subtle" id="lesson-leave" href="/learn">Leave</a></div></header>'
                 f'<main id="lesson-stage" data-frame="{e(lesson_player.frame_path())}" data-pace="{lesson_player.PACE}"></main>'
