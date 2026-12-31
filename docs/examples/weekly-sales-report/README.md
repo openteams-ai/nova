@@ -53,7 +53,7 @@ passphrase.
 7. **Workflow "Weekly sales report":** Draft, In review, Released. It starts every Monday at 08:00: makes a report from the
    template of the name "Weekly sales report" in the space, adds up the deals, puts in the key numbers. The agent writes what
    was won, what is still open and what needs attention. A sales manager approves and signs, or returns it.
-8. **Screen "Deal form":** Customer, Value, Closing date, Next step, Salesperson.
+8. **Screen "Deal form":** Customer, Value, Closing date, Belongs to, Next step, Salesperson.
 
 ## 2. Specification
 

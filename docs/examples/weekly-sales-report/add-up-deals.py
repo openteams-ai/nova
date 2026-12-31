@@ -33,6 +33,7 @@ def run(input, nova):
         first = f"{a:%B} {a.day}" + ("" if a.year == b.year else f", {a.year}")
         return f"{first} to " + (str(b.day) if (a.year, a.month) == (b.year, b.month) else f"{b:%B} {b.day}") + f", {b.year}"
 
+    won.sort(key=lambda r: -r[1])
     ranked = sorted(open_, key=lambda r: -r[1])
     said = [f"Won last week: {money(won)} from {len(won)} deals."]
     said += [f"- **{name}**, ${value:,}" for name, value, *_ in won]
