@@ -220,6 +220,11 @@ class ProviderMissing(Invalid):
     """A data provider a step reads is not loaded (its module is not running, or nothing provides it)."""
 
 
+class Withheld(ProviderMissing):
+    """A step may not give an agent what its action read as the workflow: the work goes back with these words (``Engine.context``), which name
+    types and fields only."""
+
+
 class Conflict(Invalid):
     """The thing changed since the caller read it. ``who``: the name of whoever changed it, where it is known."""
     status = 409

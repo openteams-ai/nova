@@ -1375,7 +1375,9 @@ access is given what it may not open itself only where the list also says `"inte
 internet access or the skill after the approval gets nothing of the step's action. A limit a person set on a record is never
 lifted, and what not everybody who reads the work may read is still not given. The approver of the workflow reads what the
 agent is given that it may not open itself; whoever approves an agent's skills or its internet access reads which steps would
-give it such words.
+give it such words. The answer itself may hold what the agent was given: it is read by whoever may open the run's record or takes
+work that quotes it, whether or not they may open the source themselves, and the workflow's approver is told so. Where the step
+may not give an agent what its action read, the agent gives the work back with the reason, and after three times it goes to people.
 
 While an agent holds work that gave it such words, it may read, and it may answer that work. Everything else it would write is
 refused: a comment, a record, a draft, a notice, a message, whether from that work or from a chat of its own. A step like this

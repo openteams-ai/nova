@@ -6124,6 +6124,7 @@ class Engine:
         """An item as ``item`` gives it, from its row (already read, with a list of them)."""
         row = _plain(row)
         row.pop(shownmod.KEPT, None)   # what its person typed so far is theirs alone (``shown.kept``)
+        row.pop("read_as_workflow", None)   # what an agent was given that it may not open (``context_actions``): nobody's to read off the item
         row.setdefault("output", None)
         return row
 
@@ -6132,6 +6133,7 @@ class Engine:
         rows = self.hub.db.items.find({"status": {"$in": ["open", "claimed"]}})
         for r in rows:
             r.pop(shownmod.KEPT, None)
+            r.pop("read_as_workflow", None)
         rows.sort(key=_queue_key)
         return rows
 
@@ -6790,8 +6792,8 @@ class Engine:
     DRAFT_MOST = 20000  # characters of an escalating agent's draft kept for whoever takes over
 
     def release(self, member: dict, item_id: str, note: str = "", *, escalate: bool = False,
-                draft: dict | None = None, failed: bool = False, cause: int | None = None) -> dict:
-        """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people; ``failed``
+                draft: dict | None = None, failed: bool = False, cause: int | None = None, withheld: bool = False) -> dict:
+        """Give an item back. ``withheld``: the note is Nova's own, why the step gave the agent nothing (``_given_back``). ``escalate`` (what an agent does when it cannot do the work well) hands it to people; ``failed``
         says that its model could not (no answer came of it), and not that the agent would not.
         ``draft``: the answer such an agent had so far, kept on the item (``agent_draft``) for whoever takes over
         beside its reason: the work is theirs to finish, not to start again. ``cause``: the track event that gave it
@@ -6809,7 +6811,8 @@ class Engine:
         role, assignee = item["role"], item["assignee"]
         if persons_only and member["kind"] == "agent":
             role, assignee = self._to_people(item)
-        if member["kind"] == "agent" and item.get("read_as_workflow"):   # its words are read by whoever takes over, who may not open
+        given = (self.hub.db.items.get(item_id) or {}).get("read_as_workflow")
+        if member["kind"] == "agent" and given and not withheld:   # its words are read by whoever takes over, who may not open
             note, draft = context_actions.GIVEN_BACK, None              # what it was given: only that it gave the work back is kept
         change = {"status": "open", "claimed_by": None, "persons_only": persons_only, "note": note,
                   "role": role, "assignee": assignee, "updated_at": utcnow()}
@@ -6821,7 +6824,8 @@ class Engine:
         # once given to a named person the work is no longer its own
         self.hub.track.append(member, "item.escalated" if escalate else "item.released", f"item:{item_id}",
                               run_id=item["run_id"], cause=cause or item["cause"],
-                              data={"note": note, "step": item["step_id"], **({"failed": True} if escalate and failed else {})})
+                              data={"note": note, "step": item["step_id"], **({"failed": True} if escalate and failed else {}),
+                                    **({"withheld": True} if withheld else {})})
         self.hub.db.items.set(item_id, change)
         return self.item(item_id)
 
@@ -6919,7 +6923,7 @@ class Engine:
             raise Invalid(f"end is one of {', '.join(self.THOUGHT_ENDS)}")
         if model is not None and (not isinstance(model, str) or len(model) > 200):
             raise Invalid("model names the model, in at most 200 characters")
-        if item.get("read_as_workflow"):   # read on the work's page by those who may not open what it was given: none of it is kept
+        if (self.hub.db.items.get(item_id) or {}).get("read_as_workflow"):   # read on the work's page by those who may not open what it was given: none of it is kept
             text = ""
         text, cut = kept(text)
         # a runner counts its attempts from 1 each time it takes the item, and an item may be taken again (passed up to
@@ -7774,8 +7778,22 @@ class Engine:
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
         member's data classes allow), and the shape of the answer."""
+        from .hub import Withheld
         item, run, wf, step = self._opened(member, item_id)
-        return self._step_view(member, item, run, wf, step)
+        try:
+            return self._step_view(member, item, run, wf, step)
+        except Withheld as exc:
+            self._given_back(member, item, str(exc))
+            raise
+
+    def _given_back(self, member: dict, item: dict, why: str) -> None:
+        """An agent's work whose step may not give it what it was to be given goes back with the reason, so a person reads why and can take it;
+        after as many times as an answer is refused, it goes to people."""
+        if item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
+            return
+        before = sum(1 for e in self.hub.db.events.find({"subject": f"item:{item['id']}", "action": {"$in": ["item.released", "item.escalated"]}})
+                     if (e.get("data") or {}).get("withheld"))
+        self.release(member, item["id"], why, escalate=before + 1 >= self.MAX_REFUSED_AGENT, withheld=True)
 
     def _opened(self, member: dict, item_id: str):
         """``(item, run, workflow, step)`` of an item the member may open: out of their reach, or one their roles do not

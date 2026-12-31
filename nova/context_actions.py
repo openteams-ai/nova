@@ -27,7 +27,7 @@ import re
 from functools import partial
 from types import SimpleNamespace
 
-from . import acting, actions as actionsmod, agent_writes, decimals, field_lines, limits, web_access
+from . import acting, actions as actionsmod, agent_writes, decimals, field_lines, limits, schema, web_access
 from .fields import coerce
 
 PREFIX = "action:"
@@ -218,6 +218,7 @@ def _record(hub, ref: str) -> dict | None:
 
 def said_to_approver(hub, wf) -> list[str]:
     """What the workflow's approver reads of each action that shows a step: what it may read."""
+    from .hub import EVERYONE
     out = []
     for s in wf.steps:
         if as_workflow(s):
@@ -226,6 +227,13 @@ def said_to_approver(hub, wf) -> list[str]:
                 who = closed.get(name)
                 out.append(f"the step “{s.title}” reads as the workflow: the agent is given {_words(hub, [name])}"
                            + (f", which {', '.join(x['name'] for x in who[:3])} may not open itself" if who else ", should it be one it may not open itself"))
+            if told := {*closed, *s.tells_agent} - {ONLINE}:
+                rt = hub.record_type_for_reading(wf.record) if wf.record else None
+                groups = hub.scheme_viewers(rt.scheme) if rt is not None else []
+                only = f" (those in {hub.group_words(groups)})" if groups and EVERYONE not in groups else ""
+                out.append(f"the step “{s.title}” reads as the workflow: what it answers may hold what it was given, and is read by whoever "
+                           f"may open the {schema.mid_sentence(rt.label) if rt is not None else 'record'}{only}, or takes work that quotes it, "
+                           f"who may not be able to open {_words(hub, told)} themselves")
             if ONLINE in s.tells_agent:
                 out.append(f"the step “{s.title}” reads as the workflow: what it gives so may go to an agent with internet access")
         for c in entries(s):
@@ -579,15 +587,15 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         given = {r: set(names) for r, names in answers.read_for.items()}
         if a.reads and record:
             given.setdefault(ref, set()).update(a.reads)
-        from .hub import ProviderMissing
+        from .hub import Withheld
         if tid := _limited(hub, member, given):
-            raise ProviderMissing(f"“{a.title}” reads {_words(hub, [tid])} that a limit keeps from {member['name']}, which nothing a step says lifts, "
+            raise Withheld(f"“{a.title}” reads {_words(hub, [tid])} that a limit keeps from {member['name']}, which nothing a step says lifts, "
                                   f"so this step is shown without it.")
         if left := _not_told(hub, step, member, given):
-            raise ProviderMissing(f"“{a.title}” reads {_words(hub, left)}, which {member['name']} may not read and the step does not name "
+            raise Withheld(f"“{a.title}” reads {_words(hub, left)}, which {member['name']} may not read and the step does not name "
                                   f"(tells_agent), so this step is shown without it.")
         if ONLINE not in step.tells_agent and hub.is_web_agent(member) and _beyond(hub, member, given):
-            raise ProviderMissing(f"“{a.title}” reads what {member['name']} may not open itself, and the step does not say an agent with "
+            raise Withheld(f"“{a.title}” reads what {member['name']} may not open itself, and the step does not say an agent with "
                                   f"internet access may be given it (tells_agent), so this step is shown without it.")
         _keep_read(engine, item, given)
     for read in [*([ref] if record else []), *block.given]:

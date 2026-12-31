@@ -566,3 +566,51 @@ def test_the_agent_s_page_says_it_when_a_skill_would_give_it_such_a_step(slip, m
         httpd.shutdown()
         httpd.server_close()
     assert "Given what it may not open" in page and "gives it the wage of slips" in page
+
+
+def test_refused_after_it_took_the_work_the_agent_gives_it_back_with_the_reason_and_not_without_end(slip, monkeypatch):
+    hub, refs = slip
+    run = started(hub, refs, as_workflow([]))
+    shut(monkeypatch, hub)   # closed after the approval, so the step names nothing of it
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"]})
+    iid = item(hub, run, "look")["_id"]
+    for turn in range(1, 4):
+        hub.engine.claim(M(hub, AGENT), iid)
+        with pytest.raises(ProviderMissing, match="wage of slips"):
+            hub.engine.context(M(hub, AGENT), iid)
+        kept = hub.db.items.get(iid)
+        assert (kept["status"], kept["claimed_by"], bool(kept["persons_only"])) == ("open", None, turn == 3)
+        assert "wage of slips" in kept["note"] and "Thirty" not in kept["note"]
+
+
+PLAIN = """def run(input, nova):
+    return {'sections': [{'title': 'Plain', 'text': ' '.join(r['fields']['title'] for r in nova.records.find('Plain'))}]}
+"""
+
+
+def test_who_may_not_open_the_source_reads_the_answer_and_nothing_else_of_it(made, monkeypatch):
+    """What the action read is closed to the agent and to Liam. Liam, who has the next work, is given the agent's answer, which the approver
+    was told of, and never what the action worked out or the list of what the agent was given."""
+    hub, refs = made
+    approved(hub, showing(asks={"Plain": ["title"]}, code=PLAIN))
+    off_the_list(hub, monkeypatch, ["Plain"], AGENT, "liam")
+    run = started(hub, refs, as_workflow(["Plain", "Plain.title"], then_a_person=True))
+    said = " ".join(hub.checked_by_words("workflow", hub.workflow("look")[0]))
+    assert "what it answers may hold what it was given, and is read by whoever may open the slip" in said and "plains themselves" in said
+    shown(hub, taken(hub, run, person_after=True), AGENT)
+    hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "the answer"})
+    check = item(hub, run, "check")["_id"]
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    try:
+        tok = token(hub, "liam")
+        pages = {path: call(base, "GET", path, tok)[1] for path in
+                 (f"/api/items/{check}/context", "/api/inbox", f"/items/{check}", f"/runs/{run['id']}", f"/api/runs/{run['id']}",
+                  f"/records/{refs['slip']}", f"/records/{refs['slip']}?tab=history", "/api/events", "/")}
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert "the answer" in pages[f"/api/items/{check}/context"]
+    for path, body in pages.items():
+        assert "Open to all" not in body and "read_as_workflow" not in body, path
