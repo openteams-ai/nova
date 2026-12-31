@@ -1,6 +1,6 @@
 """What an office editor loses of a Word file's fill-in fields when it saves, put back from the file it was opened from.
 
-Word says nothing of the kind of a rich-text field: it is the one that names no other. Collabora writes every field it has read as a
+Word says nothing of the kind of a rich-text field: it is the one that names no other. The office editor writes every field it has read as a
 plain-text one (``<w:text/>``), those nobody touched too, and a figure, a list or bold words can't be put into a plain one. So a field
 that was rich-text in the file before is rich-text again in the file that was saved. The parts are edited as text: nothing else changes."""
 
