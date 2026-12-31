@@ -19,6 +19,7 @@ from html import unescape
 
 from nova import agent_writes, filetext, hooks, keylinks, limits, notices, schema, word_fields
 from nova import workflows as wfmod
+from nova.actions import KeptApart
 from nova.hub import Denied, Invalid
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -1294,7 +1295,12 @@ CELL_BAR = "|"
 
 def _lines(params: dict, name: str) -> list[dict]:
     got = params.get(name)
-    if got in (None, ""):
+    if isinstance(got, str) and got.strip():   # (rows an action gave back as one JSON text)
+        try:
+            got = json.loads(got)
+        except ValueError:
+            raise ValueError(f"{name}: a list, one row each") from None
+    if got in (None, "", []):
         return []
     if not isinstance(got, list) or not all(isinstance(r, dict) for r in got):
         raise ValueError(f"{name}: a list, one row each")
@@ -1328,6 +1334,48 @@ def _notes_to_leave(params: dict, data: bytes, ext: str, values: dict, shown: li
     return out
 
 
+def _write_to(engine, ref: str) -> None:
+    """Before a draft's file is written with what an agent answered and nobody has read (``through``): it must be one a person could
+    fill now, and Nova is told which it is, which marks it. Nothing otherwise."""
+    if engine.writing_unread() is None:
+        return
+    hub = engine.hub
+    doc = _document(hub, ref)
+    if not hub.at_start(doc):
+        raise KeptApart(f"{hub.short_title(doc)} is {doc.get('status')}: only a draft is filled.")
+    if doc.get("template"):
+        raise KeptApart(f"{hub.short_title(doc)} is a template: it keeps its fields.")
+    if not (doc.get("file") or {}).get("blob") or _ext(doc["file"]) not in ("docx", "xlsx"):
+        raise KeptApart(f"{hub.short_title(doc)} has no Word document or workbook to fill.")
+    if lib.left_blank.is_blank(doc):   # noqa: F821
+        raise KeptApart(f"{hub.short_title(doc)} is marked as intentionally left blank.")
+    if hooks.held_open(hub, ref, "file", doc["file"]["blob"]):
+        raise KeptApart(f"{hub.short_title(doc)} is open in the editor: it is not replaced while somebody has it open. Run this again "
+                        f"once it is closed.")
+    engine.about_to_write(ref)
+
+
+def _fill_each(engine, run, step, params: dict, actor) -> dict:
+    """``dms.fill-document`` of several documents (``documents``) in one write: each takes the ``values`` of the fields it has, and the
+    rest as one is given them. One that cannot be written writes none of them."""
+    hub, pf = engine.hub, lib.package_fields   # noqa: F821
+    if any(params.get(k) not in (None, "", False) for k in ("document", "next_part", "left_blank", "table_rows", "figures", "answer")):
+        raise ValueError("documents goes with values, mark, notes, sources, said and by, and nothing else.")
+    refs = list(dict.fromkeys(_ref(r) for r in (params["documents"] if isinstance(params["documents"], list) else [params["documents"]]) if r))
+    values = lib.package_fields._values(params.get("values"))   # noqa: F821
+    tags = {r: [f["key"] for f in pf.file_fields(*got) or []] for r in refs if (got := pf.document_file(hub, _document(hub, r)))}
+    if unknown := sorted(set(values) - {t for found in tags.values() for t in found}):
+        raise ValueError(f"values: no document of those has the field {', '.join(unknown)}.")
+    done = []
+    for ref in refs:
+        mine = {t: v for t, v in values.items() if t in tags.get(ref, ())}
+        done.append(_fill_fully(engine, run, step, {**params, "documents": None, "document": ref, "values": mine or None}, actor))
+    wrote = [d for d in done if d["filled"] or d["marked"] or d.get("noted")]
+    return {"documents": [d["document"] for d in wrote], "filled": [t for d in wrote for t in d["filled"]],
+            "marked": [t for d in wrote for t in d["marked"]],
+            "summary": f"Filled {len(wrote)} of {len(refs)} document(s)." if refs else "No document was named."}
+
+
 def _fill_fully(engine, run, step, params: dict, actor) -> dict:
     """``dms.fill-document`` where the fill says more than words: ``next_part`` (the run's record is a package, and the part to fill
     is the next one with a field left for a filler), ``mark``, ``notes``, ``table_rows``, ``sources``, ``by``, ``left_blank``. One
@@ -1345,6 +1393,7 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
             return {"document": "", "filled": [], "marked": [], "more": False, "summary": "No field is left to fill."}
     ref = chunk["document"] if chunk else _ref(params.get("document") or run.get("record"))
     by = str(params.get("by") or "")
+    _write_to(engine, ref)
     if str(params.get("left_blank") or "").strip():
         got = lib.left_blank.mark(engine, actor, ref, _words_on_a_line(params["left_blank"]), by, run.get("id"))   # noqa: F821
         return {**got, "document": ref, "filled": [], "marked": [], "left_blank": True,
@@ -1377,8 +1426,11 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
         rows, wrong = pf.sort_rows(hub, doc, tables, asked, values)
         left_out = [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in wrong]
     notes = _notes_to_leave(params, data, ext, values, shown)
+    said = str(params.get("said") or "Filled")
+    if engine.writing_unread() is not None:   # (the history names nobody by what an action gave)
+        said = _words_on_a_line(said)[:200]
     got = pf.fill_document(hub, actor, ref, doc, values, mark=set(shown) if params.get("mark") in (True, "true") else False,
-                           run_id=run.get("id"), said=str(params.get("said") or "Filled"), source=sources if "sources" in params else "",
+                           run_id=run.get("id"), said=said, source=sources if "sources" in params else "",
                            by=by_name, notes=notes if "notes" in params else None, rows=rows, bold=bold is True or bool(bold))
     got = got or {}
     left_out += [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in got.get("rows_left") or []]
@@ -1401,13 +1453,17 @@ def act_fill_document(engine, run, step, params, actor):
     are written (:func:`_changed`): a field changed in the file since the answer's form was read is not written over, and is
     named. A document that is not a draft is refused in words. A workbook is calculated once after it is written
     (``package_fields.check_workbooks``): the answer then has ``checked`` and ``errors``, and the summary names each error value."""
-    if any(params.get(k) not in (None, "", False, []) for k in BEYOND):
+    if params.get("documents") not in (None, "", []):
+        return _fill_each(engine, run, step, params, actor)
+    # (an agent's answer worked out by an action is written by the fuller fill, by its checks: only its figures are drawn by the other)
+    if any(params.get(k) not in (None, "", False, []) for k in BEYOND) or engine.writing_unread() and _figures_given(params) is None:
         got = _fill_fully(engine, run, step, params, actor)
         if figures_wanted := _figures_given(params):   # drawn into what was just written, after its own checks
             act_fill_document(engine, run, step, {"document": got["document"], "figures": figures_wanted}, actor)
         return got
     hub = engine.hub
     cool = _cool()
+    _write_to(engine, _ref(params.get("document") or run.get("record")))
     doc, data = _own(hub, params.get("document") or run.get("record"))
     sheet = _ext(doc["file"]) == "xlsx"
     slides = _ext(doc["file"]) == "pptx"

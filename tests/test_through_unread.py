@@ -1,0 +1,339 @@
+"""An agent's answer through an action that changes nothing, into a document (#770, ``nova/through.py``): ``through`` on the one unread
+automation of the way out of the agent's work. All invented: the bid of ``tests/test_dms_required_fields.py`` and the sheets of
+``tests/builders/agent_writes.py``."""
+import json
+from functools import partial
+
+import pytest
+
+from builders import agent_writes as world
+from builders.agent_writes import AGENT, drafted
+from conftest import M, set_access
+from dmstree import read
+from nova import agent_writes, web_access
+from nova.hub import Invalid
+from test_dms_fill_comments import attach, cover, history
+from test_dms_required_fields import dlib, dms, docs_of, file_of, made  # noqa: F401 - dms is a fixture
+from test_dms_templates import fake  # noqa: F401 - fake is a fixture
+from test_internet_isolation import internet_on  # noqa: F401 (a fixture)
+from test_own_actions import a_problem, approved
+
+SECRET = "Harbour Yard"
+CODE = ("def run(input):\n    import json\n    p = input['params']\n    return {'output': {'document': p['doc'], "
+        "'values': json.dumps({'client': p['body']})}}\n")
+OUTPUT = [{"name": "document", "type": "string"}, {"name": "values", "type": "text"}]
+
+
+COMMENTS = {"writes": {"comment": True}, "params": [{"name": "body", "type": "string"}, {"name": "doc", "type": "string"},
+                                                   {"name": "by", "type": "member"}]}
+
+
+def work_out(**over) -> str:
+    doc = {"id": "work-out", "title": "Work out the cover", "record": "Sheet",
+           "params": [{"name": "body", "type": "string"}, {"name": "doc", "type": "string"}], "output": OUTPUT, "code": CODE}
+    return json.dumps({**doc, **over})
+
+
+@pytest.fixture
+def made_(request, dms, fake, monkeypatch, internet_on):
+    h = dms
+    monkeypatch.setattr(h.pack, "internet", world.OUTSIDE, raising=False)
+    monkeypatch.setattr(web_access, "states_for", lambda *a: frozenset())
+    pkg = made(h)
+    letter = docs_of(h, pkg)["Cover letter"][0]
+    attach(h, letter, cover(), "Cover.docx")
+    for name in ("BATCH", "SHEET") if getattr(request, "param", None) != "as built" else ():   # (in documents' scheme: the same readers)
+        monkeypatch.setattr(world, name, {**getattr(world, name), "scheme": "documents"})
+    refs = world.build(h)
+    approved(h, work_out())
+    return h, refs, letter
+
+
+def writing(letter: str, way=None, **over) -> dict:
+    way = {"action": "own.work-out", "params": {"body": "{{write.body}}", "doc": letter}, **(way or {})}
+    return {"action": "dms.fill-document", "unread": True, "through": way,
+            "params": {"document": "{{through.document}}", "values": "{{through.values}}", "mark": False}, **over}
+
+
+drafting = partial(world.drafting, web=True)
+
+
+def run_(h, refs, step, body=SECRET):
+    try:
+        world.in_force(h, drafting(step))
+    except Invalid as e:
+        raise AssertionError(e.problems) from None
+    return drafted(h, "drafting", refs["sheet"], body)
+
+
+def refused(h, source):
+    with pytest.raises(Invalid) as e:
+        h.propose_workflow(M(h, "jo"), source, "x")
+    return e.value.problems
+
+
+def test_the_document_is_filled_and_says_nobody_has_read_it(made_):
+    h, refs, letter = made_
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "done", st
+    assert any(SECRET in str(f) for f in dlib(h).package_fields.held_words(file_of(h, letter), "docx").values())
+    mark = agent_writes.mark_of(read(h, letter))
+    assert mark["by"] == M(h, AGENT)["name"] and mark["words"] is True
+    assert (read(h, letter).get("meta") or {}).get("kept", {}).get("outside") is True
+    assert "Filled: Client." in history(h, letter)
+
+
+def test_what_the_action_worked_out_is_kept_nowhere(made_):
+    h, refs, letter = made_
+    approved(h, work_out(code=CODE.replace("p['body']", "'WORKED:' + p['body']")))
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "done", st
+    assert any("WORKED:" in str(f) for f in dlib(h).package_fields.held_words(file_of(h, letter), "docx").values())
+    assert "WORKED:" not in json.dumps(run, default=str)
+    assert "WORKED:" not in json.dumps(list(h.db.events.find({})), default=str)
+    assert "WORKED:" not in json.dumps(list(h.db.items.find({})), default=str)
+
+
+@pytest.mark.parametrize("over, words", [
+    (COMMENTS, "changes something"),
+    ({"writes": {"set": ["summary"]}}, "changes something"),
+    ({"writes": {"notice": True}}, "changes something"),
+    ({"goes_on": True, "code": CODE.replace("run(input)", "run(input, nova)")}, "goes on later"),
+    ({"refuses": True}, "may refuse"),
+])
+def test_an_action_that_changes_or_reaches_is_not_approved_in_between(made_, over, words):
+    h, refs, letter = made_
+    try:
+        approved(h, work_out(**over))
+    except Invalid as e:
+        raise AssertionError(e.problems) from None
+    a_problem(refused(h, drafting(writing(letter))), words)
+
+
+def test_one_that_fetches_is_not_approved_in_between(made_, monkeypatch):
+    h, refs, letter = made_
+    real = h.action
+    monkeypatch.setattr(h, "action", lambda *a, **k: (lambda got, row: (_fetching(got), row))(*real(*a, **k)))
+    a_problem(refused(h, drafting(writing(letter))), "fetches from the web")
+
+
+def _fetching(a):
+    import dataclasses
+    return dataclasses.replace(a, fetches=[{"id": "x", "url": "https://example.org/"}]) if a.id == "work-out" else a
+
+
+def test_a_later_version_that_writes_makes_the_way_refused_before_anything_is_written(made_):
+    h, refs, letter = made_
+    world.in_force(h, drafting(writing(letter)))
+    run = h.engine.start(M(h, "rana"), "drafting", record=refs["sheet"])
+    approved(h, work_out(**COMMENTS))
+    was = file_of(h, letter)
+    h.engine.complete(M(h, AGENT), world.item(h, run, "write")["_id"], {"body": SECRET})
+    st = h.engine.run(run["id"])["steps"]["keep"]
+    assert st["state"] == "failed" and "changes nothing" in st["error"], st
+    assert file_of(h, letter) == was and agent_writes.mark_of(read(h, letter)) is None
+
+
+@pytest.mark.parametrize("call", ["nova.keep({'x': 1})", "nova.later(5)"])
+def test_in_between_it_is_refused_what_only_a_call_does(made_, call):
+    h, refs, letter = made_
+    approved(h, work_out(code=CODE.replace("def run(input):\n    import json\n", f"def run(input, nova):\n    import json\n    {call}\n")))
+    was = file_of(h, letter)
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "failed", st
+    assert file_of(h, letter) == was
+
+
+def test_its_error_and_log_say_nothing_of_the_answer(made_):
+    h, refs, letter = made_
+    approved(h, work_out(code="def run(input):\n    print(input['params']['body'])\n    raise ValueError(input['params']['body'])\n"))
+    run, st = run_(h, refs, writing(letter), body="UNSAID words")
+    assert st["state"] == "failed" and "UNSAID" not in st["error"], st
+    events = [e for e in h.db.events.find({"run_id": run["id"]}) if e["action"] != "item.completed"]
+    assert "UNSAID" not in json.dumps(events, default=str)
+
+
+def test_what_the_document_refuses_is_said_without_the_words(made_):
+    h, refs, letter = made_
+    approved(h, work_out(code=CODE.replace("{'client': p['body']}", "{p['body']: 'x'}")))
+    run, st = run_(h, refs, writing(letter), body="UNSAID words")
+    assert st["state"] == "failed" and "UNSAID" not in st["error"], st
+
+
+def test_only_a_draft_is_written(made_):
+    h, refs, letter = made_
+    world.in_force(h, drafting(writing(letter)))
+    run = h.engine.start(M(h, "rana"), "drafting", record=refs["sheet"])
+    real = type(h).at_start
+    was = file_of(h, letter)
+    h.at_start = lambda doc: False if doc.get("resourceType") == "Document" else real(h, doc)
+    h.engine.complete(M(h, AGENT), world.item(h, run, "write")["_id"], {"body": SECRET})
+    st = h.engine.run(run["id"])["steps"]["keep"]
+    del h.at_start
+    assert st["state"] == "failed" and "only a draft is filled" in st["error"], st
+    assert file_of(h, letter) == was
+
+
+def test_one_open_in_the_editor_is_not_written(made_, monkeypatch):
+    h, refs, letter = made_
+    from nova import hooks
+    monkeypatch.setattr(hooks, "held_open", lambda *a: True)
+    was = file_of(h, letter)
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "failed" and "open in the editor" in st["error"], st
+    assert file_of(h, letter) == was
+
+
+def test_who_may_read_the_document_is_asked_against_what_the_action_read(made_, monkeypatch):
+    h, refs, letter = made_
+    from nova.engine import Engine
+    asked = []
+
+    def carries(self, run, block, target, fields=()):
+        asked.append((target, list(fields)))
+        return False
+    monkeypatch.setattr(Engine, "_own_carries", carries)
+    was = file_of(h, letter)
+    run, st = run_(h, refs, writing(letter))
+    assert asked == [(letter, ["file", "left_blank", "blank_because"])]
+    assert st["state"] == "failed" and "another permission specification" in st["error"], st
+    assert file_of(h, letter) == was and agent_writes.mark_of(read(h, letter)) is None
+
+
+def test_who_answered_is_not_the_action_s_to_say(made_):
+    h, refs, letter = made_
+    approved(h, work_out(output=[*OUTPUT, {"name": "by", "type": "string"}, {"name": "why", "type": "string"}],
+                         code=CODE.replace("'document': p['doc']", "'document': p['doc'], 'by': 'sam', 'why': 'Not needed'")))
+    step = writing(letter)
+    step["params"] = {**step["params"], "by": "{{through.by}}", "left_blank": "{{through.why}}"}
+    run, st = run_(h, refs, step)
+    assert st["state"] == "failed", st   # (an agent leaves blank only what its template says is needed at times)
+    assert not read(h, letter).get("left_blank")
+
+
+def test_several_documents_are_written_all_or_none(made_):
+    h, refs, letter = made_
+    pkg_notes = next(r for r, d in ((r, d) for r, d in _all(h)) if d["title"] == "Notes")
+    approved(h, work_out(output=[{"name": "documents", "type": "list"}, {"name": "values", "type": "text"}],
+                         code=CODE.replace("'document': p['doc']", "'documents': p['doc'].split()")))
+    was = file_of(h, letter)
+    step = writing(f"{letter} {pkg_notes}")
+    step["params"] = {"documents": "{{through.documents}}", "values": "{{through.values}}", "mark": True}
+    run, st = run_(h, refs, step)
+    assert st["state"] == "failed", st   # (Notes has no file to fill, so neither is written)
+    assert file_of(h, letter) == was and agent_writes.mark_of(read(h, letter)) is None
+
+
+def _all(h):
+    from nova import schema  # noqa: F401
+    return [(f"Document/{d['id']}", d) for d in h.records.search("Document", limit=None)]
+
+
+def test_a_write_that_does_more_than_write_the_draft_is_undone(made_, monkeypatch):
+    h, refs, letter = made_
+    real = h.pack.actions["dms.fill-document"]
+
+    def also_comments(engine, run, step, params, actor):
+        out = real(engine, run, step, params, actor)
+        engine.hub.create_record(actor, "Sheet", {"title": "Beside it", "owned_by": {"reference": refs["mine"]}})
+        return out
+    monkeypatch.setitem(h.pack.actions, "dms.fill-document", also_comments)
+    was = file_of(h, letter)
+    run, st = run_(h, refs, writing(letter))
+    assert st["state"] == "failed" and "more than write the draft" in st["error"], st
+    assert file_of(h, letter) == was
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda s: s.pop("through"), "name that action in through"),
+    (lambda s: s["through"]["params"].update(body="the answer {{write.body}}"), "exactly one placeholder over write"),
+    (lambda s: s["through"].update(params={"doc": "x"}), "given nothing of write"),
+    (lambda s: s.update(params={"values": "x"}), "writes nothing through gave back"),
+    (lambda s: s["params"].update(values="{{write.body}}"), "exactly one placeholder over through"),
+    (lambda s: s["params"].update(values="{{through.nothing}}"), "gives back no"),
+    (lambda s: s.pop("unread"), "through goes with unread = true"),
+    (lambda s: s.update(action="record.comment"), "listed" if False else "UNREAD"),
+])
+def test_the_way_is_checked_when_the_workflow_is(made_, change, words):
+    h, refs, letter = made_
+    step = writing(letter)
+    change(step)
+    a_problem(refused(h, drafting(step)), words)
+
+
+def test_nothing_else_reads_the_answer_or_what_came_through(made_):
+    h, refs, letter = made_
+    a_problem(refused(h, drafting(writing(letter), check={"context": ["write", "keep"]})), "keep")
+
+
+def test_the_approver_reads_the_way(made_):
+    h, refs, letter = made_
+    version = h.propose_workflow(M(h, "jo"), drafting(writing(letter)), "x")["version"]
+    wf = h.workflow("drafting", version)[0]
+    said = " ".join(agent_writes.told(h, wf))
+    assert "goes through Work out the cover, which changes nothing, into the file" in said
+    assert "nobody has read it yet" in said and "read the web" in said
+
+
+@pytest.mark.parametrize("made_", ["as built"], indirect=True)
+def test_a_value_of_another_scheme_does_not_reach_the_document(made_):
+    h, refs, letter = made_
+    a_problem(refused(h, drafting(writing(letter))), "may read all of that")
+
+
+def test_several_documents_are_written_in_one_write(made_):
+    h, refs, letter = made_
+    other = next(r for r, d in _all(h) if d["title"] == "Notes")
+    attach(h, other, cover(), "Notes.docx")
+    approved(h, work_out(output=[{"name": "documents", "type": "list"}, {"name": "values", "type": "text"}],
+                         code=CODE.replace("'document': p['doc']", "'documents': p['doc'].split()")))
+    step = writing(f"{letter} {other}")
+    step["params"] = {"documents": "{{through.documents}}", "values": "{{through.values}}", "mark": False}
+    run, st = run_(h, refs, step)
+    assert st["state"] == "done", st
+    assert all(agent_writes.mark_of(read(h, r))["words"] for r in (letter, other))
+
+
+def test_the_save_of_the_work_writes_the_same_way(made_):
+    h, refs, letter = made_
+    doc = json.loads(drafting(writing(letter)))
+    edge = doc["edge"][0]
+    doc["state"][0]["work"][0]["save"] = {k: v for k, v in edge.pop("do")[0].items()}
+    try:
+        world.in_force(h, json.dumps(doc))
+    except Invalid as e:
+        raise AssertionError(e.problems) from None
+    run, st = drafted(h, "drafting", refs["sheet"], SECRET)
+    assert st["state"] == "done", st
+    assert agent_writes.mark_of(read(h, letter))["words"] is True
+    assert "through" in " ".join(agent_writes.told(h, h.workflow("drafting")[0]))
+
+
+ASKS = {"asks": {"Batch": ["note"]},
+        "code": ("def run(input, nova):\n    import json\n    p = input['params']\n    got = nova.records.find('Batch')\n"
+                 "    return {'output': {'document': p['doc'], 'values': json.dumps({'client': ' '.join(str(r['fields'].get('note')) for r in got)})}}\n")}
+
+
+def reading(letter):
+    return writing(letter, way={"reads": ["Batch"], "as": "workflow", "tells_agent": ["Batch -> Document.file", "Batch -> Document.left_blank",
+                                                                                     "Batch -> Document.blank_because"]})
+
+
+def test_what_the_action_reads_is_named_to_the_approver(made_):
+    h, refs, letter = made_
+    approved(h, work_out(**ASKS))
+    version = h.propose_workflow(M(h, "jo"), drafting(reading(letter)), "x")["version"]
+    said = " ".join(agent_writes.told(h, h.workflow("drafting", version)[0])).lower()
+    assert "batch" in said and "note" in said
+
+
+def test_what_the_action_reads_reaches_only_a_document_whose_readers_may_read_it(made_, monkeypatch):
+    h, refs, letter = made_
+    approved(h, work_out(**ASKS))
+    was = file_of(h, letter)
+    from nova import flows
+    world.in_force(h, drafting(reading(letter)))
+    monkeypatch.setattr(flows, "lets", lambda *a, **k: False)
+    run, st = drafted(h, "drafting", refs["sheet"], SECRET)
+    assert st["state"] == "failed", st
+    assert file_of(h, letter) == was

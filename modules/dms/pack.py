@@ -1254,7 +1254,8 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
             "dms-57-body-to-comment": upgrade_body_to_comment, "dms-71-fields-from-file": upgrade_fields_from_file,
             **lib.scores.UPGRADES}   # noqa: F821 - a package's score, in fields (lib/scores.py)
 
-ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
+ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 - named here too, so that UNREAD can be read without running
+           "dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
            "dms.publish": act_publish, "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
            "dms.notify": act_notify, "dms.close-dropped": act_close_dropped}
@@ -1274,6 +1275,14 @@ ACTION_SAID = lib.templates.ACTION_SAID   # noqa: F821 - what a step does, in wo
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
+# what may write an agent's words before anybody has read them (nova/web_access.py): only what an action that changes nothing worked out
+UNREAD = {"dms.fill-document": {
+    "params": ["document", "documents", "next_part", "values", "figures", "notes", "table_rows", "sources", "mark", "said", "by", "left_blank"],
+    "words": "writes what an action that changes nothing worked out from the agent's answer into draft documents' own files, each of which then "
+             "says that nobody has read it",
+    "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "answered_by": "by",
+                "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted"]}}}
+
 ACTION_PARAMS = {
     "dms.notify": [
         {"name": "to", "label": "Who is told", "type": "json", "required": True,
@@ -1456,6 +1465,8 @@ ACTION_PARAMS = {
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",
          "help": "the draft whose own Word file is filled; this record when not given"},
+        {"name": "documents", "label": "Several documents", "type": "list",
+         "help": "instead of document: drafts filled alike in one write, all or none, one on a line"},
         {"name": "values", "label": "Values", "type": "rows", "one": "a value", "key": "field", "value": "words", "fields_of": "document", "made_from": "template",
          "columns": [{"name": "field", "label": "Field", "type": "string", "required": True},
                      {"name": "words", "label": "Words", "type": "text"}],
