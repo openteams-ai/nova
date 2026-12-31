@@ -53,7 +53,7 @@ form:has(input[name=offers][value=listed]:checked) .spec-ticks>li:not(:has(>.spe
 .spec-acts button:disabled{background:none;opacity:.35}.spec-none{margin:0;padding:10px 0;color:var(--subtle)}
 form label.spec-add{display:block;max-width:480px;margin:12px 0 0}
 .spec-says>h3{margin:20px 0 6px;font-size:14px;line-height:20px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
-.spec-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;min-width:0}.spec-slot{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.spec-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;min-width:0}.spec-slots>.spec-usual-all{grid-column:1/-1;margin:0;font-size:13px;line-height:20px}small.spec-not-used{display:block;font-size:12px;line-height:16px;color:var(--subtle)}.spec-slot{display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0;font-size:14px;line-height:20px;overflow-wrap:anywhere}
 .spec-slot-name{font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}.spec-slot b{font-weight:500}.spec-slot select{width:100%;margin:0}.spec-usual{color:var(--subtle)}.spec-acts{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px}
 .spec-panel{max-width:360px;margin:0;padding:8px 12px;list-style:none;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--sunken)}
 .spec-panel ul{margin:0;padding:0;list-style:none}.spec-panel li{margin:0}.spec-panel li:not(.spec-panel-head){display:flex;gap:8px;align-items:center;padding:4px 0;font-size:14px;line-height:20px;overflow-wrap:anywhere}

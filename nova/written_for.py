@@ -88,3 +88,16 @@ def settled_problems(hub, kind: str, rec: dict) -> list[str]:
     was = linked(row["data"]) if row else None
     return [] if was is None or was == linked(rec) else [
         "Record specification: it has been in force for another one, and that does not change: write a new specification for this one"]
+
+
+def copied(hub, kind: str, like: str, records: str | None) -> dict:
+    """What the workflow or screen specification ``like`` says in force, to begin one for the record specification ``records`` with: the
+    lines of the types that one has too, and no word of what becomes of records."""
+    from . import specifications
+    said = specifications.says(hub, records) if records else None
+    left = unlisted(hub, said) if said else lambda t: False
+    was, out = specifications.says(hub, like) or {}, {}
+    for f in ("workflows", "screens", "panel"):
+        if rows := [dict(r) for r in was.get(f) or [] if not (r.get("type") and left(r["type"]))]:
+            out[f] = rows
+    return out

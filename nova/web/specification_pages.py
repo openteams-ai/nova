@@ -17,7 +17,8 @@ class SpecificationPages:
         of one in force."""
         if rt.id in specifications.KINDS:
             says = self.permission_section(me, ref, rec) if rt.id == specifications.PERMISSIONS else self.specification_says(me, rt, rec, draft)
-            return self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.default_section(me, rt.id, rec["id"])
+            return (self._spaces_set_up(me, ref) + self.what_a_change_does(me, rt, ref, rec) + says + self.written_for_it(me, rt, ref)
+                    + self.default_section(me, rt.id, rec["id"]))
         return self.space_section(me, rt, ref, rec)
 
     def _specification(self, me: dict, ref: str) -> str:
@@ -50,8 +51,12 @@ class SpecificationPages:
         return f"<details><summary>Which ones</summary>{said}</details>" if len(seen) > SPACES else said
 
     def _told_as_using(self, ref: str, t: str) -> bool:
-        """Whether the page of ``ref`` names the records of the type ``t`` that link to it under "Spaces that use it"."""
-        return ref.partition("/")[0] in specifications.KINDS and t in self.hub.space_types()
+        """Whether the page of ``ref`` names the records of the type ``t`` that link to it itself: under "Spaces that use it", or, for a
+        record specification, under "Written for it"."""
+        kind = ref.partition("/")[0]
+        if kind == specifications.RECORDS and t in (specifications.PERMISSIONS, *specifications.REPLACED):
+            return specifications.split(self.hub)
+        return kind in specifications.KINDS and t in self.hub.space_types()
 
     def _spaces_of(self, me: dict, ref: str) -> tuple[list[str], str]:
         """The spaces that use a specification: those the reader may open, and how many there are in words. The others are counted, never

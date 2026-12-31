@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import html
 import re
+import urllib.parse
 
-from .. import schema, space_panel, specifications
+from .. import approved, schema, space_panel, specifications, written_for
 from .. import specification_effects as effects
 from ..hub import Invalid
 from .assets import ICONS
@@ -27,6 +28,8 @@ e = html.escape
 LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; and before the place of a row, what a cell sends that holds what the reader may not open
 SHUT = ("workflow", "screen", "view")   # the columns that may say so
 UNLIKE = "Differs from Standard"
+NOT_USED = "Not used: the record specification doesn't list this type"
+USUAL_WORKFLOW = "Its usual workflow:"
 
 
 class SpecificationLines:
@@ -65,8 +68,95 @@ class SpecificationLines:
     def specification_input(self, rt, f: dict, rec: dict | None, me: dict) -> str:
         """The control of a field of a specification's form, where it has one of its own; "" for any other field, and in a type's preview,
         which draws each field as the form every record has and names no record."""
+        if rt.id in specifications.REPLACED and f["name"] == written_for.LINK and not f.get("_preview") and specifications.split(self.hub):
+            return self._link_input(me, rt, f, rec or {})
         drawn = self._drawn_as(rt, f) if rt.id in specifications.KINDS and not f.get("_preview") else None
         return drawn[0](me, f, rec or {}) if drawn else ""
+
+    # ------------------------------------------------------------------------------------------ the record specification it is written for
+    def _written_for(self, me: dict, rec: dict) -> dict | None:
+        """What the record specification that ``rec`` names says, for a reader who may open it."""
+        records = written_for.linked(rec)
+        return None if not records or self._record_closed(me, records) else specifications.says(self.hub, records)
+
+    def _shown_types(self, me: dict, rec: dict, with_lines) -> tuple[list[str], set[str]] | None:
+        """The types a workflow or screen specification shows: those of its record specification, in its order, then any other with a line
+        (``with_lines``); and of those, the ones whose line is not used. None: it names none that the reader may open."""
+        said = self._written_for(me, rec)
+        if said is None:
+            return None
+        listed, left = written_for.types_of(self.hub, said), written_for.unlisted(self.hub, said)
+        more = [t for t in dict.fromkeys(with_lines) if t not in listed]
+        return [*listed, *more], {t for t in more if left(t)}
+
+    @staticmethod
+    def _not_used_note(on: bool) -> str:
+        return f'<small class="spec-not-used">{e(NOT_USED)}.</small>' if on else ""
+
+    def written_for_it(self, me: dict, rt, ref: str) -> str:
+        """On a record specification's page: the specifications of each kind written for it, and the way to write one where there is none.
+        Those the reader may not open are counted and not named."""
+        hub = self.hub
+        if rt.id != specifications.RECORDS or not specifications.split(hub):
+            return ""
+        rows, offer = "", approved.in_force(hub, ref) is not None
+        for kind in (specifications.PERMISSIONS, *specifications.REPLACED):
+            if hub.record_type(kind) is None or not written_for.linkable(hub, kind):
+                continue
+            label = specifications.KINDS[kind].label
+            found = [r for r in hub.records.search(kind, limit=None, aside=True)
+                     if written_for.linked(r) == ref and r.get(approved.STATUS) != approved.RETIRED]
+            refs = sorted((f"{kind}/{r['id']}" for r in found), key=lambda x: str((hub.records.read(*x.split("/")) or {}).get("name")).casefold())
+            shut = sum(1 for r in refs if self._record_closed(me, r))
+            said = [f'{self.record_link(r)}{"" if approved.in_force(hub, r) else " <span class=muted>not in force yet</span>"}'
+                    for r in refs if not self._record_closed(me, r)]
+            if shut:
+                said.append(e(f"{shut} you may not open"))
+            if not refs:
+                write = (f' <a class="btn subtle" href="/records/{kind}/new?{e(urllib.parse.urlencode({written_for.LINK: ref}))}" data-modal '
+                         f'aria-label="Write a {e(schema.mid_sentence(label))} for it">Write one</a>') if offer and hub.may_create(me, kind) else ""
+                said.append(f'<span class="muted">None yet.</span>{write}')
+            rows += f'<li><b>{e(label)}:</b> {", ".join(said)}</li>'
+        return (f'<section class="children written-for" aria-labelledby="for-h"><h2 id="for-h">Written for it</h2><ul class="plain">{rows}</ul></section>'
+                if rows else "")
+
+    def _link_input(self, me: dict, rt, f: dict, rec: dict) -> str:
+        """The record specification in the form. Chosen when the specification is made: a new one says which, with the way to start over for
+        another and to copy the lines of one there is; afterwards it is told, and the form sends nothing of it, so nothing changes it."""
+        ref = written_for.linked(rec)
+        label = f"<b>{e(f['label'])}:</b>"
+        if rec.get("id"):
+            return f'<div class="spec-link" data-wide><p>{label} {self.record_link(ref)}</p></div>' if ref else ""
+        choices = self._record_choices(me)
+        if ref not in choices:
+            return ""   # (the form every record has: nothing to choose among that the reader may open)
+        base = f"/records/{rt.id}/new"
+        name = lambda r: e(str(specifications.says(self.hub, r).get("name")))   # noqa: E731
+        link = lambda query, text: f'<li><a href="{base}?{e(urllib.parse.urlencode(query))}" data-modal>{text}</a></li>'   # noqa: E731
+        others = "".join(link({written_for.LINK: r}, name(r)) for r in choices if r != ref)
+        others = f'<details><summary>Written for another</summary><ul class="plain">{others}</ul></details>' if others else ""
+        copies = "".join(link({written_for.LINK: ref, "copy": r}, name(r)) for r in specifications.in_force_of(self.hub, rt.id)
+                         if not self._record_closed(me, r))
+        copies = (f'<details><summary>Copy the lines of another</summary><p class="muted">For the types both have. What is filled in below is '
+                  f'replaced.</p><ul class="plain">{copies}</ul></details>') if copies else ""
+        return (f'<div class="spec-link" data-wide><p>{label} {name(ref)}</p><input type="hidden" name="{e(f["path"])}" value="{e(ref)}">'
+                f'<p class="muted">The types it has a line for. It does not change once it has been approved.</p>{others}{copies}</div>')
+
+    def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
+        """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else
+        the first there is; and the lines copied from another (``?copy=``)."""
+        if rt.id not in specifications.REPLACED or not specifications.split(self.hub):
+            return seed
+        seed = dict(seed or {})
+        if not written_for.linked(seed):
+            choices = self._record_choices(me)
+            ref = next((r for r in (q.get(written_for.LINK), written_for.STANDARD_RECORDS, *choices) if r in choices), None)
+            if ref:
+                seed[written_for.LINK] = {"reference": ref}
+        like = q.get("copy")
+        if kept is None and like in specifications.in_force_of(self.hub, rt.id) and not self._record_closed(me, like):
+            seed.update(written_for.copied(self.hub, rt.id, like, written_for.linked(seed)))
+        return {"resourceType": rt.id, **seed} if seed else None
 
     def _moves_kept(self, me: dict, f: dict, rec: dict) -> str:
         """Nothing of the rows is in the form, and so nothing of them is changed by it (``_from_form``): what becomes of the records is said
@@ -236,19 +326,19 @@ class SpecificationLines:
     # ------------------------------------------------------------------------------------------ the workflow each type follows
     def _flow_said(self, me: dict, tid: str, wid: str | None, note: str = "") -> str:
         """A workflow as a line says it: its name, why it is this one (``note``), and its states in a row."""
-        note = f" <small>{e(note)}</small>" if note else ""
+        lead, note = (f"<small>{USUAL_WORKFLOW}</small> ", "") if note == "its usual one" else ("", f" <small>{e(note)}</small>" if note else "")
         if wid is None:
             rt = self.hub.record_type(tid)
             f = next((x for x in rt.fields if x["path"] == rt.lifecycle["path"]), None) if rt is not None and rt.lifecycle else None
             states = [(rt.state_label(s), self._state_tone(s, rt)) for s in (f or {}).get("choices") or []]
             return f'<span class="spec-name"><b>No workflow</b> <small>moved from state to state by hand</small></span>{self._states_row(states)}'
         if self._shut_definition(me, "workflow", wid):
-            return f'<span class="spec-name"><b>A workflow you may not open</b>{note}</span>'
+            return f'<span class="spec-name">{lead}<b>A workflow you may not open</b>{note}</span>'
         wf = self.hub._active_workflow(wid)
         if wf is None:
             return f'<span class="spec-name"><b>{e(wid)}</b> <small>not in force: the usual one is followed</small></span>'
         states = [(st.get("label") or schema.state_words(st["id"]), self.TONE_CLASS.get(st.get("tone") or "", "default")) for st in (getattr(wf, "shape", None) or {}).get("states") or []]
-        return f'<span class="spec-name"><b>{e(wf.title)}</b>{mark(self.hub.origin("workflow", wid))}{note}</span>{self._states_row(states)}'
+        return f'<span class="spec-name">{lead}<b>{e(wf.title)}</b>{mark(self.hub.origin("workflow", wid))}{note}</span>{self._states_row(states)}'
 
     @staticmethod
     def _states_row(states: list[tuple[str, str]]) -> str:
@@ -286,11 +376,12 @@ class SpecificationLines:
         """A line for each type that can follow a workflow, whether or not the specification says one for it; the lines stand by the types'
         names."""
         place = self._flow_and_spaces(me, f, rec)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{place(t)}</li>'
-                        for t in sorted(place.types, key=lambda t: specifications.label(self.hub, t).casefold()))
+        shown = self._shown_types(me, rec, (r["type"] for r in effects.rows(rec, f["name"])))
+        types, unused = shown or (sorted(place.types, key=lambda t: specifications.label(self.hub, t).casefold()), set())
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{place(t)}</li>' for t in types)
         return (f'<fieldset class="spec-follows" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="{LINES}">'
                 '<p class="muted">Which workflow a new record of each type follows. One made before keeps the workflow it began with.</p>'
-                f'<ul class="spec-lines">{lines}</ul>{self._types_without(place.types)}</fieldset>')
+                f'<ul class="spec-lines">{lines}</ul>{"" if shown else self._types_without(place.types)}</fieldset>')
 
     def _workflow_line(self, me: dict, f: dict, i: int, tid: str, held: str | None, standard: str | None, compared: bool) -> str:
         """What one type follows, which opens to what else it may, and what it may not and why."""
@@ -339,7 +430,16 @@ class SpecificationLines:
 
     def _workflows_said(self, me: dict, f: dict, rec: dict) -> str:
         given = [r["type"] for r in effects.rows(rec, f["name"])]
-        types = sorted(dict.fromkeys([*effects.followers(self.hub), *given]), key=lambda t: specifications.label(self.hub, t).casefold())
+        shown = self._shown_types(me, rec, given)
+        types, unused = shown or (sorted(dict.fromkeys([*effects.followers(self.hub), *given]),
+                                         key=lambda t: specifications.label(self.hub, t).casefold()), set())
         said = self._workflow_said(me, f, rec)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{said(t)}</li>' for t in types)
-        return f'<ul class="spec-lines">{lines}</ul>{self._types_without(types)}'
+
+        def line(t):
+            none = "Its workflow is said by the record that holds it." if (rt := self.hub.record_type(t)) and schema.scope_of(rt) \
+                else "No workflow is about it."
+            return said(t) or f'<p class="muted">{none}</p>'
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{line(t)}</li>' for t in types)
+        linked = written_for.linked(rec)
+        head = f'<p>Written for the record specification {self.record_link(linked)}.</p>' if linked else ""
+        return f'{head}<ul class="spec-lines">{lines}</ul>{"" if shown else self._types_without(types)}'

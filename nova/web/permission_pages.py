@@ -14,6 +14,7 @@ from ..hub import Denied, Invalid, NotFound
 from ..groups import GROUP_TYPE
 from .access_pages import NOTE, _many
 from .picker import Choice, from_attr, mark, picker
+from .specification_lines import NOT_USED
 
 e = html.escape
 ACTS = permission_lines.ACTS
@@ -73,7 +74,7 @@ class PermissionPages:
 
         def not_used(types: list[str]) -> str:
             gone = [t for t in types if left(t)]
-            return (f'<p class="spec-not-used">Not used: the record specification doesn\'t list this type{"" if gone == types else f" ({e(self._types_words(gone))})"}.</p>'
+            return (f'<p class="spec-not-used">{e(NOT_USED)}{"" if gone == types else f" ({e(self._types_words(gone))})"}.</p>'
                     if gone else "")
         rows, closed = "", permission_lines.unnamed(hub, lines, ref)
         if ordered:   # each type the record specification lists, in its order; those that follow each other and share a line stand together
@@ -113,11 +114,6 @@ class PermissionPages:
         return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{written}{table}{made}'
                 f'{add}{ways}</section>' + self._what_it_changes(ref, rec)
                 + self._permissions_waiting(me, lambda r: r["payload"]["to"] == ref))
-
-    def _written_for(self, me: dict, rec: dict) -> dict | None:
-        """What the record specification that ``rec`` names says, for a reader who may open it."""
-        records = permission_lines.linked(rec)
-        return None if not records or self._record_closed(me, records) else specifications.says(self.hub, records)
 
     def _link_said(self, me: dict, ref: str, rec: dict, changed_only: bool = False) -> str:
         """For whoever approves one, or reads what it would change: the record specification it is written for, and the one in force before.
@@ -592,7 +588,7 @@ class PermissionPages:
         if permission_lines.linkable(hub):
             choices = [Choice(r, str(specifications.says(hub, r).get("name")), str(specifications.says(hub, r).get("about") or ""))
                        for r in self._record_choices(req["me"])]
-            chosen = kept.get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
+            chosen = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
             records = (f'<label>Record specification{picker(permission_lines.LINK, choices, chosen, blank=None)}</label>'
                        '<p class="muted">The types it has a line for.</p>')
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">'

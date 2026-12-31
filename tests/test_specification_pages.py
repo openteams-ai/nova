@@ -73,7 +73,7 @@ def test_who_approves_one_sees_the_spaces_it_changes_and_what_it_changes(yard):
     first = _get(yard, "amara", f"/records/{flows}/move?to={approved.IN_FORCE}")
     assert "No space uses it yet." in first and "What it does" in first and "In a space the same holds as by Standard." in first
     yard.approve_record(M(yard, "amara"), flows, approved.IN_FORCE)
-    shed = space(yard, "Shed", record_specification=flows)
+    shed = space(yard, "Shed", workflow_specification=flows)
     change(yard, flows, workflows=follows(EquipmentLoan=POST))
     yard.move_record(M(yard, "liam"), flows, approved.REVIEW)
     over = _get(yard, "amara", f"/records/{flows}/move?to={approved.IN_FORCE}")

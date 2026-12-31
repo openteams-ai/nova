@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import schema, space_panel, specifications
+from .. import schema, space_panel, specifications, written_for
 from .. import screens as screensmod
 from .. import specification_effects as effects
 from .assets import ICONS
@@ -14,6 +14,7 @@ from .panel import type_icon
 from .picker import Choice, mark, option
 
 e = html.escape
+USUAL_SCREENS = "Its usual screens"
 SLOTS = {"create": "A new one", "view": "Its page", "edit": "A change"}
 HAS = {"type": (space_panel.KIND,), "view": (space_panel.VIEW, space_panel.KIND), "text": (space_panel.HEADING,)}   # what a line of the panel may have, by what it shows
 SHUT_VIEW = "a view that you may not open, or that is gone"
@@ -90,6 +91,10 @@ class SpecificationScreens:
         return sorted(dict.fromkeys([*self.hub.kept_in_spaces(), *(r["type"] for r in given)]),
                       key=lambda t: specifications.label(self.hub, t).casefold())
 
+    def _screen_lines(self, me: dict, rec: dict, f: dict) -> tuple[list[str], set[str]]:
+        given = effects.rows(rec, f["name"])
+        return self._shown_types(me, rec, (r["type"] for r in given)) or (self._screen_types(given), set())
+
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
         return list(dict.fromkeys([*(effects.names(rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
 
@@ -105,17 +110,19 @@ class SpecificationScreens:
 
         def place(t):
             rt, slots = self.hub.record_type(t), []
+            usual = "" if any(k[0] == t for k in held) else f'<p class="muted spec-usual-all">{USUAL_SCREENS}</p>'
             for name in self._screen_slots(rt, t, given):
                 i, sid = held.get((t, name), (free[0], None))
                 free[0] += i == free[0]
                 slots.append(self._screen_slot(name, self._screen_choice(me, f"{f['path']}.{i}", t, rt, name, sid, standard)
                                                + self._screen_acts(me, rt, name, sid, ref)))
-            return f'<div class="spec-slots">{"".join(slots)}</div>'
+            return f'<div class="spec-slots">{usual}{"".join(slots)}</div>'
         return place
 
     def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
         place = self._screen_places(me, f, rec)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{place(t)}</li>' for t in self._screen_types(effects.rows(rec, f["name"])))
+        types, unused = self._screen_lines(me, rec, f)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{place(t)}</li>' for t in types)
         return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
                 '<p class="muted">The screens each type of record is shown on in a space. One left as it is follows the type.</p>'
                 f'<ul class="spec-lines">{lines}</ul></fieldset>')
@@ -164,13 +171,17 @@ class SpecificationScreens:
 
         def said(t):
             rt = self.hub.record_type(t)
-            return f'<div class="spec-slots">{"".join(slot(t, rt, name) for name in self._screen_slots(rt, t, given))}</div>'
+            usual = "" if any(k[0] == t for k in held) else f'<p class="muted spec-usual-all">{USUAL_SCREENS}</p>'
+            return f'<div class="spec-slots">{usual}{"".join(slot(t, rt, name) for name in self._screen_slots(rt, t, given))}</div>'
         return said
 
     def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
         said = self._screens_of_types(me, f, rec)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t)}{said(t)}</li>' for t in self._screen_types(effects.rows(rec, f["name"])))
-        return f'<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'
+        types, unused = self._screen_lines(me, rec, f)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{said(t)}</li>' for t in types)
+        linked = written_for.linked(rec)
+        head = f'<p>Written for the record specification {self.record_link(linked)}.</p>' if linked else ""
+        return f'{head}<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'
 
     # ------------------------------------------------------------------------------------------ the left panel
     def _shut_view(self, me: dict, name: str) -> bool:

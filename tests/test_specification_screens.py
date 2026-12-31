@@ -87,7 +87,7 @@ def test_a_type_that_no_other_screen_fits_is_said_and_asks_for_nothing(yard):
     said = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Loan note")
     new = said.partition("A new one")[2].partition("Its page")[0]
     assert "<select" in new and "Words" in new          # it has the words that one shows
-    sketch = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Picture").partition("<h4>Screens</h4>")[2]
+    sketch = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Picture")
     assert "<select" not in sketch and "<input" not in sketch and "As usual: " in sketch
 
 

@@ -91,7 +91,7 @@ def test_a_type_that_comes_later_is_a_line_on_its_usual_workflow_and_a_box_not_t
     assert not any("Tool loan" in p for p in pages())
     in_force(yard, ("type", {"id": "ToolLoan", "extends": "EquipmentLoan", "label": "Tool loan", "plural": "Tool loans", "workflow": HAND}))
     said, form = pages()
-    assert "its usual one" in line(said, "Tool loan") and "<b>Lend equipment</b>" in line(said, "Tool loan")
+    assert "Its usual workflow:" in line(said, "Tool loan") and "<b>Lend equipment</b>" in line(said, "Tool loan")
     assert re.search(r'<input type="checkbox" name="types\.\d+\.type" value="ToolLoan">', form)
 
 
@@ -137,7 +137,7 @@ def test_what_differs_from_standard_is_marked_and_what_comes_to_the_same_is_not(
     of = lambda kind, **said: effects.unlike_standard(yard, kind, said)   # noqa: E731
     kept = list(yard.kept_in_spaces())
     assert of(WORKFLOWS, workflows=follows(EquipmentLoan=HAND)) == set() == of(RECORDS, offers="every", types=offers("Sketch"))
-    assert of(WORKFLOWS, workflows=follows(EquipmentLoan=POST)) == {("workflow", "EquipmentLoan")}
+    assert of(WORKFLOWS, workflows=follows(EquipmentLoan=POST)) == {"EquipmentLoan"}
     assert of(RECORDS, offers="listed", types=offers("Sketch")) == set(kept) - {"Sketch"}
     recs = _get(yard, "liam", f"/records/{draft(yard, RECORDS, types=offers('Sketch'))}")
     assert "<b>Sketch</b>" in recs and "Standard offers" in recs and "equipment loans" in recs.partition("Standard offers")[2].partition("</p>")[0]
@@ -168,9 +168,9 @@ def test_a_field_somebody_added_is_there_below_and_a_column_somebody_added_bring
     in_force(yard, ("type", {**doc, "field": [*doc["field"], {"name": "review_by", "type": "date", "label": "Look at it again"}]}))
     yard.update_record(M(yard, "liam"), ref, {"review_by": "2030-05-01"})
     form = _get(yard, "liam", f"/records/{ref}?edit=1")
-    assert form.index('class="spec-types"') < form.index('name="review_by"') and "Look at it again" in _get(yard, "liam", f"/records/{ref}")
+    assert form.index('class="spec-follows"') < form.index('name="review_by"') and "Look at it again" in _get(yard, "liam", f"/records/{ref}")
     table = next(f for f in doc["field"] if f["name"] == "workflows")
     more = {**table, "column": [*table["column"], {"name": "why", "type": "string", "label": "Why"}]}
     in_force(yard, ("type", {**doc, "field": [more if f is table else f for f in doc["field"]]}))
     form = _get(yard, "liam", f"/records/{ref}?edit=1")
-    assert 'name="workflows.0.why"' in form and 'class="spec-of"' not in form and "Lend by post" not in _get(yard, "liam", f"/records/{ref}").partition('id="says-h"')[2].partition("</section>")[0]
+    assert 'name="workflows.0.why"' in form and 'class="spec-follows"' not in form and "Lend by post" not in _get(yard, "liam", f"/records/{ref}").partition('id="says-h"')[2].partition("</section>")[0]
