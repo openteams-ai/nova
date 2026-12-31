@@ -75,6 +75,8 @@ def import_list(hub, member: dict, a: dict) -> dict:
     if rt is None or not hub.may_read(member, tid):
         raise Invalid(f"there is no record type {tid} to import")
     mapping, data = a.get("mapping") or _usual(rt, a["csv"]), a["csv"].encode()
+    if not a.get("mapping") and not mapping["columns"]:   # not one heading is a field's
+        raise Invalid("nothing is imported: " + importer.no_heading(hub, rt, a["csv"]))
     if importer.parse_mapping(hub, mapping, tid).format != "csv":
         raise Invalid("a list given here is CSV")
     name = f"{tid.lower()}.csv"
@@ -84,7 +86,8 @@ def import_list(hub, member: dict, a: dict) -> dict:
 
     got = go(True, None)
     if got["problems"]:
-        raise Invalid(f"nothing is imported: {len(got['problems'])} of the rows have a problem", got["problems"])
+        raise Invalid(f"nothing is imported: {len(got['problems'])} of the rows have a problem",
+                      [*([got["note"]] if got["note"] else []), *got["problems"]])
     counts = {k: len(got[k]) for k in ("created", "updated", "unchanged", "skipped")}
     said = [member["id"], tid, mapping, a["csv"], counts, got["updated"], got["confirm"]]
     mark = hashlib.sha256(json.dumps(said, default=str).encode()).hexdigest()[:16]
@@ -92,10 +95,11 @@ def import_list(hub, member: dict, a: dict) -> dict:
     if a.get("confirm") != mark:
         moves = [f"{x['rows']}: {x['title']} {' '.join(x['says'])}" for x in got["asks"]]
         ask = f"The {got['rows']} row(s) would give {words} of {schema.mid_sentence(rt.plural)}. Import them?"
-        return {"done": False, "question": ask, **({"moves": moves} if moves else {}), "confirm": mark,
-                "_text": " ".join([ask, *moves, f"Nothing is written yet. Ask the person; if they agree, call again with confirm {mark!r}."])}
+        note = [got["note"]] if got["note"] else []
+        return {"done": False, "question": ask, **({"moves": moves} if moves else {}), **({"note": note[0]} if note else {}), "confirm": mark,
+                "_text": " ".join([ask, *note, *moves, f"Nothing is written yet. Ask the person; if they agree, call again with confirm {mark!r}."])}
     got = go(False, got["confirm"])
     if not got["written"]:
         raise Invalid("nothing is imported: it changed while it was being asked about; ask again", got["problems"])
     return {"done": True, "rows": got["rows"], **counts, "records": [*got["created"], *got["updated"]][:50],
-            "_text": f"imported: {words}"}
+            **({"note": got["note"]} if got["note"] else {}), "_text": " ".join([f"imported: {words}", *([got["note"]] if got["note"] else [])])}

@@ -533,10 +533,11 @@ class RecordPages:
         counts = ", ".join(f"{len(got[k])} {k}" for k in ("created", "updated", "unchanged", "skipped") if got[k])
         there = f"?in={urllib.parse.quote(into, safe='')}" if into else ""
         rows = f"{got['rows']} row{'' if got['rows'] == 1 else 's'}"
+        unread = f'<p>{e(got["note"])}</p>' if got["note"] else ""
         if got["problems"]:
             flash = (f'<div class="flash error" role="alert"><p>Nothing was imported: {len(got["problems"])} of '
                      f'{got["records"]} {e(self._lower(rt.plural if got["records"] != 1 else rt.label))} have a '
-                     f'problem. Put them right in the file and try again.</p><ul>'
+                     f'problem. Put them right in the file and try again.</p>{unread}<ul>'
                      + "".join(f"<li>{e(p)}</li>" for p in got["problems"]) + "</ul></div>")
             return self._import_page(req, rtype, mapping=None if read else mapping, dry=dry, flash=flash, code=422, read=read)
         written = len(got["created"]) + len(got["updated"])
@@ -552,7 +553,7 @@ class RecordPages:
         if got["dry_run"]:
             flash = (f'<div class="flash info" role="status"><p>Every row is in order: the {rows} would '
                      f'give {e(counts or "no change")}. Nothing was written{"" if written else ", and there is nothing to import"}.'
-                     f'{" To import, choose the file again." if again and written else ""}</p></div>')
+                     f'{" To import, choose the file again." if again and written else ""}</p>{unread}</div>')
             return self._import_page(req, rtype, mapping=None if read else mapping, flash=flash, read=read, checked=(written, with_text))
         def listed(k, words):
             refs = got[k]

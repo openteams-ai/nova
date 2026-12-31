@@ -295,6 +295,42 @@ def template(rt, hub=None) -> str:
     return "\n".join(out) + "\n"
 
 
+def _place_column(m: Mapping) -> str:
+    """The column that says where a row's record is kept: the mapping's, else the one the place is called by."""
+    op = m.rt.owner["path"]
+    return next((c["column"] for c in m.columns if c["path"] == op), m.rt.field(m.rt.owner["field"])["label"])
+
+
+def _place_takes(hub, rt) -> str:
+    """What a place's cell holds: ``the key of a space or a task``."""
+    return "the key of " + " or ".join(schema.a_an(schema.mid_sentence(hub.record_type(t).label)) for t in rt.owner["target"])
+
+
+def _unread_note(hub, m: Mapping, rows: list[tuple[str, dict]]) -> tuple[list[str], str]:
+    """The headings of a CSV nothing is read from, and the words that say so: which there are for the type, and what the one
+    for the place takes."""
+    if m.format != "csv":
+        return [], ""
+    heads = list(dict.fromkeys(h for _, row in rows for h in row))
+    unread = [h for h in heads if h not in m.header]
+    if not unread:
+        return [], ""
+    there = list(remarks.raw(template(m.rt, hub))["columns"].values())
+    note = (f"Nothing is read from the heading{'' if len(unread) == 1 else 's'} {', '.join(map(repr, unread[:12]))}. The headings "
+            f"{schema.a_an(schema.mid_sentence(m.rt.label))} takes are {', '.join(map(repr, there))}.")
+    if m.rt.owner:
+        note += f" The column {_place_column(m)!r} takes {_place_takes(hub, m.rt)}."
+    return unread, note
+
+
+def no_heading(hub, rt, text: str) -> str:
+    """The words for a list given with no mapping whose headings are none of the type's."""
+    header = [h.strip() for h in next(csv.reader(io.StringIO(text.lstrip("\ufeff"))), []) if h.strip()]
+    if not header:
+        return "the file is empty: a CSV starts with a row of its columns' names"
+    return _unread_note(hub, Mapping(rt, "csv", None, "refuse", None, {}, []), [("2", dict.fromkeys(header))])[1]
+
+
 def _check_lookup(hub, rt, f: dict, v: dict, col: dict) -> list[str]:
     """``by`` and ``scope`` of a reference column: a field of the one type it names, and a reference field both
     types have."""
@@ -684,6 +720,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
     if len(data) > hub.MAX_FILE:
         raise Invalid(f"a file is at most {hub.MAX_FILE // (1024 * 1024)} MB")
     rows = read_rows(m, data)
+    not_read, note = _unread_note(hub, m, rows)
     refused: dict[tuple, str | None] = {}
 
     def ask(action: str, does: str, what: str, at: dict | None = None) -> None:
@@ -711,7 +748,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
 
     def body() -> dict:
         report = {"type": m.rt.id, "rows": len(rows), "records": 0, "created": [], "updated": [], "unchanged": [],
-                  "skipped": [], "problems": [], "asks": [], "confirm": None, "dry_run": dry_run, "written": False, "import": None,
+                  "skipped": [], "problems": [], "asks": [], "confirm": None, "unread": not_read, "note": note, "dry_run": dry_run, "written": False, "import": None,
                   "file": None}
         problems = report["problems"]
         groups = _records(m, rows, problems)
@@ -735,6 +772,10 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                     if m.state:
                         rec, word = _state(hub, member, m, rec, there, grp)
                     if there is None:
+                        if m.rt.owner and not schema.ref_of(schema.first(hub.owner_follows_parent(m.rt, None, rec), m.rt.owner["path"])):
+                            # (said before who may make one is asked: a record with no place is on nobody's list)
+                            raise Invalid(f"it names no place, which {schema.a_an(schema.mid_sentence(m.rt.label))} needs: the column "
+                                          f"{_place_column(m)!r} takes {_place_takes(hub, m.rt)}")
                         ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, rec)})   # (where the write keeps it)
                         made = hub.create_record(member, m.rt.id, rec, imported=prov,
                                                  comment=f"Brought in as {word} from {name or 'a file'}" if word else None)
