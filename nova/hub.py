@@ -3370,6 +3370,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_seen(m, seen)
         self._check_shipped(m, self.module_plan(name, m)["records_refused"])
         self._check_brings(m)
+        self._no_new_field_lists(m)
         self._asks_of_modules(actor)
         brought = self.brought_with(m)
         with self.db:
@@ -3737,6 +3738,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         self._check_seen(m, seen)
         self._check_brings(m)
+        self._no_new_field_lists(m)
         if any(x.id == m.id for x in self.pack.modules):
             raise Invalid(f"the module {m.id} is already installed")
         # (a group it needs that is not here is made with it: ``_start_with``)
@@ -3761,6 +3763,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._say_lines(actor, lines, had, root)
             self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
+
+    def _no_new_field_lists(self, m: packmod.Pack) -> None:
+        """A module puts no field in an access list of its own that is not in it already (#782): who reads or changes one field is said in a
+        permission specification. What an organization has is read as before."""
+        found = []
+        for kind, tid, src in self._module_definitions(m):
+            raw = remarks.raw(src) if kind == "type" else {}
+            there = [t for t in (self.record_type(x) for x in (tid, str(raw.get("extends") or "")) if x) if t is not None]
+            had = {(f["name"], f.get("data_class")) for t in there for f in t.fields}
+            found += [f"{raw.get('label') or tid}: the field {f['name']} is given the list {f['scheme']!r}. Who may read or change one field "
+                      f"is said in a permission specification, on its type's line: take \"scheme\" off the field and limit it there."
+                      for f in raw.get("field") or [] if f.get("scheme") and f["scheme"] != raw.get("scheme") and (f["name"], f["scheme"]) not in had]
+        if found:
+            raise Invalid(f"the {m.id} {m.kind} has problems", found)
 
     def _module_ready(self, m: packmod.Pack) -> None:
         """Whether what a module builds on is here, running, at the version it needs, and with nothing waiting, and its id is free;
@@ -4372,6 +4388,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         self._check_seen(new, seen)
         self._check_brings(new)
+        self._no_new_field_lists(new)
         old = next((x for x in self.pack.modules if x.id == new.id), None)
         plan = self.module_plan(name, new)
         if plan["clashes"]:

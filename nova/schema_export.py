@@ -81,7 +81,9 @@ def _type() -> dict:
             "totals": _list(_table(k["totals"], {"label": {"type": "string"}, "measure": {"type": "string"}}, closed=True)),
             "also": {"type": "object"}, "summary": TEXT, "id": {"type": "string"}, "extends": {"type": "string"},
             "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}, "agent_drafts": {"type": "boolean"}, "space": {"type": "boolean"},
-            "instead_of": {"type": "object"}}
+            "instead_of": {"type": "object"},
+            "scheme": {"description": "The class its records go by in a step's reading (record:<class>) and in restrictions. Who may do "
+                                      "what with them is said in a permission specification."}}
     out = _table(k[""], root, closed=True, top=True, title="A Nova record type")
     out["required"] = ["id"]
     return out

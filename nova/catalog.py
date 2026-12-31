@@ -3353,7 +3353,7 @@ class CatalogMixin:
 
     def _new_field_lists(self, rt) -> list[dict]:
         """The fields of ``rt`` that would get an access list of their own with it (#782). One that the type in force, or one it is under,
-        keeps in that list already is read as before (``nova/field_schemes.py``), as is one that a shipped or installed package says."""
+        keeps in that list already is read as before (``nova/field_schemes.py``)."""
         had = {(f["name"], f.get("data_class")) for t in (rt.id, *rt.ancestors) if (old := self.record_type(t)) is not None for f in old.fields}
         return [f for f in rt.classed_fields if (f["name"], f["data_class"]) not in had]
 

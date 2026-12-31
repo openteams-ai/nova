@@ -2,12 +2,14 @@
 nobody may then see or change more or less for it (#782, ``nova/field_schemes.py``). The price of a quote here, read by billing (all
 invented)."""
 import json
+import shutil
 
 import pytest
 
 from conftest import M, set_access
 from dmstree import in_force, link, ref
 from nova import approved, export, field_lines, field_schemes, flows, mcp, mcp_setup, specifications
+from nova import pack as packmod
 from nova import permission_lines as lines
 from nova.hub import Hub, Invalid
 from test_by_space import NOVA, quote, two  # noqa: F401 - two is a fixture
@@ -346,3 +348,21 @@ def test_no_field_is_given_a_list_of_its_own_any_more(old, monkeypatch):
         h.propose("type", M(h, "rana"), json.dumps(again), "")
     assert [p for p in refused.value.problems if p.startswith("field cost: who may read or change one field is said in a permission")]
     assert len(refused.value.problems) == 1
+
+
+def test_no_module_puts_one_there_either(old, monkeypatch, tmp_path):
+    h = old[0]
+    monkeypatch.undo()
+    mine = tmp_path / "modules"
+    shutil.copytree(packmod.MODULES_DIR, mine)
+    (mine / "bids" / "types").mkdir(parents=True)
+    (mine / "bids" / "module.json").write_text(json.dumps({"module": {"id": "bids", "name": "Bids", "version": "1", "summary": "What is bid.",
+                                                                      "requires_core": "1.21"}}))
+    (mine / "bids" / "types" / "Bid.json").write_text(json.dumps({"id": "Bid", "key": "BID", "label": "Bid", "plural": "Bids", "title": "{title}", "field": [
+        {"name": "title", "required": True}, {"name": "price", "label": "Price", "type": "string", "scheme": "pay"}]}))
+    monkeypatch.setattr(packmod, "MODULES_DIR", mine)
+    for does, who in ((h.approve_module_code, "amara"), (h.install_module, "rana")):   # as it is reviewed, and as it is put in
+        with pytest.raises(Invalid) as refused:
+            does(M(h, who), "bids")
+        assert "Bid: the field price is given the list 'pay'" in refused.value.problems[0] and "permission specification" in refused.value.problems[0]
+    assert h.record_type("Bid") is None and "bids" not in h.installed_modules()

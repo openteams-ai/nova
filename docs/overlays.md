@@ -448,9 +448,9 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
 - **An organization's own fields of a person** (an office, a start date) are added in the form of the type `Member`, under Nova's
   own, which it cannot change; those of the people alone, or of the agents, in that of `Person` or `Agent`. None is `required` (Nova makes the record as someone signs in, knowing a name and an email) and none
   is a file. Whoever manages members changes them; with `"self_change": true` the person changes theirs too, but never a field that
-  names a member. A field with a `scheme` of its own is seen only by those on that scheme's View list: for the others it is on no
-  page, in no list, search or export, and in no tool. A permission specification may narrow a field further, in the spaces that follow it
-  ([spaces.md](spaces.md)); both then have to allow. Each reader is asked only for the fields they may change, on the page, in a
+  names a member. Who else sees one is said in a permission specification, on the type's line ([spaces.md](spaces.md)): for the others it is
+  on no page, in no list, search or export, and in no tool. A field that had a `scheme` of its own before is read as said under
+  *Schemes* below; no type is proposed or module installed with a new one. Each reader is asked only for the fields they may change, on the page, in a
   list and in the chat (the tool `update_member`). People, agents and services each have a list.
 - **Schemes.** A scheme is a name for one set of lists, each a list of group ids: **View, Create, Edit, Delete, Move** and **Limit**.
   Move is moving a record between its states. Delete is moving it into a state that is gone (no record is ever erased). View
@@ -459,8 +459,10 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   edit the record can use it. It is left out unless somebody is to limit records (core 1.233). A space has no such list: whoever may edit one may limit it. Create alone says who makes a record, by a form, an import, the
   API or a tool, with everything given as it is made (its files, links, rows and owner): Edit lets nobody make one, and Create lets nobody
   change one (core 1.225). A scheme is declared as `{"id", "name", "description",
-  "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type names
-  its scheme (`"scheme": "documents"` in its file), and a kind of it uses its parent's scheme unless it names its own. Who reads
+  "restricted"?}`, by a module or by the overlay, and its lists are in the overlay's `access.schemes.<id>`. A record type's `scheme`
+  (`"scheme": "documents"` in its file) is the class its records go by in a step's reading and in restrictions, and a kind of it has
+  its parent's unless it names its own; who may do what with them is said in a permission specification (a type that is new gets its
+  line in Standard from what is suggested for that class). Who reads
   or changes one field apart from its record is said in a permission specification, on its type's line. A field whose text
   still names a scheme of its own is read by that scheme's View and Edit lists until Nova moves it there: when it opens, each
   specification with a line for the type is given the same groups, where nobody may then see or change more or less, some
@@ -468,7 +470,8 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   scheme move together, and go on being of its class. A specification that
   is still being written is given the groups too. Whoever writes or approves a specification is told where it leaves to more
   groups a field that Standard, or its version in force, limits. Standard's page says which fields stay, and why. A step's
-  `context` of `record:<scheme>` and a restriction's classes name schemes the same way. A module declares the schemes its types need and
+  `context` of `record:<scheme>` and a restriction's classes name schemes the same way. No type is proposed, and no module installed,
+  that gives a field a list of its own it does not have already. A module declares the schemes its types need and
   leaves their lists to the overlay.
 - **Standard holds what the lists say of record types** (core 1.286). When the organization begins, Nova writes the permission specification
   Standard ([spaces.md](spaces.md)) with a line for each scheme's lists and the types that name it, and from then on the lines have lists of
@@ -1813,7 +1816,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   screen it keeps, shared or not, gets a last tab, named by its label, of the fields it adds, so its own fields are on every
   form). Its id, label,
   plural, slug and `abstract` are its own.
-- **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme` when its records are read by other lists (a change of kind then changes who reads the record). Its `base`, lifecycle, `number`, `reverses`,
+- **It may change its scheme, and nothing else of its parent's.** A kind names its own `scheme`, the class its records go by in a step's reading and in restrictions, when those of its parent's class should not take it in. Its `base`, lifecycle, `number`, `reverses`,
   `package`, `members`, `access`, `part_of`, `hidden`, `parent`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning

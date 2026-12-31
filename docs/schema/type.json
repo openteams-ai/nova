@@ -376,7 +376,9 @@
     "part_of": {},
     "pattern_field": {},
     "plural": {},
-    "scheme": {},
+    "scheme": {
+      "description": "The class its records go by in a step's reading (record:<class>) and in restrictions. Who may do what with them is said in a permission specification."
+    },
     "screen": {
       "type": "array",
       "items": {
