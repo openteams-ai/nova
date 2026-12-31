@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, give_workflow_to, item_for, tree_org
+from conftest import M, give_workflow_to, item_for, tree_org, snapshot_onto
 from dmstree import doc, ref, space
 from nova import internet, mcp_client, remarks
 from nova.hub import Invalid
@@ -68,11 +68,15 @@ def site(monkeypatch):
 
 @pytest.fixture
 def dms(hub):
+    snapshot_onto(hub, "page-watch", _watching, modules=["dms"])
+    assert hub.start_groups("dms-check-page-now") == ["document-author"]   # it came with the module: the overlay says nothing of this workflow
+    return hub
+
+
+def _watching(hub):
     tree_org(hub)
     for wid in ("dms-page-changed", "dms-page-unreadable"):
         give_workflow_to(hub, wid, "document-author")
-    assert hub.start_groups("dms-check-page-now") == ["document-author"]   # it came with the module: the overlay says nothing of this workflow
-    return hub
 
 
 def watch(h, site, who="sam", **more):
