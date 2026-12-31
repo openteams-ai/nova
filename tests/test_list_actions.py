@@ -14,6 +14,9 @@ from test_context_action import SLIP, made  # noqa: F401  (the slip, its audits 
 from test_own_actions import a_problem, approved
 from test_web import call, token
 
+# the slip borrowed from test_context_action gives its wage a list of its own, as a type from before #782 could: what Nova goes on reading
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 CODE = """def run(input, nova):
     found = nova.records.find('Audit', sort='title')
     rows = [{'what': r['fields']['title'], 'where': r['ref'], 'tone': 'attention'} for r in found]
