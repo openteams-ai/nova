@@ -4478,7 +4478,7 @@ function editor(root, boot) {
         mark("It is locked", "locked", "lock", "People change nothing on it here."),
         mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
         mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."),
-        mark("It is final", "final", "lock", "Nothing changes it any more, not even Nova."))),
+        mark("It is final", "final", "lock", "Once here, a record stays as it is: nobody can change it or move it on."))),
       F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
         ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
       rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
@@ -4488,7 +4488,7 @@ function editor(root, boot) {
           : ["Add a way out", null, () => inside("edge", makeEdge(s))]])),
       F.more(!!s.phase || !!s.within,
         select("Is a step inside", s, "within", wf.state.filter((x) => x !== s && !x.within).map((x) => [x.id, stateName(x.id)]),
-          { blank: "no: it is a state of its own", rebuild: true, help: "The record says that state while the work is here." }),
+          { blank: "no: it is a state of its own", rebuild: true, help: "People see the record as being in that state while it is worked on here." }),
         text("Id", s, "id", { onchange: (v) => { if (added) added.ownId = true; renameState(s, v); },
           help: added && !added.ownId ? "Follows the name until you change it." : "The value of the record's state field." }),
         text("Phase", s, "phase", { help: "States with the same phase show as one step." })));
@@ -4510,7 +4510,7 @@ function editor(root, boot) {
       text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional" }),
       asked ? asked.main : null,
       F.more((!!e.when) || !!e.by_automation || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
-        back ? null : bool("Nova makes this move", e, "by_automation", { help: "Only an automation takes it; it is offered to nobody." }),
+        back ? null : F.switchRow("Nova makes this move", e, "by_automation", { icon: "bolt", help: "People get no button for it: an automation moves the record this way." }),
         text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
     return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
       remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };
