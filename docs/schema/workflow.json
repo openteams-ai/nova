@@ -459,6 +459,7 @@
         "ends_when_not": {},
         "event": {},
         "for_each": {},
+        "in_spaces": {},
         "offer_by_guard": {},
         "one_open_per": {},
         "one_open_same": {},

@@ -44,7 +44,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, permission_lines, schema, visibility, web_access
+from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -210,7 +210,7 @@ class Asks:
         if member.get("kind") != "automation":
             self._reads(member, rt)
         rec = hub.records.read(rt.id, rid) if rid else None
-        if rec is None or hub.is_gone(rec):
+        if rec is None or hub.is_gone(rec) or self.a.within and not self._in_own_space(rec):
             return None
         if member.get("kind") == "automation":
             return hub.face_of(member, rec)
@@ -218,6 +218,17 @@ class Asks:
             return hub.read_record(member, ref)
         except (NotFound, Denied):
             return None
+
+    def _own_space(self) -> str | None:
+        """The space the work is in, at any depth: that of the record it works on, or, while the run has none, the one the run was set in.
+        None: in no space, and then an action that is given only its own space's records is given none."""
+        if "/" in self.ref and (rec := self.hub.records.read(*self.ref.split("/", 1))) is not None:
+            return space_starts.space_of(self.hub, rec)
+        return (self.hub.db.runs.get(self.run_id) or {}).get("space") if self.run_id else None
+
+    def _in_own_space(self, rec: dict) -> bool:
+        own = self._own_space()
+        return own is not None and space_starts.space_of(self.hub, rec) == own
 
     def text(self, member: dict, ref=None, field=None) -> str | None:
         """The words of a file, as an agent and a search are given them (``Hub.file_words``: cut, and said to be, past ``filetext.MAX_TEXT``)."""
@@ -329,7 +340,14 @@ class Asks:
         if sort:
             query["sort"] = ("-" if str(sort).startswith("-") else "") + self._by(rt, fields, str(sort).lstrip("-"))
         lst = listing.parse(self.hub, member, rt, query, strict=True)
-        recs = self.hub.search_records(member, rt.id, limit=limit, match=lst.match, order=lst.order, max_ms=MAX_MS)
+        match = lst.match
+        if self.a.within:   # (asked of the database, so that other spaces' records take none of the places)
+            own = self._own_space()
+            there = {"$in": ["$scope", self.hub.reach(None).under(own) if own else []]}
+            match = {"$and": [match, there]} if match else there
+        recs = self.hub.search_records(member, rt.id, limit=limit, match=match, order=lst.order, max_ms=MAX_MS)
+        if self.a.within:
+            recs = [r for r in recs if (full := self.hub.records.read(r["resourceType"], r["id"])) is not None and self._in_own_space(full)]
         self.hub.note_list(member, recs, how="action", what=rt.id)
         return [got for r in recs if (got := self._give(r, fields)) is not None]
 

@@ -203,7 +203,7 @@ def _action() -> dict:
                                           "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
                                           "move": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code", "within"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec),
                   "reads": {**names, "title": f"The fields of its record it is given; a file field is given as name, type and size, and its bytes by nova.file: at most "
@@ -211,6 +211,7 @@ def _action() -> dict:
                   "groups": {**names, "title": "The groups whose people it may ask the names of"},
                   "limits_from": {**names, "title": "Spaces, as Type/id, whose limits a space it makes may take"},
                   "goes_on": {"type": "boolean", "title": "It may go on later: nova.later"},
+                  "within": {"const": actions.OWN_SPACE, "title": "Of what it asks for, it is given only records of the space the work is in"},
                   "outside": {"type": "string", "maxLength": 200, "title": "Of one that shows a step: what its words from outside the organization are and who wrote them"},
                   "asks": {"type": "object", "additionalProperties": names, "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"},
                   "fetches": _list(_table(fetches.KEYS - {"remark"}, {"id": {"type": "string"}, "address": {"type": "string"}, "values": {"type": "object"},

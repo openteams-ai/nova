@@ -4,14 +4,15 @@ import json
 from datetime import datetime
 
 import pytest
-from conftest import M, item_for, tree_org
+from conftest import M, give_workflow_to, item_for, tree_org
 from dmstree import decide, open_run, space
 from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
 from test_web import token
 
-from nova import limits, workflows
+from nova import actions, asks, limits, workflows
 from nova.web.server import App
 
+CLOCK = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
 SUNDAY, MONDAY = datetime(2026, 12, 6, 12, 0), datetime(2026, 12, 7, 8, 0)
 TYPE = {"id": "Report", "extends": "Document", "label": "Report", "plural": "Reports", "key": "RPT", "title": "{title}", "scheme": "documents",
         "workflow": {"id": "report-monday"}}
@@ -130,3 +131,30 @@ def test_the_approval_page_says_that_the_template_is_not_in_force(org, monkeypat
     assert said and "not in force" in said[0]
     page = App(org, dev=False).respond("GET", "/workflows/report-monday", {"authorization": f"Bearer {token(org, 'amara')}"}, b"")[2].decode()
     assert "would fail when it runs" in page and "not in force" in page
+
+
+@pytest.fixture
+def clocked(org):
+    template = made(org)
+    release(org, template)
+    put_in_force(org, template)
+    north = f"Space/{space(org, 'North shed')['id']}"
+    give_workflow_to(org, "report-monday", "document-controller")
+    org.engine.tick(SUNDAY)
+    return org, template, north
+
+
+def test_an_own_action_held_to_its_own_space_reads_nothing_of_another(clocked):
+    hub, template, north = clocked
+    hub.engine.tick(MONDAY)
+    mine = reports(hub, template)[north]
+    for within, sees in (("own-space", 1), (None, len(hub.records.search("Report", limit=None)))):
+        source = json.dumps({"id": "add-up", "title": "Add up", "record": "Report", "asks": {"Report": ["title"]},
+                             "code": "def run(input, nova):\n    return {}\n", **({"within": within} if within else {})})
+        block = actions.OwnBlock(actions.parse(source), 1)
+        block.follows = hub.reach(None).follows(mine)
+        step = workflows.Step(id="add", title="Add", kind="automation", action="own.add-up", reads=["Report"])
+        ask = asks.Asks(hub, block, step, mine, CLOCK, hub.track.append(CLOCK, "test.clicked", ""))
+        assert len(ask("records.find", {"type": "Report"})) == sees, within
+        assert bool(ask("records.one", {"ref": template})) == (within is None)
+        assert (actions.ONLY_OWN_SPACE in actions.parse(source).asks_in_words(hub)) == bool(within)

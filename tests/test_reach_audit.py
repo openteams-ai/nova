@@ -69,6 +69,7 @@ FUNCTIONS = {
                                                  "words are the same for every record",
     ("nova/importer.py", "_marked"): "the mark alone is read, of a record the importer's row has just made, or changed after the reach and the "
                                      "edit list were asked; a refusal names nothing of it",
+    ("nova/asks.py", "_own_space"): "where the run's own record is kept, to narrow what an action is given; nothing is told",
     ("nova/space_starts.py", "spaces"): "which spaces use a workflow, for the clock and to be filtered: a reader is told of one only through ``may_see`` or ``used_in``",
     ("nova/space_starts.py", "used_by"): "whether one space uses a workflow, a yes or no; a start by hand says the same words of every space it refuses",
     ("nova/agent_writes.py", "carried"): "the mark alone is read, to say whether what an automation was given is unread; nothing is told",

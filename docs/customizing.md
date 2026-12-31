@@ -1270,6 +1270,7 @@ def run(input, nova):
 | `params` | what the workflow's step gives it, each a field with a name and a type |
 | `reads` | the fields of its record it is given |
 | `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
+| `within` | `"own-space"`: of what it asks for and changes, only records of the space the work is in (its record's, or the space its run was set in). Whoever approves the action reads that |
 | `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
 | `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type), `comments` (types of record it comments on), `tells` (the groups and the person fields whose people it tells), `move` (the states it moves other records to, by type): see [other records](#other-records-comments-notices-and-moves) |
 | `groups` | the groups whose people it may ask the names of |

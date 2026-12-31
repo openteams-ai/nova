@@ -14685,7 +14685,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"What it reads of the record it works on changes. Until now: {', '.join(old.reads) or 'no fields'}.")
         if old is not None and old.declared_writes() != new.declared_writes():
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
-        if old is not None and old.asks != new.asks:
+        if old is not None and (old.asks, old.within) != (new.asks, new.within):
             notes.append(f"What it may ask Nova for while it runs changes. Until now: {old.asks_in_words(self) or 'nothing'}.")
         if old is not None and set(old.organization) != set(new.organization):
             notes.append(f"Which of the organization's settings it is given changes. Until now: {old.organization_in_words(self) or 'none'}.")

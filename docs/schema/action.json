@@ -363,6 +363,10 @@
     "title": {
       "type": "string"
     },
+    "within": {
+      "const": "own-space",
+      "title": "Of what it asks for, it is given only records of the space the work is in"
+    },
     "writes": {
       "type": "object",
       "properties": {

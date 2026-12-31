@@ -67,6 +67,8 @@ BYTE_KINDS = {**TEXT_KINDS, "docx": office_write.DOCX, "xlsx": office_write.XLSX
 MAX_FILE_BYTES = 20 * 1024 * 1024    # of one file an action reads or writes as bytes
 MAX_FILES_BYTES = 40 * 1024 * 1024   # of all it reads in one run, and of all it writes
 MAX_COMMENT = 4000
+OWN_SPACE = "own-space"
+ONLY_OWN_SPACE = "of these, only records of the space the work is in"
 MAX_LATER = 1440                     # minutes one go of a step may wait for the next (``goes_on``)
 MAX_GOES, MAX_GOING_DAYS = 1000, 14  # the goes, and the days from its first, of one step
 GOES_ON = f"it may go on by itself, running again at times it chooses until it says it is done: at most {MAX_GOES} times and {MAX_GOING_DAYS} days for one step"
@@ -106,6 +108,7 @@ class Action:
     tell_groups: list[str] = field(default_factory=list)   # the groups it may tell (``writes.tells``)
     tell_people: list[str] = field(default_factory=list)   # the person fields whose people it may tell
     move: dict[str, list[str]] = field(default_factory=dict)   # the records it may move, and into which states
+    within: str = ""   # "own-space": of what it asks for, it is given only records of the run's own space
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
@@ -134,8 +137,9 @@ class Action:
 
     def asks_in_words(self, hub) -> str:
         """What it may ask for while it runs, for its approver."""
-        return "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
+        said = "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
                          for t, names in sorted(self.asks.items()) if (rt := hub.record_type(t)) is not None)
+        return f"{said}; {ONLY_OWN_SPACE}" if self.within else said
 
     def groups_in_words(self, hub) -> str:
         """The groups whose people it may name, for its approver."""
@@ -293,6 +297,10 @@ def parse(source: str) -> Action:
     if not isinstance(code, str):
         problems.append("code: the action's Python, as text")
         code = ""
+    if doc.get("within") not in (None, "", OWN_SPACE):
+        problems.append(f'within: "{OWN_SPACE}", or leave it out')
+    elif doc.get("within") and not (doc.get("asks") or (doc.get("writes") or {}).get("change")):
+        problems.append("within: says which records it is given of what it asks for, and it asks for none (asks, writes.change)")
     if not isinstance(doc.get("goes_on", False), bool):
         problems.append("goes_on: true or false")
     outside = doc.get("outside", "")
@@ -309,7 +317,8 @@ def parse(source: str) -> Action:
                tell_groups=_names(tells.get("groups"), "writes.tells.groups", problems),
                tell_people=_names(tells.get("people"), "writes.tells.people", problems),
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
-               goes_on=doc.get("goes_on") is True, outside=str(outside).strip(), code=code, source=source)
+               goes_on=doc.get("goes_on") is True, within=OWN_SPACE if doc.get("within") == OWN_SPACE else "",
+               outside=str(outside).strip(), code=code, source=source)
     if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
     if len(a.groups) > MAX_GROUPS:
