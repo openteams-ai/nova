@@ -55,6 +55,7 @@ def test_what_is_offered_beyond_what_may_be_read_has_a_definition_page_the_perso
             assert code == 200, (me["id"], name)
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_a_field_with_fewer_readers_than_its_type_is_not_offered_to_one_who_may_not_read_the_type(centre):
     world.Centre(centre).approve("type", CUPBOARD)
     app, me = App(centre, dev=True), centre.member(world.WRITER)
@@ -69,6 +70,7 @@ def test_a_field_with_fewer_readers_than_its_type_is_not_offered_to_one_who_may_
     assert "code" not in [c[0] for c in listed["columns"]]
 
 
+@pytest.mark.usefixtures("field_lists_of_old")   # a field with a list of its own, as a type approved before may have
 def test_a_type_not_in_force_and_one_there_is_not_are_refused_in_the_same_words(centre):
     world.Centre(centre).propose("type", CUPBOARD)
     app, me = App(centre, dev=True), centre.member(world.WRITER)
