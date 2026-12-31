@@ -574,12 +574,14 @@
     {
       "remark": "cancelled work hands it back as a draft: never released or superseded by a cancel",
       "id": "cancelled-review",
+      "label": "Review cancelled",
       "from": "review",
       "to": "draft",
       "on": "cancelled"
     },
     {
       "id": "cancelled-retiring",
+      "label": "Withdrawal cancelled",
       "from": "retiring",
       "to": "draft",
       "on": "cancelled"

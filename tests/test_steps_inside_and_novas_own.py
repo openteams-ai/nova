@@ -186,3 +186,46 @@ def test_a_task_s_one_way_out_is_signed_as_it_is_taken(yard):
         with pytest.raises(DefinitionError) as wrong:
             hub.check_workflow(json.dumps(doc))
         assert any(said in p for p in wrong.value.problems), (said, wrong.value.problems)
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda e: e.update(asks=["due"]), "takes no asks"),
+    (lambda e: e.update(only_by={"fields": [], "roles": []}), "takes no only_by"),
+    (lambda e: (e.pop("by_automation"), e.update(by_hand=True, asks=["no-such"])), "asks: there is no field 'no-such'"),
+    (lambda e: (e.pop("by_automation"), e.update(by_hand=True, only_by={"fields": ["due"], "roles": []})), "'due' is not a member field"),
+], ids=["asks-on-nova-s-own", "only-by-on-nova-s-own", "asks-for-no-field", "only-by-of-no-member"])
+def test_what_a_way_by_hand_asks_and_who_alone_takes_it_are_checked(yard, change, said):
+    hub, _ = yard
+    doc = json.loads(json.dumps(FLOW))
+    doc["state"][2].pop("terminal")   # a way by hand out of it is then no pull back
+    change(doc["edge"][2])
+    with pytest.raises((DefinitionError, Invalid)) as wrong:
+        hub.propose_workflow(M(hub, "finn"), json.dumps(doc))
+    assert any(said in p for p in wrong.value.problems), wrong.value.problems
+
+
+def test_a_way_by_hand_says_what_it_asks_and_who_alone_takes_it(yard):
+    hub, sales = yard
+    doc = json.loads(json.dumps(FLOW))
+    del doc["edge"][2]["by_automation"], doc["state"][2]["terminal"]
+    doc["edge"][2].update(by_hand=True, asks=["due"], only_by={"fields": [], "roles": ["shipwright"]})
+    put_in(hub, doc)
+    ref = done_task(hub, sales, due="2026-12-20")
+    rec = stored(hub, ref)
+    rt = hub.type_for(hub.record_type("Task"), rec)
+    offered = {who: {x["t"]["to"]: x for x in hub.move_options(M(hub, who), rt, ref, rec)}.get("filed") for who in ("bo", "una")}
+    assert offered["bo"] and not offered["bo"]["why"] and "due" in offered["bo"]["t"]["asks"]
+    assert not offered["una"] or offered["una"]["why"]
+    with pytest.raises((Denied, Invalid)):
+        hub.move_record(M(hub, "una"), ref, "filed")
+    hub.move_record(M(hub, "bo"), ref, "filed")
+    assert status(hub, ref) == "filed"
+
+
+def test_a_state_whose_steps_have_the_ways_out_needs_none_of_its_own(yard):
+    hub, _ = yard
+    doc = json.loads(json.dumps(FLOW))
+    doc["state"][0] = {"id": "open", "label": "Open"}
+    doc["start"] = {"to": "checking"}
+    doc["edge"] = [e for e in doc["edge"] if e["from"] != "open"]
+    put_in(hub, doc)

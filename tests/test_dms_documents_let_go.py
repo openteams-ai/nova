@@ -181,3 +181,29 @@ def test_every_state_of_every_kind_of_document_is_as_before(hub, tmp_path, monke
     # and those made since the upgrade: the same ways for the same people. The words of a refusal may differ, where the workflow
     # asks in another order, and what only a workflow moves along is not listed to those it refuses
     same(may(keyless(was)), may(keyless(said(hub, in_every_state(hub, "Made since")))))
+
+
+def test_the_approver_is_told_that_the_state_stays_and_is_shown(hub, tmp_path, monkeypatch):
+    now = old_org(hub, tmp_path, monkeypatch, False)
+    new = hub._def_parse("type", (now / "dms" / "types" / "Document.json").read_text(encoding="utf-8"))
+    notes = hub.impact_of("type", "Document", hub._def_get("type", "Document"), new)
+    assert ("It no longer says states or moves: its workflow says them. Each record keeps the state it is in, and it goes on being "
+            "shown.") in notes
+    assert not [n for n in notes if "Status is removed" in n or "lifecycle changes" in n], notes
+
+
+def test_a_kind_with_moves_of_its_own_is_told_what_to_do(hub, tmp_path, monkeypatch):
+    now = old_org(hub, tmp_path, monkeypatch, False)
+    letter = {**MEMO, "id": "Letter", "label": "Letter", "plural": "Letters", "key": "LTR",
+              "lifecycle": {"transition": [{"label": "Revise", "by": "workflow"}]}}
+    hub.approve(M(hub, "amara"), "type", "Letter", hub.propose("type", M(hub, "rana"), json.dumps(letter), "ours")["version"])
+    said_why = []
+    try:
+        upgrade(hub, tmp_path, now)
+    except AssertionError as e:
+        said_why.append(str(e))
+    said_why += [row["note"] for row in hub.db.type_versions.find({"type_id": "Document", "status": "proposed"})]
+    print(said_why)
+    assert any("take lifecycle and package out of Letter (a workflow of its own says its states and moves), have that approved, then "
+               "upgrade again" in w for w in said_why), said_why
+    assert hub.record_type("Document").written is None and hub.record_type("Letter")   # and nothing is left unread

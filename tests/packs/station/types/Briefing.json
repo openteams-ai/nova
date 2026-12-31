@@ -13,29 +13,6 @@
     "id": "station-brief",
     "when": "record.status == 'draft'"
   },
-  "lifecycle": {
-    "transition": [
-      {
-        "label": "Send for review",
-        "drop": true
-      },
-      {
-        "label": "Revise",
-        "drop": true
-      },
-      {
-        "label": "Discard draft",
-        "drop": true
-      },
-      {
-        "label": "Propose superseding it",
-        "drop": true
-      }
-    ],
-    "abandoned": {
-      "draft": "draft"
-    }
-  },
   "summary": "A note on what the station's documents say, drafted by the scout and closed by its lead.",
   "signature": [
     {

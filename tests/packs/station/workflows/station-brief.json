@@ -9,7 +9,18 @@
   },
   "state": [
     {
+      "id": "draft",
+      "label": "Draft",
+      "tone": "active",
+      "edit_by": {
+        "fields": ["keeper"],
+        "roles": ["document-controller"],
+        "authors": true
+      }
+    },
+    {
       "id": "drafting",
+      "within": "draft",
       "label": "Being drafted",
       "tone": "active",
       "work": [
@@ -49,6 +60,7 @@
     },
     {
       "id": "deciding",
+      "within": "draft",
       "label": "Deciding on the draft",
       "tone": "attention",
       "work": [
@@ -81,6 +93,7 @@
     },
     {
       "id": "redrafting",
+      "within": "draft",
       "label": "Being redrafted",
       "tone": "active",
       "work": [
@@ -121,6 +134,7 @@
     },
     {
       "id": "deciding-again",
+      "within": "draft",
       "label": "Deciding on the second draft",
       "tone": "attention",
       "work": [
@@ -146,6 +160,7 @@
     },
     {
       "id": "closing",
+      "within": "draft",
       "label": "To close",
       "tone": "attention",
       "work": [
@@ -167,6 +182,8 @@
     },
     {
       "id": "released",
+      "in_force": true,
+      "locked": true,
       "label": "Closed",
       "tone": "done",
       "terminal": true

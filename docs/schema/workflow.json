@@ -10,6 +10,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "asks": {},
           "by_automation": {},
           "by_hand": {},
           "comment": {},
@@ -89,6 +90,7 @@
             "type": "boolean"
           },
           "on": {},
+          "only_by": {},
           "out_of_use": {
             "type": "object"
           },

@@ -245,7 +245,7 @@ def test_a_way_out_taken_with_no_click_is_dotted_and_says_auto_and_a_decision_sa
     for words in ("A decision that is signed", "Signed by", "A person, with their passphrase", "Signing says", "Decides between",
                   "Approve and Return to the author"):
         assert words in g, words
-    assert got["gate"]["ways"] and "Approve" in got["gate"]["ways"][0]
+    assert [w for w in got["gate"]["ways"] if w != "Review cancelled"][0].startswith("Approve")   # (Nova's own way is listed with them)
 
 
 @pytest.mark.integration   # a browser
@@ -460,14 +460,15 @@ READ = SCRIPT + """
 # then the automations on them, way by way; the stage no way leads to, last
 DMS_ORDER = [
     "start", "do:start:from-review", "do:start:from-released", "do:start:from-retiring",   # and where else a document may enter
-    "state:draft", "edge:send",
-    "state:review", "edge:return", "edge:approve", "do:return:returned", "do:return:tell-author", "do:approve:first-number",
-    "do:approve:publish", "do:approve:ask-trainees",
+    "state:draft", "edge:discard", "edge:send", "edge:release-with-package", "edge:drop", "edge:propose-retirement-draft",
+    "state:review", "edge:cancelled-review", "edge:return", "edge:approve", "do:return:returned", "do:return:tell-author",
+    "do:approve:first-number", "do:approve:publish", "do:approve:ask-trainees",
+    "state:discarded",
     "state:released", "edge:sent-back", "edge:proposed-retirement", "edge:revised", "edge:revision-asked",
     "do:revised:next-revision", "do:revision-asked:open-revision",
-    "state:retiring", "do:keep:keep-draft", "edge:keep", "edge:supersede", "do:supersede:withdraw-training",
+    "state:retiring", "edge:cancelled-retiring", "do:keep:keep-draft", "edge:keep", "edge:supersede", "do:supersede:withdraw-training",
     "do:supersede:out-of-use", "do:supersede:tell-readers",
-    "state:superseded", "state:discarded"]
+    "state:superseded"]
 SIZES = [(1440, 900, 1, 560), (390, 844, 0.8, 440)]  # the window, the zoom it opens at, the most the box is high
 
 
@@ -546,12 +547,9 @@ def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypat
     assert names["do:keep:keep-draft"].startswith(
         "Keep the draft, from Proposed for withdrawal to Draft instead of Released, on Keep it, when ")
     cards = {c["id"]: c for c in got["cards"]}
-    # Discarded, which no way leads to and none leaves, stands under the flow and every wire, at its left
-    alone, rest = cards["s:discarded"], [c for k, c in cards.items() if k != "s:discarded"]
-    assert alone["at"][1] > max(c["at"][3] for c in rest) and alone["at"][1] > got["wires"]
-    assert abs(alone["at"][0] - min(c["at"][0] for c in rest)) < 1
     # a stage with no work and no way out does not also say it waits
-    assert alone["note"] == "finished" and alone["says"] == ["No work here"] == cards["s:superseded"]["says"]
+    assert cards["s:discarded"]["note"] == "finished"
+    assert cards["s:discarded"]["says"] == ["No work here"] == cards["s:superseded"]["says"]
     assert not [c for c in got["cards"] if c["note"] == "finished" and any("waits" in t for t in c["says"])]
     # the keys' letters
     assert {"T", "D", "A"} <= {k["letter"] for k in got["keys"]}
