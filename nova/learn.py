@@ -254,9 +254,17 @@ def put_offer_away(hub, member: dict) -> None:
     finish(hub, member, OFFER)
 
 
+def theirs(hub, member: dict, those: list[Lesson]) -> bool:
+    """Whether a part with the lessons ``those`` is ``member``'s: one of them is theirs by what it shows."""
+    return any(x.needs and may(hub, member, x) for x in those)
+
+
 def offered(hub, member: dict) -> Lesson | None:
-    """The lesson to offer a person who has nothing to do: the first of theirs they have not finished, unless they put the offer away."""
+    """The lesson to offer a person who has nothing to do: the first of theirs they have not finished, unless they put the offer away. Those
+    of no part come first (using Nova before setting it up), then a part that is theirs, in its order; a part that isn't is never offered."""
     if member["kind"] != "person" or hub.db.lessons_done.find_one({"_id": f"{member['id']}|{OFFER}"}):
         return None
     done = finished(hub, member)
-    return next((x for x in lessons(hub) if x.id not in done and may(hub, member, x)), None)
+    every = lessons(hub)
+    order = [x for x in every if not x.part] + [x for pid in PARTS if theirs(hub, member, of_part(every, pid)) for x in of_part(every, pid)]
+    return next((x for x in order if x.id not in done and may(hub, member, x)), None)

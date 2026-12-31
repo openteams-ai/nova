@@ -12,7 +12,6 @@
     "step": "config"
   },
   "real": "/workflows/new",
-  "draft": true,
   "step": [
     {
       "say": "On a small window the rest of Nova is behind the menu button. Press it.",
@@ -247,12 +246,11 @@
       "over": true
     },
     {
-      "say": "It goes back to the caretaker. Choose \"Being repaired\".",
-      "do": "choose",
+      "say": "It goes back to the caretaker: \"To\" already says \"Being repaired\".",
+      "do": "read",
       "at": {
         "field": "To"
-      },
-      "text": "Being repaired"
+      }
     },
     {
       "say": "Press Back to the state.",

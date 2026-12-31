@@ -71,13 +71,13 @@ class LearnPages:
             those = learn.of_part(every, pid)
             if not those:
                 continue
-            theirs = any(x.needs and learn.may(self.hub, me, x) for x in those)
+            mine_too = learn.theirs(self.hub, me, those)
             over, *steps = part.steps
             band = "".join(f'<li><h3 class="flow-head">{e(step.name)}</h3>{_in_step(those, step, done)}</li>' for step in steps)
             drawn = (f'<section class="learn-part" aria-labelledby="part-{pid}"><h2 id="part-{pid}">{e(part.title)}</h2>'
                      f'<p><a href="{part.page}">See how the five steps fit together</a></p>{_in_step(those, over, done)}'
                      f'<ol class="flow-band">{band}</ol></section>')
-            first, later = (first + drawn, later) if theirs else (first, later + drawn)
+            first, later = (first + drawn, later) if mine_too else (first, later + drawn)
         words = ('<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there, '
                  'or press Play to watch it. Nothing you do in a lesson is kept, and only you see which ones you finished.</p>')
         others = ('<h2>Using Nova</h2>' if first else "") + cards(mine)

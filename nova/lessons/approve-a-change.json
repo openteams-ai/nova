@@ -12,7 +12,6 @@
     "step": "config"
   },
   "real": "/define/screens",
-  "draft": true,
   "step": [
     {
       "say": "Now you are Sarah Martin, also a coordinator. Nothing David writes is used until somebody else has read it, so that a mistake is seen before it reaches anybody. Your work says what waits for you.",

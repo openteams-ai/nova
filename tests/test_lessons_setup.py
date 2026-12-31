@@ -117,6 +117,14 @@ def test_the_part_is_under_more_for_everyone_else_with_every_lesson_in_it(centre
     assert links(page) == ["of-no-part", "over", "a-type", "a-space"]
 
 
+def test_your_work_offers_the_part_after_the_rest_to_whoever_it_is_theirs_and_to_nobody_else(centre, few):
+    for who in ("david", "emily"):
+        assert learn.offered(centre, centre.member(who)).id == "of-no-part"
+        learn.finish(centre, centre.member(who), "of-no-part")
+    assert learn.offered(centre, centre.member("david")).id == "over"
+    assert learn.offered(centre, centre.member("emily")) is None
+
+
 def test_what_a_person_finished_is_marked_in_the_part(centre, few):
     learn.finish(centre, centre.member("david"), "a-type")
     assert re.search(r'href="/learn/a-type">A Type</a> <span class="loz done">Finished</span></li>', seen(centre, "david", "/learn"))
@@ -147,7 +155,8 @@ def test_the_picture_has_the_five_steps_each_with_its_sentence_and_lessons(centr
     assert 'href="/learn/setup"' in seen(centre, who, "/learn")
 
 
-def test_the_picture_is_there_before_any_lesson_is_recorded(centre):
+def test_the_picture_is_there_before_any_lesson_is_recorded(centre, tmp_path, monkeypatch):
+    monkeypatch.setattr(learn, "HERE", tmp_path)
     assert links(seen(centre, "emily", "/learn/setup")) == [] and "Set up Nova" not in seen(centre, "emily", "/learn")
 
 

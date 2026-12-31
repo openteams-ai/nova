@@ -71,7 +71,7 @@ def test_other_words_need_no_new_pages_and_another_step_does():
 # ------------------------------------------------------------------------------------------------ they hold nothing that runs or loads
 class _Reaches(HTMLParser):
     """What in a page would run, or be loaded from anywhere."""
-    LOADS = {"src", "srcset", "data", "poster", "background", "ping", "formaction"}
+    LOADS = {"src", "srcset", "data", "poster", "background", "ping"}
 
     def __init__(self):
         super().__init__()
@@ -83,7 +83,7 @@ class _Reaches(HTMLParser):
         self.found += [tag] if tag == "script" and attrs.get("type") != "application/json" else []
         self.found += [f"{tag} {k}" for k, v in attrs.items() if k.startswith("on") or k in self.LOADS and not str(v).startswith("data:")]
         self.found += [f"{tag} {k}={v}" for k, v in attrs.items()
-                       if k in ("href", "action", "xlink:href") and "//" in str(v).partition("?")[0] or k == "style" and "url(" in str(v)]
+                       if k in ("href", "action", "formaction", "xlink:href") and "//" in str(v).partition("?")[0] or k == "style" and "url(" in str(v)]
         self.found += [f"{tag} {k}" for k, v in attrs.items() if str(v).strip().lower().startswith("javascript:")]
 
 
@@ -105,6 +105,8 @@ def test_what_a_page_runs_and_loads_is_seen():
             '<img src="https://example.org/a.png"><a href="https://example.org/">out</a><script type="application/json">{}</script>')
     assert reaches(page) == ["link", "script", "script src", "p onclick", "img src", "a href=https://example.org/"]
     assert reaches(record.without_scripts(page).partition("<p")[0]) == []
+    assert record.without_scripts('<input type="file" onchange="this.form.submit()"><p>on="x"</p>') == '<input type="file"><p>on="x"</p>'
+    assert reaches('<button formaction="/define/types/build">') == [] and reaches('<button formaction="https://example.org/">')
 
 
 def test_the_players_frame_runs_one_script_and_loads_nothing():
@@ -147,9 +149,9 @@ def test_a_lesson_without_its_pages_is_not_offered(tmp_path):
 # ------------------------------------------------------------------------------------------------ whose lesson it is
 def test_a_modules_lessons_come_with_the_module(hub):
     core = [x.id for x in learn.lessons(hub)]
-    assert core == ["find-your-way", "do-a-piece-of-work", "comment-and-mention"]
+    assert [x.id for x in learn.lessons(hub) if not x.part] == ["find-your-way", "do-a-piece-of-work", "comment-and-mention"]
     assert "document" not in seen(App(hub, dev=True), "amara", "/learn").partition("<main")[2].rpartition("</ul>")[0].lower()
-    for x in learn.lessons(hub):   # nor does what they show
+    for x in [x for x in learn.lessons(hub) if not x.part]:   # nor does what they show (setting up says what a module may bring)
         assert "document" not in x.file.read_text().lower() and "document" not in x.pages_file.read_text().lower()
     dms_org(hub)
     assert [x.id for x in learn.lessons(hub)] == [*core, "dms.write-and-send", "dms.approve-or-return", "dms.read-and-sign"]

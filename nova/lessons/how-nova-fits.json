@@ -8,7 +8,6 @@
     "of": "setup",
     "step": "overview"
   },
-  "draft": true,
   "step": [
     {
       "say": "You are David Wilson, coordinator of an invented community centre. Things break there, and somebody has to see to each one. Press your name, at the top right, to begin.",
