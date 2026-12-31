@@ -892,8 +892,10 @@ workflow is about to say itself comes off the type first.
 
 ### Which workflow walks a record
 
-A record type names its workflow (`"workflow": "<id>"`). The workflow may be about the type or one above it: one whose
-`record` is an abstract type walks the records of every type under it, and starts on each as it is made.
+A record type is its fields. Which workflow its records follow is said by the workflow specification of the space they are
+in (see [spaces.md](spaces.md)). A type may still name one (`"workflow": "<id>"`): its records follow that where no
+specification names another. The workflow may be about the type or one above it: one whose `record` is an abstract type
+walks the records of every type under it, and starts on each as it is made.
 
 **A record carries its workflow from when it is made** (`records.workflow`, also in its `meta.workflow`). When its type
 names another workflow later, or none, only the records made from then on follow that; those there are keep theirs, with
@@ -936,8 +938,8 @@ edge's `when`, an agent's criteria, a wait's `until`) reads `record.<field>` tha
 suggests the nearest field), when a condition compares the type's state field to a state it does not hold, when a task's
 `moves` names a state it does not hold, and when a `record.update` of the run's record (or of `Type/...`) sets,
 appends to, increments or decrements a field the type does not have, or sets its state field to a state it does not
-hold. A workflow that moves its record but is not the one its type names (`workflow` on the type, or one its scope
-lists) is allowed, with a warning in the approver's notes: its first move would be refused and the work would stick.
+hold. For a workflow that its record type does not name itself, the editor and the approver's notes say which workflow
+specifications name it, or that none does yet: records follow it in the spaces whose workflow specification names it.
 
 ### A module adding to another module's workflow
 
@@ -2999,8 +3001,8 @@ passed up, and only while an active agent is in the groups that may take the exi
    A new workflow about a type that has states of its own, and follows no workflow yet, starts from them: choose the type
    under **About** and, as long as nothing in the diagram was changed, it becomes one stage for each state, with the type's
    moves as the ways out and a task, given to no one in particular, in each stage that has one. A diagram you have changed
-   is kept, and **Start from this type's states** offers the same. **Propose both** then has the type name the workflow, so
-   the record's status is where its work is and its page shows one line. A correction open from every state (`"from":
+   is kept, and **Start from this type's states** offers the same. Once records follow the workflow, a
+   record's status is where its work is and its page shows one line. A correction open from every state (`"from":
    ["*"]`) and the way back out of a state that is over (Reopen) stay the type's own moves; a move that asks for something
    (`asks`, `sign`...) beside other ways out is still made by its own dialog. Stages that are not the type's states, in a
    workflow about a type that follows none, are a warning, not a problem: the record would show two lines, its own status

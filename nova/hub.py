@@ -29,6 +29,7 @@ from . import acting, agent_writes, brought_in, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
+from . import workflow_naming
 from . import blocks as blockmod
 from . import clock
 from . import codes
@@ -15207,19 +15208,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [f"{w['workflow'].title}: {why}" for w in self.workflows() if (why := self.stage_warning(w["workflow"]))]
 
     def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:
-        """A warning (not a refusal) for a workflow that moves its record, when the record's type in force does not name it
-        as its own: the first move would be refused as another workflow's, and the run would stick there. It moves its
-        record when a stop of it is a state of the type's lifecycle: one written as states and edges whose states are
-        only its own stops (a fill-in, a template's use) moves nothing, so it has no first move to refuse."""
-        rt = self.type_not_naming(wf)
-        if rt is None or not any(s.state in rt.states() for s in wf.steps if s.state):
-            return []
-        named = (rt.workflow or {}).get("id")
-        n = self.db.records.count({"type": {"$in": self.family(rt.id)}, "workflow": wf.id})
-        if n:  # the type named it once: they go on with it
-            return [f"{n} {schema.mid_sentence(rt.plural if n != 1 else rt.label)} made with it follow{'s' if n == 1 else ''} it; new ones follow "
-                    + (f"the {named} workflow." if named else "no workflow.")]
-        return [f"Warning: it moves {schema.a_an(schema.mid_sentence(rt.label))}, and the {rt.label} record type in force "
-                + (f"names the {named} workflow for that, not this one" if named else "names no workflow for that")
-                + f"; its first move would be refused and the work would stick there. Propose the {rt.label} record "
-                  f"type naming this workflow first."]
+        """Where records follow it, for its approver, when its record type does not say by itself (``nova/workflow_naming.py``)."""
+        said = workflow_naming.of(self, wf)
+        return [specifications.reason(*said["says"])] if said else []

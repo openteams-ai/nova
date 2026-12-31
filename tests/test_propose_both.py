@@ -40,9 +40,8 @@ def propose(hub, server, flow, who="jo", **more):  # noqa: F811
 def test_a_type_that_names_no_workflow_is_changed_with_it_and_approved_once(hub, server):  # noqa: F811
     in_force(hub, ("type", BARE))
     got = check(server, token(hub, "jo"), FLOW)
-    assert got["ok"] and got["unnamed"] == {"both": True, "says": (
-        "The Equipment loan record type names no workflow, so its records do not follow this one. Propose both changes the type "
-        "to name it, and one approval puts the two in force.")}
+    assert got["ok"] and got["unnamed"] == {"both": True, "href": "",
+                                            "says": "Equipment loans are kept in no space, so no workflow specification can name it."}
     where = propose(hub, server, FLOW)
     tid = where.removeprefix("/define/together/")
     (loan, flow) = [row for _, row in hub.rows_together(tid)]
@@ -63,8 +62,8 @@ def test_a_type_that_names_another_says_that_only_new_records_follow_this_one_an
     in_force(hub, ("type", asked), ("workflow", OTHER))
     rec = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
     says = check(server, token(hub, "jo"), FLOW)["unnamed"]["says"]
-    assert says == ("The Equipment loan record type names another workflow, Lend by post. If you propose both, new equipment loans "
-                    "follow this one instead. Those made before keep Lend by post, and its open work on them goes on.")
+    assert says == ("Equipment loans are kept in no space, so no workflow specification can name it. They follow Lend by post, "
+                    "which their record type names.")
     tid = propose(hub, server, FLOW).removeprefix("/define/together/")
     loan = remarks.raw(hub.rows_together(tid)[0][1]["source"])
     assert loan["workflow"] == {"id": "equipment-loan", "when": "record.status == 'asked'"}   # when it starts one is as it was
@@ -110,7 +109,7 @@ def test_a_type_whose_scope_record_chooses_the_workflow_is_not_changed(hub, serv
     person = {**OTHER, "id": "lend-in-person", "title": "Lend in person"}
     in_force(hub, ("type", desk), ("type", LOAN), ("workflow", OTHER), ("workflow", person), ("type", scoped))
     jo = token(hub, "jo")
-    assert check(server, jo, FLOW)["unnamed"] == {"both": False, "says": (
+    assert check(server, jo, FLOW)["unnamed"] == {"both": False, "href": "", "says": (
         "Which workflow equipment loans follow is chosen by their desk: add this one to its choices.")}
     assert [check(server, jo, x)["unnamed"] for x in (OTHER, person)] == [None, None]   # the desks may choose either
     assert propose(hub, server, FLOW) == "/workflows/equipment-loan#v1"
@@ -142,10 +141,10 @@ def test_a_problem_in_either_proposes_nothing_and_the_editor_says_it_once(hub, s
 def test_the_text_alone_offers_it_too(hub, server):  # noqa: F811
     in_force(hub, ("type", BARE), ("workflow", FLOW))
     page = call(server, "GET", "/workflows/equipment-loan/edit?plain=1", token(hub, "jo"))[1]
-    assert "record type names no workflow" in page and '<button class="secondary" name="both" value="1">Propose both</button>' in page
+    assert "so no workflow specification can name it" in page and '<button class="secondary" name="both" value="1">Propose both</button>' in page
     in_force(hub, ("type", LOAN))
     page = call(server, "GET", "/workflows/equipment-loan/edit?plain=1", token(hub, "jo"))[1]
-    assert "names no workflow" not in page and 'name="both"' not in page
+    assert "no workflow specification" not in page and 'name="both"' not in page
 
 
 OFFER = "document.querySelector('#wf-propose [name=both]')"
@@ -158,7 +157,7 @@ def written(page):
     page.run(f"(() => {{ const t = document.querySelector('#wf-toml'); t.value = {json.dumps(json.dumps(FLOW))}; "
              "t.dispatchEvent(new Event('input', { bubbles: true })); })()")
     page.click("#wf-editor [data-tab=visual]")
-    page.until(f"!{OFFER}.hidden && document.querySelector('#wf-status .ed-type').textContent.includes('names no workflow')")
+    page.until(f"!{OFFER}.hidden && document.querySelector('#wf-status .ed-type').textContent.includes('no workflow specification')")
 
 
 def press_both(page):
@@ -173,7 +172,7 @@ def test_the_editor_offers_it_as_the_workflow_is_edited_and_the_press_leads_to_t
     in_force(hub, ("type", BARE))
     with editing(hub, window=window, touch=touch) as page:
         page.until(READY)
-        assert page.run(f"{OFFER}.hidden && !document.querySelector('#wf-status .ed-type')")   # about the main type, not a loan
+        assert page.run(f"{OFFER}.hidden")   # about the main type, not a loan
         written(page)
         assert page.run(f"document.documentElement.scrollWidth <= {window[0]}")
         press_both(page)

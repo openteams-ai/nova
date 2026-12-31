@@ -59,7 +59,8 @@ Nova, its words]]}``.
 A ``[deadline]`` table (``within = "5d"``, ``escalate_to = "<group>"``) gives every run a time to be done by: a run still
 open after it is flagged once (``run.deadline_missed``, a notice to that group) and keeps ``deadline_missed_at``.
 
-**A record's own workflow.** A record type may name the workflow that walks it (``workflow = "<id>"`` in the type,
+**A record's own workflow.** Which workflow walks a record is said by the workflow specification of its space
+(``nova/specifications.py``); where that names none for the type, by the one the record type may still name (``workflow = "<id>"`` in the type,
 see ``nova/schema.py``): creating a record of that type, by any path, starts that workflow about it. The
 record's state is where the work is: the workflow's states are the values the record's state field takes, and an
 edge moves the record to the state it leads to as its last step (a state the field has no value for is the run's

@@ -3339,7 +3339,7 @@ function editor(root, boot) {
       const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
       if (now && now.obj === there.obj) lead(where); } }, words));
   }
-  function showProblems(problems, ends, where, unnamed, warnings) {  // unnamed: the record type does not name this workflow
+  function showProblems(problems, ends, where, unnamed, warnings) {  // unnamed: where records follow this workflow, when there is something to say
     lastShown = [problems, ends, where, unnamed, warnings];
     where = where || [];
     const was = bad;
@@ -3357,7 +3357,8 @@ function editor(root, boot) {
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
     for (const w of warnings || []) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "warning"), " " + w + "."));
-    if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its record type"), " " + unnamed.says));
+    if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its records"), " " + unnamed.says + " ",
+      unnamed.href ? el("a", { href: unnamed.href, target: "_blank" }, "Workflow specifications") : null));
     form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }

@@ -34,9 +34,8 @@ Two things hold at every level:
   code of each block and action whole, and are approved or declined once: all of them come into force, or none. The page of each links there.
   Whoever proposed several changes one by one makes them one later: on the page of one of them, **Approve it together with other changes**
   lists their others that wait. Who may write a kind is the same either way: an agent never proposes code, nor what it is itself told to do.
-  The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
-  follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
-  workflow, the editor says that only new records follow this one: those made before keep the other, and its open work goes on.
+  Which records follow a workflow is said by workflow specifications, not by record types: the workflow editor says which
+  ones name it, or that none does yet.
   A change to any definition may also be kept as a **draft** while somebody writes it: **Keep as a draft** in its editor, also while it
   has mistakes. A draft runs nowhere, and nobody is asked about it. Its author carries it on, sends it for review from the definition's page
   (it is checked then, and waits for a second policy owner under the same version number) or drops it. Each draft is one person's; somebody else

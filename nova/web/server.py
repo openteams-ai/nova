@@ -65,6 +65,7 @@ from .. import sources
 from .. import specifications
 from .. import visibility
 from .. import web_access
+from .. import workflow_naming
 from ..track import SIGNED_IN_THROUGH
 from ..integrations import oidc as oidc_mcp, tapas
 from .. import workflows as wfmod
@@ -4819,7 +4820,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
                 f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small>'
-                + (f'<p class="ed-type">{e(unnamed["says"])}</p>' if unnamed else "") + '<button>Propose</button>'
+                + (self._unnamed_html(unnamed) if unnamed else "") + '<button>Propose</button>'
                 + ('<button class="secondary" name="both" value="1">Propose both</button>' if unnamed and unnamed["both"] else "")
                 + '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></form>')
 
@@ -5151,31 +5152,23 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]
 
     def _draft_unnamed(self, source: str) -> dict | None:
-        """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:
-        ``says``, in words, with what naming it would stop, and ``both``: whether "Propose both" can change the type with it
-        (not where a scope record chooses the workflow). None when the type names it, and for one that only runs beside the
-        type's own (it moves no record). It says no more than the type's page does, which every member may open."""
+        """What the editor says of where records follow a workflow's text (``nova/workflow_naming.py``), as the member may be told
+        it: ``says``, in words; ``href``: the workflow specifications, where that is where to go on; and ``both``: whether "Propose
+        both" can change the record type to name it, where no specification can. None when there is nothing to say. It says no more
+        than the type's page does, which every member may open."""
         try:
-            wf = wfmod.parse(source)
-            rt = self.hub.type_not_naming(wf)
+            said = workflow_naming.of(self.hub, wfmod.parse(source))
         except Exception:  # noqa: BLE001 - a text that cannot be read: its problems are said by the check, not here
             return None
-        if rt is None:
+        if said is None:
             return None
-        other = (rt.workflow or {}).get("id")
-        if not any(s.state in rt.states() for s in wf.steps if s.state) and (other or wf.event or wf.schedule):
-            return None
-        records = schema.mid_sentence(rt.plural)
-        if scope := schema.scope_of(rt):
-            return {"both": False, "says": f"Which workflow {records} follow is chosen by their "
-                                           f"{schema.mid_sentence(rt.field(scope[0])['label'])}: add this one to its choices."}
-        if not other:
-            return {"both": True, "says": f"The {rt.label} record type names no workflow, so its records do not follow this one. "
-                                          f"Propose both changes the type to name it, and one approval puts the two in force."}
-        now = self.hub._workflow_in_force(other)
-        named = now.title if now else other
-        return {"both": True, "says": f"The {rt.label} record type names another workflow, {named}. If you propose both, new {records} "
-                                      f"follow this one instead. Those made before keep {named}, and its open work on them goes on."}
+        return {"both": said["on_type"], "says": specifications.told(self.hub, [specifications.reason(*said["says"])], self._local.me)[0],
+                "href": workflow_naming.LIST if said["listed"] else ""}
+
+    @staticmethod
+    def _unnamed_html(unnamed: dict) -> str:
+        link = f' <a href="{e(unnamed["href"])}">Workflow specifications</a>' if unnamed["href"] else ""
+        return f'<p class="ed-type">{e(unnamed["says"])}{link}</p>'
 
     def _with_its_type(self, source: str) -> list[dict]:
         """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
@@ -5311,7 +5304,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
-                impact = hub.agent_impact(wid, v["version"]) + hub.action_check_notes(wid, v["version"], me)
+                impact = specifications.told(hub, hub.agent_impact(wid, v["version"]), me) + hub.action_check_notes(wid, v["version"], me)
                 if (then := hub.workflow(wid, v["version"])[0]).in_spaces:
                     impact = [self.clock_words(me, then), *impact]
                 buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
@@ -5360,7 +5353,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     @staticmethod
     def _impact_list(impact: list[str]) -> str:
         """What a proposed workflow changes about what agents may do, for its approver."""
-        return ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in impact) + "</ul>") if impact else \
+        link = f' <a href="{workflow_naming.LIST}">Workflow specifications</a>'
+        return ("<ul>" + "".join(f"<li>{e(n)}{link if workflow_naming.UNNAMED in n else ''}</li>" for n in impact) + "</ul>") if impact else \
             "<p class='muted'>No change to what agents may do.</p>"
 
     def _proposed_flow(self, v: dict, versions: list[dict], impact: str, uid: str) -> str:
