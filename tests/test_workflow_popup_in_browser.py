@@ -89,6 +89,17 @@ def test_cancel_and_escape_leave_the_definition_byte_for_byte_and_what_was_left_
         assert page.run(MODEL) == before
 
 
+def test_text_selected_from_a_box_and_let_go_beside_the_popup_leaves_it_open(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(card("s:doing"))
+        write(page, NAME, "Under way")
+        page.drag(page.at(NAME), (5, 450))
+        assert page.run(OPEN) and page.run(f"document.querySelector('{NAME}').value") == "Under way"
+        page.click((5, 450))                                                      # pressed and let go there: it is left
+        shut(page)
+
+
 def test_one_done_is_one_step_for_undo(hub):
     with editing(hub) as page:
         page.until(READY)
@@ -217,8 +228,7 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         press(page, "Add an automation")
         page.until("document.querySelector('dialog.sp [data-back]')")
         write(page, NAME, "Make the quality package")
-        option(page, "dialog.sp [data-k=action] select", page.run(
-            "[...document.querySelector('dialog.sp [data-k=action] select').options].map((o) => o.textContent).find((t) => t.includes('dms.make-package'))"))
+        option(page, "dialog.sp [data-k=action] select", "Make package, Document control")
         write(page, "dialog.sp [data-param=template] input", "Quality pack")
         write(page, "dialog.sp [data-param=into] input", "Station documents/Quality")
         option(page, "dialog.sp [data-param=make_folders] select", "yes")
@@ -266,3 +276,43 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
     assert task["title"] == "Fill in the pack" and task["skill"].startswith("dms")
     way = next(e for e in doc["edge"] if e["label"] == "Send it for approval")
     assert way["to"] == "approving" and way["do"][0]["params"]["subject"] == "The quality pack is ready"
+
+
+def test_the_first_automation_on_the_way_in_is_set_as_what_makes_the_record(hub):
+    tree_org(hub)
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(pick("start"))
+        press(page, "Add an automation")
+        write(page, NAME, "Make the pack")
+        option(page, "dialog.sp [data-k=action] select", "Make package, Document control")
+        write(page, "dialog.sp [data-param=template] input", "Quality pack")
+        write(page, "dialog.sp [data-param=into] input", "Station documents/Quality")
+        page.click(PRIMARY)                                                       # back to the start
+        option(page, "dialog.sp [data-k=type] select", 'What "Make the pack" makes')
+        assert page.run("!document.querySelector('dialog.sp [data-k=data]') && !!document.querySelector('dialog.sp .sp-row')")
+        page.click(PRIMARY)
+        shut(page)
+        said = model(page)["start"]
+        assert said["makes"] == said["do"][0]["id"]
+        before = page.run(MODEL)
+        page.click(pick("start"))
+        page.click(PRIMARY)
+        shut(page)
+        assert page.run(MODEL) == before
+        page.until(READY)
+        write(page, "#wf-propose input[name=note]", "the pack")
+        page.key("Enter")
+        page.chrome.event("Page.loadEventFired")
+    doc = remarks.raw(hub.versions("my-workflow")[0]["source"])
+    assert doc["start"]["makes"] == doc["start"]["do"][0]["id"]
+    with editing(hub) as page:                                                    # and taken off with its automation
+        page.until(READY)
+        page.click(pick("start"))
+        press(page, "Add an automation")
+        page.click(PRIMARY)
+        option(page, "dialog.sp [data-k=type] select", 'What "Do it automatically" makes')
+        page.click("dialog.sp .sp-chips button[aria-label^='Take off']")
+        page.click(PRIMARY)
+        shut(page)
+        assert "makes" not in model(page)["start"] and not model(page)["start"].get("do")

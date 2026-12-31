@@ -2564,7 +2564,6 @@ function mdEditor(area) {
 // dialog on a dialog), and Done keeps what was set or Cancel leaves it. The fields are made here too, so that every page that sets
 // something of a part draws them the same. Nothing here knows what is being set.
 const SET_ICONS = {
-  hand: '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4.5a1.5 1.5 0 0 1 3 0V15c0 3.5-2.5 6-5.5 6S8 19.5 4.5 13.5a1.5 1.5 0 0 1 2.5-1.5z"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>', back: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>', to: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
   task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', sign: '<path d="M4 20h16M6 15.5 15.5 6l3 3L9 18.5H6z"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l9-11h-6.5z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
@@ -2647,11 +2646,12 @@ function settingsPopup(host, o) {
     }
   });
   d.addEventListener("cancel", (ev) => { ev.preventDefault(); pop(); });  // the other ways a browser asks a dialog to close
-  d.addEventListener("click", (ev) => {  // a click beside it
-    if (ev.target !== d) return;
-    const r = d.getBoundingClientRect();
-    if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) cancel();
-  });
+  // a click beside it: pressed there too, so that text selected from a box and let go outside leaves nothing
+  const beside = (ev) => { const r = d.getBoundingClientRect();
+    return ev.target === d && (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom); };
+  let pressed = false;
+  d.addEventListener("pointerdown", (ev) => { pressed = beside(ev); });
+  d.addEventListener("click", (ev) => { const was = pressed; pressed = false; if (was && beside(ev)) cancel(); });
   return {
     el: d, body, draw, push, pop, shut,
     isOpen: () => d.open,
@@ -3402,6 +3402,8 @@ function editor(root, boot) {
   // ---- an action's typed form: its declared parameters as controls, "Insert from the run", and the JSON as it is
   const unset = new Set();  // the steps given an empty ``params`` only to draw their form
   const jsonMode = new Set();  // the steps whose parameters are shown as JSON (the form's own state: never saved)
+  // an action by its title (a module's that has none: its name in words), with the module that brings it
+  const actionWords = (a) => (a.title === a.id ? human(a.id.slice(a.id.indexOf(".") + 1)) : a.title) + (a.module ? ", " + a.module : "");
   function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
   // whom every record names, and their managers (reporter.manager), but not where the type has a field of that name
   const namedPeople = (had) => wf.record ? (cat.people || []).filter(([p]) => !had.some(([x]) => x === p)) : [];
@@ -3555,7 +3557,8 @@ function editor(root, boot) {
           el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
           paramControl(s, f), f.help ? el("small", {}, f.help) : null));
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
-      select("Action", s, "action", (cat.actions || []).map((x) => [x.id, x.title === x.id ? x.id : `${x.title} (${x.id})`]), { blank: "choose", rebuild: true }),
+      select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x)]).sort((p, q) => p[1].localeCompare(q[1])),
+        { blank: "choose", rebuild: true }),
       ...rows,
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
@@ -3952,34 +3955,40 @@ function editor(root, boot) {
       checkPick("Say above the start form", starts, "start_note_check", "an action whose words are shown before starting; it refuses nothing")].filter(Boolean),
     more: timed ? written() : null, open: other || !!(starts.start_check || starts.start_note_check) };
   }
-  function makesFields(st) {  // start.makes: the automation that makes the record the run is about, when it is started with none
-    const made = st.makes ? st.do.find((a) => a.id === st.makes) : null;
-    if (made && made.action !== "record.create") {
-      return F.section("What it makes", null, hint(`The automation "${stepTitle(made)}" makes the record the run is about.`),
-        F.row(kindMark("automation"), stepTitle(made), doKind(made), () => pop.push(level({ type: "do", obj: made, owner: st }))),
-        el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => { delete st.makes; changed(true); } }, "It makes no record")));
-    }
-    const params = made ? made.params || {} : {};
+  // start.makes: the automation that makes the record the run is about, when it is started with none. "A new <type>" is an automation of
+  // record.create, made here with its values; "What “…” makes" is the first of the automations, where it may be the one.
+  function makesFields(st) {
+    const made = st.makes ? st.do.find((a) => a.id === st.makes) : null, plain = made && made.action === "record.create";
+    const first = st.do[0], held_back = !!first && ["when", "for_each", "on_fail", "to"].some((k) => first[k]);
+    const may = first && first.action && first !== made && !held_back && !!wf.record && !wf.new_record;
+    const other = made && !plain ? made : may ? first : null;  // the automation the list offers by what it makes
+    const params = plain ? made.params || {} : {};
     const types = (cat.types || []).map((t) => [t.id, t.label]);
-    const about = { get type() { return params.type; }, set type(v) {
-      if (!v) { if (made) dropPart("do", made, st); return; }
+    const about = { get type() { return made && !plain ? "made:" + made.id : params.type; }, set type(v) {
+      if (!v) { if (plain) dropPart("do", made, st); else delete st.makes; return; }
+      if (v.startsWith("made:")) { st.makes = v.slice(5); return; }
       wf.record = v;
-      if (made) { if (params.type !== v) made.params = Object.assign({}, made.params, { type: v, data: {} }); return; }
+      if (plain) { if (params.type !== v) made.params = Object.assign({}, made.params, { type: v, data: {} }); return; }
       const a = { id: fresh("make", stepIds()), title: "Make the record", action: "record.create", params: { type: v, data: {} } };
       st.do.unshift(a);
       st.makes = a.id;
     } };
-    const place = (cat.places || {})[params.type], data = params.data && typeof params.data === "object" ? params.data : {};
+    const place = plain ? (cat.places || {})[params.type] : null, data = params.data && typeof params.data === "object" ? params.data : {};
     const refOf = (v) => (v && typeof v === "object" ? v.reference || "" : v || "");
-    const where = made && place ? { get at() { return refOf(data[place.field]); }, set at(v) {
+    const where = place ? { get at() { return refOf(data[place.field]); }, set at(v) {
       made.params.data = Object.assign({}, made.params.data);
       if (v) made.params.data[place.field] = { reference: v }; else delete made.params.data[place.field];
     } } : null;
+    const why = !first || !first.action || other || plain ? null
+      : held_back ? `"${stepTitle(first)}" can't be what makes it: it runs on a condition, for each of several, or sends the record elsewhere.`
+      : !wf.record ? `To say "${stepTitle(first)}" makes it, say first what the workflow is about.` : null;
     return F.section("What it makes", null,
-      F.two(select("A new", about, "type", kept(types, params.type), { blank: "nothing: it is started on a record", rebuild: true,
-        help: "The run is about it from then on." }),
+      F.two(select("A new", about, "type", [...(other ? [["made:" + other.id, `What "${stepTitle(other)}" makes`]] : []),
+        ...kept(types, params.type)], { blank: "nothing: it is started on a record", rebuild: true, help: "The run is about it from then on." }),
         where ? select("In the space", where, "at", kept(place.options, where.at), { blank: "not said here", rebuild: true }) : null),
-      made && params.type ? el("fieldset", { "data-k": "data" }, el("legend", {}, "The values of its fields"),
+      why ? hint(why) : null,
+      made && !plain ? F.row(kindMark("automation"), stepTitle(made), "Makes the record", () => pop.push(level({ type: "do", obj: made, owner: st }))) : null,
+      plain && params.type ? el("fieldset", { "data-k": "data" }, el("legend", {}, "The values of its fields"),
         objectControl(made, { name: "data", label: "The values of its fields", skip: place && !place.more ? [place.field] : [] })) : null);
   }
   function startPanel(st) {

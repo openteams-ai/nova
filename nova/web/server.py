@@ -4794,6 +4794,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         pack = self.hub.pack
         out = []
         own = self.hub.own_action_keys()
+        modules = {m.id: m.organization.get("name", m.id) for m in (*pack.modules, *pack.connectors)} if pack else {}
         for aid in sorted(self._actions()):
             if aid in own:  # a record: its title and declared parameters are its own
                 try:
@@ -4805,7 +4806,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                             **{k: [[t, self.hub.records_words(t)] for t in named] for k, named in (("asks", a.asks), ("changes", a.change)) if named}})
                 continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
-            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,
+            module = modules.get(aid.partition(".")[0]) if aid not in CORE_ACTION_WORDS else None
+            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid, **({"module": module} if module else {}),
                         "source": "core" if aid in CORE_ACTION_WORDS else "module",
                         "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in specs] if specs is not None else None,
                         "open": bool(is_open or aid in CORE_ACTION_OPEN)})
