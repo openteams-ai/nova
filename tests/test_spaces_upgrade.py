@@ -63,15 +63,16 @@ def as_was(said):
     return {k: as_was(v) for k, v in said.items() if not space or k != "meta" and v not in STANDARD}
 
 
-STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in specifications.KINDS]
-READ = [k for k, kind in specifications.KINDS.items() if not kind.kept]   # (who may do what is Nova's to keep, and nobody has it)
+NAMED = [k for k in specifications.KINDS if k not in specifications.REPLACED]   # what a space names
+STANDARD = [{"reference": f"{k}/{specifications.STANDARD}"} for k in NAMED]
+READ = [k for k in NAMED if not specifications.KINDS[k].kept]   # (who may do what is Nova's to keep, and nobody has it)
 
 
 def standard(h) -> bool:
     """Whether every space is set up by the standard specification of each kind."""
     rt = h.record_type("Space")
     return all(specifications.named(rt, s, k) == schema.ref_of(v) for s in h.records.search("Space", limit=None)
-               for k, v in zip(specifications.KINDS, STANDARD))
+               for k, v in zip(NAMED, STANDARD))
 
 
 @contextlib.contextmanager
