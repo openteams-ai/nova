@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 
 import test_doable_everyday as chat
-from nova import clock, outbox
+from nova import acting, clock, outbox
 from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
 from nova.hub import Denied, HubError, Invalid, NotFound, member_ref
 from nova.portal import Portal
@@ -385,10 +385,14 @@ def test_the_page_of_whoever_is_kept_out_is_as_if_there_were_none(desk, about):
     assert gus() == was
 
 
-def test_a_chat_marks_a_message_delivered_or_drops_a_held_one(desk):
+def test_a_chat_marks_a_message_delivered_or_drops_a_held_one(desk, monkeypatch):
     hub = desk.h
     first, held = desk.send(), desk.send()
     hub.db.outbox.set(held, {"status": "held"})
+    with monkeypatch.context() as m:   # what the chat may not be told of has no message for it
+        m.setattr(acting, "may_see_ref", lambda h, who, ref: ref != desk.lesson)
+        assert "outbox.delivered" not in chat.offered(hub, "gus")
+        assert "there is no message" in chat.refused(chat.do(hub, "gus", "outbox.delivered", message=str(first), note="x"), "not_found")
     can = chat.offered(hub, "gus")
     assert set(can["outbox.delivered"]["needs"][0]["choices"]) == {str(first)}
     assert set(can["outbox.drop"]["needs"][0]["choices"]) == {str(held)}

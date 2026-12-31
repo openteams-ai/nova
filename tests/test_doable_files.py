@@ -75,3 +75,11 @@ def test_a_list_is_imported_only_once_its_question_is_answered(yard):  # noqa: F
     shut = space(hub, "Refit", people=["finn"])
     res = call(hub, "mel", "import_records", type="Task", csv=f"Title,Location\nSurvey,{shut}\n")
     assert res["isError"] and "Refit" not in res["content"][0]["text"], res
+
+
+def test_whoever_may_not_attach_is_not_sent_to_the_page_to_attach(dms):  # noqa: F811
+    hub = dms
+    d = draft(hub)
+    hub.add_member(M(hub, "amara"), {"id": "ned", "name": "Ned Roy", "kind": "person", "roles": []})
+    res = attach(hub, "ned", d)
+    assert res["isError"] and "Attach the file there" not in res["content"][0]["text"], res

@@ -163,6 +163,9 @@ def test_work_is_taken_from_whoever_has_it(yard):
     assert hub.engine.item(item["id"])["assignee"] == "bo"
     ok(do(hub, who, "item.take_over", run, item=item["id"], note="Bo is away", to="Mel"))
     assert hub.engine.item(item["id"])["assignee"] == "mel"
+    other = work(hub, task(hub, stored(hub, sign)["owned_by"]["reference"], "Bail the boat"))
+    res = do(hub, who, "item.take_over", run, item=other["id"], note="x", to="me")   # not an item of this work
+    assert refused(res, "not_found") == hub.engine.NO_ITEM
     keel = shut_task(hub)
     theirs = work(hub, keel)
     kept_out(do(hub, who, "item.take_over", theirs["run_id"], item=theirs["id"], note="x", to="me"))
