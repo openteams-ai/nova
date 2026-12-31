@@ -8110,7 +8110,7 @@ function viewKind(c) {
   const typeOf = (w) => cat.types.find((t) => t.id === w.type);
   // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
   const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
-  const src = (w) => (["links", "picture"].includes(w.kind) ? null : w.source || "records");
+  const src = (w) => (["links", "picture"].includes(w.kind) ? null : w.action ? "action" : w.source || "records");
   const lists = (w) => ["table", "list"].includes(w.kind);
   // a table's or list's lines may be the rows of a table: then its picks have that table's columns (row.<column>) too
   const rowFields = (w) => (rowsOf(w) ? rowsOf(w).fields : []);
@@ -8134,7 +8134,21 @@ function viewKind(c) {
   const BUCKET_WORDS = { day: "Each day", week: "Each week", month: "Each month", quarter: "Each quarter", year: "Each year" };
 
   const glyph = { count: "123", table: "▤", list: "☰", board: "▥", chart: "▮▮", line: "∿", tree: "⌥", links: "↗", picture: "◔" };
+  // a list is of records (or work), or one an action gives: what was set for the other is kept, to come back to
+  function toAction(w, key) {
+    const was = {};
+    for (const k of Object.keys(w)) if (!["kind", "title", "grid", "action", "$was"].includes(k)) { was[k] = w[k]; delete w[k]; }
+    w.$was = was;
+    w.action = key;
+  }
+  function fromAction(w) {
+    if (w.action === undefined) return;
+    delete w.action; delete w.empty;
+    Object.assign(w, w.$was || {});
+    delete w.$was;
+  }
   function defaults(w) {
+    if (w.action !== undefined) return;
     if (typeOf(w) && !typesFor(w).includes(typeOf(w))) for (const k of ["type", "where", "filter", "columns", "sort"]) delete w[k];
     const t = cat.types.find((x) => (w.kind === "tree" ? x.tree : true)) || cat.types[0];
     if (kindOf(w).sources.length && !w.type && src(w) === "records" && t) w.type = t.id;
@@ -8191,6 +8205,7 @@ function viewKind(c) {
     }
     panel.append(title("Title", "dz-w-title", w.title, (v) => set(w, "title", v)));
     panel.append(field("Kind", select_(Object.entries(spec.kinds).map(([k, x]) => [k, x.label]), w.kind, (v) => {
+      if (v !== "list") fromAction(w);
       w.kind = v;
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
@@ -8206,13 +8221,33 @@ function viewKind(c) {
     }, undefined), ks.about));
     if (w.kind === "links") return linksPanel(panel, w);
     if (w.kind === "picture") return picturePanel(panel, w);
-    if (ks.sources.length > 1 && !root.dataset.space) {  // (a space holds records alone)
-      panel.append(field("Shows", select_(ks.sources.map((k) => [k, spec.sources[k]]), s, (v) => {
+    const gives = cat.gives || [], action = w.action !== undefined;
+    const listing = w.kind === "list" && !root.dataset.space && !c.doc.of;  // (what an action gives is for a view of no record)
+    if ((ks.sources.length > 1 || listing) && !root.dataset.space) {  // (a space holds records alone)
+      const options = ks.sources.map((k) => [k, listing && k === "records" ? "Records of a type" : spec.sources[k]]);
+      if (listing && (gives.length || action)) options.push(["action", "A list an action gives"]);
+      const box = field(w.kind === "list" ? "What it lists" : "Shows", select_(options, s, (v) => {
+        if (v === "action") { toAction(w, gives[0].id); changed(); drawCanvas(); drawPanel(); return; }
+        if (w.action !== undefined) {
+          fromAction(w);
+          if (v === src(w)) { defaults(w); changed(); drawCanvas(); drawPanel(); return; }  // as it was
+        }
         for (const k of ["type", "workflow", "role", "status", "where", "filter", "query", "columns", "edit", "add", "group_by", "lanes", "sort", "rows", "measure", "x", "series", "column", "start", "end", "date"]) delete w[k];
         w.source = v === "records" ? undefined : v;
         if (v === "records") delete w.source;
         defaults(w); changed(); drawCanvas(); drawPanel();
-      })));
+      }));
+      box.querySelector("select").id = "dz-w-lists";
+      panel.append(box);
+    }
+    if (listing && !gives.length && !action) panel.append(window.PH.noListAction());
+    if (action) {
+      const known = gives.find((a) => a.id === w.action);
+      const box = field("The action", select_([...gives.map((a) => [a.id, a.title, a.from]), ...(known ? [] : [[w.action, w.action + " (not in force)"]])], w.action,
+        (v) => set(w, "action", v, true)));
+      box.querySelector("select").id = "dz-w-action";
+      panel.append(box);
+      return;
     }
     if (s === "records") {
       panel.append(field("Record type", select_(typesFor(w).map((t) => [t.id, t.label, t.from]), w.type, (v) => {
@@ -8626,7 +8661,7 @@ function viewKind(c) {
     duplicate: (copy, w) => { copy.title = (w.title || kindOf(w).label) + " (copy)"; },
     panelWhole: drawViewPanel, panelBlock: drawWidgetPanel,
     problem: (x) => x.replace(/^widget [^:]*: /, ""),
-    count: (w, p) => (["links", "picture"].includes(w.kind) ? "" : String(p.total)),
+    count: (w, p) => (["links", "picture"].includes(w.kind) || w.action !== undefined ? "" : String(p.total)),
     opens: () => true,
     reread: () => {},
     words: { untitled: "Untitled", whole: "View settings", remove: "Remove this widget",

@@ -23,6 +23,7 @@ from .. import remarks, schema, screen_widgets, specifications, views_query, vis
 from .. import screens as screensmod
 from ..workflows import DefinitionError
 from .picker import option
+from .. import list_actions
 from .canvas_pages import CanvasKind, canvas_draft, canvas_html
 from .records_pages import details_widget
 
@@ -591,7 +592,7 @@ class ScreenPages:
         boot = {"doc": held, "fields": kind.fields(), "problems": problems or [], "new": not did, "for": kind.rt.label,
                 "page": kind.is_page(held["screen"]), "draft": "/api/define/screen-draft",
                 "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun},
-                "lists": kind.lists(), "subject": tid in self.hub.subject_types()}
+                "lists": kind.lists(), "subject": tid in self.hub.subject_types(), "gives": list_actions.offered(self.hub, tid)}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         name = self._name_of("screen", did, self.hub.definition_versions("screen", did)) if did else ""

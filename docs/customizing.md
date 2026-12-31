@@ -1316,6 +1316,9 @@ returns at most 200 rows:
  "code": "def run(input, nova):\n    found = nova.records.find('Visit', {'customer': input['record']['ref']})\n    return {'rows': [{'visit': v['ref'], 'due': v['fields']['due'], 'tone': 'waiting'} for v in found]}\n"}
 ```
 
+In the screen and view editors a list's settings ask **What it lists**: records, or a list an action gives, with the actions in force
+that give one. What was set for the other is kept while the editor is open. In the text:
+
 A widget names it: on a shown screen `{"widget": "list", "title": "Visits to make", "action": "own.open-visits"}`, the action given the
 record of the page; in a view `{"kind": "list", "action": "own.open-visits"}`, with no record (the view is of none, and the action says no
 `reads`). The first column names each row, a `reference` as a link by the record's name. A row may say a `tone` (`""`, `waiting`,

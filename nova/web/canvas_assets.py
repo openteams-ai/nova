@@ -34,6 +34,10 @@ if (!el) return;
 //   problem(text), count(w, drawn)            a problem as shown on its block; the block's badge
 //   reread()           the document was read back from the text
 //   words              {untitled, whole (the settings of the whole document), remove, start, unreachable}
+// where a list may be one an action gives, and none in force does: said, with where to make one
+window.PH.noListAction = () => window.PH.el("p", { class: "muted small", id: "dz-w-none" }, "No action that gives a list is in force. ",
+  window.PH.el("a", { href: "/actions/new", target: "_blank" }, "Make one under Actions"), ".");
+
 window.PH.canvas = function (root, make) {
   const boot = JSON.parse(document.getElementById("dz-boot").textContent);
   const ROW = 56, GAP = 12;
@@ -692,7 +696,8 @@ window.PH.canvas = function (root, make) {
   });
 
   // ---- drafts: the text, the checks and the preview, from the hub
-  function clean() { return JSON.parse(JSON.stringify(doc)); }
+  // ($was: what a part was set to before another source was picked for it, kept for switching back; never sent)
+  function clean() { return JSON.parse(JSON.stringify(doc, (k, v) => (k === "$was" ? undefined : v))); }
   async function post(body) {
     const r = await fetch(kind.draft, { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },

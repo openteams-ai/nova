@@ -41,6 +41,14 @@ def in_force(hub, key: str):
     return got if got and got[0].gives else None
 
 
+def offered(hub, record_type: str | None) -> list[dict]:
+    """The actions in force that a list widget can show there (:func:`problems` has nothing against them), for an editor to offer:
+    ``{"id", "title", "from"}``, ``from`` the module that brought one, by title."""
+    out = [{"id": key, "title": got[0].title, "from": hub.action_origin(key)}
+           for key in hub.own_action_keys() if (got := in_force(hub, key)) and not problems(hub, key, record_type)]
+    return sorted(out, key=lambda x: (x["title"].lower(), x["id"]))
+
+
 def problems(hub, key: str, record_type: str | None) -> list[str]:
     """Why a widget cannot show the action ``key``: on the page of a ``record_type`` record, or (None) where there is no record."""
     if not (got := context_actions.in_force(hub, key)):

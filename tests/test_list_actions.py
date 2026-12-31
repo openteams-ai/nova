@@ -264,3 +264,90 @@ def test_in_a_browser_the_card_fills_in_after_the_page_and_a_slow_one_leaves_it_
         page.until('document.querySelector("[data-listed]")?.textContent.includes("took too long")')
         assert page.run('document.querySelector("h1").textContent.includes("Slip")')
         assert page.run("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+# ------------------------------------------------------------------------------------------------ picked in the editors
+def test_an_editor_offers_only_the_lists_that_can_be_shown_there(listed):
+    hub, _ = listed
+    approved(hub, listing(reads=[], code=ROWS))
+    approved(hub, listing(id="of-slip", title="Of a slip"))   # reads the slip's note
+    assert [a["id"] for a in list_actions.offered(hub, None)] == ["own.open"]
+    assert [a["id"] for a in list_actions.offered(hub, "Audit")] == ["own.open"]
+    assert [a["id"] for a in list_actions.offered(hub, "Slip")] == ["own.of-slip", "own.open"]
+
+
+# what a select of the popup is set to, as a person picking it does
+PICK = """
+const pick = (id, v) => { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event("change")); };
+const has = (id) => !!document.getElementById(id);
+"""
+
+
+@pytest.mark.integration   # a browser
+def test_in_the_editors_what_a_list_lists_is_picked_and_what_was_set_comes_back(placed):
+    from test_canvas_popup_in_browser import script, settled
+    from test_type_form_in_browser import opened
+    hub, _ = placed
+    hub.save_view(M(hub, "amara"), json.dumps({"id": "due", "title": "Due", "widget": [
+        {"kind": "list", "title": "Audits", "type": "Audit", "where": "record.title != 'x'", "limit": 5}]}))
+    with opened(hub) as tab:
+        tab.go("/define/views/due/edit", "amara")
+        settled(tab)
+        got = script(tab, PICK + """
+          const before = await text();
+          const value = (id) => document.getElementById(id)?.value ?? null;
+          cards()[0].click();
+          pick("dz-w-lists", "action");
+          const shown = [has("dz-w-action"), has("dz-limit")];
+          primary();
+          document.getElementById("dz-undo").click();      // one Done is one Undo
+          cards()[0].click();
+          const undone = [value("dz-w-lists"), value("dz-limit")];
+          primary();
+          document.getElementById("dz-redo").click();
+          cards()[0].click();
+          pick("dz-w-lists", "records");                   // back, after a Done: as it was set
+          const back = value("dz-limit");
+          primary();
+          const after = await text();
+          cards()[0].click();
+          pick("dz-w-lists", "action");
+          primary();
+          return JSON.stringify({ before, shown, undone, back, after, given: await text() });""")
+        assert got["shown"] == [True, False] and got["undone"] == ["records", "5"] and got["back"] == "5"
+        widget = json.loads(got["given"])["widget"][0]
+        assert widget["action"] == "own.open" and not {"type", "where", "limit", "$was"} & set(widget)
+        assert json.loads(got["after"]) == json.loads(got["before"])
+        tab.go("/define/screens/slip-page/edit")
+        settled(tab)
+        got = script(tab, PICK + """
+          cards()[1].click();
+          pick("dz-w-lists", "records");
+          pick("dz-w-type", "Audit");
+          const where = document.getElementById("dz-w-where");
+          where.value = "record.title != 'x'"; where.dispatchEvent(new Event("input"));
+          pick("dz-w-lists", "action");
+          const shown = [has("dz-w-action"), has("dz-w-type"), has("dz-w-where")];
+          primary();
+          cards()[1].click();
+          pick("dz-w-lists", "records");
+          const back = [document.getElementById("dz-w-type").value, document.getElementById("dz-w-where").value];
+          pick("dz-w-lists", "action");
+          primary();
+          const given = await text();
+          return JSON.stringify({ shown, given, back });""")
+        assert got["shown"] == [True, False, False] and got["back"] == ["Audit", "record.title != 'x'"]
+        assert "own.open" in got["given"] and "$was" not in got["given"] and "record.title" not in got["given"]
+
+
+@pytest.mark.integration   # a browser
+def test_in_the_view_editor_with_no_list_in_force_it_says_where_to_make_one(listed):
+    from test_type_form_in_browser import opened
+    hub, _ = listed
+    with opened(hub) as tab:
+        tab.go("/define/views/new", "amara")
+        tab.until('document.getElementById("dz-settings")?.textContent')
+        tab.click('#dz-palette [data-kind="list"]')
+        tab.until('document.getElementById("dz-w-none")')
+        assert tab.run('document.querySelector("#dz-w-none a").getAttribute("href")') == "/actions/new"
+        assert tab.run('[...document.getElementById("dz-w-lists").options].every((o) => o.value !== "action")')

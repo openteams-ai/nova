@@ -13,7 +13,7 @@ from __future__ import annotations
 import urllib.parse
 from html import escape as e
 
-from .. import any_record, person_paths
+from .. import any_record, list_actions, person_paths
 from .. import finished, pictures
 from .. import remarks
 from .. import schema
@@ -101,7 +101,8 @@ class DashboardPages:
             at |= set(hub.outline_kinds(*at))
             types = [t for t in types if t.get("kinds") or t["id"] in at and t["id"] not in hub.space_types()
                      or any(hub.is_a(o, x) for o in at for x in (hub.record_type(t["id"]).owner or {}).get("target") or ())]
-        return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me, space) if me else []}
+        return {"types": types, "workflows": flows, "roles": roles, "pages": pages, "pictures": self._pictures(me, space) if me else [],
+                "gives": list_actions.offered(hub, None)}   # (a view is of no record)
 
     def _pictures(self, me: dict, space: str | None) -> list[dict]:
         """The pictures ``me`` may open, the last changed first, each with the version it is at: what a widget keeps. ``space``: those

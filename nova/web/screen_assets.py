@@ -79,6 +79,7 @@ window.PH.canvas(root, (c) => {
     if (kind === "board" && t && t.groups.length) said.group_by = t.groups[0][0];
     return said;
   }
+  const given = (key) => (boot.gives || []).find((a) => a.id === key);
   function listPanel(panel, w) {
     const said = w.said, t = ofType(said.type);
     const redraw = () => { c.drawCanvas(); c.drawPanel(); c.changed(true); };
@@ -89,6 +90,21 @@ window.PH.canvas(root, (c) => {
       panel.append(field(label, s, help));
     };
     panel.append(title("Title", "dz-w-title", w.title, (v) => { w.title = v; c.drawCanvas(); c.changed(); }));
+    if (w.widget === "list") {   // a list is of records of a type, or one an action gives: what was set for the other is kept
+      const gives = boot.gives || [], action = said.action !== undefined;
+      pick("dz-w-lists", "What it lists", [["records", "Records of a type"], ...(gives.length || action ? [["action", "A list an action gives"]] : [])],
+        action ? "action" : "records", (v) => {
+          if (v === "action") { w.$was = w.said; w.said = { action: gives[0].id }; }
+          else { w.said = w.$was || fresh(w.widget, (boot.lists.find((x) => x.points) || {}).id); delete w.$was; }
+          redraw();
+        });
+      if (!gives.length && !action) panel.append(window.PH.noListAction());
+      if (action) {
+        pick("dz-w-action", "The action", [...gives.map((a) => [a.id, a.title, a.from]), ...(given(said.action) ? [] : [[said.action, said.action + " (not in force)"]])],
+          said.action, (v) => { said.action = v; redraw(); });
+        return;
+      }
+    }
     pick("dz-w-type", "Records of", boot.lists.map((x) => [x.id, x.label]), said.type, (v) => { w.said = fresh(w.widget, v); redraw(); }, "Choose a type");
     if (!t) return;
     pick("dz-w-via", "Of this record, by", t.via, said.via, (v) => { put("via", v); redraw(); },
@@ -130,7 +146,7 @@ window.PH.canvas(root, (c) => {
     },
     of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
     label: (w) => (LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
-    title: (w) => (LISTS[w.widget] ? w.title || (ofType(w.said.type) || { label: LISTS[w.widget][0] }).label
+    title: (w) => (LISTS[w.widget] ? w.title || (given(w.said.action) || ofType(w.said.type) || { title: LISTS[w.widget][0] })[w.said.action ? "title" : "label"] || LISTS[w.widget][0]
       : w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
       : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
