@@ -9,7 +9,7 @@ import specs
 from conftest import M
 from nova import schema, specifications
 from nova.hub import Invalid
-from specs import HOME, SCREENS, approve, change, draft, space
+from specs import HOME, RECORDS, SCREENS, approve, change, draft, space
 from test_carried_workflow import BY_HAND
 from test_check_together import FLOW, in_force
 from test_gates_asked import do, the_item
@@ -48,8 +48,9 @@ def yard(hub):
 @pytest.fixture
 def two(yard):
     """(the hub, Yard: a loan's usual sign-off; Shed: one that asks for the repairs too)."""
-    ref = approve(yard, draft(yard, SCREENS, name="Checked", screens=shown(("EquipmentLoan", "sign-off", "loan-checked"))))
-    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=ref)
+    records = approve(yard, draft(yard, RECORDS, name="Shed's own"))
+    ref = approve(yard, draft(yard, SCREENS, name="Checked", record_specification={"reference": records}, screens=shown(("EquipmentLoan", "sign-off", "loan-checked"))))
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records, screen_specification=ref)
 
 
 def stored(hub, ref) -> dict:
@@ -102,7 +103,7 @@ def test_one_type_has_a_sign_off_of_its_own_in_each_space_and_a_move_swaps_it(tw
 def test_a_changed_specification_is_asked_at_once_and_a_record_in_no_space_has_the_usual_one(two):
     hub, _, shed = two
     there, rt = lent(hub, shed), hub.record_type("EquipmentLoan")
-    ref = specifications.followed(hub, specifications.RECORDS, stored(hub, shed))
+    ref = specifications.followed(hub, specifications.SCREENS, stored(hub, shed))
     change(hub, ref, screens=[])
     assert asked(hub, there) == (["condition", "repairs"],) * 2   # (a draft of the next version counts for nothing)
     approve(hub, ref)
@@ -145,7 +146,7 @@ def test_a_specification_gives_only_a_screen_that_does_for_what_asks_it(yard, ro
 
 def test_a_screen_a_type_and_a_workflow_stay_such_that_the_space_s_screen_does(two):
     hub, _, _ = two
-    by = "the record specification Checked"
+    by = "the screen specification Checked"
     told = lambda *a: specifications.told(hub, refused(*a), M(hub, "rana"))   # noqa: E731
     gone = told(hub, "screen", but(CHECKED, tab=BARE["tab"]))
     assert any(by in p and "needs condition to move to 'back'" in p for p in gone), gone

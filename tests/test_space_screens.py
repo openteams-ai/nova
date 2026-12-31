@@ -1,4 +1,4 @@
-"""One type is shown on different screens in two spaces (#577, phase 4): the record specification a space names says which shared screen
+"""One type is shown on different screens in two spaces (#577, phase 4): the screen specification a space names says which shared screen
 each type has there, and ``Hub.screen_for`` reads it. Walked on equipment loans (``tests/specs.py``)."""
 import json
 import re
@@ -10,7 +10,7 @@ from conftest import M
 from nova import schema, specifications
 from nova.hub import Invalid
 from nova.shown import SCREEN_WORKFLOW
-from specs import SCREENS, approve, change, draft, space
+from specs import RECORDS, SCREENS, approve, change, draft, space
 from test_carried_workflow import BY_HAND
 from test_check_together import FLOW, in_force
 from test_gates_asked import do
@@ -36,9 +36,10 @@ def yard(hub):
 @pytest.fixture
 def two(yard):
     """(the hub, Yard: every type on its usual screens; Shed: a new loan is asked what is lent alone, and its page shows when it is due)."""
-    ref = approve(yard, draft(yard, SCREENS, name="Short", screens=shown(
+    records = approve(yard, draft(yard, RECORDS, name="Shed's own"))
+    ref = approve(yard, draft(yard, SCREENS, name="Short", record_specification={"reference": records}, screens=shown(
         ("EquipmentLoan", "create", "loan-short"), ("EquipmentLoan", "edit", "loan-short"), ("EquipmentLoan", "view", "loan-seen"))))
-    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=ref)
+    return yard, space(yard, "Yard"), space(yard, "Shed", record_specification=records, screen_specification=ref)
 
 
 def new_form(hub, home: str) -> str:
@@ -85,7 +86,7 @@ def test_what_is_kept_deeper_in_the_space_and_what_is_in_no_space(two):
     """A loan's note follows the space the loan is in; a record in no space, and a type asked about with no record, have the usual one."""
     hub, home, shed = two
     put(hub, "screen", {"id": "words", "title": "Words", "tab": [{"label": "Said", "fields": ["words"]}]})
-    ref = specifications.followed(hub, specifications.RECORDS, hub.records.read(*shed.split("/")))
+    ref = specifications.followed(hub, specifications.SCREENS, hub.records.read(*shed.split("/")))
     rows = hub.records.read(*ref.split("/"))["screens"]
     change(hub, ref, screens=[*rows, *shown(("LoanNote", "edit", "words"))])
     approve(hub, ref)
@@ -124,14 +125,14 @@ def test_what_it_says_is_checked_when_it_is_saved(yard, rows, why):
 def test_a_screen_and_a_type_stay_such_that_the_type_can_show_it(two):
     hub, _, _ = two
     told = lambda reasons: "\n".join(specifications.told(hub, reasons, M(hub, "rana")))   # noqa: E731
-    said = "the record specification Short gives it to a type that can't show it: Equipment loan has no field 'words'"
+    said = "the screen specification Short gives it to a type that can't show it: Equipment loan has no field 'words'"
     assert said in told(refused(hub, "screen", but(SHORT, tab=[{"fields": ["item", "owned_by", "words"]}])))
     loan = json.loads(hub.record_type("EquipmentLoan").source)
     loan["field"] = [f for f in loan["field"] if f["name"] != "due"]
-    assert "the screen When it is due, which the record specification Short gives it" in told(refused(hub, "type", loan))
+    assert "the screen When it is due, which the screen specification Short gives it" in told(refused(hub, "type", loan))
     with pytest.raises(Invalid) as no:
         hub.retire(M(hub, "rana"), "screen", "loan-seen", "Not needed")
-    assert "the record specification Short names it" in told(no.value.problems)
+    assert "the screen specification Short names it" in told(no.value.problems)
 
 
 def test_a_changed_screen_is_shown_in_the_space_at_once_and_its_page_says_where_it_is_used(two):
