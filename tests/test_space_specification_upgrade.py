@@ -26,7 +26,7 @@ def old(hub, monkeypatch):
     narrow = specification(hub, "Narrow", Space={"view": ["everyone"], "create": ["everyone"], "edit": ["everyone"]})
     flows = approve(hub, draft(hub, WORKFLOWS, name="Ours"))
     for name, says in (("Narrow one", {"permission_specification": narrow}), ("Narrow two", {"permission_specification": narrow}),
-                       ("Own flows", {"workflow_specification": flows})):
+                       ("Own flows", {"workflow_specification": flows}), ("Plain one", {})):
         given = {k: {"reference": v} for k, v in says.items()}
         at = hub.create_record(M(hub, "rana"), "Space", {"name": name, **hub.space_defaults("Space"), **given})
         records[f"{name} space"] = f"Space/{at['id']}"
@@ -56,7 +56,8 @@ def test_everybody_may_do_with_everything_what_they_could_before(old):
     assert specification_pick.differences(table, {k: v for k, v in table_after.items() if k in table}) == []
     assert specifications.linked(old) and not any(old.record_type("Space").field(n) for n in specs.THREE)
     names = named(old)
-    assert names["The open one"] == "Standard"
+    assert names["Plain one"] == "Standard"
+    assert names["The open one"] == "Standard, with the usual workflows and the usual screens"   # it named neither
     assert names["Narrow one"] == names["Narrow two"] == "Narrow"
     assert names["Own flows"] == "Standard, with the workflows of Ours and the screens of Standard"
 

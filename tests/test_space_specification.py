@@ -341,7 +341,7 @@ def test_the_page_of_a_new_one_says_nothing_of_a_change(yard):
 
 def test_a_chat_that_reads_a_space_is_told_the_five_and_the_types_it_takes(yard):
     at = space(yard, made(yard))
-    got = mcp.call_tool(yard, "organization", yard.member("rana"), "read_page", {"what": "space", "of": at})
+    got = mcp.call_tool(yard, "core", yard.member("rana"), "read_page", {"what": "space", "of": at})
     assert not got.get("isError"), got
     said = str(got["structuredContent"])
-    assert all(word in said for word in ("Space specification", "Record specification", "Permission specification", "Sales", "Sketches"))
+    assert [w for w in ("Space specification", "Record specification", "Permission specification", "Sales", "Pictures") if w not in said] == [], said
