@@ -25,10 +25,18 @@ type = "decimal"
 scale = 2
 scheme = "workshop-billing"
 [[field]]
+name = "paid_on"
+type = "date"
+scheme = "workshop-billing"
+[[field]]
 name = "lines"
 type = "table"
 [[field.column]]
 name = "item"
+[[field.column]]
+name = "account"
+type = "reference"
+target = ["Ledger"]
 [[field.column]]
 name = "needed_by"
 type = "date"
@@ -39,6 +47,13 @@ type = "member"
 name = "amount"
 type = "decimal"
 scale = 2
+'''
+
+LEDGER = '''id = "Ledger"
+key = "LDG"
+scheme = "workshop-billing"
+[[field]]
+name = "name"
 '''
 
 FROZEN = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)
@@ -56,6 +71,7 @@ def _purchase(hub, title, *lines, margin=None, **more):
 @pytest.fixture
 def shop(hub, monkeypatch):
     monkeypatch.setattr(clock, "real", lambda: FROZEN)
+    _type(hub, LEDGER, "Ledger")
     _type(hub, ORDER, "Purchase")
     _purchase(hub, "Bench order", ("Vise", "2026-12-11", "40.00"), ("Clamp", None, "5.00"), margin="3.00", due="2026-12-10")
     _purchase(hub, "Paint order", ("Primer", "2026-12-01", "12.50"), margin="1.00")
@@ -142,13 +158,25 @@ def test_a_table_the_reader_may_not_read_is_not_listed_or_counted(shop):
 
 
 def test_a_column_the_reader_may_not_read_is_left_out_and_orders_and_filters_nothing(shop):
-    cols = [*COLUMNS, "margin"]
+    cols = [*COLUMNS, "margin", {"label": "Since paid", "days_until": "paid_on"}]
     theirs = _show(shop, "noor", columns=cols, sort="margin")
     assert [c["path"] for c in theirs["columns"]] == ["title", "lines.*.item", "lines.*.needed_by", "lines.*.needed_by"]
     assert theirs["sort"] is None and theirs["total"] == 3
     got = _show(shop, "noor", columns=cols, where="record.margin > 2")
     assert got["note"] == "needs access to workshop-billing records" and not got["rows"]
-    assert [r[-1] for r in _cells(shop, _show(shop, "amara", columns=cols, sort="margin"))] == ["1.00", "3.00", "3.00"]
+    assert [r[-2] for r in _cells(shop, _show(shop, "amara", columns=cols, sort="margin"))] == ["1.00", "3.00", "3.00"]
+
+
+def test_a_row_about_a_record_the_reader_may_not_open_is_no_line_and_is_not_counted(shop):
+    ledger = shop.records.create("Ledger", {"resourceType": "Ledger", "id": "held-back", "name": "Held back"})
+    rec = _purchase(shop, "Wire order", ("Wire", "2026-12-09", "100.00"))
+    shop.records.update("Purchase", rec["id"], {**rec, "lines": [
+        {**rec["lines"][0], "account": {"reference": f"Ledger/{ledger['id']}"}}]})
+    got = _show(shop, "noor", columns=["row.item", "row.account"], sort="row.amount")
+    assert (got["total"], [r[0] for r in _cells(shop, got)]) == (3, ["Clamp", "Primer", "Vise"])
+    assert got["aside"] == "rows about records you may not open are not counted"
+    assert _show(shop, "noor", kind="count", columns=[], measure="sum(row.amount)")["stat"] == "57.50"
+    assert _show(shop, "amara")["total"] == 4
 
 
 def test_a_view_that_names_no_such_column_or_counts_days_to_no_date_is_told_so(shop):
