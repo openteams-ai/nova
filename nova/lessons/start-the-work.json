@@ -1,0 +1,136 @@
+{
+  "title": "Let Nova start the work",
+  "summary": "A safety check is made every Monday, by itself.",
+  "minutes": 3,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "execution"
+  },
+  "real": "/workflows",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Some work comes round whether or not somebody remembers it. You have Nova start a safety check every Monday. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press Workflows.",
+      "do": "press",
+      "at": {
+        "link": "Workflows",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Open Repair.",
+      "do": "press",
+      "at": {
+        "link": "Repair",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Press Edit workflow.",
+      "do": "press",
+      "at": {
+        "link": "Edit workflow",
+        "in": "main"
+      }
+    },
+    {
+      "say": "A repair enters the workflow when somebody reports it. Press Where a record enters.",
+      "do": "press",
+      "at": {
+        "button": "Where a record enters"
+      }
+    },
+    {
+      "say": "Add the clock. Tick \"On a schedule\".",
+      "do": "press",
+      "at": {
+        "choice": "On a schedule"
+      }
+    },
+    {
+      "say": "Tick Mon. The time already says 8 in the morning.",
+      "do": "press",
+      "at": {
+        "choice": "Mon"
+      }
+    },
+    {
+      "say": "Each time, Nova makes a repair. Choose Repair.",
+      "do": "choose",
+      "at": {
+        "field": "A new"
+      },
+      "text": "Repair"
+    },
+    {
+      "say": "Say where to put it.",
+      "do": "choose",
+      "at": {
+        "field": "In the space"
+      },
+      "text": "Repairs (SPACE-1)"
+    },
+    {
+      "say": "Say what it is called. Press Add.",
+      "do": "press",
+      "at": {
+        "button": "+ Add"
+      }
+    },
+    {
+      "say": "Write \"Weekly safety check\".",
+      "do": "type",
+      "at": {
+        "field": "value of what"
+      },
+      "text": "Weekly safety check"
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
+    },
+    {
+      "say": "Say why.",
+      "do": "type",
+      "at": {
+        "field": "What changes, and why"
+      },
+      "text": "A safety check every week"
+    },
+    {
+      "say": "Press Propose change.",
+      "do": "press",
+      "at": {
+        "button": "Propose change"
+      }
+    },
+    {
+      "say": "Once it is approved, the check appears every Monday at 8:00 and waits for a caretaker like any other repair.",
+      "do": "read"
+    }
+  ]
+}

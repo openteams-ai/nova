@@ -1,0 +1,115 @@
+{
+  "title": "Make a space",
+  "summary": "A name and its specifications, then the first repair.",
+  "minutes": 3,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "create": "Space"
+  },
+  "part": {
+    "of": "setup",
+    "step": "spaces"
+  },
+  "real": "/records/Space/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "A space is the place where work is done and found. You make one for repairs. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press Add.",
+      "do": "press",
+      "at": {
+        "button": "Add",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Press Add space.",
+      "do": "press",
+      "at": {
+        "link": "Add space",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Name *"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Pick what it holds.",
+      "do": "choose",
+      "at": {
+        "field": "Record specification *"
+      },
+      "text": "RSPEC-2 Repairs"
+    },
+    {
+      "say": "Pick who may do what in it.",
+      "do": "choose",
+      "at": {
+        "field": "Permission specification *"
+      },
+      "text": "PSPEC-2 Repairs"
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "The space is ready. Report the first repair: press Add repair.",
+      "do": "press",
+      "at": {
+        "link": "Add repair",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Write what is broken.",
+      "do": "type",
+      "at": {
+        "field": "What is broken *"
+      },
+      "text": "The back door does not close"
+    },
+    {
+      "say": "Say how urgent it is. Press Soon.",
+      "do": "press",
+      "at": {
+        "choice": "Soon"
+      }
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "The repair is in the space, at Reported. Nova now asks for somebody to take it.",
+      "do": "read"
+    }
+  ]
+}

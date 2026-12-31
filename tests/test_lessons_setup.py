@@ -241,3 +241,30 @@ def test_the_safety_check_is_made_on_monday(centre):
     centre.engine.tick(monday)
     centre.engine.tick(monday)
     assert holds(centre)["repairs"] == sorted([*before, world.SAFETY_CHECK])
+
+
+# ------------------------------------------------------------------------------------------------ the words
+def setting_up() -> list[learn.Lesson]:
+    """The core's lessons of the part, recorded or not, in their order."""
+    return learn.of_part([x for x in test_lessons.record.every() if not x.module], "setup")
+
+
+def test_there_is_a_lesson_for_each_start_in_the_steps_of_the_part():
+    assert [x.id for x in setting_up()] == [name for name, _ in world.STAGES]
+    assert [x.part[1] for x in setting_up()] == ["overview", "config", "config", "config", "config", "specification", "specification",
+                                                  "specification", "spaces", "execution", "result"]
+    assert all(x.minutes <= 4 for x in setting_up())
+
+
+def test_a_coordinator_is_offered_them_all_and_others_the_picture(centre):
+    def theirs(who):
+        return [x.id for x in setting_up() if learn.may(centre, centre.member(who), x)]
+    for who in ("david", "sarah"):
+        assert theirs(who) == [x.id for x in setting_up()]
+    for who in ("emily", "michael"):
+        assert theirs(who) == ["how-nova-fits"]
+
+
+def test_the_lessons_do_not_say_that_anything_is_easy():
+    said = " ".join(s["say"] for x in setting_up() for s in x.steps).lower()
+    assert not re.search(r"\b(simply|just|easy|easily)\b", said)

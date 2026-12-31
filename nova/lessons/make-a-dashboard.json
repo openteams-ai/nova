@@ -1,0 +1,147 @@
+{
+  "title": "Make a dashboard",
+  "summary": "See how many repairs are open and where they stand.",
+  "minutes": 3,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "create": "View"
+  },
+  "part": {
+    "of": "setup",
+    "step": "result"
+  },
+  "real": "/define/views/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "Now the work runs, and you want to see it at a glance. Open the space Repairs, on the left.",
+      "do": "press",
+      "at": {
+        "link": "Repairs",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New view.",
+      "do": "press",
+      "at": {
+        "link": "New view",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Add a number.",
+      "do": "press",
+      "at": {
+        "button": "Add number"
+      }
+    },
+    {
+      "say": "It counts repairs.",
+      "do": "choose",
+      "at": {
+        "field": "Record type"
+      },
+      "text": "Repair"
+    },
+    {
+      "say": "Name it \"Open repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Open repairs",
+      "over": true
+    },
+    {
+      "say": "Count only the ones still open. Press Add a condition.",
+      "do": "press",
+      "at": {
+        "button": "+ Add a condition"
+      }
+    },
+    {
+      "say": "Look at where each one stands.",
+      "do": "choose",
+      "at": {
+        "field": "Condition 1: field"
+      },
+      "text": "Status"
+    },
+    {
+      "say": "Choose \"is not\".",
+      "do": "choose",
+      "at": {
+        "field": "Condition 1: how"
+      },
+      "text": "is not"
+    },
+    {
+      "say": "A checked repair is finished. Choose Checked.",
+      "do": "choose",
+      "at": {
+        "field": "Condition 1: value"
+      },
+      "text": "Checked"
+    },
+    {
+      "say": "Now add a chart under it.",
+      "do": "press",
+      "at": {
+        "button": "Add bar chart"
+      }
+    },
+    {
+      "say": "It is about repairs too.",
+      "do": "choose",
+      "at": {
+        "field": "Record type"
+      },
+      "text": "Repair"
+    },
+    {
+      "say": "It has a bar for each state already. Name it \"Where they stand\".",
+      "do": "type",
+      "at": {
+        "field": "Title"
+      },
+      "text": "Where they stand",
+      "over": true
+    },
+    {
+      "say": "Press The view, to name the whole page.",
+      "do": "press",
+      "at": {
+        "button": "The view"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Title *"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Press Save.",
+      "do": "press",
+      "at": {
+        "button": "Save"
+      }
+    },
+    {
+      "say": "The view is a tab of the space. It counts what each reader may see, so nobody learns more here than elsewhere.",
+      "do": "read"
+    }
+  ]
+}
