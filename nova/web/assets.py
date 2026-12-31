@@ -2258,6 +2258,11 @@ function pickerFor(from) {
   const originOf = (v) => (things().find((x) => x.value === v) || {}).from || "";
   const beside = several ? null : el("span", { class: "from picker-from", id: id + "-from", hidden: true });   // of what is chosen
   if (beside) box.append(beside);
+  const wide = (words) => { const pen = document.createElement("canvas").getContext("2d"); pen.font = getComputedStyle(input).font; return pen.measureText(words).width; };
+  // where the name and what it came from don't fit on one line, the latter stands under the box: the name is what one reads
+  const room = () => box.classList.toggle("from-under", !beside.hidden && box.clientWidth > 0
+    && wide(input.value) + wide(beside.lastChild.textContent) + 48 > box.clientWidth);
+  if (beside) new ResizeObserver(room).observe(box);
   const row = (x) => ({ target: x.value, words: x.title, about: x.about, from: x.from, off: x.off, now: !several && held().includes(x.value) });
   const free = (all) => { const on = several ? held() : []; return all.filter((x) => !on.includes(x.value)); };
   function draw() {
@@ -2276,6 +2281,7 @@ function pickerFor(from) {
       beside.hidden = !said;
       box.classList.toggle("has-from", !!said);
       input.style.setProperty("--from", said.length + "ch");
+      room();
       if (said) by.push(beside.id);
       if (by.length) input.setAttribute("aria-describedby", by.join(" ")); else input.removeAttribute("aria-describedby");
     }
@@ -8048,6 +8054,8 @@ ul.threads li.thread{padding:8px 10px}.c-on-file{margin:0 0 4px;font-size:12px}
 .live-menu.over li.has-from[aria-selected=true] .from{color:inherit}
 .picker>.picker-from{position:absolute;right:28px;top:50%;margin-top:-8px;pointer-events:none}.picker>.picker-from[hidden]{display:none}
 .picker.has-from>input[type=text],form.inline .picker.has-from>input[type=text]{padding-right:calc(var(--from,0px) + 36px)}
+.picker.from-under>.picker-from{position:static;display:block;margin:4px 0 0}.picker.from-under::after{top:16px}
+.picker.from-under>input[type=text],form.inline .picker.from-under>input[type=text]{padding-right:28px}
 ul.pick a:has(>.from){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:12px}
 ul.pick a:has(>.from)>:not(b,.from){grid-column:1/-1}ul.pick a>b+.from,.ot-menu a>.from{margin-left:auto}
 .pick-chips .chip button{flex:none;width:28px;height:28px;min-height:0;padding:0;color:inherit;font-size:16px;line-height:1}

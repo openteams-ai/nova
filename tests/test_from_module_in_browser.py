@@ -109,6 +109,22 @@ def test_it_stays_beside_what_is_chosen_and_goes_with_an_own_one():
         keep(d, "chosen")
 
 
+def test_where_both_do_not_fit_the_name_keeps_the_box_and_the_module_stands_under_it():
+    """In a narrow column (Based on, of a record type) the module's name took the room of the one that was chosen."""
+    seen = """(() => { const b = document.querySelector('.picker>input[type=text]'), f = document.querySelector('.picker-from'),
+      r = b.getBoundingClientRect(), g = f.getBoundingClientRect(); return { cut: b.scrollWidth > b.clientWidth, under: g.top >= r.bottom - 1 }; })()"""
+    with bench('<div id="col" style="width:170px">' + ONE + "</div>") as d:
+        assert d.run(seen) == {"cut": False, "under": False}   # "Lease" and "Property" fit
+        d.click(".picker>input[type=text]")
+        d.type("meter")
+        d.key("Enter")
+        assert d.run(BOX + ".value") == "Meter" and d.run(seen) == {"cut": False, "under": True}
+        d.run("document.getElementById('col').style.width = '420px'")
+        d.run("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        assert d.run(seen) == {"cut": False, "under": False}
+        keep(d, "narrow-column")
+
+
 def test_of_several_and_of_boxes_to_tick_the_chips_say_it_too():
     with bench(SEVERAL + TICKS) as d:
         chips = "[...document.querySelectorAll('.pick-chips .chip>span')].map((x) => x.textContent)"
