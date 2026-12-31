@@ -6,6 +6,70 @@
     "access": {
       "type": "object",
       "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "create": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "delete": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "edit": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "limit": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "move": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "view": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "organization": {
           "type": "object",
           "properties": {

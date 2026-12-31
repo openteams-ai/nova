@@ -45,7 +45,14 @@
           "view": ["sbir-analyst", "sbir-reviewer"]
         },
         {
-          "types": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage"],
+          "types": [
+            "Document",
+            "DocumentFolder",
+            "DocumentPackage",
+            "Template",
+            "TrainingRecord",
+            "WatchedPage"
+          ],
           "view": ["sbir-analyst", "sbir-reviewer"]
         }
       ],

@@ -444,8 +444,21 @@
         "move": ["document-controller"]
       },
       {
-        "types": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage"],
-        "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller", "document-author"],
+        "types": [
+          "Document",
+          "DocumentFolder",
+          "DocumentPackage",
+          "Template",
+          "TrainingRecord",
+          "WatchedPage"
+        ],
+        "view": [
+          "everyone",
+          "sbir-analyst",
+          "sbir-reviewer",
+          "document-controller",
+          "document-author"
+        ],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
         "delete": ["document-controller", "document-author", "director"],

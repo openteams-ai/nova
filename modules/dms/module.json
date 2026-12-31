@@ -162,7 +162,14 @@
     "starts_with": {
       "lines": [
         {
-          "types": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage"],
+          "types": [
+            "Document",
+            "DocumentFolder",
+            "DocumentPackage",
+            "Template",
+            "TrainingRecord",
+            "WatchedPage"
+          ],
           "view": ["everyone"],
           "create": ["document-author", "document-controller"],
           "edit": ["document-author", "document-controller"],
