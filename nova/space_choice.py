@@ -126,7 +126,7 @@ class SpaceChoiceMixin:
         lines = [f"{who} {name(to)} from then on (now {name(was)})"] if to != was else []
         lines += [f"{who} another {schema.mid_sentence(specifications.KINDS[k].label)}" if new else
                   f"{who} no {schema.mid_sentence(specifications.KINDS[k].label)}" for k, (new, _) in also.items()]
-        return {"title": f"Change who may do what {where}" if to != was else f"Change what {'a space' if ref != ORGANIZATION else 'records in no space'} uses", "lines": lines}
+        return {"title": f"Change who may do what {where}" if to != was else f"Change what {'a space uses' if ref != ORGANIZATION else 'records in no space use'}", "lines": lines}
 
     def _apply_space_permissions(self, actor: dict, row: dict) -> None:
         from .hub import Denied, Invalid
