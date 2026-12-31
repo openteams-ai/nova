@@ -484,6 +484,7 @@ itself approved under what was said before. A text written before the gates said
 both. An organization that had changed its own copy gets them added to it once, as a new version with a note.
 
 Setup lists, under **Who approves**, each rule about a second person and the workflow that says it, with a link, or that Nova's code does.
+`tests/test_rules_in_code.py` lists every place in the code that asks for one, each with why, and fails on a new one.
 
 #### What is asked for
 
