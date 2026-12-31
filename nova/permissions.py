@@ -277,15 +277,21 @@ class PermissionsMixin:
 
     def _kinds_there(self, types: list[str], ref: str) -> set[str]:
         """Of ``types``, those with a record in a space that follows the permission specification ``ref`` (or in none, where that is the one
-        such records go by); a deleted record is one too. Read once for a request."""
-        key = ("standing", ref, *sorted(types))
-        if (got := self._title_memo_get(key)) is None:
-            places, reach = permission_lines.elsewhere(self), reachmod.Reach(self, None)
-            here = {"$nin": reach._under(set(places))} if ref == permission_lines.usual(self) else \
-                {"$in": reach._under({s for s, to in places.items() if to == ref})}
-            got = frozenset(t for t in types if self.db.records.find_one({"type": t, "scope": here}, fields=["_id"]) is not None)
-            self._title_memo_put(key, got)
-        return set(got)
+        such records go by); a deleted record is one too, and one of a type that spaces hold whose place is not written down
+        counts for each. A type is asked about once in a request, however many specifications there are."""
+        reach, out = None, set()
+        for t in types:
+            if (at := self._title_memo_get(f"kinds there:{t}")) is None:
+                reach = reach or reachmod.Reach(self, None)
+                scopes = self.db.records.distinct("scope", {"type": t})
+                if other := [s for s in scopes if s and s.partition("/")[0] not in permission_lines.space_types(self) and s not in reach._homes]:
+                    reach._find_homes(other)
+                unsaid = self.db.records.find_one({"type": t, "scope": {"$exists": False}}, fields=["_id"]) is not None
+                at = frozenset({*(reach._followed(s) for s in scopes), *([EVERYWHERE if t in reach.plan.scoped else reach._followed(None)] if unsaid else [])})
+                self._title_memo_put(f"kinds there:{t}", at)
+            if ref in at or EVERYWHERE in at:
+                out.add(t)
+        return out
 
     def _classes_in_use(self) -> tuple[dict, set, dict]:
         """The types of each class, the classes that fields are kept in, and the types that each version of Standard had in the lines made from one."""

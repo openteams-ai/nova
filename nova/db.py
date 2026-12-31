@@ -285,6 +285,7 @@ INDEXES = {
     "tokens": ["member"],
     "tuples": ["subject", "object"],
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
+                ("type", "scope"),   # the places a type's records are in (nova/permissions.py, _kinds_there)
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
                 {"fields": ["data.owned_by.reference"], "partial": {"data.owned_by.reference": {"$exists": True}}},   # what a place holds (nova/panel.py),
                 {"fields": ["data.owned_by"], "partial": {"data.owned_by": {"$type": "string"}}},                     # kept as a reference or as its text
