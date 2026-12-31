@@ -194,7 +194,7 @@ class PolicyPages:
         rows = "".join(f'<tr{at(f)}><th scope="row">{e(f["label"])}</th><td>{e(hub.setting_value_text(f, now.get(f["name"])) or "nothing")}</td>'
                        f'<td class="muted">{e(said(by[f["name"]], f["name"]))}</td></tr>' for f in g["fields"])
         body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
-                f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
+                f'{self._waiting(req, "setting", key)}<table class="kv" style="margin-bottom:16px">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))
         return self.layout(req, g["label"], body, crumbs=[("/settings", "Settings"), (None, g["label"])])
 

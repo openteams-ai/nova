@@ -716,6 +716,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                             "it walked keep their history. Another policy owner approves it before it stops.",
                 "block": "Stop using it. Another policy owner approves it before it stops.",
                 "screen": "Stop using it. Another policy owner approves it before it stops.",
+                "settings": "Stop using it. Its page leaves Settings; what was filled in is kept. Another policy owner approves it before it stops.",
                 "action": "Stop using it. No workflow can use it after that; work already under way finishes with the "
                           "version it began with. Another policy owner approves it before it stops."}.get(
             kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "

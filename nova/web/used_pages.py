@@ -18,9 +18,10 @@ class UsedPages:
         return seen, len(visibility.kept_quiet(self.reach_of(me), [s for s in refs if s not in seen]))
 
     def used_section(self, me: dict, kind: str, did: str) -> str:
-        """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record, nor is Setup's workflow."""
+        """Which definitions name this one and which spaces it counts in; for a policy owner, how many records too. A view is on no record, nor is Setup's workflow
+        or a settings page."""
         hub = self.hub
-        if kind in ("view", setup_flow.KIND):
+        if kind in ("view", "settings", setup_flow.KIND):
             return ""
         named = [ref for k, d in hub.used_by(kind, did) if (ref := f"{k}/{d}" if k in specifications.KINDS else hub.definition_ref(k, d))]
         links = "".join(f"<li>{e(hub.record_type(r.partition('/')[0]).label)}: {self.record_link(r)}</li>" for r in named)
@@ -29,7 +30,7 @@ class UsedPages:
 
     def reach_note(self, me: dict, parts: list[tuple[str, str]]) -> str:
         """For whoever may approve a change of these definitions: what it reaches, before they sign."""
-        if not self._counts_told(me) or all(kind in ("view", setup_flow.KIND) for kind, _ in parts):
+        if not self._counts_told(me) or all(kind in ("view", "settings", setup_flow.KIND) for kind, _ in parts):
             return ""
         return f'<div class="reach"><h3>What it reaches</h3>{self._reached(me, parts)}</div>'
 

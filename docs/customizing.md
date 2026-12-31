@@ -1373,6 +1373,18 @@ The code reads `input["organization"]["visitors"]["desk"]`: the value as it is w
 - The approver reads each setting's name and signs the list. The values are not written in the run's history; what the code writes or prints of them is its own.
 - At most 30.
 
+#### Settings pages made in the browser
+
+A policy owner makes a page of settings in Setup, under **Settings pages**: a title, a line of help and its fields, in order. A field is short text, long
+text, a number, an amount, a date, yes or no, one of a list, a person, a group or a link, with its help, whether it is required and a value to begin with.
+Like a screen it is a draft until it is proposed, and a second policy owner approves it (or the organization's owner alone, with a reason).
+
+In force it is a page under Settings. Everybody here can read it, so no field is made for a password or a key. A policy owner proposes a change to a value and
+a second one approves it. An own action is given a field by naming it, `"organization": ["purchasing.limit"]`.
+
+A field that a later version drops is no longer shown, and what it held is kept. A page is not retired while an action names one of its fields. An id that
+Nova, a module or the overlay already uses is refused. A module or a connector may ship one in `settings/<id>.json`.
+
 #### Fetching from the internet
 
 The definition names each place whole. The code gives only the values that the place says it takes:

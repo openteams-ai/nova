@@ -241,9 +241,9 @@ What an overlay says:
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
 - **Settings and people**: `organization`, `subjects` (one or more, or none), groups, schemes, members and agents, the lists of groups in `access`, the calendar.
-- **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
+- **Settings of its own** (core 1.31; a policy owner can also [make a page of them in the browser](customizing.md#settings-pages-made-in-the-browser)): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
-  `number` with `min` and `max`, `yes_no`, `words` (typed, or ticked from its `choices`), `person`, `url` (an https address, checked when it is proposed) or
+  `long` (several lines), `number` with `min` and `max`, `amount`, `date`, `group`, `yes_no`, `words` (typed, or ticked from its `choices`), `person`, `url` (an https address, checked when it is proposed) or
   `choice` with its `choices`), a `help` and `required`; `"secret": true` marks a field that holds a key, a password or a token, which
   [no action is given](customizing.md#the-organizations-settings) (the page still shows it). Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves

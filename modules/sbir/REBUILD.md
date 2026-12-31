@@ -33,7 +33,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G11 | Work on a clock every minute, going on by itself (collection). A workflow's schedule is monthly or daily per record; fetching is branch 770-fetch. | A schedule by the minute, fetch | build |
 | G12 | A view shows the rows of a table field (a topic is a row of its batch), computed columns (days left, who has it) and sits on a record's page. | Views over table rows; a view as a record's panel; or viewports (phase 7) | build |
 | G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | `before` in a check's condition, or an action as check | build |
-| G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both | **owner** (schemes) |
+| G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Calls for these, held to what the step's reader may see | build |
 
 ## Definitions (no code of their own)
