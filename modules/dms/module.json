@@ -127,7 +127,7 @@
       " Needs core 1.32. No stored data changes.",
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes.",
-      "139: dms.use-template also makes a new draft of a kind of Template as a copy of a released one, for the person whose move or start asked for it, and only where nobody more may open it than may open the source. With into it now also gives the headings of the documents it made. No stored data changes.",
+      "138: dms.use-template also makes a new draft of a kind of Template as a copy of a released one, for the person whose move or start asked for it, and only where nobody more may open it than may open the source. With into it now also gives the headings of the documents it made. No stored data changes.",
       "131: an action reads a document's fields to fill in (nova.fields), by the same reading the fill-in form uses. No stored data changes. Needs core 1.328.",
       "134: a template is found by its name in the space a workflow runs in, and what is made of it may be another kind of document: dms.fill-template takes template_named (the one released template of that title in the space, in any folder) and makes (a type that is a kind of Document). No stored data changes. Needs core 1.343.",
       "136: a person's chat reads the fields of a document's Word, Excel or PowerPoint file and fills them in a draft, showing each value before it writes (FILE_FILL). No stored data changes. Needs core 1.344.",
@@ -137,7 +137,7 @@
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "139",
+    "version": "138",
     "requires": ["spaces"],
     "hand_over": [
       {

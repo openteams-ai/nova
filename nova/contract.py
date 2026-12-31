@@ -63,8 +63,6 @@ from . import decimals
 #        nothing. Only a policy owner writes one.
 # 1.340: an import's column may say ``words`` (what a word in the file means, for a choice, a member or the state), and may
 #        fill the state where a workflow gives the type its states.
-# 1.341: an action that declares ``writes.create`` may say ``writes.creates``, the most records one run of it makes (1 to 200; 20 without
-# 1.341 also: a value of an own answer's ``set`` may name a record the same answer makes (``{"reference": "$0"}``), as ``create`` may.
 # 1.342: an own action may say ``refuses`` and answer ``{"refuse": words}``: it writes nothing and is no fault. On a way out whose move
 #        comes after its automations, and while nothing on it is out yet, the answered work is open again for whoever answered it, with the
 #        words (``step.refused``); elsewhere the step fails with them. A module with one says ``requires_core`` ">=1.342,<2".
@@ -73,13 +71,15 @@ from . import decimals
 # 1.345: a module's pack.py may bring ``ACTION_SAID``, what a step of its action does in words. A parameter that is one record may say
 #        ``named_by``, the parameter that names it in words instead, and its ``offer`` ``named``, which finds such records for the
 #        editor's fields.
-# 1.346: ``nova.records.find(..., whole=True)`` gives ``None`` where more records match than ``limit``, so that code can tell a list was cut.
-#        A module whose code asks it says ``requires_core`` "1.346".
 # 1.349: a record type is its fields (#791): who may do what with its records is said by permission specifications alone. A proposed or
 #        drafted type version no longer keeps ``lines``, and ``type.proposed`` no longer says them. A module still says suggested ``lines``. A
 #        type made in the organization that names no scheme gets no line. An own action that copies from a type no specification in force
 #        names is approved, and asks at each write.
-CORE_CONTRACT = "1.349"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.350: an action that declares ``writes.create`` may say ``writes.creates``, the most records one run of it makes (1 to 200; 20 without it).
+# 1.350 also: a value of an own answer's ``set`` may name a record the same answer makes (``{"reference": "$0"}``), as ``create`` may.
+# 1.350 also: ``nova.records.find(..., whole=True)`` gives ``None`` where more records match than ``limit``, so that code can tell a list was cut.
+#        A module whose code asks it says ``requires_core`` "1.350".
+CORE_CONTRACT = "1.350"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
