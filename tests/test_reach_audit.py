@@ -125,6 +125,7 @@ FUNCTIONS = {
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
                                          "core's own write, no content shown",
     ("nova/owners.py", "too_deep"): "whether the last of a chain has an owner too, to refuse one that is longer; only the type is named in the refusal",
+    ("nova/owners.py", "place_problems"): "whether where a record is kept is there and is not in a package; a removed folder's title is told only to who may know of it",
     ("nova/owners.py", "_check_owner_kept"): "reads the new owner's chain to refuse a loop; only refs are compared",
     ("nova/assignees.py", "assign_by_workflow"): "puts the record a workflow is on with a person who may open it, as the workflow says; only whether "
                                                  "they had it already comes back, and a refusal names no field of it",

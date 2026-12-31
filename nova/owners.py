@@ -95,7 +95,8 @@ class OwnersMixin:
             return out
         held_by = self.records.read(*owner.split("/", 1))
         if held_by is not None and self.is_gone(held_by):
-            return [f"{self.title(held_by)} was removed: keep it in another folder."]
+            told = bool(member) and self.may_know_of(member, owner)
+            return [f"{self.title(held_by) if told else 'The folder it is kept in'} was removed: keep it in another folder."]
         inside = self.package_of(record, rt, any_kind=True)
         if inside is None:
             return out
