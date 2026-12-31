@@ -397,11 +397,20 @@ class OwnersMixin:
 
     @staticmethod
     def package_hold(prt, state) -> str:
-        """The hold a package type puts what is below it under when it is in ``state`` (none, or one the type does not
-        list: ``editable``)."""
-        if state is None and prt.lifecycle:
+        """The hold a package type, as the record has it, puts what is below it under when it is in ``state`` (none: where it
+        begins). A state the workflow it is read by has, and says nothing of, leaves it ``editable``; a state it has not, ``locked``
+        (``package_unsaid``)."""
+        if OwnersMixin.package_unsaid(prt, state):
+            return "locked"
+        if state is None:
             state = prt.lifecycle.get("initial")
         return prt.package["hold"].get(state, "editable")
+
+    @staticmethod
+    def package_unsaid(prt, state) -> bool:
+        """Whether nothing says what ``state`` does to what is below a package of this type: the workflow it is read by has no such
+        state, or no workflow is in force for it."""
+        return not prt.lifecycle or state is not None and state not in prt.states()
 
     @staticmethod
     def package_governs(prt, state) -> bool:
@@ -410,7 +419,8 @@ class OwnersMixin:
         follow their own workflows while it is still being made (``own_workflows``)."""
         if state is None and prt.lifecycle:
             state = prt.lifecycle.get("initial")
-        return prt.package["hold"].get(state, "editable") != "let_go" and state not in prt.package["own_workflows"]
+        return OwnersMixin.package_hold(prt, state) != "let_go" and (OwnersMixin.package_unsaid(prt, state)
+                                                                   or state not in prt.package["own_workflows"])
 
     def package_of(self, rec: dict | None, rt=None, *, any_kind: bool = False) -> Package | None:
         """The package ``rec`` is below, or None: the nearest record up its owner chain whose type has ``[package]``,

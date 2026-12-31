@@ -5117,10 +5117,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """What the check warns of in a workflow's text that is no problem, as the approver and the server's log read it
         (``Hub.stage_warning``; none while it cannot be read)."""
         try:
-            why = self.hub.stage_warning(wfmod.parse(source))
+            wf = wfmod.parse(source)
+            why, unsaid = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf)
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
-        return [why[:1].upper() + why[1:]] if why else []
+        return [*unsaid, *([why[:1].upper() + why[1:]] if why else [])]
 
     def _draft_unnamed(self, source: str) -> dict | None:
         """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:

@@ -308,13 +308,17 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **When the work is cancelled.** An edge with `"on": "cancelled"` (`{"id": "drop-review", "from": "review", "to": "draft", "on": "cancelled"}`) is Nova's: it takes it when the record's work is cancelled and no other work on the record is open, unless a gate of another way to the same state does not let whoever cancels. No person is offered it, and it takes no gate, condition, screen or automation. A state with no such edge keeps its record. Where the record type says `abandoned` too, the workflow's edge counts.
 - **What a state does to what is kept in the record** (`"contents"`, on a workflow about a type with a `package`): `open` (it
   can be changed), `locked`, `frozen` or `let_go` (each record goes its own way again); a state that says none is `open`.
-  `"contents_go_on": true`, beside `"contents": "open"`, lets what is inside follow its own workflows meanwhile. In every state
+  `"contents_go_on": true`, beside `"contents": "open"`, lets what is inside follow its own workflows meanwhile. A package in
+  a state its workflow does not have, or whose type has no workflow in force, keeps what is in it locked. Who proposes a
+  workflow, and who approves it, reads where none of its states locks a package, no way asks for its signature, or a signature
+  can be given in none of its states. In every state
   but an open one the record's own fields are written by its workflow alone. `"signatures": ["…"]` lists which of the type's
   signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
   meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
   included.
-- **Moves made by hand** take `screen` as other ways do, `"writes": "<code>"` (what the move fills in), and
+- **Moves made by hand** take `screen` as other ways do, `"writes": "<code>"` (what the move fills in; a code that is not
+  there is refused when the workflow is proposed), and
   `"escalation": true` (the organization's escalation group may take it as well as whom its gates name). An edge with
   `"out_of_use": {"on": "<date field>", "by": "<reference field>"}` leaves a record out of use. An edge with
   `"drop_revision": {"clear": ["<note>"]}` leads back to the state in force: taking it drops the revision being written, its

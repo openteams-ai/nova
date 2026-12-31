@@ -168,6 +168,25 @@ def _signatures_in(signatures: list, wf, states: list) -> list:
             for g in signatures]
 
 
+def holds_unsaid(rt: schema.RecordType, wf) -> list[str]:
+    """What nothing in the workflow ``wf`` does for records of ``rt``, in words, for who proposes and who approves it: none of its
+    states locks what a package holds, no way asks for the package's signature, or a signature can be given in none of its states."""
+    states = [s["id"] for s in (getattr(wf, "shape", None) or {}).get("states") or []]
+    if not states:
+        return []
+    base, said = _as_written(rt), []
+    label = schema.mid_sentence(rt.label)
+    if base.package:
+        package = _package_in(base, wf)
+        if not any(package["hold"].get(s) in ("locked", "frozen") for s in states):
+            said.append(f"No state of this workflow locks what {schema.a_an(label)} holds.")
+        if package["signed"] and not set(package["sign_before"]) & set(states):
+            said.append("No way asks for its signature.")
+    said += [f"The signature {g['meaning']!r} can be given in no state of this workflow."
+             for g in _signatures_in(base.signatures, wf, states) if g.get("states") and not set(g["states"]) & set(states)]
+    return said
+
+
 def _as_written(rt: schema.RecordType) -> schema.RecordType:
     """A copy of ``rt`` as it was before any workflow's moves (or states) were read into it."""
     base = copy.copy(rt)
@@ -1243,8 +1262,8 @@ class CatalogMixin:
         if key not in self._defs:
             rows = list(self.db.workflow_versions.find({"workflow_id": wf.id, "status": {"$in": ["active", "retired"]}}))
             when = [(r.get("approved_at") or r.get("created_at") or "", r) for r in rows]
-            older = any(r["version"] == rt.on_version and at < since for at, r in when)
-            self._defs[key] = older or any(at < since for at, _ in when) and not any(
+            older = any(r["version"] == rt.on_version and at <= since for at, r in when)   # (the same second: before)
+            self._defs[key] = older or any(at <= since for at, _ in when) and not any(
                 r.get("module") and (at >= since or r.get("note") == note) for at, r in when)
         if not self._defs[key]:
             return rt
@@ -2314,9 +2333,10 @@ class CatalogMixin:
             return [f"was the workflow of {schema.mid_sentence(rt.plural)} before, and does not mark the state {st!r} as {marks[m]}, which the "
                     f"type does: mark it in the workflow first, so that none of them is let out of it" for st, m in unsaid_marks(asked, wf)]
         if takes_states(asked, wf):
-            by = "its package holds what is below it" if rt.package else None
+            own = wf.id == (rt.workflow or {}).get("id")   # (the one it names is no other)
+            by = "its package holds what is below it" if rt.package and not own else None
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "
-                                          f"such a workflow yet: {by} by the states its type lists"]
+                                          f"such a workflow yet: {by} by the states of the workflow its type names"]
         if not asked.lifecycle:
             return [f"cannot be followed: {schema.a_an(schema.mid_sentence(rt.label))} keeps a field {schema.STATE_KEY!r} of its own, "
                     f"which is where a record's state is kept"]

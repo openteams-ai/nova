@@ -7,7 +7,9 @@ import pytest
 
 from conftest import M, item_for, snapshot_hub
 from nova.hub import Denied, Invalid
+from nova import workflows as wfmod
 from nova.states import compile_states
+from nova.web.server import App
 from test_check_together import in_force
 from test_core_is_neutral import NEUTRAL
 from test_package_folder import BINDER, _build, binder, edit, leaf, move, ref, runs_of, sign, state
@@ -121,10 +123,10 @@ def test_a_workflow_written_before_the_type_let_its_states_go_holds_and_asks_as_
         typed["signature"][0]["states"] = ["review"]
         _say(h, "type", typed)
         _say(h, "workflow", old)
-        # (it was there long before the type let its states go: the test's clock gives both one second)
-        h.db.workflow_versions.update({"workflow_id": "binder-holds"}, {"$set": {"approved_at": "2026-01-02T09:00:00Z",
-                                                                                 "created_at": "2026-01-02T09:00:00Z"}})
         _say(h, "type", bare_type())
+        # (approved in the same second as the type let its states go: it was there before)
+        at = h.db.type_versions.find_one({"type_id": "Binder", "status": "active"})["approved_at"]
+        h.db.workflow_versions.update({"workflow_id": "binder-holds"}, {"$set": {"approved_at": at, "created_at": at}})
 
     h = snapshot_hub("workflow-holds-before", NEUTRAL, build)
     b = binder(h)
@@ -215,12 +217,18 @@ def said_flow() -> dict:
 def said(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
 
+    def code(h):                                                      # the code one way names: it writes nothing
+        monkeypatch.setitem(h.pack.writes, "yard.nothing", lambda record: {})
+
     def build(h):
         _build(h)
+        code(h)
         _say(h, "type", said_type())
         _say(h, "workflow", said_flow())
 
-    return snapshot_hub("workflow-holds-said", NEUTRAL, build)
+    h = snapshot_hub("workflow-holds-said", NEUTRAL, build)
+    code(h)
+    return h
 
 
 def test_a_move_made_by_hand_asks_its_screen_and_the_escalation_group_may_take_it(said):
@@ -249,3 +257,30 @@ def test_a_revision_is_dropped_by_whom_the_ways_gates_name(said):
     assert state(h, b) == "drafting"
     h.drop_revision(M(h, "mel"), ref(b), "opened by mistake")
     assert state(h, b) == "released"
+
+
+def test_the_proposer_and_the_approver_read_what_no_state_or_way_does(yard):
+    h = yard
+    quiet = flow()
+    for st in quiet["state"]:
+        st.pop("contents", None), st.pop("signatures", None)
+    for e in quiet["edge"]:
+        e.pop("gates", None)
+    wf = wfmod.parse(json.dumps(quiet))
+    said = h.holds_unsaid(wf)
+    assert "No state of this workflow locks what a binder holds." in said and "No way asks for its signature." in said
+    assert set(said) <= set(h.agent_impact_of(None, wf))
+    assert set(said) <= set(App(h)._draft_warnings(json.dumps(quiet)))   # its proposer, in the editor
+    assert not any("locks" in x or "asks for its signature" in x for x in h.holds_unsaid(wfmod.parse(json.dumps(flow()))))
+    nowhere = flow()
+    for st in nowhere["state"]:
+        st["signatures"] = []
+    assert any("can be given in no state" in x for x in h.holds_unsaid(wfmod.parse(json.dumps(nowhere))))
+
+
+def test_a_way_that_writes_by_code_that_is_not_there_is_refused_when_proposed(yard):
+    doc = flow()
+    doc["edge"][0]["writes"] = "binder.no-such-code"
+    with pytest.raises(wfmod.DefinitionError) as refused:
+        yard.check_workflow(json.dumps(doc))
+    assert any("there is no code 'binder.no-such-code'" in p for p in refused.value.problems)

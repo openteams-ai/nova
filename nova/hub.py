@@ -67,7 +67,7 @@ from .contract import TooOldToRun, check_still_runs
 from .db import Database, open_database, utcnow
 from .integrations import convert
 from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST, Shut, Store, Transient
-from .catalog import CatalogMixin, lifecycle_fit
+from .catalog import CatalogMixin, holds_unsaid, lifecycle_fit
 from .credentials import CODE, CredentialsMixin
 from .outbox import OutboxMixin
 from .move_space import KEYED_BY, MoveSpaceMixin
@@ -12828,7 +12828,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not pk:
             return None
         name = self.key_of(ref) or self.title(rec) or ref
-        if pk["hold"].get(to, "editable") != "editable":
+        if self.package_hold(rt, to) != "editable":
             contents = self.package_contents(ref)
             runs = []
             for run in (self.db.runs.find({"record": {"$in": contents}, "status": "running"},
@@ -12923,6 +12923,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not self.package_told(pkg, member):
             return "Locked: it is in a package that is not open to you, and stays as it is while that package holds it."
         name, state = self._package_name(pkg, member), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+        if self.package_unsaid(pkg.rt, pkg.state):
+            return (f"Locked: part of the {schema.mid_sentence(pkg.rt.label)} {name}, and no workflow in force says what its state does "
+                    f"to what is in it, so that stays as it is.")
         ways = schema.reopened_by(pkg.rt, pkg.state)
         how = f"{' or '.join(ways['hand'])} {name} to change it." if ways["hand"] else schema.reopened_words(pkg.rt, pkg.state)
         return f"Locked: part of the {schema.mid_sentence(pkg.rt.label)} {name}, which is {state}. {how}"
@@ -12933,6 +12936,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         longer covers what it holds, and what changed since (what it holds, and that a signature waits, the page says elsewhere).
         None: nothing to say, or not to them (``package_told``)."""
         if rt.package:
+            if self.package_unsaid(rt, rt.state_of(rec)):
+                return "No workflow in force says what this state does to what is in it, so that stays as it is."
             meaning = rt.package["signed"]
             sig = next((x for x in self._signatures_of(ref, rec) if x["meaning"] == meaning and x["valid"]), None) if meaning else None
             if sig is None or sig["current"]:
@@ -14114,6 +14119,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out += [why for n in by["fields"] if (why := schema._one_field(rt, n, "a member field of one value", ("member",), where)[1])]
                 out += [f"{where}: there is no group {g!r}" for g in by["roles"] if not self._role_known(g)]
                 out += [f"{where}: work: this workflow has no step {w!r}" for w in by["work"] if w not in steps]
+        shape, code = wf.shape or {}, self.pack.writes if self.pack else {}
+        out += [f"way {x.get('label') or x.get('id')}: writes: there is no code {x['writes']!r}"
+                for x in [*(shape.get("edges") or []), *(shape.get("drop_edges") or [])] if x.get("writes") and x["writes"] not in code]
         return out
 
     def _action_checks(self, wf: wfmod.Workflow, member: dict, source: str) -> list[str]:
@@ -15031,9 +15039,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             labels = {s["id"]: s.get("label") for s in (new.shape or {}).get("states") or []}
             notes += who_changes.of_states(old, new, lambda sid: labels.get(sid) or sid, lambda rule: self.rule_words(about, rule))
         notes += self._unnamed_by_type(new)
+        notes += self.holds_unsaid(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
         return notes
+
+    def holds_unsaid(self, wf: wfmod.Workflow) -> list[str]:
+        """``catalog.holds_unsaid`` for the record type the workflow is about."""
+        rt = self.record_type(wf.record) if wf.record else None
+        return holds_unsaid(rt, wf) if rt is not None else []
 
     def type_not_naming(self, wf: wfmod.Workflow) -> schema.RecordType | None:
         """The record type in force that a workflow is about, when its records have states and it does not say that this workflow
