@@ -5974,6 +5974,8 @@ class RecordPages:
         elif not spec:
             said = ((srt.lifecycle or {}).get("labels") or {}) if srt else {}   # a worked-out chart's are in words
             code = {**{words: k for k, words in said.items()}, **({srt.state_label(s): s for s in srt.states()} if srt else {})}
+            if srt is not None:   # words two workflows share say whose they are (``state_keys``)
+                code.update({words: k for k, words in state_keys.of(hub, me, srt).words().items()})
             parts = [{"label": named(k), "n": num([k])[0], "text": num([k])[1],
                       "tone": self._state_tone(code.get(k, k), srt) if srt else ""} for k in counts]
         top = sum((abs(p["n"]) for p in parts), Decimal(0))
