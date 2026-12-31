@@ -2,6 +2,7 @@
 Its own access list, its read tools, and what it refuses by name."""
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -928,3 +929,48 @@ def test_what_the_chat_does_not_change_of_an_agent_is_said(hub):
     on(hub)
     got = text_of(call(hub, SETUP, "rana", "check_change", agent_change(answer_sources=[])))
     assert "not answer_sources: that is changed on the agent's page" in got["problems"][0]
+
+
+def new_agent(**more):
+    said = {"id": "greeter", "name": "Greeter agent", "title": "Greets visitors", "sponsor": "rana", "skills": ["workshop-referral-letter"], **more}
+    return {"kind": "agent", "id": "greeter", "text": json.dumps(said)}
+
+
+def test_a_new_agent_is_a_filled_in_form_that_a_person_sends(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", new_agent(skills=[], sponsor="Rana")))
+    assert out.get("status") == "prepared", out
+    assert out["link"].startswith("/team/new?from=chat&kind=agent&id=greeter&name=Greeter+agent") and "sponsor=rana" in out["link"]
+    assert not hub.db.members.get("greeter")
+
+
+@pytest.mark.parametrize("more, said", [
+    ({"sponsor": ""}, "needs a sponsor"),
+    ({"sponsor": "nobody"}, "no one person 'nobody'"),
+    ({"skills": [], "groups": ["nowhere"]}, "there is no group 'nowhere'"),
+    ({"skills": [], "model": "ollama/nothing-here"}, "not among those Nova can reach now"),
+])
+def test_what_the_add_form_would_refuse_is_said_before(hub, more, said):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "check_change", new_agent(**{"skills": [], **more})))
+    assert said in " ".join(out["problems"]), out
+
+
+def test_who_adds_no_members_prepares_no_agent(hub):
+    on(hub)
+    got = call(hub, SETUP, "jo", "propose_change", new_agent(skills=[]))
+    assert got["isError"] and text_of(got)["error"] == "denied"
+
+
+def test_the_add_form_shows_what_the_chat_filled_in_and_adds_it_once_sent(hub):
+    from nova.web.server import App
+    on(hub)
+    assert "workshop-referral-letter" in hub.skill_choices()
+    out = text_of(call(hub, SETUP, "rana", "propose_change", new_agent()))
+    html = page(hub, out["link"], who="rana")
+    assert "Filled in from the Tapas chat" in html and 'value="Greeter agent"' in html and 'value="workshop-referral-letter" checked' in html
+    body = urllib.parse.urlencode({"kind": "agent", "id": "greeter", "name": "Greeter agent", "sponsor": "rana", "skills": "workshop-referral-letter"}).encode()
+    headers = {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"}
+    code, *_ = App(hub, dev=True).handle("POST", "/team", headers, body)
+    assert code == 303 and hub.member("greeter")["profile"]["skills"] == []
+    assert hub.agent_profile_proposal("greeter")["profile"]["skills"] == ["workshop-referral-letter"]

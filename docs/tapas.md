@@ -170,7 +170,9 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 - **An agent** (`kind: agent`) is what it may do: its models, highest risk, skills, thinking, whether it settles its
   questions and changes records directly. It is proposed by itself, by a member admin or its sponsor, and waits for approval
   on the agent's page, also when it only takes something away. What it reads to answer a mention and its Frames are changed
-  on its page.
+  on its page. A new agent is not proposed: with an id that is not there yet and the text
+  `{id, name, title, sponsor, groups, model, skills}`, the answer says what the add form would refuse and links the form
+  filled in (`/team/new`). A person presses Add.
 - **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
   type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
   `together_with`: up to five more, each with its own `kind`, `id`, `ops`, `edits` or `text`, and `based_on`. More than five, or a

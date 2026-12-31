@@ -6773,10 +6773,17 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if not self.hub.can(req["me"], "member_admin", "organization:main"):
             raise Denied(f"{req['me']['name']} may not add members")
         err = f'<div class="flash error" role="alert"><p>{e(str(error))}</p>{self._see(error)}</div>' if error else ""
+        said = ""
+        if kept is None and req["query"].get("from") == "chat":   # filled in by a chat (``nova/mcp_setup.py``); nothing is added until Add
+            q = req["query"]
+            kept = {k: q.get(k, "") for k in ("kind", "id", "name", "title", "sponsor", "model")}
+            kept.update({k: [x for x in q.get(k, "").split(",") if x] for k in ("roles", "skills")})
+            said = ('<div class="flash warning from-chat" role="note"><p>Filled in from the Tapas chat: a model wrote this. Read it as you '
+                    'would anything a model wrote; nothing is added until you press Add.</p></div>')
         asked = (kept or {}).get("only") or req["query"].get("kind")   # by its kind, from Setup
         only = asked in dict(self.member_kinds_added(req["me"]))
         title = f"Add {a_an(asked)}" if only else "Add an agent or service" if self.signed_in_by else "Add a person, an agent or a service"
-        return self.layout(req, title, f'<div data-modal-body>{err}{self._add_member_form({**(kept or {}), **({"kind": asked} if only else {})}, req["me"], only)}</div>',
+        return self.layout(req, title, f'<div data-modal-body>{err}{said}{self._add_member_form({**(kept or {}), **({"kind": asked} if only else {})}, req["me"], only)}</div>',
                            crumbs=[("/team", "Team"), (None, title)])
 
     def _role_reach(self, roles: set[str], actor: dict | None, many: bool = False) -> dict[str, str]:
@@ -6859,8 +6866,20 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'{self.person_picker("sponsor", able, owner, attrs=sids)}</label>'
                 f'<small id="{sid}-help" class="help">{self._sponsors_said(bool(able))}</small></div>'
                 f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
+                f'{self._new_agent_fields(kept)}'
                 '<div class="filters"><button class="primary">Add</button>'
                 '<a class="btn secondary" href="/team" data-modal-close>Cancel</a></div></form>')
+
+    def _new_agent_fields(self, kept: dict) -> str:
+        """An agent's model and skills on the form that adds it. Both are asked as on its page: what needs approval waits for it."""
+        titles = self.hub.skill_choices()
+        have = kept.get("skills") or []
+        boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="skills" value="{e(k)}"'
+                        f'{" checked" if k in have else ""}> {e(titles[k])}</label>' for k in sorted(titles, key=lambda k: titles[k].casefold()))
+        models = model_options(self.hub, self.hub.models.offered(), kept.get("model", ""), none="Nova's own")
+        return (f'<div class="field" data-kinds="agent"><label>Model<select name="model">{models}</select></label></div>'
+                + (f'<fieldset class="choices options" data-kinds="agent"><legend>Skills</legend>{boxes}</fieldset>' if boxes else "")
+                + '<p class="muted" data-kinds="agent">Skills, and a model off the premises, take effect once they are approved on its page.</p>')
 
     def post_team_add(self, req):
         f = self.form(req)
@@ -6869,6 +6888,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         m = {k: str(f.get(k, "")).strip() for k in ("kind", "id", "name", "title", "email")}
         if m["kind"] != "person":
             m["sponsor"] = str(f.get("sponsor", "")) or None
+        skills = f.get("skills", [])
+        skills = skills if isinstance(skills, list) else [skills] if skills else []
+        model = str(f.get("model", ""))
+        profile = {**({"model": model} if model else {}), **({"skills": skills} if skills else {})} if m["kind"] == "agent" else {}
         try:
             if self.signed_in_by and m["kind"] == "person":
                 raise Invalid("people are not added here: they are members once they sign in")
@@ -6880,10 +6903,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     m["id"] = f"{base}-{n}"
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", m["id"]):
                 raise Invalid("the short id is lower-case letters, digits and dashes")
-            out = self.hub.add_member(req["me"], {**m, "roles": roles})
+            out = self.hub.add_member(req["me"], {**m, "roles": roles, **({"profile": profile} if profile else {})})
         except (Invalid, Denied) as exc:
             raise Rendered(422, self.page_team_new(req, kept={**m, "roles": roles,
-                                                               "sponsor": f.get("sponsor"), "only": f.get("only")}, error=exc)) from None
+                                                               "sponsor": f.get("sponsor"), "only": f.get("only"), "model": model,
+                                                               "skills": skills}, error=exc)) from None
         raise Redirect(f"/team/{out['id']}")
 
     # what the Team page says once an approval, or a request withdrawn, has gone through (``?done=`` on the address)

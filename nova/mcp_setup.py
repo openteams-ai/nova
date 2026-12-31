@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import urllib.parse
 
 from . import acting, config_ops, gates, mcp, mcp_names, remarks, schema, schema_export, setup_flow, specifications
 from .catalog import DefinitionError
@@ -35,7 +36,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), agent (what an agent may do) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), agent (what an agent may do; an id that is new prepares the form that adds one, from {id, name, title, sponsor, groups, model, skills}) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -292,6 +293,38 @@ class AgentKind(Kind):
     def _agent(self, hub, did: str) -> dict | None:
         return next((m for m in hub.members("agent") if m["id"] == did), None)
 
+    NEW = ("id", "name", "title", "sponsor", "groups", "model", "skills")
+
+    def prepared(self, hub, member: dict, did: str, a: dict) -> dict | None:
+        """A new agent asked of the chat: what the add form would refuse, and the form filled in. Nothing is stored: a person adds
+        it there. None: the agent is there already."""
+        if self._agent(hub, did):
+            return None
+        if a.get("text") is None:
+            raise NotFound(f"there is no agent {did!r}: give its whole text to prepare adding one")
+        try:
+            doc = remarks.raw(str(a["text"]))
+        except remarks.TextError as exc:
+            raise Invalid(f"the text is not a JSON definition: {exc}") from None
+        groups, skills = doc.get("groups") or [], doc.get("skills") or []
+        if doc.get("id") != did or set(doc) - set(self.NEW) or not all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in (groups, skills)):
+            raise Invalid(f"a new agent is given as {{{', '.join(self.NEW)}}}, its id {did!r}, groups and skills lists of ids")
+        said = {k: str(doc.get(k) or "").strip() for k in ("name", "title", "sponsor", "model")}
+        people = [p["id"] for p in hub.members("person") if said["sponsor"].casefold() in (p["id"], p["name"].casefold())]
+        said["sponsor"] = people[0] if len(people) == 1 else said["sponsor"]
+        profile = {**({"model": said["model"]} if said["model"] else {}), **({"skills": skills} if skills else {})}
+        problems = []
+        if said["sponsor"] and said["sponsor"] not in people:
+            problems.append(f"there is no one person {said['sponsor']!r} to sponsor it")
+        elif why := hub.new_member_refusal(member, {"id": did, "kind": "agent", "name": said["name"], "sponsor": said["sponsor"] or None,
+                                                    "roles": groups, "profile": profile}):
+            problems.append(why)
+        if said["model"] and said["model"] not in {r["spec"] for r in hub.models.offered()["models"]}:
+            problems.append(f"the model {said['model']!r} is not among those Nova can reach now")
+        form = {"from": "chat", "kind": "agent", "id": did, **said, "roles": ",".join(groups), "skills": ",".join(skills)}
+        return {"kind": self.id, "id": did, "status": "prepared", "problems": problems,
+                "link": "/team/new?" + urllib.parse.urlencode({k: v for k, v in form.items() if v})}
+
     def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
         if not (agent := self._agent(hub, did)):
             return None
@@ -412,7 +445,7 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
                       "(the whole definition), one of them")
     active, under = KINDS[kind].row(hub, member, did), None
     if kind == "agent" and active is None:
-        raise NotFound(f"there is no agent {did!r}: an agent is added on the Team page (/team/new), and what it may do is then changed here")
+        raise NotFound(f"there is no agent {did!r}")
     space = _space(hub, member, kind, a.get("space"), active)
     if based_on is not None:
         if KINDS[kind].builds:
@@ -563,7 +596,21 @@ def _said(hub, member: dict, got: dict, keys=CHECKED) -> dict:
     return {k: specifications.told(hub, got[k], member) if k in ("problems", "impact", "refused_at_approval") else got[k] for k in keys}
 
 
+def _new_agent(hub, member: dict, a: dict) -> dict | None:
+    """What a change that adds an agent comes to, or None when it is no such change."""
+    if _kind(a) != "agent" or a.get("together_with"):
+        return None
+    out = KINDS["agent"].prepared(hub, member, str(a.get("id") or ""), a)
+    if out is None:
+        return None
+    n = len(out["problems"])
+    return {**out, "ok": not n, "_text": f"{n} problem(s)" if n else
+            f"nothing exists yet: a person opens {out['link']} and presses Add"}
+
+
 def _check(hub, member: dict, a: dict) -> dict:
+    if got := _new_agent(hub, member, a):
+        return got
     if a.get("together_with"):
         got = _prepare_together(hub, member, a)
         wrong = [g for g in got if g["problems"] or g["refused_at_approval"]]
@@ -607,6 +654,9 @@ def _extra(hub, member: dict, got: dict, seq: int | None) -> dict:
 
 
 def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
+    if got := _new_agent(hub, member, a):
+        _refuse_problems(got["problems"], [])
+        return got
     if a.get("together_with"):
         return _propose_together(hub, member, a, seq)
     got = _prepare(hub, member, a)

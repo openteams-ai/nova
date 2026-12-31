@@ -5997,7 +5997,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         label = (decl or {}).get("label") or "person"
         return label if label[:2].isupper() else label.lower()
 
-    def _create_member(self, actor: dict, m: dict, cause: int | None = None) -> dict:
+    def _check_new_member(self, m: dict) -> tuple[str, str | None, dict, list[str]]:
+        """``(kind, sponsor, profile, groups)`` of a member as it would be added, or why it is not: the one check of the add form,
+        of :meth:`add_member` and of what a chat prepares for the form."""
         kind = m.get("kind", "person")
         if kind not in ("person", "agent", "service"):
             raise Invalid(f"a member is a person, an agent or a service, not {kind!r}")
@@ -6035,6 +6037,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             who = {"id": m["id"], "kind": kind}
             if self.is_answer_only(who) and profile.get("direct_writes"):
                 raise Invalid(web_access.barred_words(m, "write directly", self.answer_only_why(who)))
+        return kind, sponsor, profile, roles
+
+    def _create_member(self, actor: dict, m: dict, cause: int | None = None) -> dict:
+        kind, sponsor, profile, roles = self._check_new_member(m)
         with self.db:
             self.db.members.insert({"_id": m["id"], "id": m["id"], "kind": kind, "name": m["name"],
                                     "title": m.get("title", ""), "email": m.get("email", ""), "sponsor": sponsor,
@@ -6053,6 +6059,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if kind == "agent":  # its profile is a versioned record from the start: version 1 is what it was added with
                 self._record_profile(actor, m["id"], profile, "added with the agent")
         return self.member(m["id"])
+
+    def new_member_refusal(self, actor: dict, m: dict) -> str | None:
+        """Why adding this member would be refused, or None. Nothing is stored. Who may not add members at all is refused."""
+        self.require(actor, "member_admin", "organization:main", "add members")
+        try:
+            kind, *_ = self._check_new_member({**m, "profile": {}})
+            if kind == "agent" and m.get("profile"):
+                self._check_profile({"max_risk": "low", "skills": [], **m["profile"]}, m["id"])
+        except Invalid as exc:
+            return str(exc)
+        return None
 
     def add_member(self, actor: dict, m: dict) -> dict:
         """A new member. A role that approves changes or manages members is only requested: another policy owner
