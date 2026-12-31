@@ -2,6 +2,7 @@
 them, and the references of what it made. The audits are those of tests/test_reach_core.py (Acme is limited to its people, Cove is open); the
 moves are of the yard's jobs (tests/gates_yard.py), walked by their own workflow."""
 import json
+from datetime import timedelta
 
 import pytest
 
@@ -12,6 +13,7 @@ from gates_yard import a_yard, job_flow, job_type
 from nova import action_says, actions, agent_writes, asks
 from nova import workflows as wfmod
 from nova.hub import Denied, Invalid
+from nova.web.server import App
 from test_action_asks import CLOCK, act
 from test_action_changes import CHORE
 from test_own_actions import a_problem, approved, in_force, problems
@@ -383,3 +385,33 @@ def test_the_flows_after_an_agents_step_count_the_new_writes(world):
     a = actions.parse(saying({}, writes={"comments": ["Chore"], "tells": {"groups": ["workshop-assistant"]}, "move": {"Chore": ["closed"]}}))
     step = type("S", (), {"reads": ["Chore"]})
     assert set(agent_writes._targets(hub, a, step, "Audit")) == {("Chore", "comment"), ("Chore", "status"), ("Audit", "notice")}
+
+
+# ------------------------------------------------------------------------------------------------ over several goes, and in the editor
+def test_what_was_made_and_who_was_left_out_are_counted_over_every_go(world, monkeypatch):
+    hub, refs = world
+    monkeypatch.setattr(action_says.Says, "_may_hear", lambda self, mid, ref: False)
+    code = ("def run(input, nova):\n    n = (nova.kept() or 0) + 1\n    nova.keep(n)\n"
+            f"    out = {{'create': [{{'type': 'Chore', 'data': {{'title': 'Go ' + str(n)}}}}], 'notices': [{{'to': {{'person': 'liam'}}, 'text': 'Look', 'ref': '{refs['audit_cove']}'}}]}}\n"
+            "    if n == 1:\n        nova.later(5, 'one of two')\n    return out\n")
+    code = code.replace("    nova.keep(n)\n", "    nova.keep(n)\n    nova.records.find('Chore')\n")
+    source = saying({}, goes_on=True, code=code, writes={"create": ["Chore"], "tells": {"people": ["owner"]}})
+    hub.update_record(M(hub, "amara"), refs["sweep"], {"owner": "liam"})
+    run, st = ran(hub, refs, {}, source=source, writes=("Chore",))
+    assert st["state"] == "waiting", st
+    hub.engine.tick(hub.engine.instant() + timedelta(minutes=6))
+    run = hub.engine.run(run["id"])
+    assert [rec(hub, r)["title"] for r in run["ctx"]["say"]["made"]] == ["Go 1", "Go 2"], run["steps"]["say"]
+    assert run["ctx"]["say"]["summary"] == "2 people were not told"
+
+
+def test_the_editor_keeps_the_new_writes(world):
+    hub, _ = world
+    writes = {"set": [], "create": [], "comment": False, "comments": ["Chore"], "tells": {"groups": ["workshop-assistant"], "people": ["owner"]},
+              "move": {"Chore": ["closed"]}}
+    source = saying({}, writes=writes)
+    approved(hub, source)
+    (row,) = hub.action_versions("say")
+    app = App(hub, dev=True)
+    again = actions.parse(app._source_of({**app._values_of(row), "base": str(row["version"])}))
+    assert again.declared_writes() == actions.parse(source).declared_writes()
