@@ -1,0 +1,150 @@
+{
+  "title": "Say who may do what",
+  "summary": "Choose the groups that see, report and repair.",
+  "minutes": 3,
+  "order": 30,
+  "as": "david",
+  "for": {
+    "create": "PermissionSpecification"
+  },
+  "part": {
+    "of": "setup",
+    "step": "specification"
+  },
+  "real": "/records/PermissionSpecification/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "A new type of record is closed to everybody until somebody says who may use it. A permission specification says that. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New permission specification.",
+      "do": "press",
+      "at": {
+        "link": "New permission specification",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Name"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Say which record specification it is for.",
+      "do": "choose",
+      "at": {
+        "field": "Record specification"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "It starts as a copy of Standard, where everyone may see repairs and nobody may do more. Press Change Repair.",
+      "do": "press",
+      "at": {
+        "link": "Change Repair"
+      }
+    },
+    {
+      "say": "First, who may report one. Write \"Every\" beside Create.",
+      "do": "type",
+      "at": {
+        "field": "Create: groups"
+      },
+      "text": "Every"
+    },
+    {
+      "say": "Anyone may report. Choose Everyone.",
+      "do": "press",
+      "at": {
+        "choice": "Everyone"
+      }
+    },
+    {
+      "say": "Next, who may change a repair. Write \"Care\" beside Edit.",
+      "do": "type",
+      "at": {
+        "field": "Edit: groups"
+      },
+      "text": "Care"
+    },
+    {
+      "say": "The caretakers write on it. Choose Caretakers.",
+      "do": "press",
+      "at": {
+        "choice": "Caretakers"
+      }
+    },
+    {
+      "say": "Last, who may move it to its next state. Write \"Care\" beside Move.",
+      "do": "type",
+      "at": {
+        "field": "Move: groups"
+      },
+      "text": "Care"
+    },
+    {
+      "say": "Choose Caretakers again.",
+      "do": "press",
+      "at": {
+        "choice": "Caretakers"
+      }
+    },
+    {
+      "say": "The coordinator sends back what is still broken. Write \"Coord\" beside Move.",
+      "do": "type",
+      "at": {
+        "field": "Move: groups"
+      },
+      "text": "Coord"
+    },
+    {
+      "say": "Choose Coordinator.",
+      "do": "press",
+      "at": {
+        "choice": "Coordinator"
+      }
+    },
+    {
+      "say": "Press Save. Commenting, deleting and limits can wait.",
+      "do": "press",
+      "at": {
+        "button": "Save"
+      }
+    },
+    {
+      "say": "Somebody else approves it. Press Send for review.",
+      "do": "press",
+      "at": {
+        "button": "Send for review"
+      }
+    },
+    {
+      "say": "Once it is approved, these groups may do these things in every space that follows it.",
+      "do": "read"
+    }
+  ]
+}

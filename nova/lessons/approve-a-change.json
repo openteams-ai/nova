@@ -1,0 +1,51 @@
+{
+  "title": "Approve a change",
+  "summary": "Read what a change does, then put it into force.",
+  "minutes": 2,
+  "order": 40,
+  "as": "sarah",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "config"
+  },
+  "real": "/define/screens",
+  "draft": true,
+  "step": [
+    {
+      "say": "Now you are Sarah Martin, also a coordinator. Nothing David writes is used until somebody else has read it, so that a mistake is seen before it reaches anybody. Your work says what waits for you.",
+      "do": "read",
+      "at": {
+        "part": "main .card, main"
+      }
+    },
+    {
+      "say": "David proposed a screen. Press its line.",
+      "do": "press",
+      "at": {
+        "link": "A change to the Report a repair screen",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Before you approve, Nova says what the change does and what it reaches. Read this first.",
+      "do": "read",
+      "at": {
+        "part": "main"
+      }
+    },
+    {
+      "say": "It asks what you want asked. Press Approve and sign.",
+      "do": "press",
+      "at": {
+        "button": "Approve and sign"
+      }
+    },
+    {
+      "say": "The screen is in force, with your name on it. A record type, a workflow and a specification are approved the same way.",
+      "do": "read"
+    }
+  ]
+}

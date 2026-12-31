@@ -1,0 +1,90 @@
+{
+  "title": "Say what a space holds",
+  "summary": "List the types of record a place of work keeps.",
+  "minutes": 2,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "specification"
+  },
+  "real": "/records/RecordSpecification/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "The parts are made. Now you say which of them belong together. A record specification lists what one kind of space holds. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New record specification.",
+      "do": "press",
+      "at": {
+        "link": "New record specification",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Name *"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "A space for repairs holds repairs and nothing else. Press \"Only the types listed\".",
+      "do": "press",
+      "at": {
+        "choice": "Only the types listed"
+      }
+    },
+    {
+      "say": "Write \"Repair\" to find the type.",
+      "do": "type",
+      "at": {
+        "field": "Add a type"
+      },
+      "text": "Repair"
+    },
+    {
+      "say": "Choose it.",
+      "do": "press",
+      "at": {
+        "choice": "Repair"
+      }
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "Somebody else approves it, as you saw before. Press Send for review.",
+      "do": "press",
+      "at": {
+        "button": "Send for review"
+      }
+    },
+    {
+      "say": "Once it is approved, a space can be made with it. Several spaces can share one.",
+      "do": "read"
+    }
+  ]
+}
