@@ -4426,6 +4426,7 @@ class Engine:
         block.beyond = actionsmod.beyond_schemes(hub, a)
         block.limits, block.given = limits.holding(hub, ref), self._own_given(run, step, params)
         block.given_limits = limits.holding(hub, *block.given)
+        block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
         block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
         # (what it writes is marked as from outside when it fetches itself, or was given what an action fetched)
@@ -4467,7 +4468,7 @@ class Engine:
         sources.update({ref: None for ref in block.given if ref not in sources})   # (named in a parameter: any field of it may be meant)
         if own := str(run["record"] or ""):
             sources[own] = None if sources.get(own, ()) is None else {*sources.get(own, ()), *block.action.reads}
-        return flows.lets(hub, sources, target, fields)
+        return flows.lets(hub, sources, target, fields, **block.when_read(own))
 
     def _own_writes_kept(self, run: dict, block, before: set[str], moves: bool, fields=()) -> None:
         """What an own action wrote on the record it works on (a field, a comment, its answer) is read by whoever may see that record: it does not

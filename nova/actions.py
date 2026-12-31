@@ -837,10 +837,17 @@ class OwnBlock:
         self.limits: set[str] = set()  # the records whose limits on seeing held for it then
         self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then
         self.given_limits: set[str] = set()
+        self.given_under: dict[str, str] = {}   # the permission specification that held for each of those then
         self.asks = None  # what answers it while it runs (``asks.Asks``)
         self.beyond = False  # it carries a value out of its access scheme: each write asks who may read what (``flows.lets``)
         self.files = 0    # the bytes of files that may pass between it and Nova, for one that names a file field
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
+
+    def when_read(self, own: str) -> dict:
+        """What held when the records it was given were read (``flows.lets``): the limits, and the specification each followed."""
+        asks = self.asks
+        then = {**({own: self.follows} if own and self.follows else {}), **self.given_under, **(asks.followed if asks else {})}
+        return {"held": {*self.limits, *self.given_limits, *(asks.limits if asks else ())}, "then": then}
 
 
 NOT_SAID = "the action stopped, and why is not kept here: it was given what a record says that not everybody may read who reads this one"

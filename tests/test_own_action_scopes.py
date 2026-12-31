@@ -118,7 +118,7 @@ def test_the_approver_reads_and_signs_that_records_may_be_made_in_another_scope(
     said = "it may make a Memo outside the client of the record it works on (not where that client is limited to some people)"
     quiet = {"params": [], "code": "def run(input):\n    return {}\n"}
     src = copying(**quiet, writes={"create": ["Memo"]})
-    assert actions.class_flows(hub, hub.check_action(src)) == {"refused": [], "listed": [said]}
+    assert actions.class_flows(hub, hub.check_action(src)) == {"refused": [], "listed": [said], "carried": []}
     approved(hub, src)
     ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
     assert ev["data"]["flows"] == [said]
@@ -159,8 +159,8 @@ def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yar
     start = _leaves(h)
     up = leaf(h, "Up", at["level 1"])
     mine, beside, free = leaf(h, "Zephyr", at["level 1"], up), leaf(h, "Beside", at["level 1"]), leaf(h, "Free", at["space"])
-    for ref in (at["level 1"], up):
-        h.set_limit(M(h, "sam"), ref, SEE, people=["sam", "amara"])
+    h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "amara", "rana"])   # one more than the one below names
+    h.set_limit(M(h, "sam"), up, SEE, people=["sam", "amara"])
     leaves = lambda: h.db.records.count({"type": "Leaf"})   # noqa: E731
     step = lambda ref, **params: h.engine.run(start(ref, **params))["steps"]["tidy"]   # noqa: E731
     before = leaves()
@@ -175,7 +175,8 @@ def test_what_an_action_makes_from_a_limited_record_is_under_the_same_limits(yar
         assert step(mine, **params)["state"] == "done", params
     assert step(free, at=at["level 3"])["state"] == step(free, at=at["space"])["state"] == "done"   # of what isn't limited, anywhere
     h.set_limit(M(h, "sam"), mine, SEE, people=["sam", "amara"])   # one of its own too: what is made from it is made under it
-    assert step(mine, at=at["level 1"], under=up)["state"] == "failed" and step(mine, at=at["level 1"], under=mine)["state"] == "done"
+    assert step(mine, at=at["level 1"])["state"] == "failed" and step(mine, at=at["level 1"], under=mine)["state"] == "done"
+    assert step(mine, at=at["level 1"], under=up)["state"] == "done"   # another limit that names the same people: the same readers
 
 
 def test_what_an_action_is_given_from_several_limited_records_stays_under_each_of_their_limits(yard, at_a_page):  # noqa: F811
@@ -184,8 +185,8 @@ def test_what_an_action_is_given_from_several_limited_records_stays_under_each_o
     h, at = yard
     start = _leaves(h)
     free, one, two = leaf(h, "Free", at["space"]), leaf(h, "One", at["level 1"]), leaf(h, "Two", at["space"])
-    h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "amara"])
-    h.set_limit(M(h, "sam"), two, SEE, people=["sam", "amara", "rana"])
+    h.set_limit(M(h, "sam"), at["level 1"], SEE, people=["sam", "amara", "rana"])   # each names one the other does not
+    h.set_limit(M(h, "sam"), two, SEE, people=["sam", "amara", "liam"])
     took = [{"id": "first", "title": "First", "action": "context.set", "params": {"of": one, "words": "What One says"}},
             {"id": "then", "title": "Then", "action": "context.set", "params": {"of": link(two), "words": "{{first.words}}, and Two"}}]
     step = lambda ref=free, **params: h.engine.run(start(ref, *took, **params))["steps"]["tidy"]   # noqa: E731
@@ -198,6 +199,8 @@ def test_what_an_action_is_given_from_several_limited_records_stays_under_each_o
         assert st["state"] == "failed" and "was given what another record says" in st["error"] and "One" not in st["error"], (on, st)
     assert h.db.records.count({"type": "Leaf"}) == before and h.records.read(*free.split("/"))["title"] == "Free"
     assert step(text=words, at=at["level 1"], under=two)["state"] == "done"   # both hold there
+    h.set_limit(M(h, "sam"), two, SEE, people=["sam", "amara", "rana"])
+    assert step(text=words, at=at["level 1"])["state"] == "done"   # the two name the same people: either alone has the same readers
     st = step(text="{{first.words}}", at=at["level 1"])
     assert st["state"] == "done", st   # and of the one alone, where the one holds
     st = step(text="{{first.of}}", at=at["space"])

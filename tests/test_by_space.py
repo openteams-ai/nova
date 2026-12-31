@@ -458,7 +458,7 @@ def test_what_an_own_action_makes_is_where_the_same_specification_holds(two):
         made(yard)
     block.follows = lines.STANDARD
     made(yard)
-    with pytest.raises(ValueError, match="another permission specification"):
+    with pytest.raises(ValueError, match="another permission specification"):   # it was read under the one followed then, too
         made(shed)
 
 

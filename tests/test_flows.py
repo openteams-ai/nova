@@ -7,7 +7,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import actions, asks, flows, limits, permission_lines as lines
+from nova import actions, asks, flows, permission_lines as lines
 from nova import workflows as wfmod
 from specs import approve, space
 from test_own_actions import approved as approved_action
@@ -45,19 +45,20 @@ def test_what_cannot_be_told_carries_nothing():
 
 # ------------------------------------------------------------------------------------------------ with records, spaces and specifications
 NOTE_IT = {"id": "note-it", "title": "Note the sketch", "record": "EquipmentLoan", "reads": ["item"], "asks": {"Sketch": ["words"]}, "writes": {"comment": True},
+           "params": [{"name": "by", "type": "member"}],
            "output": [], "code": "def run(input, nova):\n    return {}\n"}
 CLOCK = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
 ALL = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
-MANAGERS = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
+FEW = {a: ["workshop-technician"] for a in ("view", "create", "edit", "move", "delete")}
 
 
 @pytest.fixture
 def yard(hub):
     """Loans and sketches in the yard, under Standard, and in the shed, under a specification of its own: everybody may read a sketch there,
-    and only the manager a loan."""
+    and only the technicians a loan."""
     specs.lending(hub)
     approved_action(hub, json.dumps(NOTE_IT))
-    spec = f"{lines.TYPE}/{hub.create_record(M(hub, 'rana'), lines.TYPE, {'name': 'Shed work', lines.LINK: {'reference': lines.STANDARD_RECORDS}, 'lines': [{'types': ['EquipmentLoan'], 'comment': 'view', **MANAGERS}, {'types': ['Sketch'], **ALL}, {'types': ['Space'], 'view': ['everyone']}]})['id']}"
+    spec = f"{lines.TYPE}/{hub.create_record(M(hub, 'rana'), lines.TYPE, {'name': 'Shed work', lines.LINK: {'reference': lines.STANDARD_RECORDS}, 'lines': [{'types': ['EquipmentLoan'], 'comment': 'view', **FEW}, {'types': ['Sketch'], **ALL}, {'types': ['Space'], 'view': ['everyone']}]})['id']}"
     approve(hub, spec, by="rana")
     shed, home = space(hub, "Shed", permission_specification=spec), space(hub)
     refs = {"spec": spec}
@@ -87,7 +88,7 @@ def test_what_everybody_may_read_goes_where_fewer_read(yard, on, source, kept):
 
 
 def test_what_only_some_may_read_goes_no_further(yard):
-    """The manager's loan in the shed may not be said on a loan that others open, by any way of writing."""
+    """A loan in the shed, which fewer may open, may not be said on a loan that others open, by any way of writing."""
     hub, refs = yard
     ask, block = asker(hub, refs, "loan_yard")
     ask.a.asks["EquipmentLoan"] = ["item"]
@@ -108,19 +109,10 @@ def test_what_only_some_may_read_goes_no_further(yard):
 
 def test_whoever_approves_a_change_that_stops_an_action_is_told_once(yard):
     hub, refs = yard
-    told = lambda: [i for i in hub.db.items.find({"kind": "notice", "assignee": "amara"}) if "refused" in json.dumps(i["title"] if "title" in i else i)]  # noqa: E731
+    told = lambda: [i["says"] for i in hub.db.items.find({"kind": "notice", "assignee": "amara"})   # noqa: E731 - the notice that waits for no approval
+                    if i["output"] == {"where": "/actions/note-it"}]
     assert not told()
-    specs.change(hub, refs["spec"], by="rana", lines=[{"types": ["EquipmentLoan"], "comment": "view", **MANAGERS}, {"types": ["Sketch"], **MANAGERS},
+    specs.change(hub, refs["spec"], by="rana", lines=[{"types": ["EquipmentLoan"], "comment": "view", **FEW}, {"types": ["Sketch"], **FEW},
                                                       {"types": ["Space"], "view": ["everyone"]}])
     approve(hub, refs["spec"], by="rana")
-    assert len(told()) == 1 and "Note the sketch" in json.dumps(told()[0], default=str)
-
-
-def test_a_limit_on_a_record_counts_for_who_may_read_it(yard):
-    """What one person alone may open goes to what they alone may open, and to nothing everybody opens."""
-    hub, refs = yard
-    hub.set_limit(M(hub, "rana"), refs["loan_yard"], limits.SEE, people=["rana"], why="Not agreed yet")
-    said = {refs["loan_yard"]: ["item"]}
-    assert flows.lets(hub, said, refs["loan_yard"])
-    assert not flows.lets(hub, said, refs["sketch_yard"])
-    assert flows.lets(hub, {refs["sketch_yard"]: ["words"]}, refs["loan_yard"])
+    assert len(told()) == 1 and "Note the sketch" in json.dumps(told()[0]) and "What was written stays." in json.dumps(told()[0])

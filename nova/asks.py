@@ -93,6 +93,7 @@ class Asks:
         self.limits: set[str] = set()   # the limits on seeing them that held then
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
         self.elsewhere = False   # it was given a record that another permission specification holds for than the one it works on
+        self.followed: dict[str, str] = {}   # the permission specification that held for each record when it was given it
         self.recalled: set[str] = set()   # the records it was given the last time, of which what it kept may say any field
         self.steered = False   # what it was given may hold an agent's answer, which could name what it asks for (``agent_writes.steered``)
         self.keeping: str | None = None   # what it would keep for the next time, as JSON
@@ -174,6 +175,7 @@ class Asks:
         self._not_named(ref, rt)
         self.outside = self.outside or bool(((face.get("meta") or {}).get("kept") or {}).get("fetched"))
         self.read_for.setdefault(ref, set()).update(fields)
+        self.followed.setdefault(ref, hub.reach(None).follows(ref))
         if ref != self.ref and ref not in self.given:
             self.given.append(ref)
             self.limits |= limits.holding(hub, ref)
@@ -203,7 +205,7 @@ class Asks:
         sources = {ref: None if ref in self.recalled else names for ref, names in self.read_for.items()}
         if self.ref:
             sources[self.ref] = {*sources.get(self.ref, ()), *self.a.reads}
-        return flows.lets(self.hub, sources, self.ref)
+        return flows.lets(self.hub, sources, self.ref, **self.block.when_read(self.ref))
 
     # ------------------------------------------------------------------------------------------------ the calls
     def one(self, member: dict, ref=None) -> dict | None:

@@ -66,23 +66,28 @@ def readers(hub, rt, spec: str, fields=(), on=(), *, certain: bool = False):
     return frozenset(out - {None})
 
 
-def of_record(hub, ref: str, fields=(), *, certain: bool = False):
-    """:func:`readers` of a record as it is kept now: its space's specification and every limit that holds for it."""
-    rows = hub.db.records.get_many(sorted(limits.holding(hub, ref)))
+def of_record(hub, ref: str, fields=(), *, certain: bool = False, held=(), then: str | None = None):
+    """:func:`readers` of a record as it is kept now: its space's specification and every limit that holds for it. ``held``: records
+    whose limits held when it was read, which count as they stand now; ``then``: the specification it followed then. Both only narrow."""
+    rows = hub.db.records.get_many(sorted({*limits.holding(hub, ref), *held}))
     on = [kept[limits.SEE] for r in rows if r and (kept := r.get("limits") or {}).get(limits.SEE)]
-    return readers(hub, hub.record_type(ref.partition("/")[0]), hub.reach(None).follows(ref), fields, on, certain=certain)
+    rt, now = hub.record_type(ref.partition("/")[0]), hub.reach(None).follows(ref)
+    each = [readers(hub, rt, spec, fields, on, certain=certain) for spec in dict.fromkeys([now, then or now])]
+    return None if None in each else frozenset().union(*each)
 
 
-def lets(hub, sources: dict, target: str, fields=()) -> bool:
+def lets(hub, sources: dict, target: str, fields=(), *, held=(), then=None) -> bool:
     """Whether what was read of ``sources`` (``{ref: field names}``; ``None``: any field of it) may be written on the record ``target``, in
-    ``fields`` (none named: in what everybody who opens the record reads)."""
+    ``fields`` (none named: in what everybody who opens the record reads). ``held`` and ``then`` (``{ref: specification}``): what held when
+    they were read (:func:`of_record`)."""
     targets = [of_record(hub, target, [n]) for n in fields] or [of_record(hub, target)]
     for ref, names in sources.items():
         rt, rec = hub.record_type(ref.partition("/")[0]), hub.records.read(*ref.split("/", 1))
         # what is kept from somebody for a reason that is no list or limit goes nowhere else
         if rt is None or rec is None or hub.restrictions.restricted(rec) or hub.in_force_rows([rec]):
             return False
-        source = of_record(hub, ref, [f["name"] for f in rt.fields] if names is None else sorted(names), certain=True)
+        source = of_record(hub, ref, [f["name"] for f in rt.fields] if names is None else sorted(names), certain=True,
+                           held=held, then=(then or {}).get(ref))
         if not all(within(t, source) for t in targets):
             return False
     return True
