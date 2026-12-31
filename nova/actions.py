@@ -1059,7 +1059,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
             if not isinstance(source, str) or source != owner.get("reference") and source not in a.limits_from:
                 raise ValueError("the action gave limits_from a space its definition does not name (limits_from) and that it does not make the new one in")
         if item["type"] in hub.space_types():   # as a person's form would: the organization's specifications, where it names none
-            data = data if specifications.OLD_FIELD in data else {**hub.space_defaults(item["type"]), **data}
+            data = data if specifications.OLD_FIELD in data else {**hub.space_defaults(item["type"], data), **data}
         out_create.append({"type": item["type"], "data": data, **({"limits_from": source} if source else {})})
     if why := too_much_written(files):
         raise ValueError(why)

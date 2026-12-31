@@ -465,6 +465,28 @@ def standards(hub, rt) -> dict:
     return {f["name"]: {"reference": f"{k}/{STANDARD}"} for k, f in fields_of(rt).items() if k not in REPLACED or unjoined(hub)}
 
 
+def for_code(hub, rt, data: dict) -> dict:
+    """:func:`standards`, and for a space whose record specification is the standard one, the standard workflow and screen specification
+    too, where they are in force and written for it: code has nobody to ask which of several it means. Who may do what is as
+    :func:`standards` has it. A space of another record specification is given the one written for it where there is exactly one
+    (:func:`filled`), and refused where there are several."""
+    out = standards(hub, rt)
+    fields = fields_of(rt)
+    if PERMISSIONS not in fields or not split(hub):
+        return out
+    said = dict(data)
+    for name, value in out.items():
+        if not schema.ref_of(schema.first(said, name)):
+            said[name] = value
+    records = _records_of(hub, rt, said)
+    if records != written_for.STANDARD_RECORDS:
+        return out
+    for k in REPLACED:
+        if (f := fields.get(k)) is not None and (ref := f"{k}/{STANDARD}") in written_for.written_against(hub, k, records):
+            out[f["name"]] = {"reference": ref}
+    return out
+
+
 def to_come(hub, ref: str) -> bool:
     """Whether ``ref`` is Nova's own first specification of a kind that every organization has, and it could not be made yet
     (``permission_lines.keep_in_step``). A space names it all the same and follows it once it is there, so spaces are made meanwhile."""
@@ -635,9 +657,10 @@ def only_one(hub, rt, data: dict, ref: str) -> bool:
         and written_for.written_against(hub, kind, _records_of(hub, rt, data)) == [ref]
 
 
-def filled(hub, rt, data: dict) -> dict:
+def filled(hub, rt, data: dict, member: dict | None = None) -> dict:
     """A new space of ``rt``, with the workflow and the screen specification where it names none and exactly one in force is written for
-    its record specification. Several: refused, for only whoever makes the space says which. None: it stays on the usual."""
+    its record specification. Several: refused, for only whoever makes the space says which, naming those ``member`` may read. None: it
+    stays on the usual."""
     from .hub import Invalid
     fields = fields_of(rt)
     if PERMISSIONS not in fields or not split(hub):
@@ -647,7 +670,9 @@ def filled(hub, rt, data: dict) -> dict:
             continue
         found = written_for.written_against(hub, k, _records_of(hub, rt, data))
         if len(found) > 1:
-            raise Invalid(f"{rt.label}: name the {schema.mid_sentence(KINDS[k].label)}: several in force are written for its record specification")
+            seen = sorted(f"{(says(hub, r) or {}).get('name')} ({r})" for r in found if member is not None and hub.may(member, "view", r))
+            raise Invalid(f"{rt.label}: name the {schema.mid_sentence(KINDS[k].label)}: several in force are written for its record specification"
+                          + (f": {', '.join(seen)}" if seen else ""))
         if found:
             data = schema.put(data, f["path"], {"reference": found[0]})
     return data

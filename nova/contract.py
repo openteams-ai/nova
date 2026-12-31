@@ -39,7 +39,10 @@ from . import decimals
 #        for its record specification, and none where there is none. What record specifications said is written out into specifications of
 #        those two kinds when Nova opens (``nova/specification_split.py``). Code that writes ``workflows``, ``screens``, ``moves`` or ``panel``
 #        on a record specification is refused. A module whose type of spaces declares the two says ``requires_core`` "1.323".
-CORE_CONTRACT = "1.326"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.330: ``Hub.space_defaults(type, data)`` also names the standard workflow and screen specification for a space whose record specification is
+#        the standard one (#785): code has nobody to ask where more than one is in force. ``data`` is what the code says of the space itself,
+#        so that nothing is named for a space of another record specification.
+CORE_CONTRACT = "1.330"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

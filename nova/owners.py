@@ -765,10 +765,11 @@ class OwnersMixin:
             return tuple(out)
         return list(self._worked_out(("space types",), work))   # (asked for each place a tree draws, and for each type offered there)
 
-    def space_defaults(self, space_type: str) -> dict:
+    def space_defaults(self, space_type: str, data: dict | None = None) -> dict:
         """What code that makes a space of the type gives it beside its name and its people: Nova's own first specifications
-        (``specifications.standards``), by which it works as the organization's types say. A space is not made without any."""
-        return specifications.standards(self, self.record_type(space_type))
+        (``specifications.for_code``), by which it works as the organization's types say. ``data``: what the code itself says of the space,
+        which these go beside and never over. A space is not made without any."""
+        return specifications.for_code(self, self.record_type(space_type), data or {})
 
     def outline_kinds(self, space_type: str) -> list[str]:
         """The concrete types whose records a space holds, at any depth: those that name the space type (or a type

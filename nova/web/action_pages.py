@@ -374,6 +374,10 @@ class ActionPages:
             except Invalid as exc:
                 meant = "; ".join(exc.problems)
             limited = f"<p>A space it makes may take the limits of: {e(meant)}. Or of the space it is made in.</p>"
+        if any(t in self.hub.space_types() for t in a.create):   # said to whoever approves it: never a silent choice
+            limited += ("<p>A space it makes gets Standard's permission, workflow and screen specifications, unless it names others. For a record "
+                        "specification other than Standard it gets the workflow and screen specification written for that one, and must name one "
+                        "where there are several.</p>")
         strangers = f"<p>What it shows a step holds words from outside the organization: {e(a.outside)}.</p>" if a.outside else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'

@@ -10988,7 +10988,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
                 data = schema.put(data, kf["path"], member["id"])  # whichever way it was made: the form, the API, a tool
         data = self.references_held(rt, data)  # its references held as {reference}, whoever wrote them
-        data = specifications.filled(self, rt, specifications.names_what_is_to_come(self, rt, data)) if rt.space else data
+        data = specifications.filled(self, rt, specifications.names_what_is_to_come(self, rt, data), member) if rt.space else data
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
         # where the workflow it will follow has states of its own, the record is made by the type as it has them (``takes_states``)
