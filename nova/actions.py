@@ -51,9 +51,10 @@ from .workflows import DefinitionError
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
 BROUGHT = re.compile(r"[a-z][a-z0-9-]*\.[a-z][a-z0-9-]{0,47}")   # the id of one a module or a connector brings: ``<module>.<name>``
 PREFIX = "own."
-WRITE_KEYS = ("set", "create", "comment", "notice", "change", "comments", "tells", "move")  # what ``writes`` may say
+WRITE_KEYS = ("set", "create", "creates", "comment", "notice", "change", "comments", "tells", "move")  # what ``writes`` may say
 MAX_SAID = 20   # the comments, the notices and the moves of other records one answer may give, each
-MAX_CREATES = 20
+MAX_CREATES = 20   # the records one answer may make, of an action that declares no other number (``writes.creates``)
+MOST_CREATES = 200   # the most it may declare
 MAX_ORGANIZATION = 30   # the organization's settings one action may name
 MAX_GROUPS = 10   # the groups whose people it may name
 MAX_LIMITS_FROM = 10   # the spaces whose limits a space it makes may take
@@ -109,6 +110,7 @@ class Action:
     create: list[str] = field(default_factory=list)
     change: dict[str, list[str]] = field(default_factory=dict)   # the records it may change while it runs, with ``nova.change``, and which of their fields
     fetches: list[dict] = field(default_factory=list)   # the places on the internet it may fetch from (``nova/fetches.py``)
+    creates: int = 0   # ``writes.creates``: the records one answer may make; 0: MAX_CREATES
     comment: bool = False
     notice: bool = False   # it may tell whoever has the record
     outside: str = ""   # what its words from outside the organization are and who wrote them, for one that shows a step (``nova/context_actions.py``)
@@ -140,6 +142,7 @@ class Action:
     def declared_writes(self) -> dict:
         """What it may write, as the approver signs it."""
         return {"set": sorted(self.set), "create": sorted(self.create), "comment": self.comment,
+                **({"creates": self.creates} if self.creates else {}),
                 **({"notice": True} if self.notice else {}), **({"change": {t: sorted(names) for t, names in sorted(self.change.items())}} if self.change else {}),
                 **({"comments": sorted(self.comments)} if self.comments else {}),
                 **({"tells": {"groups": sorted(self.tell_groups), "people": sorted(self.tell_people)}} if self.tell_groups or self.tell_people else {}),
@@ -207,6 +210,8 @@ class Action:
             said.append("sets " + ", ".join(sorted(self.set)))
         if self.create:
             said.append("creates " + ", ".join(sorted(self.create)))
+        if self.creates:
+            said.append(f"may make up to {self.creates} records in one run")
         said += [f"changes {', '.join(sorted(names))} of any {t} its step lets it" for t, names in sorted(self.change.items())]
         if self.comment:
             said.append("comments on the record")
@@ -300,6 +305,10 @@ def parse(source: str) -> Action:
         if k not in WRITE_KEYS:
             problems.append(f"writes.{k}: not something an action may write (one of {', '.join(WRITE_KEYS)})")
     problems += [f"writes.{k}: true or false" for k in ("comment", "notice") if not isinstance(writes.get(k, False), bool)]
+    creates = writes.get("creates", 0)
+    if "creates" in writes and not (type(creates) is int and 1 <= creates <= MOST_CREATES and writes.get("create")):
+        problems.append(f"writes.creates: the most records one run makes, a whole number from 1 to {MOST_CREATES}, for an action with writes.create")
+        creates = 0
     tells = writes.get("tells") or {}
     if not isinstance(tells, dict) or set(tells) - {"groups", "people"}:
         problems.append('writes.tells: {"groups": [...], "people": [person fields]}')
@@ -324,7 +333,7 @@ def parse(source: str) -> Action:
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
                reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
-               create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
+               create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True, creates=creates,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
                groups=_names(doc.get("groups"), "groups", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
                tell_groups=_names(tells.get("groups"), "writes.tells.groups", problems),
@@ -1100,8 +1109,8 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
     creates = answer.get("create") or []
     if not isinstance(creates, list):
         raise ValueError("create: a list of {type, data}")
-    if len(creates) > MAX_CREATES:
-        raise ValueError(f"the action asked for {len(creates)} records to be made; at most {MAX_CREATES}")
+    if len(creates) > (most := a.creates or MAX_CREATES):
+        raise ValueError(f"the action asked for {len(creates)} records to be made; at most {most}")
     out_create, files = [], written
     for item in creates:
         if not isinstance(item, dict) or set(item) - {"type", "data", "limits_from"} or not isinstance(item.get("data", {}), dict):

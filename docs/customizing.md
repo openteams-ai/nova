@@ -1280,7 +1280,7 @@ def run(input, nova):
 | `asks` | the types it may ask Nova for while it runs, each with the fields it is given of them |
 | `within` | `"own-space"`: of what it asks for and changes, only records of the space the work is in (its record's, or the space its run was set in). Whoever approves the action reads that |
 | `fetches` | the places on the internet it may [fetch from](#fetching-from-the-internet) |
-| `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type), `comments` (types of record it comments on), `tells` (the groups and the person fields whose people it tells), `move` (the states it moves other records to, by type): see [other records](#other-records-comments-notices-and-moves) |
+| `writes` | what it may write: `set` (fields of its record), `create` (types of record), `creates` (the most records one run makes, 1 to 200; 20 without it), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type), `comments` (types of record it comments on), `tells` (the groups and the person fields whose people it tells), `move` (the states it moves other records to, by type): see [other records](#other-records-comments-notices-and-moves) |
 | `groups` | the groups whose people it may ask the names of |
 | `limits_from` | spaces, as `Type/id`, whose limits a space it makes may take |
 | `goes_on` | `true`: it may [go on later](#going-on-later) |

@@ -63,6 +63,7 @@ from . import decimals
 #        nothing. Only a policy owner writes one.
 # 1.340: an import's column may say ``words`` (what a word in the file means, for a choice, a member or the state), and may
 #        fill the state where a workflow gives the type its states.
+# 1.341: an action that declares ``writes.create`` may say ``writes.creates``, the most records one run of it makes (1 to 200; 20 without
 # 1.342: an own action may say ``refuses`` and answer ``{"refuse": words}``: it writes nothing and is no fault. On a way out whose move
 #        comes after its automations, and while nothing on it is out yet, the answered work is open again for whoever answered it, with the
 #        words (``step.refused``); elsewhere the step fails with them. A module with one says ``requires_core`` ">=1.342,<2".

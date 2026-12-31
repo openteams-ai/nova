@@ -204,7 +204,7 @@ def _action() -> dict:
     spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
                               "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
-    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names},
+    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "creates": {"type": "integer", "minimum": 1, "maximum": actions.MOST_CREATES}, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names},
                                           "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
                                           "move": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
