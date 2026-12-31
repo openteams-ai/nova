@@ -302,6 +302,12 @@ FUNCTIONS = {
     ("nova/permission_lines.py", "_write"): "a next version of Standard that is being written, rewritten by Nova as it was; only the lines in force come back",
     ("nova/permission_lines.py", "_noted"): "the version of Standard, which Nova notes; nothing comes back",
     ("nova/permission_lines.py", "_put_in_step"): "whether there is one yet, and its version: Nova keeps it in step with the access lists",
+    ("nova/permission_lines.py", "name_record_specifications"): "Nova's own, at its start: which permission specifications name no record "
+                                                                "specification yet; nothing comes back",
+    ("nova/permission_lines.py", "_to_name"): "Nova's own, at its start: which record specification all spaces using one name; only that comes back, to Nova",
+    ("nova/permission_lines.py", "_name"): "the same record, written by Nova with the one name added; whoever may read it read the rest",
+    ("nova/permission_lines.py", "_newly_unlisted"): "the draft as it is stored, to tell a type its writer adds from one it had; only types the writer "
+                                                     "names come back",
     ("nova/specification_join.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is "
                                               "told how many of which type, never which (``without_refs``)",
     ("nova/specification_join.py", "_spaces"): "Nova's own, at its start: every space, to compare what each follows before and after; nobody is shown one",
@@ -313,6 +319,8 @@ FUNCTIONS = {
     ("nova/specifications.py", "to_come"): "whether Nova's own first specification is there yet, which every space may name; nothing comes back",
     ("nova/specifications.py", "read"): "the references of the specifications, as the hub: what those in force give a type decides how it works for "
                                         "everyone. One is named only to who may open it (``told``)",
+    ("nova/upgrades.py", "state_from_field_words"): "every permission specification in force, to say to the policy owner who upgrades which groups gain "
+                                                    "or lose a move: they may read and write them all",
     ("nova/upgrades.py", "_in_one_step"): "only how many records the types it would change have, told to the policy owner who upgrades, so that "
                                           "they know why everyone is to be locked out meanwhile; no record comes back",
     ("nova/specifications.py", "in_force_of"): "the specifications of a kind that were approved, by reference, for the form of a new space: one that "
