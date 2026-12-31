@@ -5,7 +5,9 @@ import json
 
 import pytest
 
-from conftest import M, set_access
+from builders import agent_writes as agents
+from builders.agent_writes import AGENT, drafted, drafting
+from conftest import M, off_the_list, set_access
 from gates_yard import a_yard, job_flow, job_type
 from nova import actions, agent_writes
 from nova.hub import Invalid
@@ -60,7 +62,7 @@ def comments(hub, ref):
 
 
 def told(hub, run):
-    return sorted(i["assignee"] for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}))
+    return sorted(i["assignee"] for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if (i.get("output") or {}).get("about"))
 
 
 def rec(hub, ref):
@@ -133,7 +135,7 @@ def test_an_unread_record_is_marked_and_a_closed_one_takes_no_agents_words(world
     agent_writes.mark(hub, refs["audit_cove"], by="Scribe", step="Write", run="r-0", fields=["title"], words=False)
     run, st = ran(hub, refs, {"comments": [{"ref": refs["sweep"], "body": "Seen"}]})
     assert st["state"] == "done" and agent_writes.mark_of(rec(hub, refs["sweep"]))["by"] == "Scribe", st
-    hub.move_record(M(hub, "amara"), refs["paint"], "closed", verdict="ok")
+    hub.update_record(M(hub, "amara"), refs["paint"], {"status": "closed", "verdict": "Fine"}, _moved=True)
     run, st = ran(hub, refs, {"comments": [{"ref": refs["paint"], "body": "Seen"}]})
     assert st["state"] == "failed" and "only into a draft" in st["error"], st
 
@@ -187,7 +189,7 @@ def test_a_later_step_is_given_the_references_of_what_it_made_in_their_order(wor
     made = [{"type": "Chore", "data": {"title": t}} for t in ("One", "Two")]
     run, st = ran(hub, refs, {"create": made}, writes=("Chore",),
                   source=saying({"create": made}, writes={"create": ["Chore"]}),
-                  then=[{"id": "note", "title": "Note", "action": "record.update", "params": {"set": {"title": "{{say.made}}"}}}])
+                  then=[{"id": "note", "title": "Note", "action": "record.update", "params": {"set": {"title": "Made {{say.made}}"}}}])
     assert st["state"] == "done", st
     assert [rec(hub, r)["title"] for r in run["ctx"]["say"]["made"]] == ["One", "Two"]
     assert all(r in str(rec(hub, refs["audit_cove"])["title"]) for r in run["ctx"]["say"]["made"])
@@ -200,20 +202,21 @@ def the_yard(doc):
 
 def moving(to="checking", states=("checking", "working", "done")):
     code = f"def run(input):\n    return {{'moves': [{{'ref': input['params']['ref'], 'to': {to!r}}}]}}\n"
-    return json.dumps({"id": "move", "title": "Move it", "record": "Holder", "params": [{"name": "ref", "type": "string"}],
+    return json.dumps({"id": "move", "title": "Move it", "record": "Job", "params": [{"name": "ref", "type": "string"}],
                        "writes": {"move": {"Job": list(states)}}, "code": code})
 
 
 def move_flow(**step):
     first = {"id": "go", "title": "Go", "action": "own.move", "on_fail": "failed", "writes": ["Job"], "params": {"ref": "{{input.ref}}"}, **step}
-    return {"id": "move-it", "title": "Move it", "record": "Holder", "inputs": [{"name": "ref", "type": "string"}], "trigger": {}, "start": {"to": "done", "do": [first]},
+    return {"id": "move-it", "title": "Move it", "record": "Job", "input": [{"name": "ref", "type": "string"}], "trigger": {}, "start": {"to": "done", "do": [first]},
             "state": [{"id": "done", "label": "Done", "terminal": True}, {"id": "failed", "label": "Failed", "terminal": True}]}
 
 
 @pytest.fixture
 def yard(tmp_path_factory, monkeypatch):
     lifecycle = {**job_type()["lifecycle"], "transition": [{"from": ["asked"], "to": "checking"}, {"from": ["checking"], "to": "working"},
-                                                          {"from": ["working"], "to": "done", "sign": "Passed"}]}
+                                                          {"from": ["working"], "to": "done", "sign": "Passed"},
+                                                          {"from": ["checking"], "to": "done"}]}
     job = job_type(lifecycle=lifecycle, workflow={"id": "yard-job", "when": "record.stage == 'asked' and record.paint != 'blue'"},
                    signature=[{"meaning": "Passed", "states": ["working"], "roles": ["yard-lead"]}])
     return a_yard(tmp_path_factory.getbasetemp() / "tells", monkeypatch, key="action-tells", job=job, edit=the_yard)
@@ -224,21 +227,25 @@ def yard_use(hub, flow_doc):
     hub.approve_workflow(M(hub, "finn"), flow_doc["id"], out["version"])
 
 
+def beside(hub, job):
+    """Another job of the same berth holder: a run moving a job is about whom the job is about."""
+    return a_job(hub, rec(hub, job)["holder"]["reference"])
+
+
 def moved(hub, job, to="checking", **source):
     """A run that moves ``job`` (a reference), set going by the yard lead."""
     aid = hub.propose_action(M(hub, "una"), moving(to, **source))["version"]
     hub.approve_action(M(hub, "finn"), "move", aid)
     yard_use(hub, move_flow())
-    holder = rec(hub, job)["holder"]["reference"]
-    run = hub.engine.start(M(hub, "una"), "move-it", record=holder, inputs={"ref": job})
+    run = hub.engine.start(M(hub, "una"), "move-it", record=beside(hub, job), inputs={"ref": job})
     return hub.engine.run(run["id"])["steps"]["go"]
 
 
-def a_job(hub, **data):
+def a_job(hub, holder=None, **data):
     mel = M(hub, "mel")
-    holder = hub.create_record(mel, "Holder", {"name": "Ida Rafuse", "berth": "C14", "phone": "902 555 0142"})
-    made = hub.create_record(mel, "Job", {"holder": {"reference": f"Holder/{holder['id']}"}, "what": "Antifoul the hull", "stage": "asked",
-                                          "paint": "blue", **data})
+    if holder is None:
+        holder = f"Holder/{hub.create_record(mel, 'Holder', {'name': 'Ida Rafuse', 'berth': 'C14', 'phone': '902 555 0142'})['id']}"
+    made = hub.create_record(mel, "Job", {"holder": {"reference": holder}, "what": "Antifoul the hull", "stage": "asked", "paint": "blue", **data})
     return f"Job/{made['id']}"
 
 
@@ -263,6 +270,24 @@ def test_a_move_the_workflow_does_not_let_it_take_is_refused_without_saying_why(
     assert job.split("/")[1] not in st["error"]
 
 
+def test_a_decision_open_on_the_record_is_not_passed_by(yard, monkeypatch):
+    job = a_job(yard)
+    monkeypatch.setattr(yard, "open_step", lambda rt, ref: (None, None, type("S", (), {"kind": "gate"}), None))
+    st = moved(yard, job)
+    assert st["state"] == "failed" and "decides" in st["error"] and rec(yard, job)["stage"] == "asked", st
+
+
+def test_a_way_a_signature_makes_is_left_to_the_signature(tmp_path_factory, monkeypatch):
+    job = job_type(lifecycle={**job_type()["lifecycle"], "transition": [{"from": ["asked"], "to": "checking"}, {"from": ["checking"], "to": "working"},
+                                                                       {"from": ["working"], "to": "done"}]},
+                   workflow={"id": "yard-job", "when": "record.stage == 'asked' and record.paint != 'blue'"},
+                   signature=[{"meaning": "Taken in", "states": ["asked"], "moves_to": "checking", "roles": ["yard-lead"]}])
+    yard = a_yard(tmp_path_factory.getbasetemp() / "signed", monkeypatch, key="action-tells-signed", job=job, edit=the_yard)
+    mine = a_job(yard)
+    st = moved(yard, mine)
+    assert st["state"] == "failed" and "signs for" in st["error"] and rec(yard, mine)["stage"] == "asked", st
+
+
 def test_the_gates_of_the_way_are_asked(yard):
     yard_use(yard, job_flow([{"gate": "field-value", "field": "due", "is": "filled"}], on="ask"))
     job = a_job(yard)
@@ -282,15 +307,31 @@ def test_a_step_that_writes_unread_words_moves_nothing(yard):
 
 def test_what_nobody_has_read_moves_nothing(yard):
     job = a_job(yard)
-    holder = rec(yard, job)["holder"]["reference"]
-    agent_writes.mark(yard, holder, by="Scribe", step="Write", run="r-0", fields=["name"], words=False)
+    mine = beside(yard, job)
+    agent_writes.mark(yard, mine, by="Scribe", step="Write", run="r-0", fields=["what"], words=False)
     doc = json.loads(moving())
-    out = yard.propose_action(M(yard, "una"), json.dumps({**doc, "reads": ["name"]}))["version"]
+    out = yard.propose_action(M(yard, "una"), json.dumps({**doc, "reads": ["what"]}))["version"]
     yard.approve_action(M(yard, "finn"), "move", out)
     yard_use(yard, move_flow())
-    run = yard.engine.start(M(yard, "una"), "move-it", record=holder, inputs={"ref": job})
+    run = yard.engine.start(M(yard, "una"), "move-it", record=mine, inputs={"ref": job})
     st = yard.engine.run(run["id"])["steps"]["go"]
     assert st["state"] == "failed" and "nobody has read" in st["error"] and rec(yard, job)["stage"] == "asked", st
+
+
+def test_after_an_agents_step_what_it_comments_is_a_flow_the_step_names_and_a_record_the_agent_named_is_not_taken(hub, monkeypatch):
+    refs = agents.build(hub)
+    off_the_list(hub, monkeypatch, {"Batch"}, AGENT)
+    code = ("def run(input, nova):\n    found = nova.records.find('Batch', {})\n"
+            "    return {'comments': [{'ref': input['params']['body'], 'body': ' '.join(str(b['fields']['note']) for b in found)}]}\n")
+    approved(hub, json.dumps({"id": "gather", "title": "Gather", "record": "Sheet", "params": [{"name": "body", "type": "string"}],
+                              "asks": {"Batch": ["note"]}, "writes": {"comments": ["Sheet"]}, "code": code}))
+    step = {"action": "own.gather", "reads": ["Batch"], "writes": ["Sheet"], "as": "workflow", "params": {"body": refs["sheet"]}}
+    with pytest.raises(Invalid) as e:
+        hub.propose_workflow(M(hub, "jo"), drafting(step), "x")
+    a_problem(e.value.problems, 'Batch -> Sheet.comment')
+    agents.in_force(hub, drafting({**step, "params": {"body": "{{write.body}}"}, "tells_agent": ["Batch -> Sheet.comment"]}))
+    _, st = drafted(hub, "drafting", refs["sheet"], "Sheet/nobody-1")
+    assert st["state"] == "failed" and "may have named" in st["error"], st
 
 
 def test_the_flows_after_an_agents_step_count_the_new_writes(world):

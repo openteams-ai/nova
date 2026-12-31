@@ -11,7 +11,6 @@ from __future__ import annotations
 import dataclasses
 
 from . import agent_writes, limits, notices, schema, web_access
-from .actions import KeptApart
 from .states import ways
 
 NOT_THERE = "the action would {doing} a record it may not {doing_on}, or one that is not there"
@@ -151,14 +150,11 @@ class Says:
             return left
         given = {self.mine, *self.block.given, *asks.read_for}
         allowed = self._people_read(a)
-        scheme = hub.record_type(self.mine.partition("/")[0]).scheme
         for n in asked:
             ref, text = n["ref"], n["text"]
             named = [r for p in (text if isinstance(text, list) else []) if isinstance(p, dict) for r in p.values()]
             if any(r not in given for r in (ref, *named)):
                 raise ValueError("its notice is of, or names, a record it was not given")
-            if hub.record_type(ref.partition("/")[0]).scheme != scheme:
-                raise KeptApart("the action would tell somebody of a record kept in another access scheme than the one it works on")
             self.engine._own_change_kept(self.run, self.block, ref, limits.holding(hub, ref), "tell somebody of")
             self.note(ref, [], words=True)
             to = n["to"]
