@@ -14666,7 +14666,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ own actions
     def action(self, aid: str, version: int | None = None) -> tuple[actionsmod.Action, dict]:
-        """An own action, as approved: its active version, or ``version``. Fails closed (``_require_sealed``)."""
+        """An own action, as approved: its active version, or ``version``. Fails closed (``_require_sealed``).
+
+        The row is read, and its seal asked for, each time. What its text says is worked out once a text and shared by
+        whoever asks: nothing changes an ``Action`` it is handed (a changed one is a copy, ``dataclasses.replace``)."""
         if version is None:
             row = self.db.action_versions.find_one({"action_id": aid, "status": "active"})
         else:
@@ -14675,7 +14678,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise NotFound(f"there is no action {aid!r}" + (f" version {version}" if version else ""))
         if row["status"] in ("active", "retired"):
             self._require_sealed("action", row)
-        return actionsmod.parse(row["source"]), row
+        source = row["source"]   # all that ``parse`` reads, so all that is in the key: another text is another action
+        return self._worked_out(("parsed action", self._sha(source)), lambda: actionsmod.parse(source)), row
 
     def actions(self, *, retired: bool = False) -> list[dict]:
         """Every own action with an active or proposed version. ``retired``: instead, those no longer used (approved once,
