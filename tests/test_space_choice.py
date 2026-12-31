@@ -204,3 +204,12 @@ def test_the_choice_for_records_in_no_space_on_the_pages(two):  # noqa: F811
     assert "Records in no space follow it too." in _get(h, "rana", f"/records/{SHED}") and at in _get(h, "rana", f"/records/{SHED}")
     said = section(_get(h, "rana", f"/records/{lines.STANDARD}"), "who-may")
     assert "of a type that no space holds" in said and "A new space starts with it." in _get(h, "rana", f"/records/{lines.STANDARD}")
+
+
+def test_a_chat_proposes_nothing_with_a_group_that_is_only_for_people(two):  # noqa: F811
+    import test_doable_everyday as chat
+    h, yard, shed = two
+    before, to = follows(h, yard), of(h, SHED)
+    for who in ("rana", "sam", "jo"):
+        assert "space.permissions" not in chat.offered(h, who, yard) and chat.do(h, who, "space.permissions", yard, to=to)["isError"]
+    assert follows(h, yard) == before and not h.policy_pending(KIND, yard)

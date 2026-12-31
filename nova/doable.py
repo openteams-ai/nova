@@ -309,8 +309,8 @@ ENTRIES = (
     _e("space.add", "Add to space", "List a record in another space too.", SPACE, "post_add_to_space", tool("add_to_space"), "add_to_space"),
     _e("space.listing", "Take out", "Change or end a space's listing of a record.", SPACE, "post_space_listing",
        tool("take_out_of_space"), "take_out_of_space"),
-    _e("space.permissions", "Who may do what", "Propose another permission specification for a space.", SPACE, "post_space_permissions", DO,
-       "propose_space_permissions", needs=(Need("to", "record", "the permission specification"), Need("note", "text", "why", False)),
+    _e("space.permissions", "What holds in it", "Propose another space specification for a space.", SPACE, "post_space_permissions", DO,
+       "propose_space_permissions", needs=(Need("to", "record", "the space specification"), Need("note", "text", "why", False)),
        may=more.may_space_permissions, run=more.space_permissions),
     # views
     _e("view.copy", "Copy to another space", "Make a view again in another space.", RECORD, "post_space_view:copy", DO, "copy_view",
