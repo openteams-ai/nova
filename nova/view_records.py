@@ -21,7 +21,7 @@ import copy
 import re
 from types import SimpleNamespace
 
-from . import acting, defaults, definitions, pictures, places_told, remarks, schema, type_changes, views_access, who_changes
+from . import acting, defaults, definitions, expr, pictures, places_told, remarks, schema, state_keys, type_changes, views_access, who_changes
 from . import views as viewmod
 from .authz import SCHEME_RELATIONS
 from .db import utcnow
@@ -251,7 +251,7 @@ class ViewRecordsMixin:
         doc = definitions.with_marked(source)
         return remarks.dumps({**doc, "of": space.partition("/")[0], "widget": [self.widget_here(w) for w in doc.get("widget") or []]})
 
-    def check_view_text(self, source: str, space: str | None) -> viewmod.View:
+    def check_view_text(self, source: str, space: str | None, member: dict | None = None) -> viewmod.View:
         """The view a text makes, checked as it will be worked out: in its ``space`` when it has one, where a widget may ask what only a view
         of one record can (``add`` of whatever kinds it keeps), and as a view of the whole organization when it has none. DefinitionError with
         every problem."""
@@ -259,7 +259,10 @@ class ViewRecordsMixin:
         vid = viewmod.parse(source).id   # as it is written first, so that what is wrong is said of that; then as its record would be refused
         if bad := self.view_problems({**data_of(source), "id": vid, **({"space": {"reference": space}} if space else {})}):
             raise DefinitionError(bad)
-        return view or self.check_definition("view", self.as_in_space(source, space))
+        view = view or self.check_definition("view", self.as_in_space(source, space))
+        if member is not None and (bad := self.state_word_problems(member, data_of(source).get("widgets"))):
+            raise DefinitionError(bad)
+        return view
 
     def _space_it_is_in(self, member: dict, source: str) -> str | None:
         """The space of the view a text is a change of, one of the tabs a space has from the start included; None for a new view, for one of
@@ -553,6 +556,27 @@ class ViewRecordsMixin:
         address and stands in texts. (An ordinary record's own begins with a digit, which no view's does.)"""
         return data if not is_view_type(rt) or data.get("id") else {**data, "id": self.free_view_id(str(data.get("name") or ""))}
 
+    def state_word_problems(self, member: dict, widgets) -> list[str]:
+        """The conditions of a view's widgets that no record can be read by, for the state they compare with
+        (``state_keys.word_problems``), in words. A timeline's ``done`` is read over records as they are kept, and is left."""
+        out = []
+        for i, w in enumerate(widgets if isinstance(widgets, list) else [], 1):
+            if not isinstance(w, dict) or w.get("source", "records") != "records" or w.get("closed"):
+                continue
+            quick = [q.get("where") for q in w.get("quick") or [] if isinstance(q, dict)]
+            progress = w["progress"] if isinstance(w.get("progress"), dict) else {}
+            for tid, conditions in ((w.get("type"), [w.get("where"), *quick]), (progress.get("type"), [progress.get("where")])):
+                for condition in conditions:
+                    if not (isinstance(tid, str) and isinstance(condition, str) and self.record_type(tid)):
+                        continue
+                    spelled = state_keys.spelled(self, {"type": tid, "where": condition})["where"]
+                    try:
+                        found = state_keys.word_problems(self, member, tid, spelled)
+                    except expr.ExprError:   # (said with what else is wrong with the view)
+                        continue
+                    out += [f"widget {w.get('title') or i}: where: {said}" for said in found]
+        return list(dict.fromkeys(out))
+
     def view_problems(self, rec: dict, member: dict | None = None) -> list[str]:
         """What is wrong with a view's record, in words: what the text of it would be refused for, and a space that is none. ``member``: who
         writes it, and is told of no place they may not open, where what is wrong stands beside one."""
@@ -598,6 +622,8 @@ class ViewRecordsMixin:
             out += exc.problems
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed
             out.append(f"it is not shaped as expected ({type(exc).__name__}: {exc})")
+        if member is not None and not out and not getattr(self, "_upgrading", False):
+            out += self.state_word_problems(member, rec.get("widgets"))
         return out
 
     def save_view(self, member: dict, source: str, note: str = "", *, space: str | None = None,
@@ -610,7 +636,7 @@ class ViewRecordsMixin:
         from .hub import Denied, Invalid
         source = self.with_module_additions("view", source)
         try:
-            v = self.check_view_text(source, space or self._space_it_is_in(member, source))
+            v = self.check_view_text(source, space or self._space_it_is_in(member, source), member)
         except DefinitionError as exc:
             raise Invalid("the view has problems", exc.problems) from None
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:   # a shape the parser missed

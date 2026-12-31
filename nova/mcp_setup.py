@@ -292,7 +292,8 @@ class ViewKind(Kind):
         why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create") \
             or hub.view_roles_refusal(member, hub.records.read(hub.view_type(), did), got["space"], groups_of(data_of(written)))
         got["problems"] += [why] if why else \
-            hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}) if got["space"] else []
+            hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}, member) if got["space"] \
+            else hub.state_word_problems(member, data_of(written).get("widgets"))
 
     def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
         did = got["id"]

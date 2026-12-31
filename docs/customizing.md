@@ -1806,6 +1806,9 @@ or word means the state of the record type's own workflow (`state = draft`). Onl
 mean one workflow's, and two workflows' states of that name are refused. The same holds for a list's filter, a view's
 condition and the `states` of a board's column. A board has a column for each workflow's state; in a column the widget
 names, only the states it names. To whoever may see no record under a workflow, its states are no states at all.
+A view's condition that compares a state with a word no one state has (two workflows' states share it, or no state has it
+where the records follow workflows with states of their own) is refused where the view is written, with the ones that
+work.
 
 A field is named as the type names it (`due`, not "Due date"), and a field of the record a reference points at by a dot:
 `owner.name`. A value of more than one word goes in quotes, single or double. A number, a date (`2026-01-31`) and a key

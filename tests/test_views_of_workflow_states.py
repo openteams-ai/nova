@@ -5,9 +5,12 @@ import re
 
 import pytest
 
-from conftest import M, item_for, tree_org
-from nova import views
+from conftest import M, dms_org, item_for, snapshot_hub, tree_org
+from nova import views, web_access
+from nova.hub import Invalid
+from nova.pack import MODULES_DIR
 from nova.workflows import DefinitionError
+from sbir_people import ORG, install_with_people
 from specs import WORKFLOWS, approve, draft, follows, space
 from test_check_together import in_force
 from test_module_workflows import open_run
@@ -212,7 +215,64 @@ def test_the_page_of_a_view_draws_every_kind_of_widget(shop, server, at_a_page):
     hub.save_view(M(hub, "rana"), json.dumps({"id": "pipeline", "title": "Pipeline", "roles": ["document-author"], "widget": [
         {**CHART, "type": "Deal"}, {**CHART, "type": "Deal", "measure": "sum(value)", "stack": True}, {**BOARD, "type": "Deal"},
         {**BOARD, "type": "Deal", "lanes": "customer"}, {**TABLE, "type": "Deal"}, {"kind": "list", "type": "Deal", "columns": ["status"]},
-        {"kind": "count", "type": "Deal", "where": "record.status != 'won'"}]}), "")
+        {"kind": "count", "type": "Deal", "where": "record.status != 'sales-flow/won'"}]}), "")
     for who in ("rana", "sam"):
         code, page = call(server, "GET", "/views/pipeline", token(hub, who))
         assert code == 200 and "Qualified" in page and "sales-flow/qualified<" not in page
+
+
+def test_a_bare_word_that_names_no_one_state_is_refused_with_the_ones_that_work(shop):
+    """A word one workflow has reads as that state; one that two have, or none, is refused where the view is written."""
+    hub, _ = shop
+
+    def view(where: str, **widget) -> str:
+        return json.dumps({"id": "deals", "title": "Deals", "widget": [
+            {"kind": "table", "source": "records", "type": "Deal", "columns": ["customer"], "where": where, **widget}]})
+
+    both = "more than one workflow has a state 'won': say sales-flow/won or service-flow/won"
+    none = "no record of Deal can have the state 'gone': say sales-flow/lead or "
+    for where, told in (("record.status == 'won'", both), ("record.state != 'won'", both), ("row.status in ['lead', 'won']", both),
+                        ("record.status == 'gone'", none)):
+        with pytest.raises(DefinitionError) as got:
+            hub.check_view_text(view(where), None, M(hub, "rana"))
+        assert [p for p in got.value.problems if told in p], (where, got.value.problems)
+    for where in ("record.status == 'qualified'", "record.status == 'Doing'", "record.status == 'sales-flow/won'"):
+        hub.check_view_text(view(where), None, M(hub, "rana"))
+    for saved in (view("record.status == 'lead'", kind="board", group_by="status",
+                       quick=[{"label": "Won", "where": "record.status == 'won'"}]), view("record.status == 'won'")):
+        with pytest.raises(Invalid) as refused:
+            hub.save_view(M(hub, "rana"), saved)
+        assert [p for p in refused.value.problems if both in p], refused.value.problems
+    with pytest.raises(Invalid) as made:   # a record of the view, however it is written
+        hub.create_record(M(hub, "rana"), hub.view_type(), {"id": "deals", "name": "Deals", "widgets": [
+            {"kind": "count", "source": "records", "type": "Deal", "where": "record.status == 'won'"}]})
+    assert [p for p in made.value.problems if both in p], made.value.problems
+
+
+def test_the_view_s_code_side_says_the_same_in_the_browser(shop, server):
+    hub, _ = shop
+    text = json.dumps({"id": "deals", "title": "Deals", "widget": [{"kind": "count", "source": "records", "type": "Deal",
+                                                                     "where": "record.status == 'won'"}]})
+    for path, sent in (("/api/define/views/check", {"source": text}), ("/api/views/draft", {"source": text})):
+        code, got = call(server, "POST", path, token(hub, "rana"), sent)
+        assert code == 200 and "say sales-flow/won or service-flow/won" in " ".join(json.loads(got)["problems"]), (path, got)
+
+
+def test_no_shipped_view_compares_a_state_with_a_word_that_is_refused(hub):
+    dms_org(hub)
+    shipped = [json.loads(p.read_text()) for p in sorted(MODULES_DIR.glob("dms/views/*.json"))]
+    assert "dms-training" in {v["id"] for v in shipped}
+    for m in hub.db.members.find():
+        assert not [(v["id"], p) for v in shipped for p in hub.state_word_problems(M(hub, m["_id"]), v["widget"])]
+
+
+def test_nor_does_a_view_of_the_module_that_builds_on_documents(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.setenv(web_access.ENV, "1")
+    web_access.forget_tools()
+    hub = snapshot_hub("sbir:popup", str(ORG), install_with_people)
+    shipped = [json.loads(p.read_text()) for p in sorted(MODULES_DIR.glob("sbir/views/*.json"))]
+    assert "sbir-submissions" in {v["id"] for v in shipped}
+    for m in hub.db.members.find():
+        assert not [(v["id"], p) for v in shipped for p in hub.state_word_problems(M(hub, m["_id"]), v.get("widget"))]
+

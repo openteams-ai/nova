@@ -293,7 +293,7 @@ class ViewKind(CanvasKind):
 
     def check(self, req, source, space):
         try:
-            self.hub.check_view_text(self.hub.with_module_additions("view", source), space)
+            self.hub.check_view_text(self.hub.with_module_additions("view", source), space, req["me"])
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
             return list(getattr(exc, "problems", None) or [str(exc)])
         if not space:

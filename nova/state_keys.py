@@ -11,7 +11,7 @@ known by the state's id, as they were (``listed_before``)."""
 import copy
 import re
 
-from . import schema
+from . import expr, schema
 
 # ``record.state`` and ``row.state`` in a condition, outside quoted words
 _STATE = re.compile(r"""'[^']*'|"[^"]*"|(?<![\w.])(record|row)\.state(?![\w.])""")
@@ -323,3 +323,46 @@ def all_keys(hub, rt) -> list[str]:
     """Every key the records of ``rt`` may have, in order: the type's states, then each workflow's. For the order of what is already
     shown, never for what is offered."""
     return type_states(hub, rt) + [f"{own.states_by}/{s}" for own in hub.states_by_workflow(rt) for s in own.states()]
+
+
+def word_problems(hub, member, tid: str, condition: str) -> list[str]:
+    """Why ``condition``, over records of the type ``tid``, can never read a state it compares with, where they follow workflows
+    with states of their own: a word that more than one of those has, which names none of them, or one that no state has. A word
+    is read as a view reads it (``Flows.resolve``), over the workflows ``member`` is told of."""
+    rt = viewed(hub, tid)
+    if rt is None or rt.id == schema.ROOT:
+        return []
+    paths = [rt.lifecycle["path"], rt.lifecycle.get("field")] if rt.lifecycle else [schema.STATE_KEY]
+    states = {f"{root}.{p}" for root in ("record", "row") for p in paths if p}
+    words = [w for w in _compared(expr.Parser(condition).parse(), states) if w.strip() and "/" not in w]
+    if not words:
+        return []
+    kin = [t for t in hub.family(rt.id) if hub.record_type(t) is not None]
+    flows = Flows(hub, member, kin)
+    listed = {s.lower() for t in kin for s in listed_before(hub, hub.record_type(t))}
+    out = []
+    for word in dict.fromkeys(words):
+        if word.strip().lower() in listed:
+            continue
+        try:
+            named = flows.resolve(word)
+        except Ambiguous as exc:
+            out.append(str(exc))
+            continue
+        if not named and flows.of:
+            has = sorted(k for k, *_ in flows.options())
+            out.append(f"no record of {rt.label} can have the state {word!r}: say {' or '.join(has)}")
+    return out
+
+
+def _compared(node, states: set):
+    """The words that the condition ``node`` compares a state (a path of ``states``) with."""
+    if not isinstance(node, tuple) or not node:
+        return
+    if node[0] == "cmp" and node[1] in ("==", "!=", "in") and node[2][0] == "path" and node[2][1] in states:
+        for lit in node[3][1] if node[3][0] == "list" else [node[3]] if node[1] != "in" else []:
+            if lit[0] == "lit" and isinstance(lit[1], str):
+                yield lit[1]
+        return
+    for child in node[1:]:
+        yield from _compared(child, states)

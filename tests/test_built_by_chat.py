@@ -272,4 +272,7 @@ def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
         {"kind": "table", "title": "Open", "source": "records", "type": "Task", "where": "record.status == 'tasks-review/in-progress'"}])
     rows = org.call("core__read_page", what="view", of="open-tasks")["rows"]
     assert [(r["row"]["title"], r["row"]["state"]) for r in rows if "row" in r] == [("Write the welcome page", "tasks-review/in-progress")]
+    gone = org.call("setup__check_change", **part("view", {"id": "lost-tasks", "title": "Lost", "widget": [
+        {"kind": "count", "source": "records", "type": "Task", "where": "record.status == 'gone'"}]}))
+    assert not gone["ok"] and "no record of Task can have the state" in str(gone) and "tasks-review/done" in str(gone)
     assert hub.track.verify()["ok"]
