@@ -2,9 +2,7 @@
   "id": "dms-template-ready",
   "title": "The template holds something",
   "about": "record",
-  "types": [
-    "Template"
-  ],
+  "types": ["Template"],
   "code": "dms.template-ready",
   "message": "It holds nothing yet: add the folders and documents it is made of, then send it for review."
 }

@@ -2,9 +2,7 @@
   "id": "dms-never-released",
   "title": "A released document is not discarded",
   "about": "record",
-  "types": [
-    "Document"
-  ],
+  "types": ["Document"],
   "code": "dms.never-released",
   "message": "It was released once, so it is not discarded: drop this revision, or propose superseding the document instead."
 }

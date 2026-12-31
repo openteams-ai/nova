@@ -90,3 +90,5 @@ tests/test_pack_upgrade_code.py
 tests/test_connector_install.py
 tests/test_core_is_generic.py
 tests/test_no_overlay_named.py
+tests/test_definitions_json.py
+tests/test_core_is_neutral.py

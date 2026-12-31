@@ -2,9 +2,7 @@
   "id": "dms-left-blank",
   "title": "A document left blank says only that",
   "about": "record",
-  "types": [
-    "Record"
-  ],
+  "types": ["Record"],
   "code": "dms.left-blank",
   "message": "A document marked as intentionally left blank has been written in: take the mark off, or put its file back."
 }

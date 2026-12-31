@@ -80,7 +80,8 @@ class OwnersMixin:
         package, and a folder moved below one holds none: a package holds documents and folders, never another package. The
         write already fills one from the other (``owner_follows_parent``), so only a disagreement reaches here, such as an
         owner given by hand that is not the folder it sits in. ``member``: whom the words are for (``package_told``)."""
-        if not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"] or "Space" not in rt.owner["target"] \
+        if not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"] \
+                or not any(self.is_a(s, t) for s in self.space_types() for t in rt.owner["target"]) \
                 or not all(self.is_a(t, "Folder") for t in rt.field(rt.parent)["target"]):
             return []
         owner = schema.ref_of(schema.first(record, rt.owner["path"])) or ""
@@ -89,7 +90,7 @@ class OwnersMixin:
         if up:
             if owner != up:
                 out.append("A document or folder in a folder is kept in it: change its folder, not only where it is kept.")
-        elif owner and not owner.startswith("Space/"):
+        elif owner and owner.split("/", 1)[0] not in self.space_types():
             out.append("A document or folder at the top is kept in a space: pick the space, or the folder it goes in.")
         if out or "/" not in owner:
             return out

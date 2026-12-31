@@ -19,7 +19,9 @@
   "record": "TrainingRecord",
   "start": {
     "gates": [
-      { "gate": "dms-training-named" }
+      {
+        "gate": "dms-training-named"
+      }
     ],
     "to": "assigned",
     "label": "Asked to read it"

@@ -2,9 +2,7 @@
   "id": "dms-training-named",
   "title": "A training record says what is read and by whom",
   "about": "record",
-  "types": [
-    "TrainingRecord"
-  ],
+  "types": ["TrainingRecord"],
   "must": "record.document != null and record.revision != null and record.trainee != null",
   "message": "a training record names the document, its revision and who reads it: document control makes it"
 }

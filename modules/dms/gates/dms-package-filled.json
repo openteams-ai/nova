@@ -2,9 +2,7 @@
   "id": "dms-package-filled",
   "title": "Every required field of the package is filled",
   "about": "record",
-  "types": [
-    "DocumentPackage"
-  ],
+  "types": ["DocumentPackage"],
   "code": "dms.package-filled",
   "message": "A document in it has a field that still has to be filled in."
 }
