@@ -90,13 +90,13 @@ def test_an_unknown_definition_is_not_found(hub):
     assert out["isError"]
 
 
-@pytest.mark.parametrize("kind", ["block", "action", "agent", "script"])
+@pytest.mark.parametrize("kind", ["block", "action", "script"])
 def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     on(hub)
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views, screens, skills, gates and settings pages" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens, skills, gates, settings pages and agent profiles" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -421,11 +421,11 @@ def test_a_person_who_may_not_connect_to_setup_proposes_nothing(hub):
     assert counts(hub) == before
 
 
-def test_a_block_an_action_or_an_agent_profile_is_refused_and_nothing_is_stored(hub):
+def test_a_block_or_an_action_is_refused_and_nothing_is_stored(hub):
     on(hub)
     before = counts(hub)
     for kind, did in (("block", "workshop-missed-appointment-fee"),
-                      ("agent", "scribe-agent"), ("action", "context.set")):
+                      ("action", "context.set")):
         out = propose(hub, "jo", kind=kind, id=did, text="{}")
         assert out["isError"] and "changed in Nova" in text_of(out)["reason"]
     assert counts(hub) == before
@@ -893,3 +893,38 @@ def test_a_settings_page_that_asks_for_a_key_is_refused_as_on_its_page(hub):
     asks = {**PURCHASING, "field": [{"name": "api_key", "label": "API key", "kind": "text"}]}
     got = text_of(call(hub, SETUP, "rana", "check_change", {"kind": "settings", "id": "purchasing", "text": json.dumps(asks)}))
     assert any("isn't kept in settings" in p for p in got["problems"])
+
+
+# ------------------------------------------------------------------ agents
+def agent_change(**profile):
+    return {"kind": "agent", "id": "scribe-agent", "text": json.dumps({"id": "scribe-agent", **profile})}
+
+
+def test_what_an_agent_may_do_is_proposed_from_the_chat_and_waits_even_when_it_only_takes_away(hub):
+    on(hub)
+    before = hub.member("scribe-agent")["profile"]
+    assert before["skills"]
+    read = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "agent", "id": "scribe-agent"}))
+    assert json.loads(read["text"])["skills"] == before["skills"]
+    assert "scribe-agent" in {d["id"] for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "agent"}))["definitions"]}
+    out = text_of(call(hub, SETUP, "rana", "propose_change", agent_change(skills=[])))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == "/team/scribe-agent#proposed-profile"
+    assert hub.member("scribe-agent")["profile"] == before
+    ev = hub.db.events.find_one({"action": "agent.profile_proposed", "data.version": out["version"]})
+    assert ev["data"]["via"] == "model" and ev["data"]["client"]
+    hub.approve_agent_profile(M(hub, "amara"), "scribe-agent", out["version"])
+    assert hub.member("scribe-agent")["profile"]["skills"] == []
+
+
+def test_who_is_neither_member_admin_nor_sponsor_changes_no_agent_from_the_chat(hub):
+    on(hub)
+    got = call(hub, SETUP, "jo", "propose_change", agent_change(max_risk="high"))
+    assert got["isError"] and text_of(got)["error"] == "denied"
+    assert not hub.agent_profile_proposal("scribe-agent")
+
+
+def test_what_the_chat_does_not_change_of_an_agent_is_said(hub):
+    on(hub)
+    got = text_of(call(hub, SETUP, "rana", "check_change", agent_change(answer_sources=[])))
+    assert "not answer_sources: that is changed on the agent's page" in got["problems"][0]

@@ -7298,7 +7298,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                          f'{"Withdraw" if me["id"] == prop["author"] else "Decline"}</button></form>')
             if two and (held := hub.held_words(me["id"], prop["author"])):
                 btns = f'<p class="muted">{e(held)}</p>' + btns
-            out.append(f'<div class="card" id="proposed-profile"><p><b>Waiting for {second(two)}:</b> '
+            said = self.from_chat_note("agent", mid, prop["version"], prop["author"], ("agent.profile_proposed", member_ref(mid)))
+            out.append(f'<div class="card" id="proposed-profile">{said}<p><b>Waiting for {second(two)}:</b> '
                        f'{self.member_name(prop["author"])} proposed version {prop["version"]} of what {e(m["name"])} '
                        f'may do{": " + e(prop["note"]) if prop["note"] else ""}. Nothing changes until it is approved.'
                        f'</p><div class="tablewrap"><table><thead><tr><th scope="col"></th><th scope="col">In force'

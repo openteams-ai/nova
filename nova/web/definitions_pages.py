@@ -138,11 +138,11 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
           self.post_not_used)
 
-    def from_chat_note(self, kind: str, did: str, version: int, author: str) -> str:
+    def from_chat_note(self, kind: str, did: str, version: int, author: str, event: tuple[str, str] | None = None) -> str:
         """One line above a proposed version's changes when a model wrote it from the chat (its ``<kind>.proposed`` event
         says ``via: "model"``, ``nova/mcp_setup.py``): the approver reads it as they would anything a model wrote."""
-        ev = self.hub.db.events.find_one({"action": f"{kind}.proposed", "subject": f"{kind}:{did}",
-                                          "data.version": version})
+        action, subject = event or (f"{kind}.proposed", f"{kind}:{did}")
+        ev = self.hub.db.events.find_one({"action": action, "subject": subject, "data.version": version})
         if not ev or (ev.get("data") or {}).get("via") != "model":
             return ""
         return (f'<div class="flash warning from-chat" role="note"><p>Proposed from the Tapas chat: a model wrote this '

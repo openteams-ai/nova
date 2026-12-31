@@ -7454,12 +7454,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return row or self._record_profile(actor, target["id"], target["profile"],
                                            "the profile it had before profiles were versioned")
 
-    def propose_agent_profile(self, actor: dict, mid: str, changes: dict, note: str = "") -> dict:
+    def propose_agent_profile(self, actor: dict, mid: str, changes: dict, note: str = "", *, shortcut: bool = True,
+                              extra: dict | None = None) -> dict:
         """Propose a new version of an agent's profile (a member admin, or its sponsor). It is in force only once a
         policy owner other than whoever proposed it approves it. A newer proposal replaces one still waiting.
         A pure reduction (a lower ``max_risk``, skills taken away, direct writes taken away, the vision model taken
         away, the model as it is) only ever lets the agent do less: it is in force at once, as a version on the track
         (``status`` active). A vision model set or changed is an addition: pictures go to a model they did not.
+        ``shortcut=False`` (a change a model wrote, from the chat) waits for approval even then; ``extra``: more for the proposal's event.
         An organization pack's upgrade (its ``UPGRADES``, run by the hub) may propose one too, for the reviewed pack: a
         policy owner approves it as any other."""
         target = self.member(mid)
@@ -7468,9 +7470,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         by_upgrade = getattr(self, "_upgrading", False) and actor.get("id") == "hub"
         if not (by_upgrade or self.can(actor, "member_admin", "organization:main") or target["sponsor"] == actor["id"]):
             self.require(actor, "member_admin", "organization:main", "propose a change to an agent's profile")
-        extra = sorted(set(changes) - set(self.PROFILE_KEYS))
-        if extra:
-            raise Invalid(f"an agent's profile holds {', '.join(self.PROFILE_KEYS)}, not {', '.join(extra)}")
+        unknown = sorted(set(changes) - set(self.PROFILE_KEYS))
+        if unknown:
+            raise Invalid(f"an agent's profile holds {', '.join(self.PROFILE_KEYS)}, not {', '.join(unknown)}")
         now = {"max_risk": "low", "skills": [], **target["profile"]}
         if changes.get("frames") is not None:
             if by_upgrade:
@@ -7484,7 +7486,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         reduction = self.profile_reduction(profile, current)
         with self.db:
             base = self._profile_in_force(actor, target)
-            if reduction:
+            if reduction and shortcut:
                 return self._reduce_profile(actor, target, base, profile, note)
             waited = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "proposed"})
             rule = self.kept_rule(AGENTS, waited)
@@ -7500,7 +7502,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "profile": profile, "source": source, "author": actor["id"], "note": note, "created_at": utcnow(), "rule": rule,
                 "approved_by": None, "approved_at": None, "based_on": base["version"]})
             seq = self.track.append(actor, "agent.profile_proposed", member_ref(mid),
-                                    data={"version": version, "note": note, "before": base["profile"],
+                                    data={**(extra or {}), "version": version, "note": note, "before": base["profile"],
                                           "after": profile})
             self._tell_approvers(actor, seq, {mid}, ["A change to what ", notices.who(target), " may do waits for your approval"],
                                  [notices.who(actor), f" proposed version {version} of ", notices.who(target), "'s profile (its models, highest risk, "

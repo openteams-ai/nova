@@ -2,7 +2,7 @@
 
 Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
 check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
-own few operations or as text, and proposed by itself. A screen, a skill, a gate and a settings page are changed as text. Blocks, agent profiles, actions, scripts and the values of settings are refused by
+own few operations or as text, and proposed by itself. A screen, a skill, a gate and a settings page are changed as text. Blocks, actions, scripts and the values of settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). A view is a record that nobody approves (#554): the
 change of one is saved, by the person whose chat it is and as that person may (``Hub.save_view``). Definitions that need each other (a new
@@ -22,8 +22,8 @@ from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates and settings pages, and Setup's workflow; blocks, actions, agent "
-                "profiles, scripts and the values of settings are changed in Nova")
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages and agent profiles, and Setup's workflow; blocks, actions, "
+                "scripts and the values of settings are changed in Nova")
 
 
 def _kind(a: dict) -> str:
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill, gate, settings (a settings page), agent (what an agent may do) or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -120,6 +120,7 @@ class Kind:
     """One kind of definition the chat builds, as the tools need it: how it is listed, read, checked and proposed, what
     it is called and on which page it is approved. This one is a kind of the catalog (``Hub.KINDS``)."""
     together = ""  # why it is not proposed with others ("" when it is)
+    builds = ""    # why a change is not built on a waiting version ("" when it may be)
 
     def __init__(self, id: str, words: str, page: str, *, ops: bool = True) -> None:
         self.id, self.words, self.page, self.ops = id, words, page, ops
@@ -223,6 +224,7 @@ class ViewKind(Kind):
     """Views are records nobody approves (#554): only those the member may be told of, and a change is saved."""
     together = ("a view is not proposed with others: it is saved by itself, once the record types it shows are in force "
                 "(leave the view {} out, and propose it when the rest is approved)")
+    builds = "a view's change is in force once it is saved, and none is built on another: leave based_on out"
 
     def table(self, hub) -> tuple:
         return "view_versions", "view_id"   # (what was proposed before views were records)
@@ -277,12 +279,68 @@ class ViewKind(Kind):
         return [r for r in super().mine(hub, member) if r.get("together") or r["status"] != "proposed" or r["_id"] in waits]
 
 
+class AgentKind(Kind):
+    """What an agent may do: the profile on its page, without what is chosen there from what the person may open (what it reads to
+    answer a mention) and without its Frames."""
+    HELD = ("model", "vision_model", "reading_model", "max_risk", "skills", "direct_writes", "thinking", "settle")
+    together = "an agent's profile is not proposed with others: it is approved on the agent's page (leave the agent {} out, and propose it by itself)"
+    builds = "a change of an agent's profile is made on the one in force, and replaces one that waits: leave based_on out"
+
+    def _text(self, did: str, profile: dict) -> str:
+        return remarks.dumps({"id": did, **{k: profile[k] for k in self.HELD if k in profile}})
+
+    def _agent(self, hub, did: str) -> dict | None:
+        return next((m for m in hub.members("agent") if m["id"] == did), None)
+
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        if not (agent := self._agent(hub, did)):
+            return None
+        rows = hub.agent_profile_versions(did)
+        row = next((r for r in rows if (r["status"] == "active" if version is None else r["version"] == version)), None)
+        if row is None and version is not None:
+            return None
+        return {"source": self._text(did, (row or agent)["profile"]), "version": row and row["version"], "status": row["status"] if row else "active"}
+
+    def proposed(self, hub, did: str) -> list[dict]:
+        return [{k: v for k, v in r.items() if k != "based_on"} for r in reversed(hub.agent_profile_versions(did)) if r["status"] == "proposed"]
+
+    def listed(self, hub, member: dict) -> list[dict]:
+        return [{"id": m["id"], "label": m["name"], "version": self.row(hub, member, m["id"])["version"], "waiting": _waiting(hub, self.id, m["id"])}
+                for m in hub.members("agent")]
+
+    def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
+        doc = remarks.raw(written)
+        said = {k: v for k, v in doc.items() if k not in ("id", "remark")}
+        if other := sorted(set(said) - set(self.HELD)):
+            raise Invalid(f"the chat changes {', '.join(self.HELD)} of an agent, not {', '.join(other)}: that is changed on the agent's page, if at all")
+        held = self._agent(hub, doc["id"])
+        now = {"max_risk": "low", "skills": [], **held["profile"]}
+        profile = hub._check_profile({**now, **said}, held["id"], frozenset(now["skills"]))
+        if profile == hub._check_profile(now, None, frozenset(now["skills"])):
+            problems.append("that is the profile in force: there is nothing to propose")
+        return written, said
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        now = self._agent(hub, got["id"])["profile"]
+        got["impact"] = [f"{k}: {now.get(k)!r} becomes {v!r}" for k, v in parsed.items() if now.get(k) != v]
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        changes = {k: v for k, v in remarks.raw(got["text"]).items() if k not in ("id", "remark")}
+        out = hub.propose_agent_profile(member, got["id"], changes, note, shortcut=False, extra=extra)
+        return {**_proposed(hub, member, got, out["version"]), "waits_for": "a policy owner, who approves it on the agent's page"}
+
+    def mine(self, hub, member: dict) -> list[dict]:
+        rows = hub.db.agent_profile_versions.find({"author": member["id"]}, sort=[("created_at", -1)])
+        return [{**r, "id": r["agent_id"]} for r in rows]
+
+
 KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
                            ViewKind("view", "view", "/define/views/{}#v{}"),
                            Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
                            Kind("skill", "skill", "/define/skills/{}#v{}", ops=False),
                            GateKind("gate", "gate", "/define/gates/{}#v{}", ops=False),
                            Kind("settings", "settings page", "/define/settings/{}#v{}", ops=False),
+                           AgentKind("agent", "agent profile", "/team/{}#proposed-profile", ops=False),
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
 VIEW_PAGE = "/views/{}"
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
@@ -353,10 +411,12 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
         raise Invalid("give ops (structural operations on what is in force), edits (passages of its text to replace) or text "
                       "(the whole definition), one of them")
     active, under = KINDS[kind].row(hub, member, did), None
+    if kind == "agent" and active is None:
+        raise NotFound(f"there is no agent {did!r}: an agent is added on the Team page (/team/new), and what it may do is then changed here")
     space = _space(hub, member, kind, a.get("space"), active)
     if based_on is not None:
-        if kind == "view":
-            raise Invalid("a view's change is in force once it is saved, and none is built on another: leave based_on out")
+        if KINDS[kind].builds:
+            raise Invalid(KINDS[kind].builds)
         under = KINDS[kind].row(hub, member, did, int(based_on))
         if not under or under["status"] != "proposed":
             raise Invalid(f"version {based_on} is not waiting for approval, so a change cannot be built on it: leave "
