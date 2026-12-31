@@ -185,7 +185,7 @@ What follows from them:
   agent, chat or automation does. Whoever manages members reads it too.
 - **To put back what one said before**, a policy owner opens **Put an earlier version back** on its page and picks one of the versions that were
   approved. That is there while it is a draft: the draft then says what that version said, and counts once it is approved.
-- **To change what a space uses**, a policy owner chooses **Change it** on the space's page and picks, in one proposal, a permission
+- **To change what a space uses**, a policy owner chooses **Change what this space uses** on the space's page and picks, in one proposal, a permission
   specification and the workflow and screen specification that go with it, and is shown for each who would gain and who would lose. Where
   records there would follow another workflow, they say whether to move them by a mapping of states or leave them as they are. Another
   policy owner approves it, on the page of the permission specification picked, and is told beforehand which specifications, types,

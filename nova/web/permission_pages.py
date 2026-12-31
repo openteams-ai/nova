@@ -459,7 +459,7 @@ class PermissionPages:
     # ------------------------------------------------------------------------------------------ another one for a space
     def _other_permissions(self, me: dict, ref: str) -> str:
         """On a space's page, the way to give it another one, for who may propose that."""
-        return f' <a href="{HOME}/of/{e(ref)}" data-modal>Change it</a>' if self._owner(me) else ""
+        return f' <a href="{HOME}/of/{e(ref)}" data-modal>Change what this space uses</a>' if self._owner(me) else ""
 
     def _permissions_waiting(self, me: dict, about) -> str:
         """The changes of a space's specification that wait for approval and ``about`` holds for, for who reads who may do what."""
@@ -548,8 +548,12 @@ class PermissionPages:
         hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in
                          [("to", to), ("note", note), *((f"then:{to}:{k}", v) for k, v in also.items())])
         asked = self._records_there(me, groups, None, {}, lambda g: (g.type, g.key), lambda g: f"{g.type}|{g.key}", e(post))
-        asked = asked.replace(f'action="{e(post)}">', f'action="{e(post)}">{hidden}').replace("Save what happens to the records", "Propose this change")
-        return self.layout(req, "What becomes of the records", f"<div data-modal-body>{asked}</div>", crumbs=[(self.record_href(ref), "Back"), (None, "Records")])
+        back = self.record_href(ref)
+        asked = asked.replace(f'action="{e(post)}">', f'action="{e(post)}">{hidden}').replace(
+            '<button class="secondary">Save what happens to the records</button>',
+            f'<div class="filters"><button class="primary">Propose this change</button><a class="btn secondary" href="{e(back)}" data-modal-close>Cancel</a></div>')
+        name = self.hub.short_title(self.hub.read_record(me, ref))
+        return self.layout(req, "What becomes of the records", f"<div data-modal-body>{asked}</div>", crumbs=[(back, name), (None, "Change")])
 
     # ------------------------------------------------------------------------------------------ a new one
     def page_permissions_new(self, req, error: str = "", kept: dict | None = None):
