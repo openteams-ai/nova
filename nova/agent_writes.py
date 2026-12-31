@@ -676,11 +676,12 @@ NOT_SAID = "the action that was given what an agent kept or was shown failed; wh
 
 
 def kept_of(wf, step) -> dict[str, set[str]]:
-    """``{work: {"kept", "shown"}}``: what the step's parameters name of an earlier agent's work beyond its answer. A field the work's own
-    answer declares by the name is that field."""
+    """``{work: {"kept", "shown"}}``: what the step's parameters, and those of the action it goes ``through``, name of an earlier agent's
+    work beyond its answer. A field the work's own answer declares by the name is that field."""
     out: dict[str, set[str]] = {}
     works = {s.id: s for s in wf.steps if s.kind == "task"}
-    for m in TEMPLATE.finditer(json.dumps((step.params if step else None) or {}, default=str)):
+    between = getattr(step, "through", None)
+    for m in TEMPLATE.finditer(json.dumps([getattr(step, "params", None), between.params if between else None], default=str)):
         head, _, rest = m.group(1).partition(".")
         if head in works and rest in (KEPT, SHOWN) and not any(f.get("name") == rest for f in works[head].fields or []):
             out.setdefault(head, set()).add(rest)
@@ -726,7 +727,8 @@ def as_written(wf, step, params: dict, given: dict) -> dict:
 
 
 def kept_problems(hub, wf, step, a) -> list[str]:
-    """What is wrong with a step that names ``{{<work>.kept}}`` or ``{{<work>.shown}}``, as it is proposed (``a``: its action)."""
+    """What is wrong with a step that names ``{{<work>.kept}}`` or ``{{<work>.shown}}``, as it is proposed (``a``: its action, or the one
+    between the answer and the document where the step goes ``through`` one)."""
     want = kept_of(wf, step)
     if not want:
         return []
@@ -742,8 +744,9 @@ def kept_problems(hub, wf, step, a) -> list[str]:
             out.append(f"{where}: {{{{{sid}.shown}}}}: {sid} is shown no documents (sources)")
     said = [w for w, on in (("comments", a.comment or a.comments), ("notices", a.notice), ("fetches", a.fetches),
                             ("goes_on", a.goes_on), ("tell_groups", a.tell_groups), ("tell_people", a.tell_people)) if on]
-    said += [f"output {p['name']}" for p in a.output if p["type"] not in ("number", "boolean", "reference")]
+    if not step.through:   # (what goes into a document is never at rest: it goes into the draft alone, which is marked)
+        said += [f"output {p['name']}" for p in a.output if p["type"] not in ("number", "boolean", "reference")]
     if said:
-        out.append(f"{where}: {step.action} is given what an agent kept or was shown, so it may not have {', '.join(said)}: that is written "
+        out.append(f"{where}: {step.through.action if step.through else step.action} is given what an agent kept or was shown, so it may not have {', '.join(said)}: that is written "
                    f"only into records")
     return out

@@ -130,7 +130,9 @@ from . import decimals
 #        type that said states is lent them, as that type is, for the workflows approved before. A signature that names a state, on a type that
 #        lists none, is given in the workflow's ``in_force`` state. A person's moves are listed before the others. A task asks the gates
 #        of the ways its own step takes, never those of a way somebody takes by hand.
-CORE_CONTRACT = "1.363"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.364: ``{{<work>.kept}}`` and ``{{<work>.shown}}``: the unread action after an agent's work, or the one it goes ``through``, is given
+#        what the agent kept in its scratchpad there and the documents it was shown, and its skill's check is given what it kept (#770).
+CORE_CONTRACT = "1.364"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

@@ -14691,7 +14691,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for s in wf.steps if s.through for p in through.problems(self, wf, s)]
         problems += [f"step {s.id}: {{{{<work>.kept}}}} and {{{{<work>.shown}}}} are given only to an action of the organization's own that "
                      f"writes that work's answer unread" for s in wf.steps
-                     if agent_writes.kept_of(wf, s) and not self.action_is_written(s.action or "")]
+                     if agent_writes.kept_of(wf, s)
+                     and not self.action_is_written((s.through.action if s.through else s.action) or "")]
+        for s in wf.steps:
+            if s.through and self.action_is_written(s.through.action) and agent_writes.kept_of(wf, s):
+                try:
+                    between = self.action(actionsmod.id_of(s.through.action))[0]
+                except NotFound:   # (said by the pack's check)
+                    continue
+                problems += agent_writes.kept_problems(self, wf, s, between)
         for s in wfmod.acting(wf):
             if not self.action_is_written(s.action):
                 if s.as_workflow and s.kind == "automation":
@@ -14731,7 +14739,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
             elif (rt := self.record_type(wf.record)) is not None:
                 problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
-                problems += agent_writes.kept_problems(self, wf, s, a)
+                if any(s is x for x in wf.steps):   # (an action gone through is asked with its step, below)
+                    problems += agent_writes.kept_problems(self, wf, s, a)
         return problems
 
     def copy_problems(self) -> dict[str, set[str]]:

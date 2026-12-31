@@ -1515,7 +1515,8 @@ step, `"kept": "{{write.kept}}"` (the words of a JSON list `[{"section", "parts"
 `max_length` that holds it), and the references of the documents it was shown, `"seen": "{{write.shown}}"` (a `list`; a document that not
 everybody who opens the run's record may open is left out). They are the agent's words nobody has read, held to every rule its answer
 is, and are recorded nowhere else: the action writes them only into records. It may have no comment, notice, `tell`, `fetches`,
-`goes_on` or output but numbers, yes or no and references; if it fails or refuses, what it said is not recorded. The approver reads that
+`goes_on` or output but numbers, yes or no and references (the action of a `through` step, whose parameters may name them too, may give
+back text: it is never at rest, and goes only into the draft, marked); if it fails or refuses, what it said is not recorded. The approver reads that
 it is given them. A skill's check of that step is given the sections as `kept`; what it then says goes to the agent alone.
 
 **Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
