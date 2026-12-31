@@ -113,7 +113,7 @@ def test_every_space_answers_as_it_did_and_names_one_record_specification_for_wh
     assert said(old, named(old, old.slip))["types"] == offers("EquipmentLoan", "LoanNote")
     for ref in spaces(old).values():
         assert not {"workflow_specification", "screen_specification"} & set(old.records.read(*ref.split("/")))
-    assert set(specifications.fields_of(old.record_type("Space"))) == {RECORDS, specifications.PERMISSIONS}
+    assert set(specifications.fields_of(old.record_type("Space"))) == {RECORDS, specifications.PERMISSIONS}   # the two picks went with the old fields
 
 
 def test_the_old_records_stay_retired_and_nothing_offers_or_makes_their_kinds(old):
@@ -126,7 +126,7 @@ def test_the_old_records_stay_retired_and_nothing_offers_or_makes_their_kinds(ol
     assert old.records.read(*old.post.split("/"))["workflows"] == follows(EquipmentLoan=POST)
     for kind in (WORKFLOWS, SCREENS):
         assert not old.may_create(liam, kind) and kind not in old._panel_setup_kinds(liam) and kind not in [rt.id for rt, _ in old.setup_counts(liam)]
-        with pytest.raises(Denied, match="a record specification says this now"):
+        with pytest.raises(Denied, match="a record specification says this here"):
             old.create_record(liam, kind, {"name": "Another"})
     with pytest.raises((Denied, Invalid)):
         old.update_record(liam, old.post, {"name": "By post again"})
@@ -157,7 +157,7 @@ def test_an_upgrade_that_would_answer_otherwise_changes_nothing(old, monkeypatch
     assert old.may_create(M(old, "liam"), WORKFLOWS)   # the two kinds are worked with as before
     with pytest.raises(Invalid) as no:
         draft(old, RECORDS, name="Early", workflows=follows(EquipmentLoan=POST))
-    assert "name a workflow specification" in "; ".join(no.value.problems)
+    assert "workflow specification" in "; ".join(no.value.problems)
     assert specification_join.join(old) and answers(old) == before
 
 
@@ -199,8 +199,10 @@ def test_an_export_from_before_is_upgraded_where_it_is_loaded(old, monkeypatch, 
     hub = restore(path, monkeypatch, tmp_path, target())
     for name, ref in spaces(old).items():
         setattr(hub, name, ref)
-    assert specifications.joined(hub) and answers(hub) == before
+    # opened once, it has been through all the upgrades: what the two said is said by specifications written for a record specification
+    assert specifications.split(hub) and answers(hub) == before
     assert len(events(hub, specification_join.DONE)) == 1 and not events(hub, specification_join.NOT_DONE)
+    assert len(events(hub, "organization.specifications_split")) == 1 and not events(hub, "organization.specifications_not_split")
     assert hub.records.read(*old.post.split("/"))["status"] == approved.RETIRED
 
 

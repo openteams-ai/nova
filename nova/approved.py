@@ -91,10 +91,11 @@ def by_nova(actor: dict | None) -> dict:
     return actor if actor and actor.get("kind") == "automation" else HUB
 
 
-def put(hub, brought: list[tuple[str, str, dict]]) -> list[str]:
+def put(hub, brought: list[tuple[str, str, dict]], status: str = IN_FORCE) -> list[str]:
     """Records of approved types that Nova itself brings, each its type, its id and what it says, in force from the start: what an
     organization begins with, so that it has something to work by before anyone wrote or approved one. Written together. The references of
-    those that were made: one that is there already stays, whatever became of it."""
+    those that were made: one that is there already stays, whatever became of it. ``status``: a draft instead, for what waits to be
+    approved."""
     refs = [f"{tid}/{rid}" for tid, rid, _ in brought]
     with hub.db:
         there = hub.db.records.get_many(refs)
@@ -102,7 +103,7 @@ def put(hub, brought: list[tuple[str, str, dict]]) -> list[str]:
         if new:
             nobody = {"id": None}   # each is with whoever answers for the organization, from the start
             made = hub.records.create_many([
-                (rt.id, hub.put_in_setup(rt, {"id": rid, **data, STATUS: IN_FORCE}),
+                (rt.id, hub.put_in_setup(rt, {"id": rid, **data, STATUS: status}),
                  {**hub._with_first(rt, data, nobody, None, None), **hub._with_reporter(rt, data, nobody, None, None)}) for rt, rid, data in new])
             hub._write_first_versions([(rt, rec) for (rt, *_), rec in zip(new, made)], HUB)
             for rec in made:

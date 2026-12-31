@@ -93,7 +93,7 @@ from .agent_queue import AgentQueueMixin
 from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
-from . import permission_lines, setup_flow, specification_pick, specifications
+from . import permission_lines, setup_flow, specification_pick, specification_split, specifications
 from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
@@ -525,6 +525,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   data={"error": str(exc)[:500]})
             permission_lines.name_record_specifications(self)   # one from before they named one (#785); it says why it could not
             specification_pick.join(self)   # then a space is left naming its permission specification alone (#785); it says why not
+            specification_split.split_out(self)   # then workflows and screens are written into specifications of their own (#785)
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
             # an upgrade whose definitions were approved before this pack.py was running, or one a restart stopped
             # part way: the hub still opens if it fails, and the track says what did not happen
