@@ -952,6 +952,7 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .obj-row>.with-ref{margin:0}
 .sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:var(--radius-pill)}
 .sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
+.sp .rec-box .picker{margin:0}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
 .ng .ng-mark:is(.k-task,.k-gate,.k-automation),.legend-fold .ki:is(.task,.gate,.automation){position:relative;font-size:0}
@@ -2285,7 +2286,7 @@ function pickerFor(from) {
     if (!asked) return;
     const t = input.value.trim(), same = things().filter((x) => !x.off && plain(x.title) === plain(t));
     if (t && same.length === 1) { if (!held().includes(same[0].value)) add(same[0].value); else draw(); }
-    else if (t && !list) add(t);
+    else if (t && !list && !("only" in from.dataset)) add(t);
     else if (!t && !several && held().length && (list ? blank() && !need : true)) changed([]);
     else if (t && sending) input.setCustomValidity("Choose one from the list, or empty this box.");
     else draw();
@@ -3571,6 +3572,54 @@ function editor(root, boot) {
     draw();
     return el("div", {}, wrap, datalist);
   }
+  // ---- a parameter that is one record: found by its key or title (api_choices), and only what the person may open is named
+  const recordsSeen = new Map();  // what the server answered, by parameter and the address written
+  let pickedN = 0;
+  const RECORD_STATES = { closed: "A record you may not open", gone: "A record that is gone" };
+  const asReference = (v) => v && typeof v === "object" && typeof v.reference === "string" ? v.reference : v;
+  const refWords = (ref) => (ref[3] ? `${ref[4]}, from ${ref[3]}` : ref[1]);
+  function runChip(words, drop) {
+    return el("span", { class: "run-chip" }, el("span", {}, words),
+      el("button", { type: "button", class: "subtle", "aria-label": "Remove " + words, title: "Remove", onclick: drop }, "×"));
+  }
+  function recordControl(s, f) {
+    const key = s.action + "." + f.name, label = f.label || f.name, held = asReference(s.params[f.name]);
+    const focused = () => panel.querySelector(`[data-param="${CSS.escape(f.name)}"] .run-chip button, [data-param="${CSS.escape(f.name)}"] input`);
+    const put = (v) => { if (v !== held) setParam(s, f.name, v); renderPanel(); const to = focused(); if (to) to.focus(); };
+    const thisOne = !!wf.record && (f.of || []).some((t) => t === "*" || t === wf.record);
+    const refs = runRefs(s).filter(([v, , kind]) => (!kind || ["reference", "string", "text"].includes(kind)) && !(thisOne && v === "run.record"));
+    const run = typeof held === "string" && held.includes("{{") && !(thisOne && /^\{\{\s*run\.record\s*\}\}$/.test(held));
+    const address = typeof held === "string" && /^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_.\-]+$/.test(held);
+    if (held !== undefined && held !== "" && (run || !address && !held.includes("{{"))) {  // from the run, or words written by hand
+      const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(held), ref = path && refs.concat(runRefs(s)).find(([v]) => v === path[1]);
+      return el("div", { class: "with-ref" }, runChip(ref ? refWords(ref) : path ? held : "Written by hand: " + held, () => put(undefined)));
+    }
+    const id = "param-record-" + (++pickedN), asked = `/api/choices?for=${encodeURIComponent(key)}`;
+    const input = el("input", { type: "text", "data-picker": true, "data-find": asked, "data-only": f.by_name ? null : true, list: id,
+      "aria-label": label, placeholder: "Search by key or title", autocomplete: "off" });
+    const options = el("datalist", { id }), box = el("span", { class: "rec-box" }, input, options);
+    const option = (value, words, about) => { if (![...options.options].some((o) => o.value === value))
+      options.append(el("option", { value, "data-line": about || null }, words)); };
+    if (thisOne) option("{{run.record}}", "This record", "the one the run is about");
+    const fill = (got) => {
+      for (const r of got.records || []) option(r.target, r.words, r.about);
+      const h = got.held;
+      if (h) option(held, h.state ? RECORD_STATES[h.state] : h.words, h.about);  // (an answer drops an address its reader may not open)
+      if (held) input.value = held;  // (the picker shows its name)
+    };
+    const cached = recordsSeen.get(key + " " + (address ? held : ""));
+    if (cached) fill(cached);
+    else {
+      if (held && !address) input.value = held;
+      fetch(asked + (address ? "&held=" + encodeURIComponent(held) : ""), { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((got) => { recordsSeen.set(key + " " + (address ? held : ""), got); fill(got); })
+        .catch(() => fill(address ? { held: { target: held, words: "A record that could not be looked up" } } : {}));
+    }
+    pickerFor(input);
+    input.addEventListener("change", () => { if (input.value !== (held || "")) put(input.value || undefined); });
+    return el("div", { class: "with-ref" }, box, refs.length ? fromRun(s, put, refs) : null);
+  }
   function paramControl(s, f) {  // one declared parameter as the control its type asks for
     const cur = s.params[f.name], t = f.type || "string", want = f.list ? "" : wantedKind(t);
     const put = (v) => { setParam(s, f.name, v); renderPanel();
@@ -3578,6 +3627,7 @@ function editor(root, boot) {
       if (to) to.focus(); };
     const asText = (v) => v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
     if (t === "object") return objectControl(s, f);
+    if (t === "record") return recordControl(s, f);
     if (t === "json" || t === "list") {
       let place;
       if (cur === undefined || typeof cur !== "string") place = withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3));
@@ -3626,7 +3676,7 @@ function editor(root, boot) {
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
       : a.params.map((f) => {
           const control = paramControl(s, f);
-          return el(control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
+          return el(f.type === "record" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
             el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
             control, f.help ? el("small", {}, f.help) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),

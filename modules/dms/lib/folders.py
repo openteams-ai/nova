@@ -821,6 +821,13 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
     return out
 
 
+def _released_template(hub, member, ref: str) -> bool:
+    """Whether a workflow's editor offers ``ref`` as a template to make a package from: the test making one makes."""
+    return released_revision(hub, member, ref)[0] is not None
+
+
+OFFERS = {"dms.released": {"offered": _released_template}}
+
 ACTIONS = {"dms.use-template": act_use_template, "dms.template-from-folder": act_template_from_folder,
            "dms.make-package": act_make_package}
 GUARDS = {"dms.use-template-start": start_guard_use, "dms.folder-template-start": start_guard_from_folder}

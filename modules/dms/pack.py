@@ -1240,6 +1240,7 @@ GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
+OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}   # noqa: F821 - which records an action's parameter offers
 
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
@@ -1253,55 +1254,55 @@ ACTION_PARAMS = {
          "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by_name}} (the person's name) are filled in; {{<step>.by}} is their id"},
         {"name": "by", "label": "Not told", "type": "string",
          "help": "the member who did what it tells of (their id, {{<step>.by}}), who is left out"},
-        {"name": "document", "label": "Document", "type": "string",
-         "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "document", "label": "Document", "type": "record", "of": "Document",
+         "help": "the run's record when not given"},
     ],
     "dms.ask-trainees": [
-        {"name": "document", "label": "Document", "type": "string",
-         "help": "the document whose revision in force is asked of its readers: Document/<id>, or {{run.record}} (the run's record when it is a document); none and no document run: every document in force that names anyone"},
+        {"name": "document", "label": "Document", "type": "record", "of": "Document",
+         "help": "the document whose revision in force is asked of its readers; this record when it is a document; none and no document run: every document in force that names anyone"},
         {"name": "days", "label": "Days to read it", "type": "number",
          "help": "a whole number of days a person has to read a revision, unless the document says otherwise (30 when not given)"},
     ],
     "dms.withdraw-training": [
-        {"name": "document", "label": "Document", "type": "string",
-         "help": "the document whose waiting training records are withdrawn: Document/<id>, or {{run.record}} (the run's record when not given); one already read is kept"},
+        {"name": "document", "label": "Document", "type": "record", "of": "Document",
+         "help": "the document whose waiting training records are withdrawn; this record when not given; one already read is kept"},
         {"name": "reason", "label": "Why", "type": "text",
          "help": "written on each training record withdrawn (the document is no longer in force when not given)"},
     ],
     "dms.training-overdue": [
-        {"name": "training", "label": "Training record", "type": "string",
-         "help": "the training record to mark overdue: TrainingRecord/<id>, or {{run.record}} (the run's record when not given); one read, withdrawn or not yet due is left as it is"},
+        {"name": "training", "label": "Training record", "type": "record", "of": "TrainingRecord",
+         "help": "the training record to mark overdue; this record when not given; one read, withdrawn or not yet due is left as it is"},
     ],
     "dms.close-dropped": [],   # reads no parameter: the run's record says which document's revision was dropped
     "dms.open-training": [],   # reads no parameter: it finds the training record from the signature that started the run
     "dms.publish": [
-        {"name": "ref", "label": "Document", "type": "string",
-         "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "ref", "label": "Document", "type": "record", "of": "Document",
+         "help": "this record when not given"},
         {"name": "set", "label": "What it writes", "type": "json", "required": True,
          "help": "each field and its value, as record.update takes them; review_by is left out for a document of a template, "
                  "or one left blank: nobody reads it as a document in force"},
     ],
     "dms.release-package": [
-        {"name": "package", "label": "Package", "type": "string",
-         "help": "the package whose documents are released: DocumentPackage/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "package", "label": "Package", "type": "record", "of": "DocumentPackage",
+         "help": "the package whose documents are released; this record when not given"},
         {"name": "days", "label": "Days to read it", "type": "number",
          "help": "a whole number of days a person has to read each document released, unless it says otherwise (30 when not given)"},
     ],
     "dms.template-fields": [
-        {"name": "template", "label": "Template", "type": "string",
-         "help": "the released template whose fields and words are read: Template/<id> or a document that is a template, or {{run.record}} (the run's record when not given)"},
+        {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable",
+         "help": "the released template whose fields and words are read; this record when not given"},
     ],
     "dms.document-fields": [
-        {"name": "document", "label": "Document", "type": "string",
-         "help": "the draft whose own fields and words are read: Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",
+         "help": "the draft whose own fields and words are read; this record when not given"},
     ],
     "dms.template-definitions": [
-        {"name": "template", "label": "Template", "type": "string",
-         "help": "the draft template whose field list is brought in step with its documents: Template/<id>, or {{run.record}} (the run's record when not given); one that is not a draft is refused in words"},
+        {"name": "template", "label": "Template", "type": "record", "of": "Template",
+         "help": "the draft template whose field list is brought in step with its documents; this record when not given; one that is not a draft is refused"},
     ],
     "dms.fill-template": [
-        {"name": "template", "label": "Template", "type": "string",
-         "help": "the released template that is filled: Template/<id> or a document that is a template, or {{run.record}} (the run's record when not given)"},
+        {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable",
+         "help": "the released template that is filled; this record when not given"},
         {"name": "title", "label": "Title of the new document", "type": "string", "required": True,
          "help": "the new draft document's title; the step is refused without one"},
         {"name": "keeper", "label": "Owner", "type": "member",
@@ -1312,14 +1313,14 @@ ACTION_PARAMS = {
          "help": "instead of values: {{step}}, the answer of a task that asked each of the template's fields on its own"},
         {"name": "figures", "label": "Figures", "type": "object",
          "help": "an object keyed by the tag of a text field, {kind, source, caption}: kind is dot (Graphviz), chart (a bar, line or gantt spec) or svg; the figure is drawn and put just after the field, as dms.fill-document does it; Word templates only"},
-        {"name": "record", "label": "Record it is for", "type": "string",
+        {"name": "record", "label": "Record it is for", "type": "record", "of": "*",
          "help": "the record the new document is made for; the step does not read it, so it only keeps what the workflow says"},
     ],
     "dms.use-template": [
-        {"name": "template", "label": "Template", "type": "string",
-         "help": "the released template the package is made from: Template/<id>, or {{run.record}} (the run's record when not given)"},
-        {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "the space or folder the new package is kept in: its reference, or {{input.<field>}}"},
+        {"name": "template", "label": "Template", "type": "record", "of": "Template", "offer": "dms.released",
+         "help": "the released template the package is made from; this record when not given"},
+        {"name": "where", "label": "Where it is kept", "type": "record", "of": ["Space", "DocumentFolder"], "required": True,
+         "help": "the space or folder the new package is kept in"},
         {"name": "title", "label": "Title of the package", "type": "string", "required": True,
          "help": "the new package's title; the step is refused without one"},
         {"name": "keeper", "label": "Owner", "type": "member",
@@ -1340,9 +1341,9 @@ ACTION_PARAMS = {
          "help": "what the package's documents may not go over: fields {tag: most words}, sections {heading: most words}, pages {document title: most pages}, format {font, size, size_max, margins_in}"},
     ],
     "dms.template-from-folder": [
-        {"name": "folder", "label": "Folder", "type": "string",
-         "help": "the document folder the template is made from: DocumentFolder/<id>, or {{run.record}} (the run's record when not given); it is left as it was"},
-        {"name": "where", "label": "Where it is kept", "type": "string", "required": True,
+        {"name": "folder", "label": "Folder", "type": "record", "of": "DocumentFolder",
+         "help": "the folder the template is made from; this record when not given; it is left as it was"},
+        {"name": "where", "label": "Where it is kept", "type": "record", "of": ["Space", "DocumentFolder"], "required": True,
          "help": "the space or folder the new template is kept in, outside the folder it is made from"},
         {"name": "title", "label": "Title of the template", "type": "string", "required": True,
          "help": "the new template's title; the step is refused without one"},
@@ -1350,10 +1351,10 @@ ACTION_PARAMS = {
          "help": "the member who keeps the template and its documents (the one who runs the step when not given)"},
     ],
     "dms.make-package": [
-        {"name": "template", "label": "Template", "type": "string", "required": True,
-         "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
-        {"name": "into", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "a space or folder: its reference, key or name, or a path such as Quality manual/Procedures (the space, then folders); or {{record.<field>}}"},
+        {"name": "template", "label": "Template", "type": "record", "of": "Template", "offer": "dms.released", "by_name": True, "required": True,
+         "help": "the template a package is made from"},
+        {"name": "into", "label": "Where it is kept", "type": "record", "of": ["Space", "DocumentFolder"], "by_name": True, "required": True,
+         "help": "a space or folder; a path such as Quality manual/Procedures (the space, then folders) may be written by hand"},
         {"name": "make_folders", "label": "Make the folders of the path", "type": "boolean",
          "help": "make a folder of the path that is not there (never the space); without it the package is not made and the note says why"},
         {"name": "keeper", "label": "Owner", "type": "member",
@@ -1380,12 +1381,12 @@ ACTION_PARAMS = {
          "help": "what the package's documents may not go over, each part optional: fields {tag: most words}, sections {heading: most words} (the words under a heading of a Word document), pages {document title: most pages}, format {font, size (points, the smallest), size_max (points, the largest), margins_in}; the package is not sent for review, approved or released while one is over"},
     ],
     "dms.package-fields": [
-        {"name": "package", "label": "Package", "type": "string",
-         "help": "the package whose unfilled fields are listed: DocumentPackage/<id>, or {{record.<field>}} (the run's record when not given)"},
+        {"name": "package", "label": "Package", "type": "record", "of": "DocumentPackage",
+         "help": "the package whose unfilled fields are listed; this record when not given"},
     ],
     "dms.fill-package": [
-        {"name": "package", "label": "Package", "type": "string",
-         "help": "the package whose draft documents are filled: DocumentPackage/<id>, or {{record.<field>}} (the run's record when not given)"},
+        {"name": "package", "label": "Package", "type": "record", "of": "DocumentPackage",
+         "help": "the package whose draft documents are filled; this record when not given"},
         {"name": "values", "label": "Values", "type": "object",
          "help": "an object keyed by each field's tag (Word) or fill_ name (Excel); a field already filled is never written over"},
         {"name": "mark", "label": "Mark what is left", "type": "boolean",
@@ -1399,14 +1400,14 @@ ACTION_PARAMS = {
     ],
     "dms.needed-after-all": [],   # reads no parameter: it takes the mark off the run's own document
     "dms.withdraw-package": [
-        {"name": "package", "label": "Package", "type": "string", "required": True,
-         "help": "the package to withdraw: DocumentPackage/<id>, or {{record.<field>}} (the record field naming it); none is said, not failed"},
+        {"name": "package", "label": "Package", "type": "record", "of": "DocumentPackage", "required": True,
+         "help": "the package to withdraw; none is said, not failed"},
         {"name": "reason", "label": "Why", "type": "text",
          "help": "written on the package as why it was withdrawn; or {{<step>.<field>}}"},
     ],
     "dms.fill-document": [
-        {"name": "document", "label": "Document", "type": "string",
-         "help": "the draft whose own Word file is filled: Document/<id>, or {{run.record}} (the run's record when not given)"},
+        {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",
+         "help": "the draft whose own Word file is filled; this record when not given"},
         {"name": "values", "label": "Values", "type": "object",
          "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them so"},
         {"name": "answer", "label": "Answer", "type": "string",

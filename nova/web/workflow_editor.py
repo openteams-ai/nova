@@ -169,8 +169,10 @@ _NO_RECORD = ": state moves the run's record; the workflow is about none"
 
 def _field(problem: str) -> dict:
     """The control of a part's form that a problem is about, if its words tell."""
+    before = ""
     for said in problem.split(": ")[1:]:
-        param = re.search(r"needs its parameter '(\w+)'", said)
+        param = re.search(r"its parameter '(\w+)'", said) or "." in before and re.match(r"(\w+) (?:takes|is required|is a record's)", said)
+        before = said
         if param:
             return {"param": param[1]}
         gate = re.match(r"gate ([\w-]+)$", said)

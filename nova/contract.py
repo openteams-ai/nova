@@ -33,7 +33,7 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.310"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.313"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -449,6 +449,7 @@ CORE_CONTRACT = "1.310"  # 1.1: a decimal field (exact text) and a table field (
 #        to wait carries ``wait_until``.
 #        ``"groups": [...]`` in an action's definition lets ``nova.group(id)`` name the people and agents in those groups.
 #        A space an action makes may take the limits of the space it is made in, or of one in ``"limits_from"``: ``{"type", "data", "limits_from"}``.
+# 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

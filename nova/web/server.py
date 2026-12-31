@@ -4804,7 +4804,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 except NotFound:
                     continue
                 out.append({"id": aid, "title": a.title, "source": "own" if aid.startswith(actionsmod.PREFIX) else "module", "open": False,
-                            "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None,
+                            "params": [self._param_said(spec) for spec in a.params] or None,
                             **({"output": [{k: v for k, v in spec.items() if k in ("name", "label", "type", "list")} for spec in a.output]} if a.output else {}),
                             **{k: [[t, self.hub.records_words(t)] for t in named] for k, named in (("asks", a.asks), ("changes", a.change)) if named}})
                 continue
@@ -4812,8 +4812,17 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             module = modules.get(aid.partition(".")[0]) if aid not in CORE_ACTION_WORDS else None
             out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid, **({"module": module} if module else {}),
                         "source": "core" if aid in CORE_ACTION_WORDS else "module",
-                        "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in specs] if specs is not None else None,
+                        "params": [self._param_said(spec) for spec in specs] if specs is not None else None,
                         "open": bool(is_open or aid in CORE_ACTION_OPEN)})
+        return out
+
+    def _param_said(self, spec: dict) -> dict:
+        """An action's parameter as the editor is told of it: a record's ``of`` as the types it may be of, those under each too."""
+        out = {k: v for k, v in spec.items() if k in PARAM_KEYS}
+        of = out.get("of")
+        if of is not None:
+            of = [of] if isinstance(of, str) else list(of)
+            out["of"] = of if "*" in of else self.hub.concrete(of)
         return out
 
     def _record_fields(self, me) -> dict:
@@ -7971,7 +7980,7 @@ NEW_BLOCKS = {
 }
 
 # what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
-PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels"}
+PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels", "of", "by_name"}
 
 # A workflow to start from, as JSON: only its start, the states are the author's. SUBJECT is the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.

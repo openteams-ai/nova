@@ -10,7 +10,7 @@ import json
 import re
 from datetime import date, datetime
 
-from . import decimals, keylinks
+from . import decimals, expr, keylinks
 from .expr import lookup
 
 TYPES = {"text", "string", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member", "reference"}
@@ -114,8 +114,11 @@ def check_spec(spec: dict) -> list[str]:
 
 
 # the types only an action's parameter has: ``object`` (a table of name = value), ``ref`` (a record's reference,
-# ``Type/id``) and ``json`` (any value)
-PARAM_ONLY_TYPES = {"object", "ref", "json"}
+# ``Type/id``), ``json`` (any value), and ``record`` (core 1.313): one record, which the editor finds by its key or title.
+# ``of`` says of which types (one or a list; ``"*"``: any), ``where`` (``nova/expr.py``, over ``record`` and ``me``) and
+# ``offer`` (a name in the part's ``OFFERS``) which of them are offered, ``by_name`` that the action also takes words for
+# it (a key, a title), ``exact`` that a value written out is ``Type/id``, as a ``ref``'s is
+PARAM_ONLY_TYPES = {"object", "ref", "json", "record"}
 PARAM_TYPES = TYPES | PARAM_ONLY_TYPES
 
 
@@ -130,9 +133,25 @@ def check_param_spec(spec) -> list[str]:
         problems = check_spec({**spec, "type": "string"})
         if spec.get("choices"):
             problems.append(f"field {name!r}: choices are for a choice")
+        if type_ == "record":
+            problems += _record_spec(name, spec)
     else:
         problems = check_spec(spec)
     return [p.replace("field ", "parameter ", 1) for p in problems]
+
+
+def _record_spec(name, spec: dict) -> list[str]:
+    of = spec.get("of")
+    of = [of] if isinstance(of, str) else of
+    problems = []
+    if not (isinstance(of, list) and of and all(isinstance(t, str) and t for t in of)):
+        problems.append(f"field {name!r}: a record says of which type (of), one or a list, or \"*\" for any")
+    if spec.get("where"):
+        try:
+            expr.check(str(spec["where"]), reader=True)
+        except expr.ExprError as exc:
+            problems.append(f"field {name!r}: where: {exc}")
+    return problems
 
 
 def _ref_ok(v) -> bool:
@@ -146,6 +165,11 @@ def param_literal_problem(spec: dict, value) -> str | None:
     if isinstance(value, str) and "{{" in value:
         return None
     type_ = spec.get("type", "string")
+    if type_ == "record":
+        said = value["reference"] if isinstance(value, dict) and "reference" in value else value
+        if _ref_ok(said) if spec.get("exact") else isinstance(said, str):
+            return None
+        return f"{spec.get('name')} is a record's reference such as Type/id, not {value!r}"
     ok = {
         "text": isinstance(value, str), "string": isinstance(value, str), "member": isinstance(value, str),
         "date": isinstance(value, str), "datetime": isinstance(value, str),

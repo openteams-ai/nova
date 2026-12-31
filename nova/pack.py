@@ -125,6 +125,7 @@ class Pack:
     providers: dict = field(default_factory=dict)
     standins: dict = field(default_factory=dict)
     guards: dict = field(default_factory=dict)
+    offers: dict = field(default_factory=dict)  # OFFERS: which records a parameter offers, and a record's fields (core 1.313)
     checks: dict = field(default_factory=dict)     # id -> fn(record, ...): a move's check that is code (problems)
     gates: dict = field(default_factory=dict)      # GATES: id -> fn(asked): what a gate that is code asks (``nova/gates.py``)
     writes: dict = field(default_factory=dict)    # id -> fn(record, ...): what a move writes, as code (a dict of fields)
@@ -1570,6 +1571,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.providers = dict(getattr(mod, "PROVIDERS", {}))
         pack.standins = dict(getattr(mod, "STANDINS", {}))
         pack.guards = dict(getattr(mod, "GUARDS", {}))
+        pack.offers = dict(getattr(mod, "OFFERS", {}))
         pack.checks = dict(getattr(mod, "CHECKS", {}))
         pack.gates = dict(getattr(mod, "GATES", {}))
         pack.writes = dict(getattr(mod, "WRITES", {}))
@@ -2411,9 +2413,9 @@ def too_old(m: Pack, versions: dict) -> list[str]:
             if r in versions and version_key(versions[r]) < version_key(want)]
 
 
-# the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, GATES, UPGRADES), merged into the
+# the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, OFFERS, CHECKS, GATES, UPGRADES), merged into the
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
-CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
+CODE_TABLES = ("actions", "providers", "standins", "guards", "offers", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
                "upgrades", "routes", "viewers", "editing", "agent_reads", "selfchecks", "env")
 READ_TABLES = ("outside_read", "unread_read", "action_params")  # declared in a pack.py and read, not run: never what is dispatched
 

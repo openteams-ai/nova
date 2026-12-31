@@ -1167,6 +1167,27 @@ def standin_values(ctx) -> dict:
     return {"answer": {"values": json.dumps(values, ensure_ascii=False)}, "reason": "a line for each field of the template"}
 
 
+def _fillable(hub, member, ref: str) -> bool:
+    """Whether a workflow's editor offers ``ref`` as a template to fill: the test filling it makes."""
+    return not template_problems(hub, _document(hub, ref))
+
+
+def _fields_of(hub, member, rec: dict) -> list[dict]:
+    """The fill-in fields of the record's Word, Excel or PowerPoint file, for the editor to name them by: ``name`` (the
+    tag), ``label`` and ``figure`` (whether a figure can go after it). ``rec`` is the record as ``member`` sees it."""
+    att = rec.get("file") if isinstance(rec.get("file"), dict) else None
+    got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
+    if got is None:
+        return []
+    ext = _ext(att)
+    data, kind = got[0], {"dotx": "docx", "potx": "pptx"}.get(ext, ext)
+    if kind != ext:
+        data = lib.office_flip.template_to_document(data, ext)[0]   # noqa: F821
+    return [{"name": f["key"], "label": f["title"], "figure": bool(f.get("figure"))}
+            for f in lib.package_fields.file_fields(data, kind) or []]   # noqa: F821
+
+
+OFFERS = {"dms.fillable": {"offered": _fillable, "fields": _fields_of}, "dms.with-fields": {"fields": _fields_of}}
 ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill,
            "dms.document-fields": act_document_fields, "dms.fill-document": act_fill_document}
 GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_values,

@@ -918,8 +918,8 @@ def _p(name, label, type="string", required=False, help="", **more):
     return {"name": name, "label": label, "type": type, "required": required, "help": help, **more}
 
 
-# What each core action's params are: field specs (``nova/fields.py``, plus the parameter-only types ``object``, ``ref``
-# and ``json``) that the workflow editor shows as a form and ``Pack.check_workflow`` checks a step against. A value that
+# What each core action's params are: field specs (``nova/fields.py``, plus the parameter-only types ``object``, ``ref``,
+# ``json`` and ``record``) that the workflow editor shows as a form and ``Pack.check_workflow`` checks a step against. A value that
 # holds ``{{...}}`` is filled in when the step runs, so it passes whatever its type. Tested to name every key of
 # ``CORE_ACTIONS``: an action added there is declared here.
 CORE_ACTION_PARAMS = {
@@ -932,7 +932,7 @@ CORE_ACTION_PARAMS = {
         _p("body", "Body", "json", help="the words: text, or a list of lines"),
     ],
     "record.advance": [
-        _p("ref", "Record", "ref", True, "Type/id of the record to move: this run's record, one it names, or one above it"),
+        _p("ref", "Record", "record", True, "the record to move: this run's record, one it names, or one above it", of="*", exact=True),
         _p("to", "Move to", "string", True, "the state of the record's lifecycle it is moved to"),
         _p("answer", "Answer", "object", help="what the open work is answered with, field = value"),
         _p("assign", "Assign", "object", help="who does the work the move sets going, \"<workflow>/<step>\" = member"),
@@ -940,7 +940,7 @@ CORE_ACTION_PARAMS = {
     ],
     "record.assign": [
         _p("to", "Give it to", "member", True, "the person who has the record from now on, e.g. {{record.reporter.manager}}"),
-        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("ref", "Record", "record", help="this run's record when not given", of="*", exact=True),
         _p("or_stay", "Leave it when they can't have it", "boolean",
            help="on: when it can't be given to them (they left, or can't open it) it stays with who has it, and the workflow goes on"),
     ],
@@ -960,7 +960,7 @@ CORE_ACTION_PARAMS = {
         _p("body", "Comment", "text", help="the words; nothing is written when it is empty"),
     ],
     "record.update": [
-        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("ref", "Record", "record", help="this run's record when not given", of="*", exact=True),
         _p("set", "Set", "object", help="field = value"),
         _p("increment", "Increase", "json", help="a list of fields each up by one, or a table of field = amount"),
         _p("decrement", "Decrease", "object", help="field = amount"),
@@ -970,8 +970,8 @@ CORE_ACTION_PARAMS = {
     "notice.send": [
         _p("to", "Who is told", "json", True, "member:<id>, role:<id>, a member's id, or a list of them"),
         _p("text", "What it says", "text", True, "the notice's title"),
-        _p("link", "Opens", "ref", help="the record it opens"),
-        _p("about", "About", "ref", help="the record whose completion closes the notice"),
+        _p("link", "Opens", "record", help="the record it opens", of="*", exact=True),
+        _p("about", "About", "record", help="the record whose completion closes the notice", of="*", exact=True),
         _p("priority", "Priority", "choice", choices=["normal", "urgent"]),
     ],
     "screen.show": [
@@ -979,7 +979,7 @@ CORE_ACTION_PARAMS = {
         _p("to", "Who fills it in", "member", help="when whoever set it off isn't there: a person, else whoever has the record. An agent named "
                                                     "here fills it in whoever is there"),
         _p("skill", "The agent's skill", help="the skill it works by, when an agent fills it in"),
-        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("ref", "Record", "record", help="this run's record when not given", of="*", exact=True),
         _p("say", "What it is for", "text", help="said above the screen"),
     ],
     "agent_edit": [
@@ -989,7 +989,7 @@ CORE_ACTION_PARAMS = {
     ],
     "workflow.start": [
         _p("workflow", "Workflow", required=True, help="the workflow's id"),
-        _p("record", "Record", "ref", help="the record it is about; this run's when not given"),
+        _p("record", "Record", "record", help="the record it is about; this run's when not given", of="*", exact=True),
         _p("input", "Start form", "object", help="the answers it starts with"),
         _p("optional", "Only if in force", "boolean",
            help="nothing is started, and it is no failure, when the organization does not run it"),
@@ -998,8 +998,8 @@ CORE_ACTION_PARAMS = {
     "booking.book": [
         _p("slot", "Slot", required=True, help="YYYY-MM-DDTHH:MM|<member id>, as the free slots offer them"),
         _p("type", "Booking type"),
-        _p("ref", "Booking", "ref", help="a booking already made, which is given the time"),
-        _p("subject", "About", "ref"),
+        _p("ref", "Booking", "record", help="a booking already made, which is given the time", of="Booking", exact=True),
+        _p("subject", "About", "record", of="*", exact=True),
         _p("reason", "Reason", "text"),
         _p("kind", "Kind"),
         _p("priority", "Priority"),

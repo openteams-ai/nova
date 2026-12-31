@@ -20,7 +20,7 @@ from .. import clock, history, keep, schema, visibility
 from ..hub import Denied, Invalid, NotFound
 from ..live import COMMENT_EDGES, COMMENT_SHAPE, live_fields, live_of, names
 from ..view_records import is_view_type
-from .. import markup
+from .. import expr, markup
 from .. import decimals
 from . import source_words
 from .holder import agent_work_mark, live_attrs
@@ -633,6 +633,8 @@ class LivePages:
         read, and the list is on the track as any search is. What a field's own rule leaves out is refused when it is saved."""
         me, hub = req["me"], self.hub
         q = " ".join(str(req["query"].get("q") or "").split())[:100]
+        if req["query"].get("for"):
+            return self._param_choices(me, q, req["query"])
         asked = str(req["query"].get("of") or "")
         types = [t for t in hub.concrete(asked.split(",")) if hub.record_type(t) and hub.may_read(me, t)] if asked else []
         out, shown = [], []
@@ -649,6 +651,92 @@ class LivePages:
             shown.append(rec)
         hub.note_list(me, shown, how="search", what="choices", text=q)
         return {"records": out}
+
+    PARAM_FIRST = 30   # records a parameter's picker lists before anything is typed
+
+    def _param_choices(self, me: dict, q: str, query: dict) -> dict:
+        """``GET /api/choices?for=<action>.<parameter>&q=...``: the records the workflow editor offers for an action's parameter
+        that is one record. Its types, its condition and its offer are the declaration's, never the request's. Only records the
+        member may read are named. ``held``: the address already written in it, answered with its name, or with ``state``:
+        ``closed`` (they may not open it, so it is not named) or ``gone``. ``fields``: an address whose fill-in fields are asked,
+        where they may open it."""
+        hub = self.hub
+        action, _, name = str(query.get("for")).rpartition(".")
+        specs = (hub.pack.action_param_specs(action)[0] if hub.pack and action else None) or []
+        spec = next((x for x in specs if x.get("name") == name and x.get("type") == "record"), None)
+        if spec is None:
+            raise NotFound(f"there is no parameter {query.get('for')!r}")
+        of = [spec["of"]] if isinstance(spec["of"], str) else spec["of"]
+        types = None if "*" in of else [t for t in hub.concrete(of) if hub.record_type(t) and hub.may_read(me, t)]
+        if "fields" in query:
+            return {"fields": self._param_fields(me, spec, types, str(query["fields"]))}
+        found = []
+        if len(q) >= 2 and types != []:
+            found = [rec for rec, _ in self._found(me, q, types)]
+        elif not q and types:
+            found = hub.search_records(me, types, limit=10 * self.PARAM_FIRST)
+        shown = []
+        for rec in found:
+            if len(shown) >= (self.LINK_SUGGESTIONS if q else self.PARAM_FIRST):
+                break
+            t = rec.get("resourceType") or ""
+            if hub.record_type(t) and (types is None or t in types) and hub.may_read(me, t) and hub.reachable([rec]) \
+                    and self._offered(me, spec, rec):
+                shown.append(rec)
+        out = {"records": [self._param_choice(rec) for rec in shown]}
+        held = str(query.get("held") or "")
+        if held:
+            rec, state = self._held(me, held)
+            out["held"] = {"target": held, "state": state} if rec is None else self._param_choice(rec) | {"target": held}
+            shown += [rec] if rec is not None else []
+        hub.note_list(me, shown, how="search", what="choices", text=q)
+        return out
+
+    def _param_choice(self, rec: dict) -> dict:
+        rt = self.hub.record_type(rec["resourceType"])
+        return {"target": f"{rec['resourceType']}/{rec['id']}", "words": self.hub.labelled(rec, seen=True, key_last=False),
+                "about": rt.label if rt else ""}
+
+    def _held(self, me: dict, ref: str) -> tuple[dict | None, str]:
+        """``(record as the member sees it, "")``, or ``(None, "closed" or "gone")`` for one a definition names."""
+        t, _, rid = ref.partition("/")
+        if not self.hub.record_type(t) or not self.hub.may_read(me, t):
+            return None, "closed"
+        if not rid or self.hub.records.read(t, rid) is None:
+            return None, "gone"
+        rec = self._seen_by(me, ref)
+        if rec is None or not self.hub.reachable([rec]):
+            return None, "closed"
+        return (None, "gone") if self.hub.is_gone(rec) else (rec, "")
+
+    def _offered(self, me: dict, spec: dict, rec: dict) -> bool:
+        """Whether a parameter's picker offers ``rec``, a record the member may read: it is not gone, its ``where`` holds of
+        it as they see it, and the test its ``offer`` names passes (none where the part's code is not running)."""
+        hub = self.hub
+        if hub.is_gone(rec) or not self.offered_of(me, rec["resourceType"], [rec]):
+            return False
+        if spec.get("where"):
+            try:
+                if not expr.holds(spec["where"], {"record": rec, "me": me["id"], "run": {"today": hub.engine.now().date().isoformat()}}):
+                    return False
+            except expr.ExprError:
+                return False
+        if not spec.get("offer"):
+            return True
+        entry = hub.pack.offers.get(spec["offer"])
+        if entry is None:
+            return False
+        test = entry.get("offered")
+        return test is None or bool(test(hub, me, f"{rec['resourceType']}/{rec['id']}"))
+
+    def _param_fields(self, me: dict, spec: dict, types: list | None, ref: str) -> list[dict]:
+        """The fill-in fields of the record ``ref``, as the part that offers it reads them: none where the member may not open it."""
+        rec, _ = self._held(me, ref)
+        read = (self.hub.pack.offers.get(spec.get("offer")) or {}).get("fields")
+        if rec is None or read is None or (types is not None and rec["resourceType"] not in types):
+            return []
+        self.hub.note_list(me, [rec], how="search", what="choices", text="")
+        return read(self.hub, me, rec)
 
     def _found(self, me: dict, q: str, types: list[str] | None = None) -> list[tuple[dict, str | None]]:
         """The records the words ``q`` find (``types``: those with the words in them are looked for among these alone), best first,
