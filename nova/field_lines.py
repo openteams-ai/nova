@@ -278,9 +278,12 @@ def may_limit(rt, f: dict) -> bool:
     return not (f["path"] in keep or f["name"] in subj or (f["rel"] == "subject" and f["type"] == "reference"))
 
 
-def problems(hub, found: list[dict]) -> list[str]:
-    """What is wrong with what the lines say of fields, in words."""
+def problems(hub, found: list[dict], held: list[dict] = ()) -> list[str]:
+    """What is wrong with what the lines say of fields, in words. ``held``: the lines in force, whose words stay sayable: a type, a field or a
+    group that is gone since."""
+    was = {(t, name): entry for line in held for t, name, entry in said_fields(line)}
     groups, out, seen = set(hub.group_names()), [], set()
+    groups |= {g for entry in was.values() for act in ("view", "change") for g in entry.get(act) or []}
     for line in found:
         said = line.get("fields") or {}
         if not isinstance(said, dict) or any(not isinstance(v, dict) or any(not isinstance(x, dict) for x in v.values()) for v in said.values()):
@@ -288,6 +291,8 @@ def problems(hub, found: list[dict]) -> list[str]:
             continue
         for t, name, entry in said_fields(line):
             rt = hub.record_type(t)
+            if was.get((t, name)) == entry and (rt is None or rt.field(name) is None):
+                continue
             if rt is None or not {rt.id, *rt.ancestors} & set(line.get("types") or []):
                 out.append(f"{rt.label if rt else t} is not on the line that says who reads its fields")
                 continue
@@ -315,5 +320,5 @@ def problems(hub, found: list[dict]) -> list[str]:
                 kept.setdefault(t, {})[name] = ",".join(sorted(map(str, entry["view"])))
     for t, names in kept.items():
         if (rt := hub.record_type(t)) is not None:
-            out += schema._check_field_classes(rt, names)
+            out += schema._check_field_classes(rt, {n: v for n, v in names.items() if rt.field(n)})
     return out

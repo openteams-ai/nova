@@ -173,7 +173,7 @@ def problems(hub, rec: dict) -> list[str]:
                 out.append(f"{what}: say which groups may {VERBS[a]} them")
             else:
                 out += [f"{what}: there is no group {g}" for g in said if g not in groups]
-    out += field_lines.problems(hub, lines)
+    out += field_lines.problems(hub, lines, held_ if standard_ else [])
     if not out and standard_:
         out += _closed_to_everyone(hub, held_, rec.get("lines") or [])
     if not out and rec.get(approved.STATUS) not in (None, approved.DRAFT, approved.RETIRED):   # (whoever looks at it, in whatever state)
@@ -659,8 +659,38 @@ def _renamed(hub, lines: list[dict]) -> list[dict]:
                 continue
             out += [x for x in ((t, now) if now != t and t in types else (now,)) if x not in out]
         return out
-    out = [{**line, "types": names(line), **({"from": hub.renamed_scheme(line["from"])} if line.get("from") else {})} for line in lines]
-    return [line for line in out if line["types"]]
+    out, moved = [], []
+    for line in lines:
+        new = {**line, "types": names(line), **({"from": hub.renamed_scheme(line["from"])} if line.get("from") else {})}
+        stays = {}
+        for t, said in (new.pop("fields", None) or {}).items():   # what is said of a type's fields goes where the type goes
+            now = hub.renamed_type(t)
+            if now == t and (t in new["types"] or t not in line["types"]):
+                stays[t] = said
+            else:
+                moved += [(x, said) for x in dict.fromkeys((t, now) if now != t and t in types else (now,))]
+        out.append({**new, **({"fields": stays} if stays else {})})
+    return _saying(hub, [line for line in out if line["types"]], moved)
+
+
+def _saying(hub, lines: list[dict], fields: list[tuple[str, dict]]) -> list[dict]:
+    """``lines`` saying ``fields`` (``(type, {name: entry})``) too, each on the line that holds for its type: where a field is said twice, only
+    the groups both say. What is said of a type that no line holds, as one that is gone, goes with it."""
+    types, out = hub.record_types_for_reading(), [dict(x) for x in lines]
+    for t, said in fields:
+        at = next((x for x in out if t in x["types"]), None) or (by_type_of(out)(types[t]) if t in types else None)
+        if at is None:
+            continue
+        mine = dict((at.get("fields") or {}).get(t) or {})
+        for name, entry in said.items():
+            was = mine.get(name) or {}
+            mine[name] = {**was, **{k: [g for g in v if g in was[k]] if k in was else v for k, v in entry.items()}}
+        at["fields"] = {**(at.get("fields") or {}), t: mine}
+    return out
+
+
+def _said_of_fields(lines: list[dict]) -> list[tuple[str, dict]]:
+    return [(t, said) for line in lines for t, said in (line.get("fields") or {}).items()]
 
 
 def _write(hub, lines_of, why: str) -> list[dict]:
@@ -719,8 +749,10 @@ def _put_in_step(hub, change: dict | None) -> list[dict]:
     if written(hub):
         return _keep_written(hub, change)
     _keep_lists(hub)
-    lines = standard(hub)
     record = hub.records.read(*STANDARD.split("/"))
+    got = approved.in_force(hub, STANDARD)
+    had = got[0]["data"]["lines"] if got else (record or {}).get("lines") or []
+    lines = _saying(hub, standard(hub), _said_of_fields(had))   # nothing Nova writes takes a limit off a field
     other = _others_than_now(hub, lines)
     own = of_their_own(hub, lines)
     if not other and not (other := _answers_that_differ(hub, own)):
@@ -741,6 +773,7 @@ def _put_in_step(hub, change: dict | None) -> list[dict]:
     held = in_force(hub, STANDARD)
     approved.put_again(hub, STANDARD, {"lines": lines}, KEPT)
     _noted(hub)
+    _keep_lists(hub)
     if hub.records.read(*STANDARD.split("/")) is None:   # (gone where another process has ended the upgrade this is part of: its end says so)
         return []
     return held

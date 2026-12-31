@@ -7,17 +7,20 @@ from pathlib import Path
 import pytest
 
 from conftest import as_before_782, M, tree_org
-from dmstree import in_force
-from nova import approved, permission_lines as lines, specifications
+from dmstree import in_force, link, ref
+from nova import approved, field_lines, permission_lines as lines, specifications, visibility
 from nova.hub import Hub, Invalid
 from nova.permissions import ACTIONS
 from nova.web.server import App
-from test_by_space import quote, two  # noqa: F401 - two is a fixture
+from test_by_space import DESK, NOVA, quote, two  # noqa: F401 - two is a fixture
+from test_field_lines import PRICED
 from test_kept_in_a_place import QUOTE, places  # noqa: F401 - places is a fixture
 from test_limit_in_overlay import HANDS, LEADS, say, upgraded, yard
 from test_module_added_pages import _get
+from test_permission_pages import post
 from test_seed_export import cookie, exported, restore, target  # noqa: F401 - target is a fixture
 from test_shipped_records import modules, write  # noqa: F401 - modules is a fixture
+from test_type_hand_over import fill, mods, now, organization, to_two, upgrade  # noqa: F401 - mods is a fixture
 
 ACTS = (*ACTIONS,)
 
@@ -335,3 +338,84 @@ def test_each_test_organization_holds_the_same_before_and_after_the_upgrade(tmp_
     h.keep_groups()
     assert lines.written(h), h.permissions_not_said()
     assert _settled(table(h)) == _settled(was)
+
+
+# ------------------------------------------------------------------------------------------------ what it says of fields
+def fields_of(h, tid: str) -> dict:
+    return (line_of(h, tid) or {}).get("fields") or {}
+
+
+def limit(tid: str, name: str, view: list[str]):
+    """An edit of the lines: the line of ``tid`` says who views its field ``name``."""
+    return lambda rows: [{**x, "fields": {**x.get("fields", {}), tid: {name: {"view": view}}}} if tid in x["types"] else x for x in rows]
+
+
+def reads(h, who: str, ref: str, name: str) -> bool:
+    return name in h.read_record(M(h, who), ref)
+
+
+RATE = {"id": "Rate", "key": "RATE", "label": "Rate", "plural": "Rates", "scheme": "workshop-billing", "title": "{title}",   # kept in no space
+        "field": [{"name": "title", "required": True}, {"name": "price", "label": "Price", "type": "number"}]}
+
+
+def test_a_limit_said_on_its_page_holds_at_once_in_a_space_on_it_and_in_none(two):  # noqa: F811
+    h, yard_, _ = two
+    in_force(h, PRICED)
+    in_force(h, RATE)
+    refs = [ref(h.create_record(M(h, "sam"), "Quote", {"title": "In the yard", "owned_by": link(yard_), "price": 4111})),
+            ref(h.create_record(NOVA, "Rate", {"title": "In no space", "price": 7222}))]
+    assert all(reads(h, "sam", x, "price") for x in refs)
+    h.move_record(M(h, "rana"), lines.STANDARD, approved.DRAFT)
+    for t in ("Quote", "Rate"):
+        n = next(i for i, x in enumerate(h.records.read(*lines.STANDARD.split("/"))["lines"]) if t in x["types"])
+        assert post(h, "rana", "/settings/permissions/standard/field", n=str(n), field=f"{t}.price", view=DESK, change_as="1")[0] == 303
+    h.move_record(M(h, "rana"), lines.STANDARD, approved.REVIEW)
+    assert all(reads(h, "sam", x, "price") for x in refs)   # not yet approved
+    h.approve_record(M(h, "amara"), lines.STANDARD, approved.IN_FORCE)
+    assert not any(reads(h, "sam", x, "price") for x in refs) and all(reads(h, "sam", x, "title") for x in refs)
+
+
+def test_a_new_type_leaves_what_it_says_of_fields(org):
+    in_force(org, RATE)
+    change(org, limit("Rate", "price", DESK))
+    proposed_ = org.propose("type", M(org, "rana"), json.dumps({"id": "Berth", "extends": "Record", "label": "Berth", "scheme": "workshop-billing"}))
+    org.approve(M(org, "amara"), "type", "Berth", proposed_["version"])
+    assert line_of(org, "Berth") and fields_of(org, "Rate") == {"Rate": {"price": {"view": DESK}}}
+    q = ref(org.create_record(NOVA, "Rate", {"title": "Quay", "price": 4111}))
+    assert not reads(org, "rana", q, "price") and reads(org, "rana", q, "title")   # not on the front desk
+
+
+def test_an_overlay_s_changed_lists_leave_what_it_says_of_fields(tmp_path, modules):  # noqa: F811
+    h, folder = yard(tmp_path)
+    change(h, limit("Checklist", "see", HANDS), by="lee", approver="kai")
+    said_ = fields_of(h, "Checklist")
+    say(folder, limit=LEADS)
+    upgraded(h)
+    assert line_of(h, "Checklist")["limit"] == LEADS and fields_of(h, "Checklist") == said_ == {"Checklist": {"see": {"view": HANDS}}}
+
+
+def test_a_renamed_type_takes_what_it_says_of_its_fields(tmp_path, mods):  # noqa: F811
+    h = organization(tmp_path)
+    refs = fill(h)
+    change(h, limit("Den", "colour", ["keepers"]), by="lee", approver="kai")
+    to_two(mods)
+    upgrade(h)
+    for hub in (h, Hub(tmp_path / "state")):
+        rt = hub.record_type("Room")
+        assert fields_of(hub, "Room") == {"Room": {"colour": {"view": ["keepers"]}}}
+        assert not visibility.may_field(hub, M(hub, "mia"), rt, rt.field("colour"), where=now(refs["open"]))
+        assert visibility.may_field(hub, M(hub, "lee"), rt, rt.field("colour"), where=now(refs["open"]))
+
+
+def test_what_is_gone_since_stays_sayable(org):
+    was = [{"types": ["Quote"], "view": ["staff"], "fields": {"Quote": {"wharfage": {"view": ["gone-since"]}}}}]
+    assert not field_lines.problems(org, was, was)
+    assert field_lines.problems(org, was)
+
+
+def test_the_upgrade_keeps_what_was_said_of_fields(org):
+    in_force(org, RATE)
+    as_before_782(org)
+    with org._definitions_change():   # which ends by writing Standard, as an upgrade does
+        approved.put_again(org, lines.STANDARD, {"lines": limit("Rate", "price", DESK)(said(org))}, "said of a field")
+    assert lines.written(org) and fields_of(org, "Rate") == {"Rate": {"price": {"view": DESK}}}
