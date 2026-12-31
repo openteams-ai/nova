@@ -63,6 +63,12 @@ MODULES = {
 
 # (module, function) -> why that raw read is right.
 FUNCTIONS = {
+    ("nova/agent_writes.py", "restore_marks"): "the marks already on a record the caller has just written or made are read, so those it brings "
+                                                "only add to them; nothing comes back",
+    ("nova/agent_writes.py", "unread_in_force"): "asked of a record the caller has just written or made: the state alone is compared, and the "
+                                                 "words are the same for every record",
+    ("nova/importer.py", "_marked"): "the mark alone is read, of a record the importer's row has just made, or changed after the reach and the "
+                                     "edit list were asked; a refusal names nothing of it",
     ("nova/agent_writes.py", "carried"): "the mark alone is read, to say whether what an automation was given is unread; nothing is told",
     ("nova/agent_writes.py", "flows_kept"): "whether an agent sees a field of the record just written, a yes or no; the refusal names types and fields, never a value",
     ("nova/agent_writes.py", "_closed"): "which of the given fields a member may not read, asked of the record; names of types and fields come back, never a value",
