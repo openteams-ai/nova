@@ -8902,7 +8902,7 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
   .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
   button.dz-kind{flex:0 0 auto}}
 @media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}
-  .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px;grid-template-columns:24px minmax(0,1fr)}.dz-glyph{height:24px}
+  .dz-kl small{display:none}button.dz-kind{flex:0 0 auto;padding:6px 10px 6px 6px;grid-template-columns:24px max-content}.dz-glyph{height:24px}
   .dz-kinds{gap:4px}}
 """
 
