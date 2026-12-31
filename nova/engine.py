@@ -1341,7 +1341,7 @@ def _item_doc(hub, **fields) -> dict:
            "priority": "normal", "escalate_next": None, "asked_again": None,
            # one item per run walks its workflow: the step it is at now, what it did so far, and the child items of
            # people working in parallel (or once per person of a step's for_each)
-           "step_title": "", "history": [], "parent_id": None, "children": [], "wave": [], "step_started_at": None,
+           "step_title": "", "history": [], "parent_id": None, "children": [], "wave": [], "step_started_at": None, "marked": None,
            "waiting": "", "waiting_steps": []}
     doc.update(fields)
     doc["_id"] = doc["id"]
@@ -5309,7 +5309,7 @@ class Engine:
         self.hub.db.items.insert(_item_doc(
             self.hub, id=item_id, run_id=run["id"], step_id=step.id, kind=step.kind,
             title=run["title"], step_title=title, status="open", cause=cause,
-            parent_id=parent["id"], step_started_at=utcnow(),
+            parent_id=parent["id"], step_started_at=utcnow(), marked=agent_writes.as_work_starts(self.hub, run),
             history=[self._entry(step, route, item_id, title=title)], note=self.hand_note(cause), **route))
         self.hub.db.items.update({"_id": parent["id"]}, {"$push": {"children": item_id, "wave": item_id},
                                                          "$set": {"updated_at": utcnow()}})
@@ -5332,7 +5332,7 @@ class Engine:
         hub.db.items.set(parent["id"], {
             "step_id": step.id, "kind": step.kind, "step_title": step.title, "status": "open", "claimed_by": None,
             "note": self.hand_note(cause), "cause": cause, "escalated": 0, "escalate_next": None,
-            "asked_again": None, "step_started_at": utcnow(),
+            "asked_again": None, "step_started_at": utcnow(), "marked": agent_writes.as_work_starts(hub, run),
             "waiting": "", "waiting_steps": [], "wave": kids, "history": (parent.get("history") or []) + [self._entry(step, route, parent["id"])],
             "updated_at": utcnow(), **route})
         if not route["assignee"] and (not route["role"] or not hub.step_holders(
@@ -8783,6 +8783,7 @@ class Engine:
                 if rec is not None:
                     what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec),
                                 **hub._signed_extra(rec))
+                    agent_writes.signed(self, member, item, run, item["cause"])
             return self._finish(member, item, run, step, values, action="gate.decided",
                                 signed={**what, "signer": member["id"]} if signs else None, version=version)
 

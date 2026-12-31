@@ -12,6 +12,7 @@ which the step names in ``tells_agent`` for the workflow's approver (:func:`flow
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
@@ -282,6 +283,46 @@ def moved(hub, member: dict, rt, ref: str, before: dict, new: str, *, signed: bo
     found = mark_of(before)
     if found and _a_person(member) and (rt.is_marked(new, "in_force") or signed and _sees(hub, member, before, found.get("fields") or [])):
         clear(hub, member, ref, "signed it" if signed else "put it into force", cause)
+
+
+# ------------------------------------------------------------------------------------------------ a signed decision says it too
+def as_work_starts(hub, run: dict) -> dict | None:
+    """What is unread on the run's record as a step's work begins, kept on its item (``marked``) for :func:`signed`: which mark it is and
+    what it covers says then. None: nothing is."""
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    found = mark_of(rec)
+    return None if not found else {"n": found["n"], "at": found["at"], "run": found["run"], "sha": _says(hub, rec, found)}
+
+
+def _says(hub, rec: dict, found: dict) -> str | None:
+    """A hash of what a mark covers, as a signature covers it: the fields it names, or, where it names none (a record an agent made), all
+    the record says. None: it names one a signature does not cover (a workflow's note), so no signature speaks for it."""
+    from .track import canonical
+    names = found.get("fields") or []
+    if not names:
+        return hub._own_digest(rec)
+    ref = f"{rec['resourceType']}/{rec['id']}"
+    rt = hub.type_at(hub.record_type_for_reading(rec["resourceType"]), ref)
+    fields = [rt.field(n) for n in names]
+    if any(f is None or f.get("note") for f in fields):
+        return None
+    exact = schema.unnoted(rt, schema.exact(rt, rec))
+    return hashlib.sha256(canonical({f["name"]: schema.get(exact, f["path"]) for f in fields}).encode()).hexdigest()
+
+
+def signed(engine, member: dict, item: dict, run: dict, cause=None) -> None:
+    """A person signs a decision about a record, on a page of Nova's: the mark goes where what it covers was written before their work
+    began, says now what it said then, and is theirs to see. Otherwise it stays as it was."""
+    hub, ref, start = engine.hub, str(run.get("record") or ""), item.get("marked")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    found = mark_of(rec)
+    if not found or not start or not (acting.is_at_a_page(member) and _a_person(member)):
+        return
+    if any(found[k] != start.get(k) for k in ("n", "at", "run")) or start.get("sha") is None or _says(hub, rec, found) != start["sha"]:
+        return   # written again since the work began, or changed since
+    if _opens(hub, member, ref) and _sees(hub, member, rec, found.get("fields") or []):
+        clear(hub, member, ref, "signed the decision", cause)
 
 
 # ------------------------------------------------------------------------------------- what is copied on by another automation

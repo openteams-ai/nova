@@ -1475,6 +1475,8 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - Whoever approves the workflow reads a line saying which answer is written into which field, before anybody has read it.
 - It writes only into a draft: not a record that is in force, locked, finished or put aside. Nothing reads what the action answers.
 - The record then says **Written by an agent, not read yet**, with the agent, the step and the time, and lists show **Not read yet**.
+- It also goes when a person signs a decision about the record on a page of Nova's, may see all that was written, and what was written
+  before their work on it began still says the same. A send-back, a decision that is not signed, takes nothing off.
 - It goes when a person who may edit the record presses **I have read it**, finishes work that shows them what was written, or puts the
   record into force or signs a move of it themselves. No agent, automation or chat takes it off.
 - While it is there, only a person's own move puts the record into force, and they are told first.

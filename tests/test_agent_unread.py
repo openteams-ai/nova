@@ -315,3 +315,85 @@ def test_a_record_turned_into_another_type_keeps_the_mark(made):
     marked(hub, refs["other"])
     new = hub.convert_record(M(hub, "amara"), refs["other"], "Tray", {"title": "other"})
     assert agent_writes.mark_of(rec(hub, f"Tray/{new['id']}"))["by"] == "An agent"
+
+
+# ------------------------------------------------------------------------------------------------ 6: a signed decision
+def deciding(hub, refs, **over):
+    """The drafting workflow with a signed decision where the check is, and a way back that is not signed; an agent has drafted."""
+    doc = json.loads(drafting(step(**{"unread": True, **over}), check={"kind": "gate", "meaning": "I approve it", "unsigned": ["again"], "fields": []}))
+    doc["edge"].append({"id": "again", "from": "check", "to": "writing"})
+    world.in_force(hub, json.dumps(doc))
+    set_access(hub, "drafting", start=M(hub, "amara")["roles"],
+               exits={"to-check": M(hub, AGENT)["roles"], "finish": M(hub, "amara")["roles"], "again": M(hub, "amara")["roles"]})
+    run, st = drafted(hub, "drafting", refs["sheet"])
+    assert st["state"] == "done", st
+    return run
+
+
+def decide(hub, run, outcome="finish", who=None, page=True):
+    member = who or M(hub, "amara")
+    with acting.at_a_page(member if page else None):
+        return hub.engine.decide(member, world.item(hub, run, "check")["_id"], outcome)
+
+
+def test_a_signed_decision_on_a_page_takes_it_off(made):
+    hub, refs = made
+    run = deciding(hub, refs)
+    decide(hub, run)
+    assert mark(hub, refs) is None
+    assert [e["data"]["how"] for e in hub.db.events.find({"action": "record.read", "subject": refs["sheet"]})] == ["signed the decision"]
+
+
+def test_a_comment_under_the_mark_goes_with_it(made):
+    hub, refs = made
+    code = "def run(input):\n    return {'set': {'summary': input['params']['body']}, 'comment': 'see this'}\n"
+    approved(hub, world.keep(writes={"set": ["summary"], "comment": True}, params=[{"name": "body", "type": "string"}, {"name": "by", "type": "member"}], code=code))
+    run = deciding(hub, refs, params={"body": "{{write.body}}", "by": "amara"})
+    assert mark(hub, refs)["words"]
+    decide(hub, run)
+    assert mark(hub, refs) is None
+
+
+@pytest.mark.parametrize("case", ["not from a page", "sent back", "changed since", "written since", "a field not theirs to see"])
+def test_a_decision_that_does_not_cover_what_was_written_leaves_it(made, monkeypatch, case):
+    hub, refs = made
+    run = deciding(hub, refs)
+    ref = refs["sheet"]
+    if case == "changed since":
+        hub.update_record(M(hub, "amara"), ref, {**rec(hub, ref), "summary": "Order brushes"})
+    if case == "written since":
+        agent_writes.mark(hub, ref, by="x", step="y", run=run["id"], fields=["summary"], words=False)
+    if case == "a field not theirs to see":
+        monkeypatch.setattr(agent_writes, "_sees", lambda *a: False)
+    decide(hub, run, "again" if case == "sent back" else "finish", page=case != "not from a page")
+    assert mark(hub, refs)
+
+
+def test_a_change_of_another_field_does_not_keep_it(made):
+    hub, refs = made
+    run = deciding(hub, refs)
+    ref = refs["sheet"]
+    hub.update_record(M(hub, "amara"), ref, {**rec(hub, ref), "title": "Another"})
+    decide(hub, run)
+    assert mark(hub, refs) is None
+
+
+def test_an_agent_is_given_no_decision_and_takes_nothing_off(made):
+    hub, refs = made
+    run = deciding(hub, refs)
+    with pytest.raises((Invalid, Denied)):
+        decide(hub, run, who=M(hub, AGENT))
+    with acting.acting_for(hub, M(hub, "amara"), "assistant") as mine, pytest.raises((Invalid, Denied)):
+        decide(hub, run, who=mine)
+    assert mark(hub, refs)
+
+
+def test_each_decision_speaks_for_what_was_there_when_its_work_began(made):
+    hub, refs = made
+    run = deciding(hub, refs)
+    decide(hub, run, "again")   # (unsigned: it stays)
+    assert mark(hub, refs)["n"] == 1
+    hub.engine.complete(M(hub, AGENT), world.item(hub, run, "write")["_id"], {"body": "Order sand"})
+    assert mark(hub, refs)["n"] == 2
+    decide(hub, run)
+    assert mark(hub, refs) is None
