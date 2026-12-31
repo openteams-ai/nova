@@ -313,6 +313,10 @@ def test_taking_back_is_pressed_on_the_page(yard):
     out = chat.ok(chat.do(hub, "una", "record.take_back", job))
     assert out["done"] is False and out["link"] == f"/records/{job}/take-back" and stage(hub, job) == "checking"
     assert "nothing to take back" in chat.refused(chat.do(hub, "bo", "record.take_back", job), "invalid")
+    other = a_job(hub)
+    hub.engine.complete(una, item(hub, other)["id"], {"note": "The keel"}, assign={"yard-job/check": "bo"})
+    hub.engine.claim(M(hub, "bo"), item(hub, other)["id"])
+    assert "has started on it" in chat.refused(chat.do(hub, "una", "record.take_back", other), "invalid")
     with acting.acting_for(hub, una, "desk-model") as me, pytest.raises(Denied):
         hub.take_back(me, job)
     private(hub, job, ["bo"])
