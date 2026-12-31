@@ -138,7 +138,8 @@ def test_with_no_main_record_type_a_new_workflow_opens_with_one_request_that_lea
         assert not page.run("document.querySelector('#wf-canvas .k-problem')")
         tab_to(page, BUTTON)
         page.key("Enter")
-        assert page.run(f"!!{FOCUS}.closest('[data-k=record]') && {FOCUS}.tagName === 'SELECT'")
-        page.run(f"(() => {{ const s = {FOCUS}; s.value = s.options[1].value; "
+        # with this many types the list has a search box of its own, and the select it writes into is behind it
+        assert page.run(f"!!{FOCUS}.closest('[data-k=record]') && {FOCUS}.matches('select, input[role=combobox]')")
+        page.run("(() => { const s = document.querySelector('#wf-panel [data-k=record] select'); s.value = s.options[1].value; "
                  "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
         page.until(READY)
