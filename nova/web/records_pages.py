@@ -33,6 +33,7 @@ from ..link_sets import link_sets
 from ..records import fold
 from . import setup_flow_pages
 from ..setup_flow import MODULES, another, second, strictest
+from .access_pages import _many
 from .draft_pages import Says
 from .empty_tree import empty_tree
 from .record_head import unsaid
@@ -6606,6 +6607,8 @@ class RecordPages:
                     items = "".join(f"<li>{e(x)}" + ("<ul class='muted'>" + "".join(f"<li>{e(n)}</li>" for n in says[x]) + "</ul>" if says.get(x) else "")
                                     + "</li>" for x in dict.fromkeys(lines))   # a writer's four tuples read as one
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
+            if may_put and plan["lines"]:
+                out.append(self._new_lines_html(look, plan["lines"]))
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for
             if signs := hub.settings_digest(look, brought):
@@ -6621,7 +6624,7 @@ class RecordPages:
             if may_put and not plan["clashes"] and not barred:
                 action = "/modules" if not installed else f"/modules/{e(mid)}/upgrade"
                 sure = f'Go back to version {e(plan["version"])} of {e(mid)}' if older else f'{what} {e(mid)}'
-                buttons += (f'<form method="post" action="{action}" class="inline"><input type="hidden" name="name" '
+                buttons += (f'<form method="post" action="{action}" class="inline"{' id="module-change"' if plan["lines"] else ""}><input type="hidden" name="name" '
                             f'value="{e(mid)}">{seen}<button class="primary" data-confirm="{sure}? You sign it '
                             f'in.">{what}</button></form>')
             elif reviewers and not may_put and not barred:
@@ -6631,10 +6634,12 @@ class RecordPages:
                 buttons += (f"<p class='muted'>{whose}: another policy owner puts it into force"
                             + (", or you alone, as the organization's owner, with a reason" if alone else "") + ".</p>")
                 if alone:
+                    if plan["lines"]:
+                        out.append(self._new_lines_html(look, plan["lines"]))
                     buttons += self._alone_form(
                         me, "/modules" if not installed else f"/modules/{e(mid)}/upgrade",
                         f'<input type="hidden" name="name" value="{e(mid)}">{seen}',
-                        label=f"{what} alone, as the organization's owner")
+                        label=f"{what} alone, as the organization's owner").replace("<form ", '<form id="module-change" ' if plan["lines"] else "<form ", 1)
             out.append(f"<div class='filters'>{buttons}{drop}</div>")
         out.append("</div>")
         if noun == "connector":
@@ -6659,6 +6664,49 @@ class RecordPages:
         if installed and not recorded:
             out.append(self._module_removal_html(me, mid))
         return Says(name, "".join(out), among)
+
+    def _new_lines_html(self, look, suggested: dict) -> str:
+        """Each new record type with the line suggested for it, to take, change or leave out: the fields belong to the form that puts the
+        module in (``form="module-change"``), so one signature covers all of it."""
+        hub = self.hub
+        names = {"everyone": "Everyone", **{g["id"]: g["name"] for g in look.needs_groups}, **hub.group_names()}
+        out = []
+        for t, row in suggested.items():
+            said = permission_lines.line_words(hub, row["lists"]) if any(row["lists"].values()) else "closed to everybody"
+            for g in look.needs_groups:   # (not made yet: said by its name all the same)
+                said = re.sub(rf"(?<![\w-]){re.escape(g['id'])}(?![\w-])", g["name"], said)
+            acts = self._line_boxes("module-change", t, row["lists"], names)
+            was = json.dumps(row["lists"], sort_keys=True)
+            out.append(f'<li><b>{e(row["label"])}</b>: {e(said)}'
+                       f'<input type="hidden" form="module-change" name="line.{e(t)}.was" value="{e(was)}">'
+                       f'<details><summary>Change it</summary>{acts}</details>'
+                       f'<label class="check"><input type="checkbox" form="module-change" name="line.{e(t)}.out" value="1"> Leave it out: '
+                       f'nobody may open these until Standard gives them a line</label></li>')
+        return ('<div class="new-lines"><h3>Who may do what with the new record types</h3><p class="muted">Each line goes into the '
+                'permission specification Standard as it stands here, with the same signature.</p><ul class="plain">'
+                + "".join(out) + "</ul></div>")
+
+    @staticmethod
+    def _line_boxes(form: str, t: str, lists: dict, names: dict) -> str:
+        """A box for each group under each list of a line, as fields ``line.<t>.<list>`` of the form ``form``."""
+        return "".join(
+            f'<fieldset class="line-act"><legend>{e(act.capitalize())}</legend>' + "".join(
+                f'<label class="check"><input type="checkbox" form="{form}" name="line.{e(t)}.{act}" value="{e(g)}"'
+                f'{" checked" if g in (lists.get(act) or []) else ""}> {e(name)}</label>' for g, name in names.items()) + "</fieldset>"
+            for act in permission_lines.SUGGESTED)
+
+    @staticmethod
+    def _lines_chosen(f: dict) -> dict:
+        """What was chosen in :meth:`_new_lines_html`: the lines of the types that do not take what was suggested."""
+        out = {}
+        for key in f:
+            if not (m := re.fullmatch(r"line\.([\w-]+)\.was", key)):
+                continue
+            t, was = m[1], json.loads(str(f[key]))
+            got = {a: [] if f.get(f"line.{t}.out") else sorted(_many(f.get(f"line.{t}.{a}"))) for a in permission_lines.SUGGESTED}
+            if got != {a: sorted(was.get(a) or []) for a in permission_lines.SUGGESTED}:
+                out[t] = got
+        return out
 
     def _module_other_html(self, mid: str) -> str:
         """Which version runs, and what became of the one that waits or came with Nova."""
@@ -6709,7 +6757,7 @@ class RecordPages:
         f = self.form(req)
         name = f.get("name", "")
         self._change_installed(req, f, "install_module", name, self._alone_reason(req, f), str(f.get("digest", "")),
-                               str(f.get("settings_digest", "")),
+                               str(f.get("settings_digest", "")), self._lines_chosen(f),
                                to=f"/modules/{name}" if self.hub.part_kind(name) == "connector" else "/modules")
 
     def post_upgrade_waiting(self, req):
@@ -6731,7 +6779,9 @@ class RecordPages:
         raise self._redirect(to)
 
     def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
-        kept = "".join(f'<input type="hidden" name="{k}" value="{e(str(f[k]))}">' for k in ("name", "digest", "settings_digest", "alone") if f.get(k))
+        kept = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k in f
+                       if k in ("name", "digest", "settings_digest", "alone") or k.startswith("line.")
+                       for v in (f[k] if isinstance(f[k], list) else [f[k]]) if v)
         return self.layout(req, "Lock everyone out while it runs?", (
             f'<div class="card" role="status"><p>This changes {e(exc.about)}, {exc.why}. Nothing is changed '
             f'yet.</p><p>While it runs nobody can use Nova, you included: pages, the API, MCP, agents and the clock wait, and a page left '
@@ -6779,7 +6829,7 @@ class RecordPages:
         if verb == "upgrade":
             f = self.form(req)
             self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")),
-                                   str(f.get("settings_digest", "")))
+                                   str(f.get("settings_digest", "")), self._lines_chosen(f))
         if verb == "drop":
             self._module_file_at_a_page(req, "dropped")
             among = self.installed_among(mid)[0]

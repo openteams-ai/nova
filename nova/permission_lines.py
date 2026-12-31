@@ -67,6 +67,7 @@ NOBODY = "scheme:no lists"   # what holds for a type that is not named: no id of
 MADE = "What the organization's record types and access lists say: nobody may do more, or less, than before"
 WRITTEN = "Who may do what in the spaces that follow it, and with records in no space"
 WROTE = "Its lists are its own from now on: nobody may do more, or less, than before"
+CHOSEN = "What was chosen for the new types when they were put in"
 CHANGED_IN_PLACE = "A type is new, or has a new name, or what it was made from changed"
 CHANGE_THERE = f"Who may do what with records is changed in the permission specification Standard now: /records/{STANDARD}"
 KEPT = "Kept in step with the organization's record types and access lists"
@@ -983,6 +984,70 @@ def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
     no longer ``removed``, in sentences for whoever approves that. Nothing while Nova keeps it in step."""
     if not written(hub):
         return []
+    lines, about, new, raws, after = _coming(hub, sources, added, removed)
+    names = hub._review_labels()
+    out = []
+    for line, takes in about:
+        of = ", ".join(sorted((names.get(t, t) for t in line["types"]), key=str.casefold))
+        out.append(f"Standard's line for {of} takes the change: {line_words(hub, line)}" if takes else _stands(hub, line["types"]))
+    for tid, rt in sorted(new.items()):
+        line = by_type_of(after)(rt)
+        if line is None:
+            continue
+        label = raws[tid].get("label") or tid
+        if tid in line["types"]:
+            out.append(f"Standard gets a line for {label}: {line_words(hub, line)}")
+        else:
+            of = ", ".join(sorted((names.get(t) or raws.get(t, {}).get("label") or t for t in line["types"]), key=str.casefold))
+            out.append(f"{label} goes by Standard's line for {of}: {line_words(hub, line)}")
+    return out
+
+
+SUGGESTED = tuple(a for a in ACTS if a != "comment")   # what a suggested line says: who comments is whoever may view
+
+
+def suggested(hub, sources: list[str], added=()) -> dict[str, dict]:
+    """The line suggested for each new record type of ``sources`` (their texts), by id, as whoever puts them in is shown it to take, change
+    or leave out: ``{"label", "lists": {act: [groups]}}``. From the lists as they would be with the entries ``added``. None while Nova keeps
+    Standard in step, nor for a type without records."""
+    if not written(hub):
+        return {}
+    _, _, new, raws, after = _coming(hub, sources, added, ())
+    out = {}
+    for tid, rt in sorted(new.items()):
+        if rt.abstract or raws[tid].get("part_of") or (line := by_type_of(after)(rt)) is None:
+            continue
+        out[tid] = {"label": raws[tid].get("label") or tid,
+                    "lists": {a: sorted(got) if isinstance(got := line.get(a), list) else [] for a in SUGGESTED}}
+    return out
+
+
+def say_new(hub, actor: dict, chosen: dict[str, dict[str, list[str]]], cause: int) -> None:
+    """Writes in Standard, within the change that brings them, the lines ``chosen`` (``{type: {act: [groups]}}``) for new types that are not to go by
+    the lists that were suggested: a line of each one's own, made from no scheme. One with no group on any list is closed."""
+    if not chosen:
+        return
+    say_what_came(hub)
+    lines = []
+    for line in in_force(hub, STANDARD):
+        if types := [t for t in line["types"] if t not in chosen]:
+            lines.append({**line, "types": types})
+    lines += [{"types": [t], **{a: AS_VIEW if a == "comment" else sorted(set(got.get(a) or [])) for a in ACTS}, "from": ""}
+              for t, got in sorted(chosen.items())]
+    was = in_force(hub, STANDARD)
+    approved.put_again(hub, STANDARD, {"lines": lines}, CHOSEN)
+    _noted(hub)
+    _keep_lists(hub)
+    _forget(hub)
+    before_change(hub)
+    hub.track.append(actor, "access.changed", f"policy:access:{STANDARD}", cause=cause,
+                     data={"target": "lines", "id": STANDARD, "after": {t: {a: sorted(set(g)) for a, g in got.items()} for t, got in chosen.items()}})
+    _new_version(hub, STANDARD, was)
+
+
+def _coming(hub, sources, added, removed) -> tuple:
+    """For :func:`would` and :func:`suggested`: Standard's lines as they will be, what takes a change of a scheme's lists, the new types as far as
+    lines ask of them, their texts, and the lines with theirs."""
     was = _scheme_subjects(hub)
     now = {sid: {rel: set(groups) for rel, groups in by.items()} for sid, by in was.items()}
     for entries, put in ((added, True), (removed, False)):
@@ -991,12 +1056,8 @@ def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
                 groups = now.setdefault(obj[7:], {}).setdefault(rel, set())
                 (groups.add if put else groups.discard)(sub[6:].partition("#")[0])
     lines = in_force(hub, STANDARD)
-    types, names = hub.record_types_for_reading(), hub._review_labels()
-    out = []
+    types = hub.record_types_for_reading()
     lines, about = followed_by(lines, was, now)   # as they will be
-    for line, takes in about:
-        of = ", ".join(sorted((names.get(t, t) for t in line["types"]), key=str.casefold))
-        out.append(f"Standard's line for {of} takes the change: {line_words(hub, line)}" if takes else _stands(hub, line["types"]))
     raws = {raw["id"]: raw for raw in (remarks.raw(s) for s in sources)
             if raw.get("id") not in types or lines and raw["id"] not in {t for x in lines for t in x["types"]} and _only_proposed(hub, raw["id"])}
     new = {}
@@ -1013,18 +1074,7 @@ def would(hub, sources: list[str], added=(), removed=()) -> list[str]:
 
     for tid in raws:
         read(tid)
-    after = new_lines(hub, lines, new, now)
-    for tid, rt in sorted(new.items()):
-        line = by_type_of(after)(rt)
-        if line is None:
-            continue
-        label = raws[tid].get("label") or tid
-        if tid in line["types"]:
-            out.append(f"Standard gets a line for {label}: {line_words(hub, line)}")
-        else:
-            of = ", ".join(sorted((names.get(t) or raws.get(t, {}).get("label") or t for t in line["types"]), key=str.casefold))
-            out.append(f"{label} goes by Standard's line for {of}: {line_words(hub, line)}")
-    return out
+    return lines, about, new, raws, new_lines(hub, lines, new, now)
 
 
 def _new_version(hub, ref: str, was: list[dict], exits: dict[str, list[str]] | None = None) -> None:

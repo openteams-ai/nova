@@ -3687,7 +3687,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
 
     @upgrades.one_step
-    def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
+    def _say_lines(self, actor: dict, chosen: dict | None, had: set[str], cause: int) -> None:
+        """What whoever puts a module in chose for its new types instead of the lines suggested (``permission_lines.suggested``): only for
+        types that were not there, and groups that are."""
+        if not chosen:
+            return
+        if not permission_lines.written(self):
+            raise Invalid("the new types get their lines once the permission specification Standard is written: install with what is suggested")
+        types = self.record_types_for_reading()
+        if other := sorted(t for t in chosen if t in had or t not in types):
+            raise Invalid(f"a line is chosen for a type that this does not bring: {', '.join(other)}")
+        self.check_lines(chosen)
+        permission_lines.say_new(self, actor, chosen, cause)
+
+    def check_lines(self, chosen: dict) -> None:
+        """Refused in words: a list that a line has not, or a group that is not here."""
+        groups = {"everyone", *(r["_id"] for r in self.db.roles.find({}))}
+        for t, lists in chosen.items():
+            if bad := sorted(set(lists) - set(permission_lines.SUGGESTED)):
+                raise Invalid(f"a line has no list {', '.join(bad)}")
+            if bad := sorted({g for got in lists.values() for g in got} - groups):
+                raise Invalid(f"there is no group {', '.join(bad)}")
+
+    def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
+                       lines: dict | None = None) -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
@@ -3718,6 +3741,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         m = self._load_reviewed(m, self.pack.left_out)
         with self._definitions_change():
             self._check_settings_seen(m, settings_seen, [c for _, c, _ in brought])
+            had = set(self.record_types_for_reading())
             root, reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
@@ -3725,6 +3749,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._put_module_in(actor, c, with_it, its_extra)
                 self._modules_noted(c.id)
             self.keep_groups()   # the groups it brings
+            self._say_lines(actor, lines, had, root)
             self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
@@ -4158,6 +4183,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             plan["grants_added"] += [[obj, rel, f"group:{g}#member"] for (obj, rel), groups in lists.items() for g in groups]
         plan["data_classes"] = [d["id"] for d in m.data_classes if d["id"] not in have_dcs]
         plan["standard"] = permission_lines.would(self, list(m.type_sources.values()), plan["grants_added"], plan["grants_removed"])
+        plan["lines"] = permission_lines.suggested(self, list(m.type_sources.values()), plan["grants_added"])
         ships = set()
         overrides = self.db.get_setting(self.OVERRIDES, {}) or {}
         for kind, did, src in self._module_definitions(m):
@@ -4315,7 +4341,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return src if key == said else packmod.type_with_words(src, {"key": key}, f"the type {tid} of {mid}")
 
     @upgrades.one_step
-    def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None) -> dict:
+    def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
+                       lines: dict | None = None) -> dict:
         """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
         track by the person upgrading), from the copy kept of exactly these files, and its definitions are in force, new and
         changed; one the organization had changed itself stays, and the module's text of it is proposed, for another policy
@@ -4374,6 +4401,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
             was_unjoined, was_one = specifications.unjoined(self), specifications.picks_one(self)
+            had = set(self.record_types_for_reading())
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4425,6 +4453,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
             self._modules_noted(new.id)
             self.keep_groups()
+            self._say_lines(actor, lines, had, root)
             self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
         return {"module": new.id, "version": new.version, **defs, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "along": given.along if given else [],
