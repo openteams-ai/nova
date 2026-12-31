@@ -1482,7 +1482,7 @@ class CatalogMixin:
         # a kind's workflow may name a state of its family's in its own words (a proposal's Management review is a
         # document In review): the status keeps its family's words, said beside them (``RecordType.status_label``)
         family = self.record_type(rt.chain[1][0]) if len(rt.chain) > 1 and rt.chain[1][0] != rt.id else None
-        if family is not None and family.lifecycle and family.states() == states and not own_states:
+        if family is not None and family.lifecycle and family.states() == states:
             named = {st["id"] for st in wf.shape["states"] if st.get("label")}  # in the kind's workflow's own words
             lc["statuses"] = {s: family.status_label(s) for s in states
                               if s in named and family.status_label(s) != labels.get(s)}
