@@ -1,0 +1,64 @@
+{
+  "id": "add-up-deals",
+  "title": "Add up the week's deals",
+  "record": "Report",
+  "asks": {
+    "Deal": [
+      "customer",
+      "value",
+      "closes",
+      "next_step",
+      "rep"
+    ]
+  },
+  "output": [
+    {
+      "name": "week",
+      "type": "string"
+    },
+    {
+      "name": "won",
+      "type": "string"
+    },
+    {
+      "name": "still_open",
+      "type": "string"
+    },
+    {
+      "name": "change",
+      "type": "string"
+    },
+    {
+      "name": "open_deals",
+      "type": "string"
+    },
+    {
+      "name": "figures",
+      "type": "text"
+    },
+    {
+      "name": "chart",
+      "type": "text"
+    },
+    {
+      "name": "week_date",
+      "type": "date"
+    },
+    {
+      "name": "won_amount",
+      "type": "number"
+    },
+    {
+      "name": "open_amount",
+      "type": "number"
+    },
+    {
+      "name": "open_count",
+      "type": "number"
+    },
+    {
+      "name": "change_amount",
+      "type": "number"
+    }
+  ]
+}
