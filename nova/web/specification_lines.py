@@ -206,12 +206,13 @@ class SpecificationLines:
     def specification_says(self, me: dict, rt, rec: dict, draft: bool = False) -> str:
         """What one says, on its page. ``draft``: it is a change of the one in force."""
         if rt.id == specifications.SPACE:
+            this = f"{rt.id}/{rec['id']}"
             rows = "".join(
                 f'<li><b>{e(specifications.KINDS[k].label)}:</b> '
                 f'{self._specification(me, ref) if (ref := schema.ref_of(rec.get(name))) else e(specifications.KINDS[k].usual)}</li>'
                 for k, name in specifications.NAMES.items())
             return (f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}'
-                    f'</h2><ul class="plain">{rows}</ul></section>' + self._permissions_waiting(me, lambda r: r["payload"]["to"] == ref))
+                    f'</h2><ul class="plain">{rows}</ul></section>' + self._permissions_waiting(me, lambda r: r["payload"]["to"] == this))
         said = "".join(drawn[1](me, f, rec) for f in rt.fields if (drawn := self._drawn_as(rt, f)))
         return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""
 

@@ -8,13 +8,18 @@ from nova import permission_lines as lines
 from nova.hub import Denied, HubError, Invalid
 from nova.space_choice import KIND, ORGANIZATION
 from nova.web.server import App
-from specs import retire
+from specs import retire, space_specification
 from test_by_space import DESK, all_of, link, no_space, quote, ref, space, specification, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _at, _get
 from test_permission_pages import draft, may_now, post, section
 
 SHED = f"{lines.TYPE}/shed"
+
+
+def of(h, permissions: str) -> str:
+    """The space specification that a space with the permission specification ``permissions`` names."""
+    return space_specification(h, permission_specification=permissions)
 
 
 def follows(h, ref: str) -> str:
@@ -30,7 +35,7 @@ def test_two_policy_owners_change_what_holds_in_a_space_and_everything_kept_in_i
     here, there = quote(h, "sam", yard, "In the yard"), quote(h, "jo", shed, "In the shed")
     was, others = may_now(h, [here, yard]), may_now(h, [there, shed])
     signed = h.records.read(*yard.split("/"))["meta"]["versionId"]
-    h.propose_space_permissions(M(h, "rana"), yard, SHED, "The desk takes it over")
+    h.propose_space_permissions(M(h, "rana"), yard, of(h, SHED), "The desk takes it over")
     assert may_now(h, [here, yard]) == was and follows(h, yard) == lines.STANDARD   # it waits
     with pytest.raises(Denied):
         approve(h, yard, "rana")   # who proposed it does not approve it
@@ -44,7 +49,7 @@ def test_two_policy_owners_change_what_holds_in_a_space_and_everything_kept_in_i
     assert h.may(M(h, "jo"), "view", here) and not h.may(M(h, "sam"), "view", here)
     history = h.records.read(*yard.split("/"))
     assert history["meta"]["versionId"] != signed and history["name"] == "The yard"   # a version of the space, written by Nova, and nothing else of it changed
-    h.propose_space_permissions(M(h, "amara"), yard, lines.STANDARD)
+    h.propose_space_permissions(M(h, "amara"), yard, of(h, lines.STANDARD))
     approve(h, yard, "rana")
     assert may_now(h, [here, yard]) == was   # and back
 
@@ -55,7 +60,7 @@ def test_who_may_ask_for_it(two):  # noqa: F811
         with pytest.raises(Denied):
             h.propose_space_permissions(M(h, who), yard, SHED)
     with acting.acting_for(h, M(h, "rana"), "a chat"), pytest.raises(Denied):
-        h.propose_space_permissions(M(h, "rana"), yard, SHED)
+        h.propose_space_permissions(M(h, "rana"), yard, of(h, SHED))
     private(h, shed, ["amara"])
     for at in (shed, "Space/not-there"):   # refused as opening it is
         said = []
@@ -67,7 +72,7 @@ def test_who_may_ask_for_it(two):  # noqa: F811
     assert not h.policy_waiting(KIND)
 
 
-@pytest.mark.parametrize("to, why", [(lines.STANDARD, "nothing to propose"), (f"{lines.TYPE}/not-there", "in force"), ("Space/x", "in force"), ("", "in force")])
+@pytest.mark.parametrize("to, why", [(f"{specifications.SPACE}/standard", "nothing to propose"), (f"{specifications.SPACE}/not-there", "in force"), (SHED, "in force"), ("Space/x", "in force"), ("", "in force")])
 def test_what_is_refused(two, to, why):  # noqa: F811
     h, yard, _ = two
     with pytest.raises(Invalid, match=why):
@@ -78,23 +83,23 @@ def test_what_is_refused(two, to, why):  # noqa: F811
 def test_one_that_lets_nobody_open_the_space_is_refused_and_so_is_a_draft(two):  # noqa: F811
     h, yard, _ = two
     closed = specification(h, "Closed", **{t: None for t in h.space_types()})
-    for to, why in ((closed, "nobody could open the space"), (draft(h), "in force")):
+    for to, why in ((of(h, closed), "nobody could open the space"), (draft(h), "in force")):
         with pytest.raises(Invalid, match=why):
             h.propose_space_permissions(M(h, "rana"), yard, to)
 
 
 def test_what_changed_meanwhile_is_proposed_again(two):  # noqa: F811
     h, yard, shed = two
-    other = specification(h, "Other", Quote=all_of(["workshop-billing", *DESK]))
+    other = of(h, specification(h, "Other", Quote=all_of(["workshop-billing", *DESK])))
     h.propose_space_permissions(M(h, "rana"), yard, other)
     retire(h, other, "rana", comment="Not that one")
     with pytest.raises(Invalid, match="in force"):
         approve(h, yard)
     assert follows(h, yard) == lines.STANDARD and h.policy_pending(KIND, yard)
-    h.propose_space_permissions(M(h, "rana"), yard, SHED)   # it takes the place of the one that waited
+    h.propose_space_permissions(M(h, "rana"), yard, of(h, SHED))   # it takes the place of the one that waited
     assert len(h.policy_waiting(KIND)) == 1
     empty = space(h, "The attic", lines.STANDARD)
-    h.propose_space_permissions(M(h, "rana"), empty, SHED)
+    h.propose_space_permissions(M(h, "rana"), empty, of(h, SHED))
     h.delete_record(M(h, "rana"), empty, "Closed for good")
     with pytest.raises(Invalid, match="no such space"):
         approve(h, empty)
@@ -105,29 +110,30 @@ def test_a_credential_that_would_reach_further_than_who_gave_it_ends(two):  # no
     h, yard, _ = two
     swept = []
     h.reach_sweep = lambda actor, why: swept.append(why)
-    h.propose_space_permissions(M(h, "rana"), yard, SHED)
+    h.propose_space_permissions(M(h, "rana"), yard, of(h, SHED))
     approve(h, yard)
     assert "who may do what in a space was changed" in swept
 
 
 def test_the_pages_say_who_gains_and_who_loses_and_name_the_space_to_who_may_open_it(two):  # noqa: F811
     h, yard, shed = two
+    for_shed, standard = of(h, SHED), f"{specifications.SPACE}/standard"
     at = f"/settings/permissions/of/{yard}"
     assert f'href="{at}"' in _get(h, "rana", f"/records/{yard}") and f'href="{at}"' not in _get(h, "sam", f"/records/{yard}")
     form = _get(h, "rana", at)
-    assert "The yard" in form and f'value="{SHED}"' in form and f'value="{lines.STANDARD}"' not in form and "no longer may" in form
-    assert post(h, "sam", at, to=SHED)[0] == App(h, dev=False).handle("GET", at, _at(h, "sam"), b"")[0] == 403
-    code, _, said = post(h, "rana", at, to=lines.STANDARD)
+    assert "The yard" in form and f'value="{for_shed}"' in form and f'value="{standard}"' not in form and "no longer may" in form
+    assert post(h, "sam", at, to=for_shed)[0] == App(h, dev=False).handle("GET", at, _at(h, "sam"), b"")[0] == 403
+    code, _, said = post(h, "rana", at, to=standard)
     assert code == 422 and "nothing to propose" in said
-    code, to, _ = post(h, "rana", at, to=SHED, note="The desk takes it over")
+    code, to, _ = post(h, "rana", at, to=for_shed, note="The desk takes it over")
     assert (code, to) == (303, f"/records/{yard}")
     assert "The desk takes it over" in section(_get(h, "rana", f"/records/{yard}"), "specifications")
     assert "The desk takes it over" not in _get(h, "sam", f"/records/{yard}")
-    page = _get(h, "amara", f"/records/{SHED}")
+    page = _get(h, "amara", f"/records/{for_shed}")
     assert "The desk takes it over" in page and "Approve and sign" in page and f'href="/records/{yard}"' in page and "no longer may" in page
-    assert any(x["href"] == f"/records/{SHED}" and "The yard" not in x["what"] for x in h.waiting_approvals(M(h, "amara")))
+    assert any(x["href"] == f"/records/{for_shed}" and "The yard" not in x["what"] for x in h.waiting_approvals(M(h, "amara")))
     private(h, yard, ["rana"])
-    page = _get(h, "amara", f"/records/{SHED}")
+    page = _get(h, "amara", f"/records/{for_shed}")
     assert "It is a space you may not open." in page and "The yard" not in page and yard not in page.replace(f'name="key" value="{yard}"', "")
     code, _, _ = post(h, "amara", "/settings/policy/approve", kind=KIND, key=yard, version=str(h.policy_pending(KIND, yard)["version"]))
     assert code == 303 and follows(h, yard) == SHED
