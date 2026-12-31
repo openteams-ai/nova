@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import html
+from urllib.parse import quote, urlencode
 
-from .. import permission_lines, schema, setup_flow, specifications, visibility
+from .. import approved, permission_lines, schema, setup_flow, specifications, visibility, written_for
 from ..hub import _and
 
 e = html.escape
+UNNAMED = "No space specification names it yet."
+ADD = 5   # as many are offered to add it to
 
 
 class UsedPages:
@@ -30,7 +33,91 @@ class UsedPages:
             may_say = self._permissions_naming(me, did)
         links = "".join(f"<li>{e(hub.record_type(r.partition('/')[0]).label)}: {self.record_link(r)}</li>" for r in named)
         return (f'<div class="section" id="used"><h2>Where it is used</h2>{self._reached(me, [(kind, did)])}'
-                + (f'<p>These name it:</p><ul class="plain">{links}</ul>' if links else "") + may_say + "</div>")
+                + (f'<p>These name it:</p><ul class="plain">{links}</ul>' if links else "") + may_say + self.unreached_line(me, kind, did) + "</div>")
+
+    # ------------------------------------------------------------------------------------------ what no space specification reaches
+    def unreached_line(self, me: dict, kind: str, did: str) -> str:
+        """On the page of a record type, a workflow, a shared screen or one of the four that a space specification names, where none in
+        force reaches it (#791): that, with what to change so that one does. Only for whoever may change that; nothing for anybody else."""
+        hub = self.hub
+        if not any(specifications.SPACE in specifications.fields_of(hub.record_type(t)) for t in hub.space_types()) \
+                or not permission_lines.holds(hub, me, "editor"):
+            return ""
+        in_force = specifications.in_force_of(hub, specifications.SPACE)
+        if kind in specifications.NAMES:
+            links = self._to_name_it(me, kind, f"{kind}/{did}", in_force)
+        elif kind in ("type", "workflow", "screen"):
+            links = self._to_reach_it(me, kind, did, in_force)
+        else:
+            return ""
+        links = [x for x in (links or []) if x][:ADD]
+        return f'<p class="unreached">{UNNAMED} {" · ".join(links)}</p>' if links else ""
+
+    def _to_name_it(self, me: dict, kind: str, ref: str, in_force: list[str]) -> list[str] | None:
+        """For a specification: the space specifications written for the same record specification, or one to write."""
+        hub, name = self.hub, specifications.NAMES[kind]
+        rec = hub.records.read(*ref.split("/", 1))
+        if rec is None or rec.get(approved.STATUS) == approved.RETIRED or kind in specifications.replaced(hub) \
+                or any(schema.ref_of((specifications.says(hub, s) or {}).get(name)) == ref for s in in_force):
+            return None
+        records = ref if kind == specifications.RECORDS else written_for.linked(rec)
+        fit, waits = [], False
+        for row in hub.records.search(specifications.SPACE, limit=None) if kind != specifications.RECORDS else ():
+            if schema.ref_of(row.get(name)) == ref:
+                waits = True   # a draft names it already
+            elif row["id"] != specifications.STANDARD and schema.ref_of(row.get(specifications.NAMES[specifications.RECORDS])) == records:
+                fit.append(self._change_link(me, f"{specifications.SPACE}/{row['id']}"))   # (Standard names the four Standards, for good)
+        if any(fit) or waits or specifications.says(hub, records) is None or not hub.may_create(me, specifications.SPACE):
+            return fit
+        return [f'<a href="/records/{specifications.SPACE}/new?{e(urlencode({written_for.LINK: records}))}">Write one for it</a>']
+
+    def _to_reach_it(self, me: dict, kind: str, did: str, in_force: list[str]) -> list[str] | None:
+        """For a definition: asked of a space that each space specification in force would set up, whether a new record it offers would
+        have it, as :meth:`Hub.reach_of` asks it of the spaces there are."""
+        hub = self.hub
+        spaces = {}
+        for st in hub.space_types():
+            f = specifications.fields_of(hub.record_type(st)).get(specifications.SPACE)
+            for s in in_force if f else ():
+                spaces[st, s] = schema.put({"resourceType": st, "id": "-"}, f["path"], {"reference": s})
+        types, holds = hub._holds_for(kind, did, spaces)
+        if kind == "workflow" and not types or types and not types & set(hub.kept_in_spaces()):
+            return None   # it is about nothing that is kept in a space
+        offered = []   # (space specification, the space, a type of these that it offers)
+        for (st, s), space in spaces.items():
+            for t in sorted(types & set(hub.kept_in_spaces()) & set(hub.outline_kinds(st))):
+                if not specifications.refusal(hub, hub.record_type(t), space):
+                    if holds(t, hub._workflow_of_new(t, space), (st, s)):
+                        return None
+                    offered.append((s, space, t))
+        if kind == "screen" and not types:   # nothing has it yet: any screen specification that a space specification names may
+            part = specifications.SCREENS
+            return [self._change_link(me, r) for r in dict.fromkeys(specifications.followed(hub, part, x) for x in spaces.values()) if r]
+        if kind == "type":   # the record specifications that space specifications name, to list it in
+            refs = [specifications.followed(hub, specifications.RECORDS, space) for space in spaces.values()]
+            return [self._change_link(me, r) for r in dict.fromkeys(refs)]
+        part = specifications.WORKFLOWS if kind == "workflow" else specifications.SCREENS
+        out = {}
+        for s, space, t in offered:
+            if ref := specifications.followed(hub, part, space):
+                out[ref] = self._change_link(me, ref)
+        if not out and offered and hub.may_create(me, part):
+            records = specifications.followed(hub, specifications.RECORDS, offered[0][1])
+            label = schema.mid_sentence(specifications.KINDS[part].label)
+            return [f'<a href="/records/{part}/new?{e(urlencode({written_for.LINK: records}))}">Write a {e(label)} for it</a>']
+        return list(out.values())
+
+    def _change_link(self, me: dict, ref: str) -> str:
+        """"Add it to <name>", opening what changes the specification ``ref``; "" for who may not."""
+        hub = self.hub
+        tid, _, rid = ref.partition("/")
+        rec = hub.records.read(tid, rid)
+        if rec is None or self._record_closed(me, ref) or hub.kept_from(me, ref) or not hub.may(me, "edit", ref):
+            return ""
+        state, at = rec.get(approved.STATUS), f"/records/{tid}/{quote(rid)}"
+        href = {approved.DRAFT: f'{at}?edit=1"', approved.IN_FORCE: f'{at}/move?to={quote(approved.DRAFT)}" data-modal',
+                approved.REVIEW: f'{at}"'}.get(state)
+        return f'<a href="{href}>Add it to {e(str(rec.get("name") or rid))}</a>' if href else ""
 
     def _permissions_naming(self, me: dict, did: str) -> str:
         """Of a record type: the permission specifications with a line for it, each for whoever may read it, and where none has one, that

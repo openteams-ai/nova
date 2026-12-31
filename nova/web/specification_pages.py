@@ -51,7 +51,7 @@ class SpecificationPages:
     def _spaces_set_up(self, me: dict, ref: str) -> str:
         seen, words = self._spaces_of(me, ref)
         return (f'<section class="children spaces-using" aria-labelledby="using-h"><h2 id="using-h">Spaces that use it</h2><p>{e(words)}</p>'
-                + self._spaces_list(seen) + self.in_no_space(me, ref) + "</section>")
+                + self._spaces_list(seen) + self.in_no_space(me, ref) + self.unreached_line(me, *ref.split("/", 1)) + "</section>")
 
     def reached_by_editing(self, me: dict, rt, ref: str) -> str:
         """Over the form of a specification: the spaces that would go by what is written in it."""

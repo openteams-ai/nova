@@ -97,6 +97,8 @@ a space specification shows the four and the spaces that use it, counting those 
 - **A new version** holds for every space that uses it, from its approval: open work of whoever may not finish it goes to others.
 - **A space whose space specification is missing or retired gives nobody anything.**
 - **A workflow or screen specification is used once a space specification names it.**
+- **What no space specification reaches says so** on its page (a record type, a workflow, a screen, or one of the four), to whoever may
+  change something about it, with a link to what to change.
 - **An organization from before** is given one for each set of four that its spaces use (Standard for the four Standards), at start and
   on an import. What everybody may do is compared before and after; where one answer would differ nothing is changed, and the policy
   owners are told.
