@@ -1,0 +1,49 @@
+{
+  "remark": [
+    "sbir.accept-batch as an action of an organization's own (#770): one answer makes every submission, writes them into the batch's rows and",
+    "says so on the batch, or nothing at all. Every refusal is worked out for all the assigned topics before anything is asked to be made. The module",
+    "does not run it yet."
+  ],
+  "id": "sbir.accept-batch",
+  "title": "Make the batch's submissions",
+  "summary": "Makes a submission for each assigned topic of the batch in the month's Submissions folder, and says in the batch's rows which.",
+  "record": "SbirBatch",
+  "reads": ["topics", "period", "keeper", "parent", "file"],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    }
+  ],
+  "organization": ["sbir.submissions_folder"],
+  "asks": {
+    "Agency": ["name", "identifier", "part_of"],
+    "SbirTemplate": ["title", "agency", "phase", "revision"],
+    "SbirSolicitation": [
+      "solicitation_number",
+      "max_proposals",
+      "sections",
+      "page_limits",
+      "portal_parts",
+      "font",
+      "font_size",
+      "font_size_max",
+      "margins_in"
+    ],
+    "SbirPackage": ["topic_number", "solicitation_number", "batch", "result"],
+    "DocumentFolder": ["title", "parent"]
+  },
+  "writes": {
+    "set": ["topics"],
+    "create": ["SbirPackage", "DocumentFolder"],
+    "creates": 60,
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ],
+  "groups": ["sbir-sme"]
+}
