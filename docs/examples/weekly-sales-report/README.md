@@ -53,6 +53,8 @@ passphrase.
 7. **Workflow "Weekly sales report":** Draft, In review, Released. It starts every Monday at 08:00: makes a report from the
    template of the name "Weekly sales report" in the space, adds up the deals, puts in the key numbers. The agent writes what
    was won, what is still open and what needs attention. A sales manager approves and signs, or returns it.
+   Released finishes the work and is marked as the state in force (`"in_force": true`): the report is then locked. A
+   report's pages offer only what this workflow draws, so it has no Revise or Discard draft unless you draw those ways.
 8. **Screen "Deal form":** Customer, Value, Closing date, Belongs to, Next step, Salesperson.
 
 ## 2. Specification
