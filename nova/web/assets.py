@@ -4389,6 +4389,7 @@ function editor(root, boot) {
       st.do.unshift(a);
       st.makes = a.id;
     } };
+    if (plain && !cat.places) askPlaces();
     const place = plain ? (cat.places || {})[params.type] : null, data = params.data && typeof params.data === "object" ? params.data : {};
     const refOf = (v) => (v && typeof v === "object" ? v.reference || "" : v || "");
     const where = place ? { get at() { return refOf(data[place.field]); }, set at(v) {
@@ -4403,9 +4404,17 @@ function editor(root, boot) {
         ...kept(types, params.type)], { blank: "nothing: it is started on a record", rebuild: true, help: "The run is about it from then on." }),
         where ? select("In the space", where, "at", kept(place.options, where.at), { blank: "not said here", rebuild: true }) : null),
       why ? hint(why) : null,
+      plain && !cat.places ? el("p", { class: "sp-hint", role: "status" }, "Looking up where it can be made…") : null,
       made && !plain ? F.row(kindMark("automation"), stepTitle(made), "Makes the record", () => pop.push(level({ type: "do", obj: made, owner: st }))) : null,
-      plain && params.type ? el("fieldset", { "data-k": "data" }, el("legend", {}, "The values of its fields"),
+      plain && params.type && cat.places ? el("fieldset", { "data-k": "data" }, el("legend", {}, "The values of its fields"),
         objectControl(made, { name: "data", label: "The values of its fields", skip: place && !place.more ? [place.field] : [] })) : null);
+  }
+  let placesAsked = false;
+  function askPlaces() {  // the spaces and folders a record may be made in: there may be thousands, so not with the page
+    if (placesAsked) return;
+    placesAsked = true;
+    fetch("/api/workflows/places", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+      .then((res) => { cat.places = res.places || {}; renderPanel(); });
   }
   function startPanel(st) {
     const starts = triggerFields();

@@ -292,6 +292,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         R("GET", r"/api/workflows", self.api_workflows)
         R("POST", r"/api/workflows", self.api_propose)
         R("POST", r"/api/workflows/check", self.api_check_workflow)
+        R("GET", r"/api/workflows/places", self.api_workflow_places)
         R("POST", r"/api/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/approve", self.api_approve)
         R("GET", r"/api/blocks", self.api_blocks)
         R("POST", r"/api/blocks", self.api_propose_block)
@@ -4860,6 +4861,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             out[rt.id] = {"field": owner["path"], "options": options, "more": more}
         return out
 
+    def api_workflow_places(self, req):
+        """Where a workflow's start may make its record: asked for by the editor when the start is opened."""
+        return {"places": self._workflow_places(req["me"])}
+
     def _workflow_screens(self, me) -> dict:
         """The screens the records of each type the About list offers have, for a way out or a piece of work that asks one."""
         types = self.hub.record_types()
@@ -4990,7 +4995,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         starters = self._lifecycle_starters(req["me"])
         boot = json.dumps({"data": data if visual else None, "problems": problems or [],
                            "catalog": {**self._catalog(req["me"], wid), "gates": self.gate_catalog(req["me"], wid),
-                                       "places": self._workflow_places(req["me"]), "screens": self._workflow_screens(req["me"])},
+                                       "screens": self._workflow_screens(req["me"])},
                            "gate_words": self.gate_words(data) if visual else {},
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words([data if visual else {}, starters]), "old": old,
