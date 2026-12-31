@@ -158,6 +158,16 @@ was changed, as one step for Undo. **Cancel** and Escape leave the definition as
 out. A state's work and ways out open one level in, with a way back. What is set less often, and what is written as text, is under
 **More**. A definition somebody may not change opens in the same popup, read only.
 
+A state's popup has its name, what people see there and how it looks; **While a record is here** (finished, locked, in force,
+put aside, final, and for a finished one **Its work was never done**); **Who may edit it here**, or for a locked state **Who may
+comment here**, which only take away from what the permission specification gives; **What is kept in it**; its work, with **One
+piece after the other** where there are several; and its ways out. A way out's popup has the button's label, where it leads,
+its gates and automations, and for a move a person makes by hand **Ask for a comment** (the move is then refused without one),
+**Asked before the move** and **What the signature means**. Under **More** are its condition, **Nova makes this move** and
+**Nova takes it**, **The main button**, **It is taken by hand**, **Fields it fills with who and when** and **Escalation may
+take it**. What the popup has no control for (the signatures given in a state, what a move writes, that it takes a record out
+of use or drops a revision) is shown in words with "Changed in its text", and is kept as written.
+
 The editors check a definition as you type and list every problem in words. [Writing workflows](workflows.md) is the
 reference for what a workflow can say.
 

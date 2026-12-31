@@ -93,6 +93,17 @@ def is_open(tab) -> bool:
     return tab.run('!!document.querySelector("dialog.sp[open]")')
 
 
+def test_a_new_view_is_asked_for_a_title_and_no_problem_is_shown_for_a_name_nobody_typed(hub):
+    said = 'document.getElementById("dz-status").textContent'
+    with opened(hub) as tab:
+        tab.go("/define/views/new")
+        tab.until('document.getElementById("dz-settings").textContent')
+        tab.click('#dz-palette [data-kind="table"]')
+        tab.click("dialog.sp [data-primary]")
+        tab.until(f'{said}.includes("Give it a title under") || {said}.includes("title:")')
+        assert "title:" not in tab.run(said) and "id:" not in tab.run(said), tab.run(said)
+
+
 def test_done_is_one_undo_and_cancel_or_escape_leave_the_view_as_it_was(hub):
     with opened(hub) as tab:
         tab.go("/define/views/new")

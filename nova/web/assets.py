@@ -2841,9 +2841,9 @@ function settingsFields(changed) {
 }
 
 // ------------------------------------------------------------------ the editor
-// A workflow as its states and the ways out of them (nova/states.py). The left side lists where a record
-// enters, each state with its work and its ways out, and the automations on each way; the right side edits the one
-// selected. The hub writes the text (nova/web/workflow_editor.py): the model is sent to be checked, shown in
+// A workflow as its states and the ways out of them (nova/states.py). The diagram has the whole width: where a record
+// enters, each state with its work and its ways out, and the automations on each way; what is selected is set in a
+// popup over it (``settingsPopup``). The hub writes the text (nova/web/workflow_editor.py): the model is sent to be checked, shown in
 // the text tab, and proposed. A workflow in the old form (a list of steps) is never opened here, and never converted.
 const TONES = { waiting: "default", active: "inprogress", attention: "moved", done: "success", ended: "removed" };
 let flowSeq = 0;  // for the ids of the details panels, one count for the page
@@ -8815,13 +8815,15 @@ position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto}
 .dz-palette h2{font-size:14px;line-height:20px;margin:0 0 8px}
 .dz-group{font-size:12px;line-height:16px;margin:8px 0 0;color:var(--subtle);flex:none;align-self:center}
 .dz-kinds{display:flex;flex-direction:column;gap:6px}
-button.dz-kind{height:auto;justify-content:flex-start;text-align:left;white-space:normal;padding:8px;gap:10px;cursor:grab;
+button.dz-kind{height:auto;display:grid;grid-template-columns:32px minmax(0,1fr);align-content:start;align-items:center;
+text-align:left;white-space:normal;padding:8px;gap:4px 8px;cursor:grab;
 background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
 button.dz-kind:hover{background:var(--neutral-hover)}
 .dz-glyph{flex:0 0 32px;height:32px;border-radius:var(--radius-sm);display:grid;place-items:center;background:var(--selected-bg);
 color:var(--selected-fg);font-size:12px;font-weight:700}
-.dz-kl{display:flex;flex-direction:column;min-width:0}.dz-kl b{color:var(--fg);font-size:13px}
-.dz-kl small{font-weight:400;font-size:11px;line-height:14px;color:var(--subtlest)}
+.dz-kl{display:contents}.dz-kl b{color:var(--fg);font-size:13px}
+.dz-kl small{font-weight:400;font-size:11px;line-height:14px;color:var(--subtlest);grid-column:1/-1;
+display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .dz-stage{position:relative;min-width:0}
 .dz-canvas{position:relative;min-height:336px;border-radius:var(--radius);
 background-color:var(--sunken);
@@ -8900,7 +8902,7 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
   .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
   button.dz-kind{flex:0 0 auto}}
 @media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}
-  .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px}.dz-glyph{flex-basis:24px;height:24px}
+  .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px;grid-template-columns:24px minmax(0,1fr)}.dz-glyph{height:24px}
   .dz-kinds{gap:4px}}
 """
 

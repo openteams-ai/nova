@@ -272,7 +272,7 @@ window.PH.canvas = function (root, make) {
     for (const p of list) {
       if (p.group && p.group !== group) pal.append(el("h3", { class: "dz-group" }, group = p.group));
       pal.append(el("button", { type: "button", class: "dz-kind", draggable: "true", "data-kind": p.id,
-        "aria-label": `Add ${p.label.toLowerCase()}: ${p.about}`,
+        "aria-label": `Add ${p.label.toLowerCase()}: ${p.about}`, title: p.about,
         onclick: () => add(p.id),
         ondragstart: (ev) => { ev.dataTransfer.setData("text/x-dz-kind", p.id); ev.dataTransfer.effectAllowed = "copy"; } },
         el("span", { class: "dz-glyph", "aria-hidden": "true" }, p.glyph),
@@ -723,8 +723,11 @@ window.PH.canvas = function (root, make) {
   }
   function show(res) {
     status.textContent = "";
-    const ps = res.problems || [];
-    if (ps.length && !touched) status.append(kind.words.start);
+    // a new one whose name nobody has typed yet is told how to name it, not what is wrong with no name
+    const unnamed = !boot.locked_id && !(boot.problems || []).length && doc.title === "" && !doc.id;
+    const all = res.problems || [], ps = all.filter((p) => !(unnamed && /^(id|title): /.test(p)));
+    if (all.length && !touched) status.append(kind.words.start);
+    else if (all.length && !ps.length) status.append(`Give it a title under ${kind.words.whole}.`);
     else if (!ps.length) status.append(el("span", { class: "loz done" }, "ready"), " Nova accepts this.");
     else status.append(el("span", { class: "loz bad" }, ps.length + " problem" + (ps.length === 1 ? "" : "s")),
       el("ul", { class: "ed-problems" }, ps.map((p) => el("li", {}, p))));
