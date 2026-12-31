@@ -701,7 +701,7 @@ def _own_fields(hub, kind: str) -> list[dict]:
 
 def _said(f: dict, rec: dict) -> list[str]:
     """What a field of a specification says, each part in the words its form shows: a table's rows, the first column and then the rest."""
-    word = lambda c, v: str((c.get("labels") or {}).get(v) or schema.ref_of(v) or v)   # noqa: E731
+    word = lambda c, v: str(schema.ref_of(v) or (c.get("labels") or {}).get(v) or v)   # noqa: E731  (a link is no key of the labels)
     if f["type"] != "table":
         return [word(f, v)] if (v := rec.get(f["name"])) not in (None, "") else []
     out = []
