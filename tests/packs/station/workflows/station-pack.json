@@ -4,12 +4,12 @@
   "record": "SitePack",
   "summary": "The scout fills the pack's documents, its writer finishes them, management approves, the lead sends it.",
   "start": {
-    "to": "waiting-writer",
+    "to": "drafting",
     "label": "Pack made"
   },
   "state": [
     {
-      "id": "waiting-writer",
+      "id": "drafting",
       "label": "Waiting for a writer",
       "tone": "waiting",
       "work": [
@@ -21,7 +21,7 @@
           "timeout": "3d"
         }
       ],
-      "within": "drafting"
+      "contents": "open"
     },
     {
       "id": "unwritten",
@@ -80,7 +80,7 @@
       "within": "drafting"
     },
     {
-      "id": "drafting",
+      "id": "with-writer",
       "label": "With the QA reader",
       "tone": "active",
       "work": [
@@ -104,7 +104,7 @@
           ]
         }
       ],
-      "contents": "open"
+      "within": "drafting"
     },
     {
       "id": "review",
@@ -205,14 +205,14 @@
     {
       "id": "no-writer",
       "label": "No writer named",
-      "from": "waiting-writer",
+      "from": "drafting",
       "to": "unwritten",
       "when": "named.timed_out"
     },
     {
       "id": "named",
       "label": "A writer is named",
-      "from": "waiting-writer",
+      "from": "drafting",
       "to": "filling"
     },
     {
@@ -225,18 +225,18 @@
       "id": "filled",
       "label": "Filled",
       "from": "filling",
-      "to": "drafting"
+      "to": "with-writer"
     },
     {
       "id": "to-management",
       "label": "Send to management",
-      "from": "drafting",
+      "from": "with-writer",
       "to": "review"
     },
     {
       "id": "withdraw",
       "label": "Withdraw the pack",
-      "from": "drafting",
+      "from": "with-writer",
       "to": "withdrawn"
     },
     {
@@ -249,7 +249,7 @@
       "id": "send-back",
       "label": "Send back to the writer",
       "from": "review",
-      "to": "drafting"
+      "to": "with-writer"
     },
     {
       "id": "sent",
@@ -284,7 +284,7 @@
     {
       "id": "cancelled-review",
       "from": "review",
-      "to": "drafting",
+      "to": "with-writer",
       "on": "cancelled"
     }
   ]
