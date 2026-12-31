@@ -207,7 +207,7 @@ def test_the_create_pages_offer_a_draft_record_specification_to_who_may_open_it(
     drafted = specs.draft(yard, RECORDS, "rana", name="Trade records", types=[{"type": "Sketch"}])
     path = f"/records/{kind}/new"
     said = _get(yard, "rana", path)
-    assert "Trade records (draft: approved together with this one)" in said and (drafted in said or urllib.parse.quote(drafted, safe="") in said)
+    assert "Trade records (draft)" in said and "A draft is approved together with this one." in said and (drafted in said or urllib.parse.quote(drafted, safe="") in said)
     pages = __import__("nova.web.records_pages", fromlist=["RecordPages"]).RecordPages
     real = pages._record_closed
     monkeypatch.setattr(pages, "_record_closed", lambda self, me, ref: ref == drafted or real(self, me, ref))

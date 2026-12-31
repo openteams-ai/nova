@@ -650,11 +650,11 @@ class PermissionPages:
         which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()], like, blank=None)
         records = ""
         if permission_lines.linkable(hub):
-            choices = [Choice(r, self._spec_name(r), str(written_for.said(hub, r).get("about") or ""))
-                       for r in self._record_choices(req["me"])]
+            offered = self._record_choices(req["me"])
+            choices = [Choice(r, self._spec_name(r), str(written_for.said(hub, r).get("about") or "")) for r in offered]
             chosen = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
             records = (f'<label>Record specification{picker(permission_lines.LINK, choices, chosen, blank=None)}</label>'
-                       '<p class="muted">The types it has a line for.</p>')
+                       f'<p class="muted">The types it has a line for.{self._drafts_said(offered)}</p>')
         mark_ = self.draft_mark(req["me"], permission_lines.TYPE, req["query"], kept)
         name = kept.get("name", "") or (self.draft_name(req["me"], permission_lines.TYPE) if mark_ else "")
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">{mark_}'

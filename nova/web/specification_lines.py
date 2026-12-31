@@ -28,7 +28,8 @@ e = html.escape
 LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; and before the place of a row, what a cell sends that holds what the reader may not open
 SHUT = ("workflow", "screen", "view")   # the columns that may say so
 UNLIKE = "Differs from Standard"
-DRAFT_MARK = "draft: approved together with this one"
+DRAFT_MARK = "draft"
+DRAFT_SAID = "A draft is approved together with this one."   # under the field that offers one: a choice has room for the mark only
 NOT_USED = "Not used: the record specification doesn't list this type"
 USUAL_WORKFLOW = "Its usual workflow:"
 
@@ -132,7 +133,7 @@ class SpecificationLines:
         # (a button that Enter in the form presses, in front of the others: Enter saves)
         return (f'<button class="visually-hidden" tabindex="-1" aria-hidden="true">Save</button>'
                 f'<div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}" data-redraws required>{options}</select></label>{new}</div>'
-                f'<p class="muted">{help_}</p><button class="btn subtle spec-redraw" name="_redraw" value="1" formnovalidate>Show its types</button>')
+                f'<p class="muted">{help_}{self._drafts_said(choices)}</p><button class="btn subtle spec-redraw" name="_redraw" value="1" formnovalidate>Show its types</button>')
 
     def _link_input(self, me: dict, rt, f: dict, rec: dict) -> str:
         """The record specification in the form. Chosen when the specification is made: a new one offers a choice, and the way to copy the
@@ -183,6 +184,10 @@ class SpecificationLines:
         none = "" if offered else '<p class="muted">None in force is written for it.</p>'
         return (f'<div class="spec-link" data-wide><div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>'
                 f'</label>{new}</div>{none}</div>')
+
+    def _drafts_said(self, choices) -> str:
+        """What the help under a choice of specifications adds where one of ``choices`` was never in force."""
+        return f" {DRAFT_SAID}" if any(written_for.unborn(self.hub, r) for r in choices) else ""
 
     def _spec_name(self, ref: str) -> str:
         """A specification by name, in a form: one that was never in force says so."""
