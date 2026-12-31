@@ -3165,11 +3165,12 @@ class CatalogMixin:
         return out
 
     def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None, *,
-                shortcut: bool = True, extra: dict | None = None) -> dict:
+                shortcut: bool = True, extra: dict | None = None, lines: dict | None = None) -> dict:
         """Propose a version of a record type, screen, gate or skill. Agents may propose them (they are data, never code);
         only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
         approval whose text this one carries on (its author is no second person for this one either).
-        ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event."""
+        ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event. ``lines``: of a new record type, who may do what with its records
+        (``{act: [groups]}``), fixed with the text and approved with it."""
         from .hub import Denied, Invalid
         if kind not in DEFINITIONS:
             raise Invalid(f"there is no kind of definition {kind!r}")
@@ -3187,6 +3188,9 @@ class CatalogMixin:
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
         if kind == "type":
             self._not_renamed_away([d.id])
+        if lines is not None:
+            self.check_type_lines(d.id, source, lines)
+            extra = {**(extra or {}), "lines": lines}
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:

@@ -1050,8 +1050,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         made = {"gate": self.gate_from_form, "settings": self.settings_from_form}.get(kind)
         doc = made(f) if made and "source" not in f else None   # the form's controls, not the text
         try:
-            out = self._with_lines(req, req["me"], lambda: self._kept_or_proposed(
-                req["me"], kind, f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""), self._begun(req, kind, None), bool(f.get("keep"))))
+            out = self._kept_or_proposed(req["me"], kind, f.get("source", "") if doc is None else json_dumps(doc), f.get("note", ""),
+                                         self._begun(req, kind, None), bool(f.get("keep")), self._said_lines(req))
         except Invalid as exc:
             if doc is not None:
                 drawn = self.gate_form if kind == "gate" else self.settings_form_page
@@ -1089,17 +1089,10 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 f'<p class="muted">It is approved with the type and written in Standard. Left empty, nobody may open its records until Standard '
                 f'gives them a line.</p></div>')
 
-    def _with_lines(self, req, me, propose) -> dict:
-        """``propose()``, and with it the lines chosen for a new type (``_type_lines``): both or neither."""
-        f, hub = self.form(req), self.hub
-        if "line.new.was" not in f:
-            return propose()
-        chosen = self._lines_chosen(f).get("new")
-        hub.check_lines({"new": chosen} if chosen else {})
-        with hub.db:
-            out = propose()
-            hub.set_type_lines(me, out["type_id"], out["version"], chosen)
-        return out
+    def _said_lines(self, req) -> dict | None:
+        """What ``_type_lines`` sent, for ``_kept_or_proposed``."""
+        f = self.form(req)
+        return {"lines": self._lines_chosen(f).get("new")} if "line.new.was" in f else None
 
     # ------------------------------------------------------------------------------------------ the type builder
     @staticmethod
@@ -1185,7 +1178,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
             if verb in ("propose", "keep"):
-                out = self._with_lines(req, req["me"], lambda: self._kept_or_proposed(req["me"], "type", source, note, self._begun(req, "type", did), verb == "keep"))
+                out = self._kept_or_proposed(req["me"], "type", source, note, self._begun(req, "type", did), verb == "keep", self._said_lines(req))
             else:
                 self.hub.check_definition("type", self.hub.with_module_additions("type", source))
         except Invalid as exc:

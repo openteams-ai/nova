@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import pytest
 
 from nova import pack as packmod, permission_lines as lines
-from nova.hub import Invalid
+from nova.hub import Hub, Invalid
 from nova.web.server import App
 from test_module_added_pages import _at, _get
 from test_module_starts_with import ALONE, _install, hub  # noqa: F401 (a fixture)
@@ -130,3 +130,10 @@ def test_an_organization_with_modules_installed_before_is_answered_as_before(hub
         hub.approve_module_code(owner, name)
         hub.upgrade_module(owner, name, ALONE)
     assert who_may(hub) == before
+
+
+def test_what_installs_or_upgrades_is_one_step():
+    """``upgrades.one_step``: one transaction, and everyone can be locked out for it."""
+    for name in ("install_module", "upgrade_module", "upgrade_pack", "upgrade_overlay", "install_connector", "upgrade_connector"):
+        assert getattr(Hub, name).__wrapped__.__name__ == name
+    assert not hasattr(Hub._say_lines, "__wrapped__")

@@ -1028,12 +1028,10 @@ def say_new(hub, actor: dict, chosen: dict[str, dict[str, list[str]]], cause: in
     if not chosen:
         return
     say_what_came(hub)
-    lines = []
-    for line in in_force(hub, STANDARD):
-        if types := [t for t in line["types"] if t not in chosen]:
-            lines.append({**line, "types": types})
-    lines += [{"types": [t], **{a: AS_VIEW if a == "comment" else sorted(set(got.get(a) or [])) for a in ACTS}, "from": ""}
-              for t, got in sorted(chosen.items())]
+    if found := new_problems(hub, chosen):
+        from .hub import Invalid
+        raise Invalid("; ".join(found), found)
+    lines = _with_chosen(hub, chosen)
     was = in_force(hub, STANDARD)
     approved.put_again(hub, STANDARD, {"lines": lines}, CHOSEN)
     _noted(hub)
@@ -1043,6 +1041,26 @@ def say_new(hub, actor: dict, chosen: dict[str, dict[str, list[str]]], cause: in
     hub.track.append(actor, "access.changed", f"policy:access:{STANDARD}", cause=cause,
                      data={"target": "lines", "id": STANDARD, "after": {t: {a: sorted(set(g)) for a, g in got.items()} for t, got in chosen.items()}})
     _new_version(hub, STANDARD, was)
+
+
+def _with_chosen(hub, chosen: dict) -> list[dict]:
+    """Standard's lines with one of its own for each type of ``chosen``. A space or a view whose Limit list names nobody is limited by
+    whoever may edit it, as ever."""
+    lines = []
+    for line in in_force(hub, STANDARD):
+        if types := [t for t in line["types"] if t not in chosen]:
+            lines.append({**line, "types": types})
+
+    def said(t: str, a: str, got: dict):
+        if a == "comment":
+            return AS_VIEW
+        return SPACES_LIMIT if a == "limit" and not got.get(a) and limited_by_editors(hub, t) else sorted(set(got.get(a) or []))
+    return lines + [{"types": [t], **{a: said(t, a, got) for a in ACTS}, "from": ""} for t, got in sorted(chosen.items())]
+
+
+def new_problems(hub, chosen: dict) -> list[str]:
+    """What Standard's own form would refuse of the lines ``chosen`` for new types, which are in force by now (or as if)."""
+    return problems(hub, {**hub.records.read(*STANDARD.split("/", 1)), "lines": _with_chosen(hub, chosen)})
 
 
 def _coming(hub, sources, added, removed) -> tuple:

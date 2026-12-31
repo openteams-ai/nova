@@ -102,7 +102,8 @@ class DefinitionDraftsMixin:
             n = (self.db[table].max("version", {col: did}) or 0) + 1
             self.db[table].insert({"_id": f"{did}@{n}", col: did, "version": n, "status": "draft", "author": actor["id"], "created_at": now,
                                    "approved_by": None, "approved_at": None, "module": "",
-                                   **({"based_on": carries} if carries is not None else {}), **says})
+                                   **({"based_on": carries} if carries is not None else {}),
+                                   **({"lines": row["lines"]} if row and row.get("lines") is not None else {}), **says})
             self.track.append(actor, f"{kind}.drafted", f"{kind}:{did}", data={"version": n, **({"was": version} if row else {})})
         return {f"{kind}_id": did, "version": n}
 
@@ -120,6 +121,9 @@ class DefinitionDraftsMixin:
             d = self._draft_checked(kind, actor, source)
             note = (note or row["note"])[:500]
             self._setup_sends(actor, kind, did, note, begun=True)
+            lines = row.get("lines") if kind == "type" else None
+            if lines is not None:
+                self.check_type_lines(did, source, lines)
             if not self.db[self.KINDS[kind][0]].update(
                     {"_id": row["_id"], "status": "draft", "source": row["source"]},
                     {"$set": {"status": "proposed", "source": self._written(source), "note": note, "created_at": utcnow(), "drafted_at": row["created_at"],
@@ -127,7 +131,8 @@ class DefinitionDraftsMixin:
                 raise Invalid("it was changed a moment ago: look at it again, then send it")
             unread = agent_writes.told(self, d) if kind == "workflow" else []   # told to those who approve it
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
-                                    data={"version": version, "note": note, **({"unread": unread} if unread else {})})
+                                    data={"version": version, "note": note, **({"unread": unread} if unread else {}),
+                                          **({"lines": lines} if lines is not None else {})})
             self._tell_of_proposal(kind, actor, did, version, note, seq, row["source"])
         return {f"{kind}_id": did, "version": version}
 

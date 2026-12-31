@@ -101,15 +101,19 @@ class DraftPages:
                 f'Keep it again, and it can be sent.</p></div>') if newer else ""
         return f'<p class="muted">This is your draft, version {row["version"]}, kept {self._at(row["kept_at"])}. Nobody has been asked to approve it.</p>{said}'
 
-    def _kept_or_proposed(self, me: dict, kind: str, source: str, note: str, begun: int | None, keep: bool) -> dict:
+    def _kept_or_proposed(self, me: dict, kind: str, source: str, note: str, begun: int | None, keep: bool,
+                          said: dict | None = None) -> dict:
         """What the buttons of an editor come to: the text kept as this member's draft, or proposed, and then as the draft they were
-        writing, when there is one, or as one begun from somebody else's: that has to be known when it is approved."""
+        writing, when there is one, or as one begun from somebody else's: that has to be known when it is approved. ``said``: what the form
+        said of who may do what with a new type, ``{"lines": …}``."""
         hub, draft = self.hub, self._own_draft(me, kind, source)
         if not keep and not draft and not begun:
             alone = {"workflow": hub.propose_workflow, "block": hub.propose_block, "action": hub.propose_action}
-            return alone[kind](me, source, note) if kind in alone else hub.propose(kind, me, source, note)
+            return alone[kind](me, source, note) if kind in alone else hub.propose(kind, me, source, note, **(said or {}))
         with hub.db:
             out = hub.keep_draft(me, kind, source, note, version=draft and draft["version"], begun_from=begun)
+            if said:
+                hub.set_type_lines(me, out["type_id"], out["version"], said["lines"])
             return out if keep else hub.send_draft(me, kind, out[f"{kind}_id"], out["version"], note)
 
     @staticmethod
