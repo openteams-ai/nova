@@ -90,13 +90,13 @@ def test_an_unknown_definition_is_not_found(hub):
     assert out["isError"]
 
 
-@pytest.mark.parametrize("kind", ["block", "skill", "action", "agent", "settings", "script"])
+@pytest.mark.parametrize("kind", ["block", "action", "agent", "settings", "script"])
 def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     on(hub)
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views and screens" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens and skills" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -421,10 +421,10 @@ def test_a_person_who_may_not_connect_to_setup_proposes_nothing(hub):
     assert counts(hub) == before
 
 
-def test_a_block_a_skill_or_an_agent_profile_is_refused_and_nothing_is_stored(hub):
+def test_a_block_an_action_or_an_agent_profile_is_refused_and_nothing_is_stored(hub):
     on(hub)
     before = counts(hub)
-    for kind, did in (("block", "workshop-missed-appointment-fee"), ("skill", "workshop-referral-letter"),
+    for kind, did in (("block", "workshop-missed-appointment-fee"),
                       ("agent", "scribe-agent"), ("action", "context.set")):
         out = propose(hub, "jo", kind=kind, id=did, text="{}")
         assert out["isError"] and "changed in Nova" in text_of(out)["reason"]
@@ -640,8 +640,8 @@ def test_a_member_that_names_nothing_to_change_is_refused_by_name(hub):
     assert text_of(out)["reason"].startswith("workflow equipment-loan: there is no workflow 'equipment-loan' in force")
 
 
-@pytest.mark.parametrize("kind", ["block", "skill", "action"])
-def test_a_block_a_skill_or_an_action_is_refused_among_them_and_none_is_stored(hub, kind):
+@pytest.mark.parametrize("kind", ["block", "action"])
+def test_a_block_or_an_action_is_refused_among_them_and_none_is_stored(hub, kind):
     on(hub)
     before = counts(hub)
     for args in (as_one(one("type", LOAN), {"kind": kind, "id": "x", "text": "{}"}),
@@ -837,3 +837,15 @@ def test_read_definition_without_an_id_gives_the_keys_of_the_kind(hub):
     on(hub)
     out = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "screen"}))
     assert out["has_ops"] is False and {"id", "title", "tab", "for"} <= set(out["shape"]["properties"])
+
+
+# ------------------------------------------------------------------ skills
+def test_a_skill_is_proposed_from_the_chat_and_read_once_approved(hub):
+    on(hub)
+    skill = {"id": "greeting", "title": "Greeting", "instructions": "Say hello by name."}
+    out = text_of(call(hub, SETUP, "rana", "propose_change", {"kind": "skill", "id": "greeting", "text": json.dumps(skill)}))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/define/skills/greeting#v{out['version']}"
+    hub.approve(M(hub, "amara"), "skill", "greeting", out["version"])
+    assert "greeting" in {d["id"] for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "skill"}))["definitions"]}
+    assert "Say hello by name." in text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "skill", "id": "greeting"}))["text"]

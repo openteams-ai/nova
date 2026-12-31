@@ -2,7 +2,7 @@
 
 Only data is in scope: these kinds are JSON definitions, and none can hold code (they may *name* an action, a
 check or a block that is already approved). The fourth is Setup's workflow (``nova/setup_flow.py``), of which there is one, changed by its
-own few operations or as text, and proposed by itself. A screen is changed as text. Blocks, skills, agent profiles, actions, scripts and settings are refused by
+own few operations or as text, and proposed by itself. A screen and a skill are changed as text. Blocks, agent profiles, actions, scripts and settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
 a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). A view is a record that nobody approves (#554): the
 change of one is saved, by the person whose chat it is and as that person may (``Hub.save_view``). Definitions that need each other (a new
@@ -22,7 +22,7 @@ from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-REFUSED_KIND = ("the chat reads and proposes record types, workflows, views and screens, and Setup's workflow; blocks, skills, actions, agent "
+REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens and skills, and Setup's workflow; blocks, actions, agent "
                 "profiles, scripts and settings are changed in Nova")
 
 
@@ -35,7 +35,7 @@ def _kind(a: dict) -> str:
     return kind
 
 
-KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
+KIND_PROP = {"type": "string", "description": "one of type, workflow, view, screen, skill or setup (Setup's own workflow, whose id is setup, and those of what is asked for, such as people. "
                                                 "A workflow says how something is approved)"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
@@ -268,6 +268,7 @@ class ViewKind(Kind):
 KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
                            ViewKind("view", "view", "/define/views/{}#v{}"),
                            Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
+                           Kind("skill", "skill", "/define/skills/{}#v{}", ops=False),
                            SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
 VIEW_PAGE = "/views/{}"
 TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
