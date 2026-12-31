@@ -380,8 +380,8 @@ def main():
         if req.get("asks"):
             def one(ref):
                 return ask("records.one", ref=ref)
-            def find(type, where=None, sort=None, limit=50):
-                return ask("records.find", type=type, where=where, sort=sort, limit=limit)
+            def find(type, where=None, sort=None, limit=50, whole=False):
+                return ask("records.find", type=type, where=where, sort=sort, limit=limit, **({"whole": True} if whole else {}))
             def text(ref, field):
                 return ask("text", ref=ref, field=field)
             def change(ref, values):

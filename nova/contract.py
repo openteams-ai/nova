@@ -73,6 +73,8 @@ from . import decimals
 # 1.345: a module's pack.py may bring ``ACTION_SAID``, what a step of its action does in words. A parameter that is one record may say
 #        ``named_by``, the parameter that names it in words instead, and its ``offer`` ``named``, which finds such records for the
 #        editor's fields.
+# 1.346: ``nova.records.find(..., whole=True)`` gives ``None`` where more records match than ``limit``, so that code can tell a list was cut.
+#        A module whose code asks it says ``requires_core`` "1.346".
 # 1.349: a record type is its fields (#791): who may do what with its records is said by permission specifications alone. A proposed or
 #        drafted type version no longer keeps ``lines``, and ``type.proposed`` no longer says them. A module still says suggested ``lines``. A
 #        type made in the organization that names no scheme gets no line. An own action that copies from a type no specification in force

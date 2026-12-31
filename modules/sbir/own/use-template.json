@@ -52,6 +52,7 @@
   "asks": {
     "Agency": ["name", "identifier", "part_of"],
     "SbirTemplate": ["title", "agency", "phase", "revision"],
+    "Template": ["title", "revision"],
     "SbirBatch": ["period"],
     "SbirSolicitation": ["solicitation_number", "sections"]
   },

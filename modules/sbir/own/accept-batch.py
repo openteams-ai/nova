@@ -54,6 +54,23 @@ def portal_of(profile, phase):
             for r in rows_of(profile, "portal_parts", phase)]
 
 
+def every(nova, kind, where=None):
+    """All that match, or nothing done: a list that was cut would have the answer decide on part of them."""
+    found = nova.records.find(kind, where=where, limit=200, whole=True)
+    if found is None:
+        raise Refusal(f"Nothing was done: more than 200 records of type {kind} would have to be looked through. Ask whoever keeps these records.")
+    return found
+
+
+def written(field, value):
+    """``{field: the value as people type it}`` for a search, which takes a case as it is; None, so that all are asked for, where a
+    search can't hold the value."""
+    v = str(value or "").strip()
+    if not v or len(v) > 200 or "," in v or ".." in v or v.startswith("!") or v.casefold() == "none":
+        return None
+    return {field: list(dict.fromkeys([v, v.upper(), v.lower()]))}
+
+
 def read_choices(nova, batch, topics):
     """The person chosen in each row of the table of topics in the batch's Word document, written into ``topics`` (the module's
     ``sbir.read-assignees``, by the words each drop-down shows). Refuses what cannot be read."""
@@ -106,14 +123,16 @@ def answer(input, nova):
     topics = [dict(r) for r in fields.get("topics") or []]
     read_choices(nova, batch, topics)
     picks = [r for r in topics if r.get("assignee")]
-    kept = nova.records.find("SbirPackage", limit=200)
+    made = every(nova, "SbirPackage", {"batch": batch})
+    capped = list(dict.fromkeys(words(r.get("solicitation_number")) for r in picks if words(r.get("solicitation_number"))))
+    kept = {p["ref"]: p for p in made}   # this batch's, and below those of each solicitation that caps them
 
     def of(row):
         """The submission this batch has made already for the row's topic."""
-        return next((p for p in kept if in_it(p["fields"].get("batch")) == batch and words(p["fields"].get("topic_number")) == words(row.get("topic_number"))
+        return next((p for p in kept.values() if in_it(p["fields"].get("batch")) == batch and words(p["fields"].get("topic_number")) == words(row.get("topic_number"))
                      and words(p["fields"].get("solicitation_number")) == words(row.get("solicitation_number"))), None)
 
-    agencies = {a["ref"]: a["fields"] for a in nova.records.find("Agency", limit=200)}
+    agencies = {a["ref"]: a["fields"] for a in every(nova, "Agency")}
 
     def agency_of(row):
         def named(said):
@@ -121,14 +140,15 @@ def answer(input, nova):
             return next((ref for ref, a in agencies.items() if want and want in {words(a.get(k)).casefold() for k in ("name", "identifier")}), None)
         return named(row.get("branch")) or named(row.get("agency"))
 
-    templates = nova.records.find("SbirTemplate", limit=200)
+    templates = {}
 
     def two_templates(row):
         up, seen, phase = agency_of(row), [], asked_phase(row.get("phase"))
         while up and up not in seen:
             seen.append(up)
-            found = [t for t in templates if in_it(t["fields"].get("agency")) == up and t["fields"].get("phase") == phase
-                     and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
+            if (up, phase) not in templates:
+                templates[up, phase] = every(nova, "SbirTemplate", {"phase": phase})
+            found = [t for t in templates[up, phase] if in_it(t["fields"].get("agency")) == up and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
             if len(found) > 1:
                 names = " and ".join(f"{t['key']} ({words(t['fields'].get('title'))})" for t in found)
                 return (f"Two released templates are for Phase {phase} of {words(agencies[up].get('name'))}: {names}. Withdraw one, then "
@@ -138,11 +158,13 @@ def answer(input, nova):
             up = in_it(agencies.get(up, {}).get("part_of"))
         return ""
 
-    profiles = [p for p in nova.records.find("SbirSolicitation", limit=200) if p["state"] == "in-force"]
+    profiles = {}
 
     def profile_of(row):
         want = words(row.get("solicitation_number")).casefold()
-        found = [p for p in profiles if want and words(p["fields"].get("solicitation_number")).casefold() == want]
+        if want and want not in profiles:
+            profiles[want] = every(nova, "SbirSolicitation", written("solicitation_number", row.get("solicitation_number")))
+        found = [p for p in profiles.get(want, []) if p["state"] == "in-force" and words(p["fields"].get("solicitation_number")).casefold() == want]
         return max(found, key=lambda p: p["ref"])["fields"] if found else None
 
     def over_cap(rows):
@@ -152,7 +174,9 @@ def answer(input, nova):
                 by.setdefault(words(row.get("solicitation_number")).casefold(), [profile, row, 0])[2] += 1
         out = []
         for key, (profile, row, new) in by.items():
-            have = [p for p in kept if words(p["fields"].get("solicitation_number")).casefold() == key and p["state"] != "withdrawn"
+            found = every(nova, "SbirPackage", written("solicitation_number", row.get("solicitation_number")))
+            kept.update({p["ref"]: p for p in found})
+            have = [p for p in kept.values() if words(p["fields"].get("solicitation_number")).casefold() == key and p["state"] != "withdrawn"
                     and p["fields"].get("result") != "withdrawn"]
             cap = int(profile["max_proposals"])
             if len(have) + new > cap:
@@ -164,12 +188,12 @@ def answer(input, nova):
     def month_of_batch():
         """The month's folder: the one over the folder the batch is kept in."""
         holds = in_it(fields.get("parent"))
-        return next((in_it(f["fields"].get("parent")) for f in nova.records.find("DocumentFolder", limit=200) if f["ref"] == holds), None)
+        folder = nova.records.one(holds) if str(holds or "").startswith("DocumentFolder/") else None
+        return in_it(folder["fields"].get("parent")) if folder else None
 
     def submissions(month):
         title = words((input["organization"].get("sbir") or {}).get("submissions_folder"))[:60] or "Submissions"
-        return next((f["ref"] for f in nova.records.find("DocumentFolder", where={"title": title}, limit=200)
-                     if in_it(f["fields"].get("parent")) == month), None), title
+        return next((f["ref"] for f in every(nova, "DocumentFolder", {"title": title}) if in_it(f["fields"].get("parent")) == month), None), title
 
     if not picks:
         raise Refusal(f"{NOT_ACCEPTED} {NONE_CHOSEN}")

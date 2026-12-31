@@ -1,7 +1,8 @@
 """What an action may ask of Nova while it runs (#770): the small set of calls behind the ``nova`` its ``run(input, nova)`` is given.
 
     nova.records.one("Task/task-12")                                      one record, or None
-    nova.records.find("Task", {"status": "open"}, sort="due", limit=50)   those that match, written as a list's own filter is (nova/listing.py)
+    nova.records.find("Task", {"status": "open"}, sort="due", limit=50)   those that match, written as a list's own filter is (nova/listing.py);
+                                                                        with ``whole=True``, None where more match than ``limit``
     nova.text("Report/report-3", "file")                                  the words of the file in that field, or None
     nova.change("Task/task-12", {"due": "2027-01-04"})                    a change of another record, or of the one it works on
     nova.keep({"page": 7})   nova.kept()                                  where it stopped, for the next time this step runs on this record
@@ -370,7 +371,7 @@ class Asks:
         if not self.hub.may_read(member, rt.id):
             raise Refused(f"{member.get('name') or 'who set it going'} may not read {schema.mid_sentence(rt.plural)}")
 
-    def find(self, member: dict, type=None, where=None, sort=None, limit=50) -> list[dict]:
+    def find(self, member: dict, type=None, where=None, sort=None, limit=50, whole=False) -> list[dict] | None:
         rt, fields = self._type(type)
         if member.get("kind") != "automation":
             self._reads(member, rt)
@@ -387,7 +388,9 @@ class Asks:
             own = self._own_space()
             there = {"$in": ["$scope", self.hub.reach(None).under(own) if own else []]}
             match = {"$and": [match, there]} if match else there
-        recs = self.hub.search_records(member, rt.id, limit=limit, match=match, order=lst.order, max_ms=MAX_MS)
+        recs = self.hub.search_records(member, rt.id, limit=limit + 1 if whole is True else limit, match=match, order=lst.order, max_ms=MAX_MS)
+        if whole is True and len(recs) > limit:   # cut: it is told so, and given none of them
+            return None
         if self.a.within:
             recs = [r for r in recs if (full := self.hub.records.read(r["resourceType"], r["id"])) is not None and self._in_own_space(full)]
         self.hub.note_list(member, recs, how="action", what=rt.id)

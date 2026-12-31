@@ -8,7 +8,7 @@ import pytest
 
 from builders.sbir_own import APPROVER
 from conftest import say_access
-from nova import schema
+from nova import asks, schema
 from nova.hub import Denied, Invalid
 from test_sbir import FakeSite, assign_topics, decide, firm, firm_of, kept, numbers, read, refused, reviewed, run_of, sbir_gov, submissions, topics_csv  # noqa: F401
 from test_sbir_agency_templates import A, B, batch_of, navy  # noqa: F401
@@ -135,6 +135,24 @@ def test_a_topic_that_has_a_submission_gets_no_second(navy):
     assert sorted(p["topic_number"] for p in submissions(h)) == [A, B]
 
 
+def test_the_batch_s_own_submission_is_found_among_more_than_one_search_gives(navy):
+    h, ref = ready(navy, "own")
+    batch = read(h, ref)
+    row = next(r for r in batch["topics"] if r["topic_number"] == A)
+
+    def made(title, **data):
+        h.create_record(NOVA, "SbirPackage", {"title": title, "owned_by": batch["owned_by"], "keeper": SMES[A], "sme": SMES[A],
+                                              "no_task": True, **data}, start_workflow=False)
+
+    made(f"{A} made before", topic_number=A, solicitation_number=row.get("solicitation_number"), batch={"reference": ref})
+    other = h.create_record(NOVA, "SbirBatch", {"title": "An earlier month's topics", "period": "2026-11", "keeper": batch["keeper"],
+                                                "parent": batch["parent"]}, start_workflow=False)
+    for n in range(201):   # more than one search gives, all of the same solicitation as none of this batch's
+        made(f"Another {n}", topic_number=A, solicitation_number="ANOTHER-1", batch={"reference": f"SbirBatch/{other['id']}"})
+    accept_only(h, ref)
+    assert sorted(p["topic_number"] for p in submissions(h) if (p.get("batch") or {}).get("reference") == ref) == [A, B]
+
+
 @pytest.mark.parametrize("how", ["module", "own"])
 def test_who_may_not_accept_may_not(navy, how):
     h, ref = ready(navy, how)
@@ -161,6 +179,19 @@ def test_with_no_topic_assigned_it_is_refused_in_the_same_words_and_the_table_is
     assign_topics(h, ref, {A: "ethan"})
     accept_only(h, ref)   # the lead's work is open again, and the table is read anew
     assert [p["topic_number"] for p in submissions(h)] == [A] and read(h, ref)["status"] == "released"
+
+
+def test_a_search_that_was_cut_refuses_the_accept_and_makes_nothing(navy, monkeypatch):
+    h, ref = ready(navy, "own")
+    find = asks.CALLS["records.find"]
+
+    def cut(self, member, **given):   # as if there were more agencies than one search gives
+        return None if given.get("whole") and given["type"] == "Agency" else find(self, member, **given)
+
+    monkeypatch.setitem(asks.CALLS, "records.find", cut)
+    decide(h, "priya", ref, "sbir-batch", "assign", "accept")
+    assert "more than 200 records of type Agency" in run_of(h, ref, "sbir-batch")["steps"]["assign"]["again"]
+    assert not submissions(h) and read(h, ref)["status"] != "released"
 
 
 def test_a_solicitation_s_profile_sets_the_submission_alike(monkeypatch):

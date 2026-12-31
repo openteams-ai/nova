@@ -81,8 +81,16 @@ def cell(got):
         return {"why": "holds no number"}
 
 
+def every(nova, kind, where=None):
+    """All that match, or nothing done: a list that was cut would have the answer decide on part of them."""
+    found = nova.records.find(kind, where=where, limit=200, whole=True)
+    if found is None:
+        raise ValueError(f"Nothing was done: more than 200 records of type {kind} would have to be looked through. Ask whoever keeps these records.")
+    return found
+
+
 def documents(ref, nova):
-    found = nova.records.find("Document", {"owned_by": ref}, limit=200)
+    found = every(nova, "Document", {"owned_by": ref})
     return sorted((d for d in found if not d["fields"].get("left_blank")), key=lambda d: (len(d["key"] or ""), d["key"] or "", d["ref"]))
 
 

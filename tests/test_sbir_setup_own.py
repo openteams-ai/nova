@@ -10,7 +10,7 @@ from builders.sbir_own import APPROVER
 from conftest import say_access
 from test_dms_templates import document_xml, dotx, para, sdt
 from nova import remarks, schema
-from test_sbir import decide, firm, firm_of, read, refused, released_submission_template, run_of  # noqa: F401
+from test_sbir import decide, firm, firm_of, read, refused, released_submission_template, run_of, sbir_code  # noqa: F401
 from test_sbir_agency_templates import A, B, agency_template, batch_of, navy  # noqa: F401
 from test_sbir_submission import comments_on, package_docs, stage
 from test_sbir_template_missing import NASA, NAVY, accept_only, mine
@@ -42,7 +42,7 @@ def own_action(h, name):
 def own_workflow():
     """The module's submission workflow as far as its setup goes, with each of its actions replaced by the organization's own."""
     theirs = json.loads((OWN.parent / "workflows" / "sbir-submission.json").read_text(encoding="utf-8"))
-    reads = ["Agency", "SbirTemplate", "SbirBatch", "SbirSolicitation"]
+    reads = ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"]
     by = {"by": "{{record.lead}}"}
 
     def find(sid, **params):
@@ -198,11 +198,11 @@ def templates(h):
                   for t in h.records.search("SbirTemplate", limit=None))
 
 
-def why_not(how, h, sub, outcome):
+def why_not(how, h, sub, outcome, **answer):
     """The words of a way out that does not go through: the module refuses the click, an own action leaves the lead's work open again."""
     if how == "module":
-        return " ".join(refused(lambda: pick(h, sub, outcome)))
-    pick(h, sub, outcome)
+        return " ".join(refused(lambda: pick(h, sub, outcome, **answer)))
+    pick(h, sub, outcome, **answer)
     return run_of(h, sub, "sbir-submission")["steps"]["pick"]["again"]
 
 
@@ -231,6 +231,19 @@ def test_a_chosen_template_makes_the_documents(monkeypatch):
         left = left_behind(h, sub)
         return left["made_from"], left["documents"]
     assert both(monkeypatch, act)[0] == "Navy Phase I"
+
+
+def test_a_chosen_template_that_was_never_released_is_refused(monkeypatch):
+    def act(how, firm):
+        h, sub = waiting(firm, how)
+        draft = h.create_record(h.member("priya"), "SbirTemplate", {"title": "Not yet released", "owned_by": read(h, sub)["owned_by"],
+                                                                 "agency": {"reference": nasa(h)}, "phase": "I"})
+        if how == "own":   # without the module's rule on the answer, which an organization without the module does not have
+            monkeypatch.setattr(sbir_code(h).assign, "guard_pick", lambda *a, **k: [])
+        words = " ".join(why_not(how, h, sub, "use-this", template=f"SbirTemplate/{draft['id']}").split())
+        assert "Choose a released template, or release this one first." in words, words
+        assert stage(h, sub) == "template-missing" and not left_behind(h, sub)["documents"]
+    both(monkeypatch, act)
 
 
 def test_a_new_template_is_made_as_a_copy_and_used_once_released(monkeypatch):

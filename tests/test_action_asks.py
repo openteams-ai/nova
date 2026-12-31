@@ -396,3 +396,12 @@ def test_it_asks_only_after_a_group_its_definition_names(world):
     hub, refs = world
     with pytest.raises(sandbox.Refused, match="which its definition does not name"):
         asker(hub, refs, None, source=asking_who([M(hub, "liam")["roles"][0]]))[0]("group", {"id": "another"})
+
+
+def test_asked_for_the_whole_list_it_is_told_when_the_list_was_cut(world):
+    hub, refs = world
+    ask, _ = asker(hub, refs, act(hub, "liam"))
+    want = {"type": "Audit", "where": {"title": ["Audit of bolt", "Audit of cove"]}, "sort": "title"}
+    assert titles(ask("records.find", {**want, "limit": 2, "whole": True})) == ["Audit of bolt", "Audit of cove"]
+    assert ask("records.find", {**want, "limit": 1, "whole": True}) is None
+    assert titles(ask("records.find", {**want, "limit": 1})) == ["Audit of bolt"]   # not asked: cut, as before

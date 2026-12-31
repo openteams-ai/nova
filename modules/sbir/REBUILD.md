@@ -167,6 +167,11 @@ finished without them.
      known until the answer is written;
    - a topic that has a submission of this batch already gets no second one and its row names that one;
    - a batch set to hold 200 topics, all new, in a month with no Submissions folder yet would be one record over the limit.
+   One search gives an action at most 200 records. Where the answer rests on them, each own action asks `whole=True`, narrowed by
+   what it knows (the batch, the solicitation's number, the phase), and refuses in words where the list would still be cut. So it
+   also differs in this: more than 200 submissions of one batch or solicitation, templates of one phase, solicitation profiles of one
+   number, folders of one title, agencies or spaces of one name refuse the step where the module goes on; and past 200, a
+   solicitation number is found as written, in capitals or in small letters, not in any other mix of the two.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.

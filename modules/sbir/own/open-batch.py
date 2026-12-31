@@ -27,12 +27,20 @@ def in_it(value):
     return value.get("reference") if isinstance(value, dict) else value
 
 
+def every(nova, kind, where=None):
+    """All that match, or nothing done: a list that was cut would have the answer decide on part of them."""
+    found = nova.records.find(kind, where=where, limit=200, whole=True)
+    if found is None:
+        raise ValueError(f"Nothing was done: more than 200 records of type {kind} would have to be looked through. Ask whoever keeps these records.")
+    return found
+
+
 def run(input, nova):
     cfg = input["organization"].get("sbir") or {}
     name = words(cfg.get("name"))[:40] or "SBIR"
     period = input["today"][:7]
     month_words = f"{MONTHS[int(period[5:]) - 1]} {period[:4]}"
-    have = nova.records.find("SbirBatch", where={"period": period}, limit=200)
+    have = every(nova, "SbirBatch", {"period": period})
     by_person = input["params"].get("started_by_kind") == "person"
     if have and not by_person:
         return {"output": {"reference": have[0]["ref"], "made": False, "summary": f"{month_words} already has its batch: nothing was made."}}
@@ -52,7 +60,7 @@ def run(input, nova):
 
     def space_named(wanted):
         """The space of that name, read by name: what the action reads is what it may then say, so no other space is read."""
-        return named(nova.records.find("Space", where={"name": wanted}, limit=200), wanted)
+        return named(every(nova, "Space", {"name": wanted}), wanted)
 
     wanted_of = {"space": words(cfg.get("space")) or f"{name} Documents",
                  "templates_space": words(cfg.get("templates_space")) or f"{name} Templates"}
@@ -87,7 +95,7 @@ def run(input, nova):
     def folder(title, key, held, data):
         """The folder of this title kept in ``held``, as ``key`` says it (its space or the folder over it), or one to be made."""
         if not held.startswith("$"):
-            for f in nova.records.find("DocumentFolder", where={"title": title}, limit=200):
+            for f in every(nova, "DocumentFolder", {"title": title}):
                 if in_it(f["fields"].get(key)) == held:
                     return f["ref"]
         creates.append({"type": "DocumentFolder", "data": {"title": title, **data}})

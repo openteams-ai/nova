@@ -58,6 +58,23 @@ class Refusal(Exception):
     """What a person can put right: nothing is written, and these words say what."""
 
 
+def every(nova, kind, where=None):
+    """All that match, or nothing done: a list that was cut would have the answer decide on part of them."""
+    found = nova.records.find(kind, where=where, limit=200, whole=True)
+    if found is None:
+        raise Refusal(f"Nothing was done: more than 200 records of type {kind} would have to be looked through. Ask whoever keeps these records.")
+    return found
+
+
+def written(field, value):
+    """``{field: the value as people type it}`` for a search, which takes a case as it is; None, so that all are asked for, where a
+    search can't hold the value."""
+    v = str(value or "").strip()
+    if not v or len(v) > 200 or "," in v or ".." in v or v.startswith("!") or v.casefold() == "none":
+        return None
+    return {field: list(dict.fromkeys([v, v.upper(), v.lower()]))}
+
+
 def run(input, nova):
     try:
         return answer(input, nova)
@@ -69,7 +86,7 @@ def answer(input, nova):
     fields = input["record"]["fields"]
     if input["params"].get("made"):
         number = words(fields.get("solicitation_number")).casefold()
-        rows = [p for p in nova.records.find("SbirSolicitation", limit=200)
+        rows = [p for p in (every(nova, "SbirSolicitation", written("solicitation_number", fields.get("solicitation_number"))) if number else [])
                 if number and words(p["fields"].get("solicitation_number")).casefold() == number and p["state"] == "in-force"]
         said = []
         if not rows:
@@ -82,7 +99,7 @@ def answer(input, nova):
             said.append(f"Nova: {problem}")
         return {"comment": "\n\n".join(said) or None}
 
-    agencies = {a["ref"]: a["fields"] for a in nova.records.find("Agency", limit=200)}
+    agencies = {a["ref"]: a["fields"] for a in every(nova, "Agency")}
 
     def agency_named(said):
         want = words(said).casefold()
@@ -92,11 +109,16 @@ def answer(input, nova):
     phase = asked_phase(fields.get("phase"))
     who = words(agencies[agency].get("name")) if agency else words(fields.get("agency")) or "its agency"
     template, up, seen = in_it(input["params"].get("template")), agency, []
-    every = nova.records.find("SbirTemplate", limit=200) if agency and not template else []
+    if template:   # one the lead chose: any template that has a released revision
+        chosen = nova.records.one(template)
+        if chosen is None:
+            raise Refusal("Choose the template to use.")
+        if not (chosen["state"] == "released" or chosen["state"] != "withdrawn" and chosen["fields"].get("revision")):
+            raise Refusal(f"{chosen['key']} ({words(chosen['fields'].get('title'))}) has no released revision. Choose a released template, "
+                          "or release this one first.")
     while up and up not in seen and not template:
         seen.append(up)
-        found = [t for t in every if in_it(t["fields"].get("agency")) == up and t["fields"].get("phase") == phase
-                 and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
+        found = [t for t in every(nova, "SbirTemplate", {"phase": phase}) if in_it(t["fields"].get("agency")) == up and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
         if len(found) > 1:
             names = " and ".join(f"{t['key']} ({words(t['fields'].get('title'))})" for t in found)
             raise Refusal(f"Not accepted, the batch is still open. Two released templates are for Phase {phase} of "
@@ -121,6 +143,6 @@ def answer(input, nova):
     values = {"topic_number": number, "topic_title": title, "agency": fields.get("agency"), "solicitation_number": fields.get("solicitation_number"),
               "program_phase": f"{program} {'Phase ' + phase if fields.get('phase') else ''}", "close_date": fields.get("close_date"), "sme": name}
     batch = in_it(fields.get("batch"))
-    key = next((b["key"] for b in nova.records.find("SbirBatch", limit=200) if b["ref"] == batch), "") if batch else ""
+    key = (nova.records.one(batch) or {}).get("key") if batch else ""
     return {"output": {"found": True, "template": template, "batch_key": key or "",
                        "values": json.dumps({k: words(v) for k, v in values.items() if words(v)})}}

@@ -21,6 +21,23 @@ class Refusal(Exception):
     """What a person can put right: nothing is written, and these words say what."""
 
 
+def every(nova, kind, where=None):
+    """All that match, or nothing done: a list that was cut would have the answer decide on part of them."""
+    found = nova.records.find(kind, where=where, limit=200, whole=True)
+    if found is None:
+        raise Refusal(f"Nothing was done: more than 200 records of type {kind} would have to be looked through. Ask whoever keeps these records.")
+    return found
+
+
+def written(field, value):
+    """``{field: the value as people type it}`` for a search, which takes a case as it is; None, so that all are asked for, where a
+    search can't hold the value."""
+    v = str(value or "").strip()
+    if not v or len(v) > 200 or "," in v or ".." in v or v.startswith("!") or v.casefold() == "none":
+        return None
+    return {field: list(dict.fromkeys([v, v.upper(), v.lower()]))}
+
+
 def run(input, nova):
     try:
         return answer(input, nova)
@@ -30,7 +47,7 @@ def run(input, nova):
 
 def answer(input, nova):
     fields, params = input["record"]["fields"], input["params"]
-    agencies = {a["ref"]: a["fields"] for a in nova.records.find("Agency", limit=200)}
+    agencies = {a["ref"]: a["fields"] for a in every(nova, "Agency")}
 
     def agency_named(said):
         want = words(said).casefold()
@@ -42,26 +59,28 @@ def answer(input, nova):
         raise Refusal(f"The submission's agency ({words(fields.get('agency')) or 'none named'}) is not one the organization keeps: add it "
                          "as an Agency first, so a template can be for it.")
     named = words(agencies.get(agency, {}).get("name"))
-    templates = nova.records.find("Template", limit=200)
     if params.get("made"):
-        new = next(t for t in nova.records.find("SbirTemplate", limit=200) if t["ref"] == in_it(params.get("template")))
-        start = next((t for t in templates if t["ref"] == in_it(params.get("start_from"))), None)
+        new = nova.records.one(in_it(params.get("template")))
+        start = nova.records.one(in_it(params.get("start_from"))) if in_it(params.get("start_from")) else None
         copied = f" It starts as a copy of {start['key']}." if start else " It starts empty."
         return {"comment": f"Nova: A new template, {new['key']} ({words(new['fields'].get('title'))}), was made for Phase {phase} of {named}, "
                            f"kept by its lead.{copied} It must be revised, reviewed and released (approved by a person) before it is used: "
                            "then choose Check again."}
-    for t in nova.records.find("SbirTemplate", limit=200):
-        if in_it(t["fields"].get("agency")) == agency and t["fields"].get("phase") == phase and not t["finished"]:
+    for t in every(nova, "SbirTemplate", {"phase": phase}):
+        if in_it(t["fields"].get("agency")) == agency and not t["finished"]:
             raise Refusal(f"{t['key']} ({words(t['fields'].get('title'))}) is already a {t['state']} template for Phase {phase} of {named}: "
                              "revise and release that one, then choose The template is released.")
     start = in_it(params.get("start_from"))
     if not start:
+        templates = nova.records.find("Template", limit=200, whole=True)
+        if templates is None:
+            templates = every(nova, "Template", written("title", TEMPLATE))
         general = [t for t in templates if words(t["fields"].get("title")).casefold() == TEMPLATE.casefold()
                    and (t["state"] == "released" or t["state"] != "withdrawn" and t["fields"].get("revision"))]
         start = min(general, key=lambda t: t["ref"])["ref"] if general else ""
     cfg = input["organization"].get("sbir") or {}
     wanted = words(cfg.get("templates_space")) or f"{words(cfg.get('name'))[:40] or 'SBIR'} Templates"
-    space = next((s["ref"] for s in nova.records.find("Space", where={"name": wanted}, limit=200)
+    space = next((s["ref"] for s in every(nova, "Space", {"name": wanted})
                   if words(s["fields"].get("name")).casefold() == wanted.casefold()), None)
     if space is None:
         raise Refusal(f"There is no space {wanted} for the new template: the month's batch makes it.")
