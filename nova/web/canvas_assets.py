@@ -8,11 +8,11 @@ CANVAS_JS = r"""
 // What is edited is a document with a list of blocks, set up with pickers. Every change is sent to the kind's draft
 // address, which writes the text, checks it and draws each block with the editor's own data. The canvas knows no kind
 // of document: what ``make`` returns says it. Keys of the document the canvas does not know are kept as written.
-const { el } = window.PH || {};
+const { el, settingsPopup, settingsFields, settingsToast } = window.PH || {};
 if (!el) return;
 
 // PH.canvas(root, make): ``make(c)`` returns the kind, with ``c`` what the canvas lends it (``c.doc``, ``c.boot``,
-// ``c.field``, ``c.input``, ``c.choose``, ``c.chips``, ``c.set``, ``c.changed``, ``c.drawCanvas``, ``c.drawPanel``,
+// ``c.fields``, ``c.bound``, ``c.title``, ``c.field``, ``c.input``, ``c.choose``, ``c.chips``, ``c.set``, ``c.changed``, ``c.drawCanvas``, ``c.drawPanel``,
 // ``c.draft``). The kind says:
 //   blocks, drawn      the document's list of blocks, and the draft's list of them as drawn
 //   draft, extra()     where a draft is checked, and what else is sent with it
@@ -21,7 +21,9 @@ if (!el) return;
 //   make(id), size(id) a new block, set up; its size on a grid
 //   of(w), label(w)    a block's kind (``data-kind``), and the words for it
 //   duplicate(copy, w) optional: names a copy; without it a block has no "Duplicate"
-//   panelWhole(panel), panelBlock(panel, w)   the side panel, with nothing chosen and with a block
+//   panelWhole(panel), panelBlock(panel, w)   what the settings popup holds, for the whole document and for a block
+//   opens(w)           optional: whether a block just added is set up straight away
+//   opening()          optional: told that a popup is opening
 //   title(w)           optional: what a block is called, when not ``w.title``
 // ``palette`` may be a function, asked again after every change. With an order, the kind may also say:
 //   tabs, tabName(t, i)   the document's list of tabs; a block's ``tab`` is its place in it. One tab's blocks are shown at a time
@@ -31,7 +33,7 @@ if (!el) return;
 // A block or a tab with ``locked`` (words: where it comes from) is shown and not changed.
 //   problem(text), count(w, drawn)            a problem as shown on its block; the block's badge
 //   reread()           the document was read back from the text
-//   words              {untitled, whole, remove, start, unreachable}
+//   words              {untitled, whole (the settings of the whole document), remove, start, unreachable}
 window.PH.canvas = function (root, make) {
   const boot = JSON.parse(document.getElementById("dz-boot").textContent);
   const ROW = 56, GAP = 12;
@@ -39,10 +41,16 @@ window.PH.canvas = function (root, make) {
   let sel = null, mode = "canvas", last = null, timer = null, seq = 0, touched = false, kind = null, B = "", grid = null, COLS = 0;
   const keys = new WeakMap(), views = new Map();
   let nextKey = 1;
+  // the settings of a part, and of the whole document, are in the popup (settingsPopup, settingsFields)
+  const pop = settingsPopup(root, { id: "dz-panel", body: "dz-set" }), toast = settingsToast(root), F = settingsFields(() => {});
+  let panel = pop.body, held = null;   // while the popup is open: what was there as it opened
+  let past = [], step_ = 0, typing = null, dragged = false;
+  // a value that lives elsewhere, as the fields take one: ``obj.v``
+  const bound = (value, on) => ({ get v() { return value; }, set v(x) { value = x; on(x); } });
   let cur = 0;   // the tab shown, where the kind has tabs
   const keyOf = (w) => { if (!keys.has(w)) keys.set(w, nextKey++); return keys.get(w); };
   const $ = (id) => document.getElementById(id);
-  const canvas = $("dz-canvas"), panel = $("dz-panel"), status = $("dz-status"), toml = $("dz-toml");
+  const canvas = $("dz-canvas"), status = $("dz-status"), toml = $("dz-toml");
   const form = $("dz-propose"), main = $("dz-main"), code = $("dz-code"), empty = $("dz-empty");
 
   // a tab that is placed is a grid of its own; else the blocks have an order
@@ -276,7 +284,7 @@ window.PH.canvas = function (root, make) {
   });
 
   function add(id, at) {
-    const w = kind.make(id);
+    const before = JSON.stringify(doc), was = cur, w = kind.make(id);
     let tab = at && at.tab !== undefined ? at.tab : cur;
     if (kind.tabs) {
       if (!tabs()[tab] || tabs()[tab].locked) { tab = tabs().findIndex((t) => !t.locked); if (tab < 0) tab = newTab(); }
@@ -292,6 +300,12 @@ window.PH.canvas = function (root, make) {
     drawTabs();
     settle(w);
     if (grid && kind.tabs) inReadOrder();
+    // a part that is set up as it is added: it is one step with its Done, and Cancel takes it away again
+    if (kind.opens && kind.opens(w)) {
+      touched = true; schedule();
+      openSettings(w, { held: { json: before, at: -1, cur: was, touched: true, added: true }, focus: true });
+      return;
+    }
     select(w);
     changed();
     const v = views.get(keyOf(w));
@@ -381,7 +395,7 @@ window.PH.canvas = function (root, make) {
     const v = el("div", { class: w.locked ? "dz-w locked" : "dz-w", role: "listitem", tabindex: "0", "data-kind": kind.of(w) },
       head, body, grid || kind.placed ? grip : null);
     if (w.locked) { head.querySelector(".dz-x").remove(); total.textContent = w.locked; }
-    v.addEventListener("click", () => select(w));
+    v.addEventListener("click", () => { if (dragged) return; openSettings(w); });
     v.addEventListener("focus", () => { if (sel !== w) select(w, true); });
     v.addEventListener("keydown", (ev) => keys_(ev, w));
     if (!w.locked || !kind.tabs) {
@@ -403,11 +417,7 @@ window.PH.canvas = function (root, make) {
       if (grid && kind.tabs) inReadOrder();
       drawCanvas(); drawPanel(); changed(true);
       say(describe(w));
-    } else if (ev.key === "Enter" && kind.tabs) {
-      // to its settings, past the other blocks: the panel is of whichever has the focus
-      const first = panel.querySelector("select, input, a[href]");
-      if (first) { ev.preventDefault(); first.focus(); }
-    } else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(w); }
+    } else if (ev.key === "Enter") { ev.preventDefault(); openSettings(w); } else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); remove(w); }
     else if (ev.key === "Escape") { select(null); }
   }
   const setWidth = (w, n) => { if (n < 12) w.width = n; else delete w.width; };
@@ -451,6 +461,7 @@ window.PH.canvas = function (root, make) {
     const end = (e2) => {
       v.removeEventListener("pointermove", moveTo); v.removeEventListener("pointerup", end); v.removeEventListener("pointercancel", end);
       v.classList.remove("lifted"); ghost.remove(); dragging = null;
+      if (Math.hypot(e2.clientX - x0, e2.clientY - y0) >= 4) noPress();
       // a placed block dropped on another tab goes there
       const tab = kind.tabs && how === "move" && e2.type !== "pointercancel"
         && document.elementsFromPoint(e2.clientX, e2.clientY).find((n) => n.classList.contains("dz-tab"));
@@ -500,6 +511,7 @@ window.PH.canvas = function (root, make) {
     };
     const end = (e2) => {
       v.removeEventListener("pointermove", moveTo); v.removeEventListener("pointerup", end); v.removeEventListener("pointercancel", end);
+      if (v.classList.contains("lifted")) noPress();
       v.classList.remove("lifted");
       clear();
       if (!to || e2.type === "pointercancel") return;
@@ -514,20 +526,71 @@ window.PH.canvas = function (root, make) {
     v.addEventListener("pointercancel", end);
   }
 
-  // ---- the side panel
+  // ---- what is chosen, and its settings
   function select(w, quiet) {
     sel = w;
     if (w && !onTab(w)) { cur = w.tab; drawTabs(); }
     drawCanvas();
-    drawPanel();
     if (!quiet && w) { const v = views.get(keyOf(w)); if (v && document.activeElement !== v) v.focus({ preventScroll: true }); }
+  }
+  function noPress() { dragged = true; setTimeout(() => { dragged = false; }, 0); }
+  // Opens the settings of a block, or of the whole document (``w`` null). Done keeps them, as one step; Cancel and
+  // Escape leave the document as it was.
+  function openSettings(w, o) {
+    o = o || {};
+    toast.hide();
+    select(w, true);
+    held = o.held || { json: JSON.stringify(doc), at: w ? doc[B].indexOf(w) : -1, cur, touched: false };
+    if (kind.opening) kind.opening();
+    pop.open({ levels: [{ draw(body) {
+      panel = body;
+      if (sel) return drawBlockPanel(sel);
+      kind.panelWhole(body);
+      return { title: kind.words.whole, where: kind.words.whole };
+    } }], ok: held.added ? "Add" : "Done", focus: o.focus, done: finish, cancel: leave });
+  }
+  // the document put back as ``json``, with the block and the tab that were chosen
+  function restore(json, at, tab) {
+    doc = JSON.parse(json);
+    for (const [, v] of views) v.remove();
+    views.clear();
+    cur = tab;
+    sel = at >= 0 ? doc[B][at] || null : null;
+    drawTabs(); drawCanvas();
+    if (last) show(last);
+  }
+  function backTo(at) {
+    const v = at && views.get(keyOf(at));
+    (v || settingsB).focus({ preventScroll: true });
+  }
+  function finish() {
+    const h = held;
+    held = null;
+    if (h.touched) { record(); drawTabs(); drawCanvas(); }
+    else if (JSON.stringify(doc) !== h.json) restore(h.json, h.at, h.cur);   // nothing was set: as it was, to the letter
+    backTo(sel);
+  }
+  function leave() {
+    const h = held, kept = h.touched ? { json: JSON.stringify(doc), at: sel ? doc[B].indexOf(sel) : -1, cur } : null;
+    held = null;
+    restore(h.json, h.at, h.cur);
+    if (h.touched) schedule();
+    backTo(sel);
+    if (kept) toast.say("Your changes were left out.", "Bring them back", () => {
+      const json = JSON.stringify(doc);
+      restore(kept.json, kept.at, kept.cur);
+      openSettings(sel, { held: { json, at: h.at, cur: h.cur, touched: true, added: h.added } });
+      schedule();
+    });
   }
   let uid = 0;
   const nid = () => "dz-f" + (++uid);
+  // a control under its words, as the popup's fields are; several controls in a row are named by their first
   function field(label, control, help) {
+    const said = help ? el("small", {}, help) : null;
+    if (control.matches("input, select, textarea")) return el("label", {}, label, control, said);
     const id = control.id || (control.id = nid());
-    return el("div", { class: "dz-field" }, el("label", { for: id }, label), control,
-      help ? el("small", { class: "help muted" }, help) : null);
+    return el("div", { class: "dz-field" }, el("label", { for: id }, label), control, said);
   }
   function input(value, on, attrs) {
     return el("input", { value: value == null ? "" : String(value), ...(attrs || {}),
@@ -544,34 +607,22 @@ window.PH.canvas = function (root, make) {
     }
     return s;
   }
-  function chips(legend, options, chosen, on) {
-    const set = new Set(chosen || []);
-    return el("fieldset", { class: "choices dz-chips" }, el("legend", {}, legend),
-      options.map(([v, l]) => el("label", { class: "radio" },
-        el("input", { type: "checkbox", value: v, checked: set.has(v), onchange: (ev) => {
-          if (ev.target.checked) set.add(v); else set.delete(v);
-          on(options.map((o) => o[0]).filter((x) => set.has(x)));
-        } }), l)));
+  // the name of the part, as a heading that is typed in
+  function title(label, id, value, on) {
+    const said = F.name(label, bound(value, on), "v");
+    said.querySelector("input").id = id;
+    return said;
   }
+  const chips = (legend, options, chosen, on) => F.checks(legend, bound(chosen || [], on), "v", options);
   const set = (w, k, v, redraw) => {
     if (v === "" || v === null || v === undefined || (Array.isArray(v) && !v.length)) delete w[k]; else w[k] = v;
     changed();
     if (redraw) drawPanel();
     drawCanvas();
   };
-  function drawPanel() {
-    if (dragging) return;
-    const focusId = document.activeElement && panel.contains(document.activeElement) ? document.activeElement.id : null;
-    panel.textContent = "";
-    if (!sel) kind.panelWhole(panel); else drawBlockPanel(sel);
-    window.PH.pickers(panel);
-    if (focusId && $(focusId)) $(focusId).focus();
-  }
+  function drawPanel() { if (pop.isOpen() && !dragging) pop.draw(); }
   function drawBlockPanel(w) {
-    panel.append(el("div", { class: "dz-ph" }, el("h2", {}, kind.label(w)),
-      el("button", { type: "button", class: "subtle", onclick: () => select(null) }, kind.words.whole),
-      kind.duplicate ? el("button", { type: "button", class: "subtle", onclick: () => duplicate(w) }, "Duplicate") : null,
-      w.locked ? null : el("button", { type: "button", class: "danger-subtle", onclick: () => remove(w) }, "Remove")));
+    kind.panelBlock(panel, w);
     if (kind.tabs && !w.locked) {
       const pick = choose(tabs().map((t, i) => [i, tabName(i)]).filter(([i]) => !tabs()[i].locked), w.tab, (i) => toTab(w, +i));
       pick.id = "dz-to-tab";
@@ -583,8 +634,10 @@ window.PH.canvas = function (root, make) {
       pick.id = "dz-width";
       panel.append(field("Width", pick, "Shift with the arrow keys changes it too."));
     }
-    kind.panelBlock(panel, w);
     if (grid && !(w.locked && kind.tabs)) placePanel(w);
+    if (kind.duplicate) panel.append(F.section(null, null, F.adds([["Duplicate", null, () => { pop.shut(); finish(); duplicate(w); }]])));
+    return { title: `${kind.label(w)}: ${name(w)}`, where: kind.label(w),
+      remove: w.locked ? null : { label: kind.words.remove, run: () => { pop.shut(); held = null; remove(w); toast.say("Removed.", "Undo", () => step(-1)); settingsB.focus(); } } };
   }
   function placePanel(w) {
     const g = w.grid, num = (k, label, min, max, off) => field(label, input(g[k] + off, (v) => {
@@ -599,6 +652,44 @@ window.PH.canvas = function (root, make) {
         num("w", "Width", 1, COLS, 0), num("h", "Height", 1, grid.maxHeight, 0)),
       el("small", { class: "muted" }, "Or drag it by its top bar and its corner; on the grid, arrow keys move it and Shift with an arrow resizes it.")));
   }
+
+  // ---- Undo and Redo: a step for each thing done, and one for each Done
+  const settingsB = $("dz-settings"), undoB = $("dz-undo"), redoB = $("dz-redo");
+  function tools() {
+    const on = document.activeElement;
+    undoB.disabled = step_ <= 0;
+    redoB.disabled = step_ >= past.length - 1;
+    if (on === undoB && undoB.disabled) redoB.focus(); else if (on === redoB && redoB.disabled) undoB.focus();
+  }
+  function record() {
+    const on = document.activeElement, json = JSON.stringify(doc);
+    if (!past.length || json === past[step_].json) return;
+    const box = on && on.matches("textarea, input:not([type=checkbox]):not([type=radio])") ? on : null;  // typing in one box is one step
+    const entry = { json, at: sel ? doc[B].indexOf(sel) : -1, cur };
+    if (box && box === typing && step_ === past.length - 1) past[step_] = entry;
+    else { past.length = step_ + 1; past.push(entry); step_++; }
+    typing = box;
+    tools();
+  }
+  function step(by) {
+    const to = step_ + by;
+    if (to < 0 || to >= past.length || mode !== "canvas") return;
+    const { at, cur: tab } = past[by < 0 ? step_ : to];
+    step_ = to; typing = null;
+    toast.hide();
+    restore(past[step_].json, at, tab);
+    tools(); schedule();
+    say(by < 0 ? "Undone." : "Redone.");
+  }
+  undoB.addEventListener("click", () => step(-1));
+  redoB.addEventListener("click", () => step(1));
+  settingsB.addEventListener("click", () => openSettings(null));
+  document.addEventListener("keydown", (ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.key.toLowerCase() !== "z" || pop.isOpen()) return;
+    if (ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
+    ev.preventDefault();
+    step(ev.shiftKey ? 1 : -1);
+  });
 
   // ---- drafts: the text, the checks and the preview, from the hub
   function clean() { return JSON.parse(JSON.stringify(doc)); }
@@ -647,6 +738,11 @@ window.PH.canvas = function (root, make) {
   }
   function changed(soft) {
     touched = true;
+    if (held) held.touched = true;   // one step, once Done is pressed
+    else { toast.hide(); record(); }
+    schedule(soft);
+  }
+  function schedule(soft) {
     clearTimeout(timer);
     timer = setTimeout(draft, soft ? 150 : 400);
   }
@@ -673,7 +769,7 @@ window.PH.canvas = function (root, make) {
     mode = m;
     main.hidden = m === "code"; code.hidden = m !== "code";
     modeBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === m)));
-    if (m === "canvas") { drawCanvas(); drawPanel(); show(last); }
+    if (m === "canvas") { record(); drawCanvas(); show(last); }
     else toml.focus();
   }
   modeBtns.forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
@@ -693,7 +789,7 @@ window.PH.canvas = function (root, make) {
     HTMLFormElement.prototype.submit.call(form);
   });
 
-  const c = { boot, root, get doc() { return doc; }, field, input, choose, chips, set, changed, drawCanvas, drawPanel, drawTabs, draft };
+  const c = { boot, root, fields: F, bound, title, get doc() { return doc; }, field, input, choose, chips, set, changed, drawCanvas, drawPanel, drawTabs, draft };
   kind = make(c);
   B = kind.blocks;
   grid = kind.grid;
@@ -706,9 +802,11 @@ window.PH.canvas = function (root, make) {
   palette();
   window.addEventListener("resize", () => { if (mode === "canvas") drawCanvas(); });
   drawCanvas();
-  drawPanel();
-  const deep = /^#w(\d+)$/.exec(location.hash);  // #w2: open with the second widget chosen
-  if (deep && doc[B][+deep[1] - 1]) select(doc[B][+deep[1] - 1], true);
+  settingsB.textContent = kind.words.whole;
+  past = [{ json: JSON.stringify(doc), at: -1, cur }];
+  tools();
+  const deep = /^#w(\d+)$/.exec(location.hash);  // #w2: open with the second widget's settings
+  if (deep && doc[B][+deep[1] - 1]) openSettings(doc[B][+deep[1] - 1]);
   if (boot.problems && boot.problems.length) touched = true, show({ problems: boot.problems, [kind.drawn]: [] });
   draft();
 };

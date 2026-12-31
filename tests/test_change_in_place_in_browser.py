@@ -218,21 +218,25 @@ def test_a_value_opened_while_the_lists_are_drawn_again_is_opened_once_they_are(
 def test_the_switch_is_a_box_in_the_view_s_editor_and_goes_with_its_kind(chores):
     hub = chores
     with opened(hub, path="/define/views/chores/edit", window=(1400, 1000)) as d:
-        head = "document.querySelector('.dz-ph h2').textContent"
+        head = "document.querySelector('dialog.sp[open] .sp-where')?.textContent"
+        done = "dialog.sp [data-primary]"
         d.until("document.querySelectorAll('.dz-w').length === 3")
         d.click(".dz-w[data-kind=count]")   # a number has nothing to change
         d.until(f"{head} === 'Number'")
         assert d.run("document.querySelector('#dz-edit')") is None
+        d.click(done)
         d.click(".dz-w[data-kind=list]")
         d.until(f"{head} === 'List'")
         assert d.run("document.querySelector('#dz-edit').checked") is True
-        d.run("(() => { const s = [...document.querySelectorAll('.dz-panel select')].find((x) => x.value === 'list'); "
+        d.run("(() => { const s = [...document.querySelectorAll('#dz-panel select')].find((x) => x.value === 'list'); "
               "s.value = 'count'; s.dispatchEvent(new Event('change', { bubbles: true })); })()")
         d.until(f"{head} === 'Number'")
+        d.click(done)
         d.click(".dz-w[data-kind=table]")
         d.until(f"{head} === 'Table'")
         assert d.run("document.querySelector('#dz-edit').checked") is True
         d.click("#dz-edit")
+        d.click(done)
         d.click(".dz-mode [data-mode=code]")
         d.until("document.querySelector('#dz-toml').value")
         # the box unticked, and the one that went with its kind: neither is left in what is proposed

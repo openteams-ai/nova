@@ -2754,7 +2754,7 @@ function settingsFields(changed) {
     o = o || {};
     const cur = new Set(obj[k] || []);
     const box = el("div", { class: "checks" }, options.length ? options.map(([v, t, from]) => el("label", {},
-      el("input", { type: "checkbox", checked: cur.has(v), onchange: (ev) => {
+      el("input", { type: "checkbox", value: v, checked: cur.has(v), onchange: (ev) => {
         const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
         obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
         changed(false); } }), t, fromMark(from))) : el("span", { class: "muted" }, o.none || "none"));
@@ -6327,7 +6327,7 @@ function wire(root) {
   });
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, typed, freeForm, dialog: () => modal, pickers, onDrawn: (f) => drawn.push(f) };  // for the scripts that follow
+window.PH = { MD, el, settingsPopup, settingsFields, settingsToast, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire, typed, freeForm, dialog: () => modal, pickers, onDrawn: (f) => drawn.push(f) };  // for the scripts that follow
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
@@ -8054,9 +8054,8 @@ const { el, linkPicker, canvas } = window.PH || {};
 if (!canvas) return;
 
 function viewKind(c) {
-  const { boot, root, field, input, choose: select_, chips, set, changed, drawCanvas, drawPanel, draft } = c;
+  const { boot, root, fields: F, bound, title, field, input, choose: select_, chips, set, changed, drawCanvas, drawPanel, draft } = c;
   const spec = boot.spec, cat = boot.catalog, COLS = spec.columns;
-  let idTouched = !!c.doc.id;
   const asText = new WeakSet();
   const $ = (id) => document.getElementById(id);
   const kindOf = (w) => spec.kinds[w.kind] || spec.kinds.table;
@@ -8122,14 +8121,14 @@ function viewKind(c) {
 
   function drawViewPanel(panel) {
     const doc = c.doc;
-    const idBox = input(doc.id, (v) => { idTouched = true; set(doc, "id", v.trim()); },
+    // the id follows the title until somebody writes one
+    let follows = !boot.locked_id && (!doc.id || doc.id === slug(doc.title));
+    const idBox = input(doc.id, (v) => { follows = false; set(doc, "id", v.trim()); },
       { id: "dz-id", pattern: "[a-z][a-z0-9-]*", disabled: boot.locked_id, spellcheck: "false" });
-    panel.append(el("h2", {}, "The view"),
-      el("p", { class: "muted small" }, "Choose a widget on the grid to set it up."),
-      field("Title *", input(doc.title, (v) => {
+    panel.append(title("Title", "dz-title", doc.title, (v) => {
         set(doc, "title", v);
-        if (!idTouched && !boot.locked_id) { doc.id = slug(v); idBox.value = doc.id; }
-      }, { id: "dz-title", required: true })),
+        if (follows) { doc.id = slug(v); idBox.value = doc.id; }
+      }),
       field("Id", idBox, boot.locked_id ? "A view keeps its id." : "Lower case letters, digits and dashes; it is the view's address."),
       field("Summary", input(doc.summary, (v) => set(doc, "summary", v), { id: "dz-summary" }), "A line under the title."),
       ...(root.dataset.space ? [] : [  // a space's view is a tab of its page, for whoever may open the space
@@ -8143,7 +8142,7 @@ function viewKind(c) {
       panel.append(el("p", { class: "muted" }, "This picture is not open to you. It stays on the view as it is, and you may put it elsewhere or remove it."));
       return;
     }
-    panel.append(field("Title", input(w.title, (v) => set(w, "title", v), { id: "dz-w-title" })));
+    panel.append(title("Title", "dz-w-title", w.title, (v) => set(w, "title", v)));
     panel.append(field("Kind", select_(Object.entries(spec.kinds).map(([k, x]) => [k, x.label]), w.kind, (v) => {
       w.kind = v;
       const allowed = spec.kinds[v].sources;
@@ -8526,7 +8525,7 @@ function viewKind(c) {
 
   // ---- links
   function linksPanel(panel, w) {
-    const ls = w.links || (w.links = []);
+    const ls = w.links || [];   // (nothing is written until a link is added)
     const box = el("fieldset", { class: "dz-cols" }, el("legend", {}, "Links"));
     const list = "dz-pages";
     if (!$(list)) document.body.append(el("datalist", { id: list }, cat.pages.map((p) => el("option", { value: p.href }, p.label))));
@@ -8537,10 +8536,10 @@ function viewKind(c) {
         el("button", { type: "button", class: "subtle", "aria-label": `Remove link ${i + 1}`, onclick: () => { ls.splice(i, 1); changed(); drawPanel(); } }, "×")));
     });
     const pick = select_(cat.pages.map((p, i) => [String(i), p.label]), "", (v) => {
-      if (v !== "") { ls.push({ ...cat.pages[+v] }); changed(); drawPanel(); }
+      if (v !== "") { ls.push({ ...cat.pages[+v] }); w.links = ls; changed(); drawPanel(); }
     }, "+ Add a page in Nova");
     pick.setAttribute("aria-label", "Add a page in Nova");
-    box.append(pick, el("button", { type: "button", class: "subtle", onclick: () => { ls.push({ label: "", href: "" }); drawPanel(); } }, "+ Another address"));
+    box.append(pick, el("button", { type: "button", class: "subtle", onclick: () => { ls.push({ label: "", href: "" }); w.links = ls; changed(); drawPanel(); } }, "+ Another address"));
     panel.append(box);
   }
 
@@ -8581,8 +8580,9 @@ function viewKind(c) {
     panelWhole: drawViewPanel, panelBlock: drawWidgetPanel,
     problem: (x) => x.replace(/^widget [^:]*: /, ""),
     count: (w, p) => (["links", "picture"].includes(w.kind) ? "" : String(p.total)),
-    reread: () => { idTouched = true; },
-    words: { untitled: "Untitled", whole: "The view", remove: "Remove this widget",
+    opens: () => true,
+    reread: () => {},
+    words: { untitled: "Untitled", whole: "View settings", remove: "Remove this widget",
       start: "Give the view a title and add widgets; Nova checks it as you go.",
       unreachable: "Could not reach Nova to check the view." },
   };
@@ -8620,11 +8620,11 @@ ul.dash-links a{font-weight:500}
 .dz-mode button[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg)}
 #dz-status{font-size:13px;line-height:20px;max-width:640px;color:var(--subtle)}
 #dz-status .ed-problems{margin:4px 0 0;padding-left:18px;color:var(--danger-fg)}
-.dz-main{display:grid;grid-template-columns:200px minmax(0,1fr) 320px;gap:16px;align-items:start}
+.dz-main{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:start}
 .dz-main[hidden],.dz-code[hidden]{display:none}
-.dz-palette,.dz-panel{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:12px;
+.dz-palette{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:12px;
 position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto}
-.dz-palette h2,.dz-panel h2{font-size:14px;line-height:20px;margin:0 0 8px}
+.dz-palette h2{font-size:14px;line-height:20px;margin:0 0 8px}
 .dz-group{font-size:12px;line-height:16px;margin:8px 0 0;color:var(--subtle);flex:none;align-self:center}
 .dz-kinds{display:flex;flex-direction:column;gap:6px}
 button.dz-kind{height:auto;justify-content:flex-start;text-align:left;white-space:normal;padding:8px;gap:10px;cursor:grab;
@@ -8665,8 +8665,8 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 .dz-w[hidden]{display:none}
 .dz-canvas.ordered{background-image:none;padding:8px 8px 1px}
 .dz-w.locked .dz-grip{display:none}
-.dz-readonly .dz-palette,.dz-readonly #dz-tab-add{display:none}
-@media (min-width:761px){.dz-readonly .dz-main{grid-template-columns:minmax(0,1fr) 300px}}
+.dz-readonly .dz-palette,.dz-readonly #dz-tab-add,.dz-readonly #dz-undo,.dz-readonly #dz-redo{display:none}
+@media (min-width:761px){.dz-readonly .dz-main{grid-template-columns:minmax(0,1fr)}}
 .dz-w.locked .dz-head{cursor:default}.dz-w.locked{background:var(--sunken)}
 .dz-mark{height:4px;margin:-8px 0 4px;border-radius:2px;background:var(--brand)}
 .dz-stage{container-type:inline-size}
@@ -8686,12 +8686,8 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 .dz-tabset label{margin:0}.dz-tabset input{width:auto;flex:1 1 120px;max-width:260px;margin:0}
 .dz-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;
 background:linear-gradient(135deg,transparent 50%,var(--border-bold) 50%,var(--border-bold) 60%,transparent 60%,transparent 70%,var(--border-bold) 70%,var(--border-bold) 80%,transparent 80%)}
-.dz-panel .dz-field{margin:0 0 8px}.dz-panel label{margin-top:8px}
-.dz-panel .small,.dz-palette .small{font-size:12px;line-height:16px}
-.dz-ph{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.dz-ph h2{flex:1;margin:0}
-.dz-ph button{height:28px;padding:0 8px;font-size:13px}
-.dz-panel fieldset{border:0;border-top:1px solid var(--border);margin:12px 0 0;padding:8px 0 0;min-width:0}
-.dz-panel legend{font-size:12px;font-weight:600;color:var(--subtle);padding:0 4px 0 0}
+.dz-palette .small{font-size:12px;line-height:16px}
+.sp-body .dz-field{margin:16px 0 0}.sp-body .dz-field>label{display:block;margin:0 0 6px}.sp-body .dz-row>*{margin-top:0}
 .dz-rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px;gap:4px;align-items:start;margin:0 0 8px;
 padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 .dz-rule>:nth-child(3):not(button){grid-column:1/3}
@@ -8708,15 +8704,14 @@ padding:6px;background:var(--sunken);border-radius:var(--radius-md)}
 .dz-fields{margin:0;min-width:0}.dz-fields ul{list-style:none;margin:0;padding:0;max-height:360px;overflow-y:auto}
 .dz-fields li{display:flex;align-items:center;gap:2px;min-height:28px}.dz-fields li label{flex:1;display:flex;align-items:center;gap:6px;margin:0;min-width:0;font-weight:400;overflow-wrap:anywhere}
 .dz-fields li input{width:auto;margin:0}.dz-fields li button{width:28px;height:28px;padding:0}.dz-fields li button[aria-disabled=true]{opacity:.35}
-.dz-chips label.radio{font-size:13px;margin:2px 12px 2px 0}
 .dz-check{margin-top:12px}
 .dz-code textarea{min-height:28em}
 .dz-foot{margin-top:16px}
 .dz{container:dzpage/inline-size}
-@container dzpage (max-width:1099px){.dz-main{grid-template-columns:minmax(0,1fr) 300px}
+@container dzpage (max-width:1099px){.dz-main{grid-template-columns:minmax(0,1fr)}
   .dz-palette{grid-column:1/-1;position:static;max-height:none;min-width:0}.dz-kinds{flex-direction:row;overflow-x:auto;padding:2px}
   button.dz-kind{flex:0 0 auto}}
-@media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}.dz-panel{position:static;max-height:none}
+@media (max-width:760px){.dz-main{grid-template-columns:minmax(0,1fr)}
   .dz-kl small{display:none}button.dz-kind{flex:1 1 96px;padding:6px}.dz-glyph{flex-basis:24px;height:24px}
   .dz-kinds{gap:4px}}
 """

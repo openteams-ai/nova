@@ -8,7 +8,7 @@ import pytest
 import specs
 from conftest import M
 from test_screen_canvas import BERTH, yard_of
-from test_screen_canvas_in_browser import SHOWN_SCREEN, VIEWED, approve_screen, kept, propose
+from test_screen_canvas_in_browser import SHOWN_SCREEN, VIEWED, approve_screen, kept, propose, done
 from test_screens import put
 from test_type_form_in_browser import opened
 
@@ -33,6 +33,7 @@ def test_a_details_block_is_put_on_a_page_and_after_approval_is_on_a_record(hub)
         tab.run('(() => { const i = document.getElementById("dz-w-title"); i.value = "At a glance"; i.dispatchEvent(new Event("input")); })()')
         tab.until('document.querySelector("#dz-canvas .det-title")?.textContent === "At a glance" '
                   '&& document.querySelectorAll("#dz-canvas .det dt").length === 3 && document.querySelector("#dz-status .done")')
+        done(tab)
         propose(tab)
     assert kept(hub, "berth-view")["tab"][0]["fields"] == ["name", {"widget": "details", "fields": ["since", "depth", "name"], "title": "At a glance"}]
     approve_screen(hub, "berth-view")

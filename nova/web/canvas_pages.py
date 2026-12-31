@@ -1,4 +1,4 @@
-"""The canvas: one editor for documents that are a list of blocks, made from a palette, set up in a side panel, checked as
+"""The canvas: one editor for documents that are a list of blocks, made from a palette, set up in a popup, checked as
 they are changed, with their text beside them. What is edited is said by a :class:`CanvasKind` here and, in the browser, by
 what its script gives ``PH.canvas`` (``canvas_assets.py``): views are one (``dashboard_pages.py``).
 """
@@ -18,7 +18,7 @@ class CanvasKind:
     blocks = ""     # the document's key for its list of blocks
     drawn = ""      # the draft's key for them as they are drawn
     save_path = ""  # where the form that saves goes: ``source`` (the text), ``note``, and the kind's own hidden fields
-    words: dict = {}  # of the page: palette, palette_help, canvas, empty, code, settings (the panel's name), noscript
+    words: dict = {}  # of the page: palette, palette_help, canvas, empty, code, noscript
     not_a_document = ""  # what is said of a draft that sends neither the document nor its text
 
     def read(self, source: str) -> dict:
@@ -83,7 +83,7 @@ def _foot(kind: CanvasKind, text_link: str, hidden: str, note: str, actions: str
 
 def canvas_html(kind: CanvasKind, *, boot: dict, text_link: str, hidden: str = "", note: str = "", attrs: str = "",
                 actions: str = "", save: bool = True) -> str:
-    """The editor: the bar, the palette, the canvas, the side panel, the text, and the form that saves. ``boot``: what the
+    """The editor: the bar, the palette, the canvas, the text, and the form that saves. ``boot``: what the
     script starts from, with ``doc``. ``text_link``, ``hidden``, ``attrs``, ``actions`` are HTML as they stand. ``save``: False for a
     document that is only shown. ``words`` may name the button that saves (``save``) and ask for the note (``note_required``)."""
     w = kind.words
@@ -93,14 +93,16 @@ def canvas_html(kind: CanvasKind, *, boot: dict, text_link: str, hidden: str = "
         '<div class="dz-bar">'
         '<div class="seg dz-mode" role="group" aria-label="Show"><button type="button" data-mode="canvas" '
         'aria-pressed="true">Canvas</button><button type="button" data-mode="code" aria-pressed="false">Code'
-        '</button></div><span class="dz-grow"></span><div class="status" id="dz-status" aria-live="polite"></div>'
+        '</button></div><button type="button" class="secondary" id="dz-settings"></button>'
+        '<button type="button" class="secondary" id="dz-undo" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>'
+        '<button type="button" class="secondary" id="dz-redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled>Redo</button>'
+        '<span class="dz-grow"></span><div class="status" id="dz-status" aria-live="polite"></div>'
         '</div>'
         '<div class="dz-main" id="dz-main">'
         f'<aside class="dz-palette" aria-labelledby="dz-pal-h"><h2 id="dz-pal-h">{w["palette"]}</h2>'
         f'<div id="dz-palette" class="dz-kinds"></div><p class="muted small">{w["palette_help"]}</p></aside>'
         f'<div class="dz-stage"><div id="dz-canvas" class="dz-canvas" role="list" aria-label="{w["canvas"]}"></div>'
-        f'<p class="dz-empty" id="dz-empty">{w["empty"]}</p></div>'
-        f'<aside class="dz-panel" id="dz-panel" aria-label="{w["settings"]}"></aside></div>'
+        f'<p class="dz-empty" id="dz-empty">{w["empty"]}</p></div></div>'
         f'<div class="dz-code" id="dz-code" hidden><label for="dz-toml">{w["code"]}</label><textarea id="dz-toml" class="code" '
         'rows="26" spellcheck="false"></textarea></div>'
         + (_foot(kind, text_link, hidden, note, actions) if save else "") + '</div>'

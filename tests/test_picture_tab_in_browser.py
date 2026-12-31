@@ -31,6 +31,7 @@ def test_a_picture_is_shown_as_a_tab_from_its_menu_and_may_be_held_still(tabs): 
         assert d.run("document.querySelector('#dz-follow').textContent") == "Keep version 1"
         d.click("#dz-follow")
         d.until("document.querySelector('#dz-follow').textContent === 'Follow the picture'")
+        d.click("dialog.sp [data-primary]")
         d.click("#dz-propose button.primary")
         d.chrome.event("Page.loadEventFired")
     assert widget() == [{"kind": "picture", "picture": ref, "version": 1}]

@@ -40,6 +40,7 @@ const words = (box) => box.closest("label").textContent;
 const ticked = () => ticks().filter((x) => x.checked).map(words);
 const tick = (...names) => names.forEach((n) => ticks().find((x) => words(x) === n).click());
 const written = async () => {  // the condition as the view's text says it, then the canvas again with the widget chosen
+  document.querySelector("dialog.sp[open] [data-primary]").click();
   document.querySelector('.dz-mode [data-mode="code"]').click();
   await until(() => !document.getElementById("dz-code").hidden, "the text");
   const where = JSON.parse(document.getElementById("dz-toml").value).widget[0].where;

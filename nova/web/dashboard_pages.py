@@ -211,7 +211,7 @@ class DashboardPages:
         where = (f'<p class="view-space">A view of <a href="{e(self.record_href(space))}">{e(self.hub.short_title(self.hub.records.read(*space.split("/", 1))))}</a>: '
                  f'it lists what is kept there, at any depth, and is a tab of its page.</p>') if space else ""
         body = (
-            f'<p class="muted">Place widgets on the grid and set each one up on the right. The preview uses the '
+            f'<p class="muted">Place widgets on the grid and press one to set it up. The preview uses the '
             f'records and work you can see. Everyone who sees the view sees the change once it is saved.</p>{where}{self.view_for(req["me"], now)}{probs}'
             + canvas_html(kind, boot=boot, text_link=text_link, note=note, actions=self.view_and_me(problems),
                           attrs=f' data-space="{e(space)}"' if space else "",
@@ -269,7 +269,7 @@ class ViewKind(CanvasKind):
     root, blocks, drawn, save_path = "dash-editor", "widget", "widgets", "/define/views/design"
     not_a_document = "send the view as {doc: {...}} or {source: '...'}"
     words = {"palette": "Add a widget", "palette_help": "Click one to add it, or drag it onto the grid.",
-             "canvas": "Widgets on the grid", "settings": "Settings",
+             "canvas": "Widgets on the grid",
              "empty": "An empty grid. Add a widget from the palette: a number, a table of records, a board, a chart or links.",
              "code": "The view as JSON: what is saved. Change it here and go back to the canvas to see it.",
              "noscript": "Edit the view as text."}

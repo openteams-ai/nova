@@ -151,9 +151,9 @@ class ScreenKind(CanvasKind):
     root, blocks, drawn = "screen-editor", "block", "widgets"
     save_path = f"{ADDRESS}/canvas"
     not_a_document = "send the screen as {doc: {...}} or {source: '...'}"
-    words = {"palette": "Add a field", "settings": "Settings", "canvas": "Fields on this tab", "save": "Propose", "note_required": True,
+    words = {"palette": "Add a field", "canvas": "Fields on this tab", "save": "Propose", "note_required": True,
              "palette_help": "Click a field to put it on the tab shown, or drag it to its place. A field is on a screen once. On a field, "
-             "the arrow keys move it and Enter goes to its settings.",
+             "the arrow keys move it and Enter opens its settings.",
              "empty": "No field on this tab. Add one from the list of fields.",
              "code": "This screen as JSON. Change it here and go back to the canvas to see it.",
              "noscript": "Edit the screen as text."}

@@ -84,7 +84,7 @@ class Ordered(CanvasKind):
     """Blocks one after another."""
 
     root, blocks, drawn, save_path = "shop-editor", "block", "shown", "/shop/save"
-    words = dict.fromkeys(("palette", "palette_help", "canvas", "empty", "code", "settings", "noscript"), "Shop")
+    words = dict.fromkeys(("palette", "palette_help", "canvas", "empty", "code", "noscript"), "Shop")
 
     def read(self, source):
         return json.loads(source)
@@ -135,12 +135,15 @@ def test_a_kind_whose_blocks_have_an_order_is_opened_moved_by_keyboard_and_saved
           document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
           await until(() => document.querySelector("#dz-status .done") && cards()[1].textContent.includes("Memo as drawn"), "the check");
           const tops = cards().map((v) => v.getBoundingClientRect().top);
+          const focused = document.activeElement === cards()[1];
+          cards()[1].click();
           return JSON.stringify({ before, after: names(), said: cards()[1].getAttribute("aria-label"),
-            focused: document.activeElement === cards()[1], downwards: tops[0] < tops[1] && tops[1] < tops[2],
+            focused, downwards: tops[0] < tops[1] && tops[1] < tops[2],
             grips: document.querySelectorAll(".dz-resize").length, place: !!document.querySelector(".dz-place"),
-            buttons: [...document.querySelectorAll("#dz-panel .dz-ph button")].map((b) => b.textContent) });""")
+            buttons: [...document.querySelectorAll("dialog.sp[open] .sp-foot button")].map((b) => b.textContent) });""")
         assert got == {"before": ["Name", "Date", "Memo"], "after": ["Name", "Memo", "Date"], "said": "Note: Memo. 2 of 3.",
-                       "focused": True, "downwards": True, "grips": 0, "place": False, "buttons": ["The form", "Remove"]}
+                       "focused": True, "downwards": True, "grips": 0, "place": False, "buttons": ["Take off", "Cancel", "Done"]}
+        run('document.querySelector("dialog.sp [data-primary]").click()')
         run('document.querySelector("#dz-propose button.primary").click()')
         loaded()
     name, date, memo = DOC["block"]

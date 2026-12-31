@@ -37,6 +37,22 @@ def marked(tab, label: str, part: str = ".dz-head") -> str:
     return "#grab"
 
 
+def open_field(tab, label: str):
+    """The field's settings, in the popup."""
+    tab.click(marked(tab, label))
+    tab.until('document.querySelector("dialog.sp[open]")')
+
+
+def done(tab):
+    tab.click("dialog.sp [data-primary]")
+    assert not tab.run('!!document.querySelector("dialog.sp[open]")')
+
+
+def card_says(tab, label: str) -> str:
+    return tab.run(f"""[...document.querySelectorAll("#dz-canvas .dz-w")].find((v) => !v.hidden
+        && v.querySelector(".dz-title").textContent === {json.dumps(label)}).getAttribute("aria-label")""")
+
+
 def ready(tab):
     tab.until('document.querySelectorAll("#dz-canvas .dz-body input, #dz-canvas .dz-body select").length >= 3 '
               '&& document.querySelector("#dz-status .done")')
@@ -119,13 +135,16 @@ def test_a_field_is_moved_to_a_second_tab_with_the_keyboard_alone(hub):
         key("ArrowUp")
         assert shown(tab) == ["Depth", "Name"]
         key("Enter")
-        assert tab.run("document.activeElement.id") == "dz-to-tab"
+        tab_to('document.activeElement.id === "dz-to-tab"')
         tab.call("Input.dispatchKeyEvent", type="keyDown", key="d", code="KeyD", windowsVirtualKeyCode=68, text="d")   # "Dates"
         tab.call("Input.dispatchKeyEvent", type="keyUp", key="d", code="KeyD", windowsVirtualKeyCode=68)
         tab.settle()
         tab.until('document.getElementById("dz-say").textContent === "Number: Depth. 2 of 2 on Dates."')
         assert shown(tab) == ["Since", "Depth"]
         assert tab.run("document.activeElement.id") == "dz-to-tab"
+        tab_to('document.activeElement.hasAttribute("data-primary")')
+        key("Enter")
+        assert not tab.run('!!document.querySelector("dialog.sp[open]")')
         tab_to('document.activeElement.name === "note"')
         tab.type("depth with the dates")
         tab.chrome.events.clear()
@@ -173,9 +192,10 @@ def test_fields_are_given_widths_and_stand_side_by_side_and_in_one_column_on_a_p
         ready(tab)
         focus(tab, "Depth")
         press(tab, "ArrowLeft", 2, shift=True)   # whole, two thirds, half
-        assert tab.run('document.getElementById("dz-width").value') == "6"
-        tab.click(marked(tab, "Name"))
+        assert "6 of 12 columns" in card_says(tab, "Depth")
+        open_field(tab, "Name")
         tab.run('(() => { const s = document.getElementById("dz-width"); s.value = "6"; s.dispatchEvent(new Event("change")); })()')
+        done(tab)
         tab.settle()
         boxes = tab.run(BOXES)
         seen = tab.run('[document.querySelector(".dz-stage").clientWidth, document.getElementById("dz-canvas").className, [...document.querySelectorAll("#dz-canvas .dz-w")].map((v) => v.style.gridColumn)]')
@@ -227,15 +247,15 @@ def test_a_page_s_tab_is_placed_freely_and_back(hub):
         x, y = tab.at(marked(tab, "Since"), dx=0.2)
         tab.drag((x, y), (x + width / 2, y))
         tab.settle()
-        assert tab.run('document.getElementById("dz-g-x").value') in ("1", "")   # (a whole-wide one has nowhere to go)
+        assert "Column 1," in card_says(tab, "Since")   # (a whole-wide one has nowhere to go)
         focus(tab, "Since")
         press(tab, "ArrowLeft", 6, shift=True)
         x, y = tab.at(marked(tab, "Since"), dx=0.2)
         tab.drag((x, y), (x + width / 2, y))
-        assert tab.run('document.getElementById("dz-g-x").value') == "7"
+        assert "Column 7," in card_says(tab, "Since")
         # back to order and out again keeps the fields and their widths
         tab.click("#dz-lay-order")
-        assert shown(tab) == ["Name", "Depth", "Since"] and tab.run('document.getElementById("dz-width").value') == "6"
+        assert shown(tab) == ["Name", "Depth", "Since"] and "6 of 12 columns" in card_says(tab, "Since")
         tab.click("#dz-lay-free")
         tab.until('document.querySelector("#dz-status .done")')
         focus(tab, "Since")
@@ -267,14 +287,16 @@ def test_a_page_made_a_form_has_its_placed_fields_put_in_order_and_says_so(hub, 
     with opened(hub) as tab:
         tab.go("/define/screens/berth-view/edit")
         tab.until('document.querySelectorAll("#dz-canvas .dz-w").length === 3 && document.querySelector("#dz-status .done")')
-        assert tab.run('document.getElementById("dz-shown").ariaPressed') == "true"
+        tab.click("#dz-settings")
+        assert tab.run('document.getElementById("dz-shown").checked')
         if by == "mouse":
             tab.click("#dz-filled")
         else:
-            tab.run('document.getElementById("dz-filled").focus()')
-            press(tab, "Enter")
+            tab.run('document.getElementById("dz-shown").focus()')
+            press(tab, "ArrowLeft")
         assert "now in order" in tab.run('document.getElementById("dz-panel").textContent')
         assert tab.run('document.activeElement.id') == "dz-filled" and tab.run('document.getElementById("dz-lay-free")') is None
+        done(tab)
         assert shown(tab) == ["Depth", "Name", "Since"]
         tab.until('document.querySelector("#dz-status .done")')
         propose(tab)

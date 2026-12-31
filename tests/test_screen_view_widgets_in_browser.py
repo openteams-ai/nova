@@ -9,7 +9,7 @@ import pytest
 import specs
 from conftest import M
 from test_screen_canvas import BERTH
-from test_screen_canvas_in_browser import SHOWN_SCREEN, VIEWED, approve_screen, kept, marked, press, propose, still
+from test_screen_canvas_in_browser import SHOWN_SCREEN, VIEWED, approve_screen, kept, marked, press, propose, still, done
 from test_screens import put
 from test_type_form_in_browser import opened
 
@@ -36,9 +36,11 @@ def test_a_list_and_a_number_are_placed_and_after_approval_are_on_a_record(hub):
         tab.until('document.getElementById("dz-w-type")?.value === "Stay" && document.getElementById("dz-w-via").value === "berth"')
         tab.until('document.querySelector("#dz-canvas .scr-listed")?.textContent.includes("Sarah Martin") '
                   '&& document.querySelector("#dz-status .done")')
+        done(tab)
         tab.run("""document.querySelector('.dz-palette [data-kind="widget:number"]').focus()""")
         press(tab, "Enter")
         tab.until('document.querySelector("#dz-canvas .stat")?.textContent === "1" && document.querySelector("#dz-status .done")')
+        done(tab)
         propose(tab)
     entries = kept(hub, "berth-view")["tab"][0]["fields"]
     assert [x if isinstance(x, str) else (x["widget"], x["type"], x["via"]) for x in entries] == [

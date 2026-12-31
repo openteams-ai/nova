@@ -9,7 +9,7 @@ const root = document.getElementById("screen-editor");
 if (!el || !root || !window.PH.canvas) return;
 
 window.PH.canvas(root, (c) => {
-  const { boot, field, input } = c;
+  const { boot, field, input, title } = c;
   const F = boot.fields;
   const of = (w) => F[w.is || w.field];
   const placed = () => new Set(c.doc.block.map((b) => b.is || b.field));
@@ -45,7 +45,7 @@ window.PH.canvas(root, (c) => {
   function detailsPanel(panel, w) {
     const own = (n) => (w.names || {})[n] || n;
     const redraw = () => { c.drawCanvas(); c.drawPanel(); c.changed(true); };
-    panel.append(field("Title", input(w.title || "", (v) => { w.title = v; c.drawCanvas(); c.changed(); }, { id: "dz-w-title" })));
+    panel.append(title("Title", "dz-w-title", w.title, (v) => { w.title = v; c.drawCanvas(); c.changed(); }));
     const chosen = w.fields.map(own);
     const move = (i, by) => {
       const j = i + by;
@@ -88,7 +88,7 @@ window.PH.canvas(root, (c) => {
       s.id = id;
       panel.append(field(label, s, help));
     };
-    panel.append(field("Title", input(w.title || "", (v) => { w.title = v; c.drawCanvas(); c.changed(); }, { id: "dz-w-title" })));
+    panel.append(title("Title", "dz-w-title", w.title, (v) => { w.title = v; c.drawCanvas(); c.changed(); }));
     pick("dz-w-type", "Records of", boot.lists.map((x) => [x.id, x.label]), said.type, (v) => { w.said = fresh(w.widget, v); redraw(); }, "Choose a type");
     if (!t) return;
     pick("dz-w-via", "Of this record, by", t.via, said.via, (v) => { put("via", v); redraw(); },
@@ -135,19 +135,16 @@ window.PH.canvas(root, (c) => {
       : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
       const sc = c.doc.screen;
-      panel.append(el("h2", {}, "Screen"));
-      panel.append(field("Title", input(sc.title, (v) => { sc.title = v; c.changed(); }, { id: "dz-title" })));
+      panel.append(title("Title", "dz-title", sc.title, (v) => { sc.title = v; c.changed(); }));
       panel.append(field("Id", input(sc.id, (v) => { sc.id = v; c.changed(); }, { id: "dz-id", disabled: !boot.new, spellcheck: "false" }),
         "How it is named where it is picked: lower-case letters, digits and dashes."));
       panel.append(field("What it is for", input(sc.summary || "", (v) => { c.set(sc, "summary", v); }, { id: "dz-summary" })));
       panel.append(el("p", {}, "For: ", el("b", {}, boot.for)));
-      const button = (id, words, shown) => el("button", { type: "button", id, "aria-pressed": String(page() === shown),
-        onclick: () => setShows(shown) }, words);
-      panel.append(el("div", { class: "dz-mode", role: "group", "aria-label": "What the screen is" },
-        button("dz-filled", "Filled in", false), button("dz-shown", "Shown", true)));
+      const how = c.fields.choice("What the screen is", "shows", page(), [[false, "Filled in"], [true, "Shown"]], setShows);
+      how.querySelectorAll("input").forEach((x, i) => { x.id = i ? "dz-shown" : "dz-filled"; });
+      panel.append(how);
       panel.append(note(page() ? "A record's page: its fields may be placed freely." : "A form: it asks its fields from top to bottom."));
       if (ordered) panel.append(el("p", { class: "muted small", role: "status" }, ordered));
-      panel.append(note("Choose a field to move it or take it off."));
     },
     panelBlock: (panel, w) => {
       if (LISTS[w.widget]) { listPanel(panel, w); return; }
@@ -156,7 +153,7 @@ window.PH.canvas(root, (c) => {
       if (w.locked) panel.append(note(w.added ? w.locked + ": it is changed there." : w.locked));
       if (String(w.field).startsWith("~")) return;
       if (!f) { panel.append(note("The record type has no field " + w.field + ".")); return; }
-      panel.append(el("p", {}, el("b", {}, f.label), " ", el("code", {}, w.field)));
+      panel.append(el("h2", { class: "sp-name" }, f.label), el("code", {}, w.field));
       panel.append(el("ul", { class: "small" },
         el("li", {}, f.required ? "Required" : "Not required"),
         f.help ? el("li", {}, "Help: " + f.help) : null,
@@ -167,7 +164,9 @@ window.PH.canvas(root, (c) => {
     problem: (x) => x,
     count: (w) => w.locked || "",
     reread: () => {},
-    words: { untitled: "Field", whole: "The screen", remove: "Take off the screen", start: "Add fields from the list.",
+    opens: (w) => !!w.widget,
+    opening: () => { ordered = ""; },
+    words: { untitled: "Field", whole: "Screen settings", remove: "Take off the screen", start: "Add fields from the list.",
       unreachable: "Nova cannot be reached." },
   };
 });
