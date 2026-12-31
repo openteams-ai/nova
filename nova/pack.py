@@ -91,6 +91,7 @@ class Skill:
     source: str = ""
     reading: dict | None = None  # how a picture its step carries is read first (``[reading]``, :func:`parse_reading`)
     organization_rules: bool = True  # False: the organization's ``agent_rules`` are not said to this skill's agent
+    check: str | None = None   # the action that checks an agent's answer (``nova/gates.py``)
 
 
 def taken(fn, **offered) -> dict:
@@ -498,7 +499,7 @@ class Pack:
 
 SKILL_ID = re.compile(r"[a-z][a-z0-9\-]*")
 # every key a skill may hold (``practice_rules`` and ``chat`` are earlier overlays': read, the first renamed, the second ignored)
-SKILL_KEYS = {"id", "title", "instructions", "output", "reading", "organization_rules", "practice_rules", "chat"}
+SKILL_KEYS = {"id", "title", "instructions", "output", "reading", "organization_rules", "check", "practice_rules", "chat"}
 
 
 def parse_skill(source: str) -> Skill:
@@ -508,6 +509,7 @@ def parse_skill(source: str) -> Skill:
     written for its trade) are about, so they are not said to it: a module that no one trade owns says so for its
     skills, or an agent would carry a trade's words into work that has none. (A ``chat`` key an older skill carries is
     ignored.)"""
+    from . import actions as actions_ids
     from .workflows import DefinitionError
 
     try:
@@ -539,11 +541,15 @@ def parse_skill(source: str) -> Skill:
     problems += more
     if not isinstance(s.get("organization_rules", True), bool):
         problems.append("organization_rules: true or false")
+    check = s.get("check")
+    if check is not None and not (isinstance(check, str) and (actions_ids.ID.fullmatch(check) or actions_ids.BROUGHT.fullmatch(check))
+                                  and not check.startswith(actions_ids.PREFIX)):
+        problems.append("check: the id of the action that checks an agent's answer")
     if problems:
         raise DefinitionError(problems)
     return Skill(id=sid, title=str(s.get("title", sid)), instructions=str(s.get("instructions", "")).strip(),
                  output=[normalize(f) for f in s.get("output", [])], source=source, reading=reading,
-                 organization_rules=s.get("organization_rules", True))
+                 organization_rules=s.get("organization_rules", True), check=check)
 
 
 READ_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*")

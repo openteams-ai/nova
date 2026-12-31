@@ -3479,6 +3479,8 @@ first layer, and an overlay is given them under its own (a skill of the same id 
 
 ### A skill is a Markdown file
 
+An action may check what an agent answers to a skill (core 1.299, [Skills](customizing.md)): the skill's setting `check: <action id>`.
+
 Since core 1.271 a skill is a Markdown file, `skills/<id>.md`, with its settings on top (a module, an overlay or a connector that
 ships one says `"requires_core": "1.271"`: an older core does not see the file):
 

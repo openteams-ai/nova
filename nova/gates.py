@@ -55,6 +55,7 @@ import json
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from . import actions as actionsmod
@@ -113,15 +114,61 @@ def quietly(*, not_asked: bool = False):
         _QUIET.reset(token)
 
 
-def unfit(a) -> str | None:
-    """Why the action ``a`` cannot be what a gate asks, or None: a gate only answers, and nothing fills an action's parameters."""
+def unfit(a, asker: str = "gate") -> str | None:
+    """Why the action ``a`` cannot be what ``asker`` (a gate, a check) asks, or None: it only answers, and nothing fills an action's
+    parameters."""
     if a.set or a.create or a.change or a.comment or a.notice:
-        return f"it writes ({a.writes_in_words()}), and a gate only answers"
+        return f"it writes ({a.writes_in_words()}), and a {asker} only answers"
+    if a.fetches:
+        return f"it fetches from the internet, and a {asker} only answers"
     if a.asks or actionsmod.takes_nova(a.code):
-        return "it asks Nova for other things while it runs, and a gate is given only its record"
+        return f"it asks Nova for other things while it runs, and a {asker} is given only " + ("its record" if asker == "gate" else "what it checks")
     if need := [p["name"] for p in a.params if p.get("required") and p.get("default") is None]:
-        return f"it takes {', '.join(need)}, which nothing gives it on a gate"
+        return f"it takes {', '.join(need)}, which nothing gives it on a {asker}"
     return None
+
+
+def answered(a, given: dict, version) -> tuple[bool, str | None]:
+    """What an action that only answers said to ``given``: ``(True, None)`` for ``{"ok": true}``, ``(False, its words)`` for
+    ``{"ok": false, "message": "..."}``, else :class:`NotAnswered` (why it did not answer). One form for every such action."""
+    try:
+        done = _ANSWERED.get()
+        key = json.dumps([a.id, version, {k: v for k, v in given.items() if k != "now"}], sort_keys=True, default=str)
+        answer = (done or {}).get(key)
+        if answer is None:
+            answer = actionsmod.run_sandboxed(a.code, given)["output"]
+            if done is not None:
+                done[key] = answer
+    except actionsmod.ActionRefused as exc:
+        late = any(w in str(exc) for w in ("ran longer than", "CPU or memory"))
+        raise NotAnswered("its action ran out of time" if late else "its action failed") from None
+    except Exception:  # noqa: BLE001 - what fails has not said yes
+        raise NotAnswered("its action failed") from None
+    if set(answer) == {"ok"} and answer["ok"] is True:
+        return True, None
+    said = answer.get("message")
+    if set(answer) != {"ok", "message"} or answer["ok"] is not False or not isinstance(said, str) or not said.strip():
+        raise NotAnswered("its action did not answer yes or no")
+    return False, said.strip()
+
+
+class NotAnswered(Exception):
+    """An action asked for yes or no that did not say either."""
+
+
+def _plain(v):
+    """``v`` as an action is given it: what a message to it can hold."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    return v if v is None or isinstance(v, (str, int, float, bool, Decimal)) else str(v)
+
+
+# what an action may be asked as a check: an agent's answer (a skill's ``check``), a workflow's start (``trigger.start_check``) and what
+# is said above its form (``trigger.start_note_check``)
+ANSWER, START, NOTE = "answer", "start", "note"
+MAX_CHECK_SAID = 1000   # of a check's words to whoever it refuses
 
 
 @dataclass
@@ -816,51 +863,203 @@ class GatesMixin:
         if unfit(a):
             return not_made("its action isn't one that only answers")
         try:
-            given = self._gate_input(q, g, a, x)
-            answered = _ANSWERED.get()
-            key = json.dumps([a.id, row["version"], {k: v for k, v in given.items() if k != "now"}], sort_keys=True, default=str)
-            answer = (answered or {}).get(key)
-            if answer is None:
-                answer = actionsmod.run_sandboxed(a.code, given)["output"]
-                if answered is not None:
-                    answered[key] = answer
-        except actionsmod.ActionRefused as exc:
-            late = any(w in str(exc) for w in ("ran longer than", "CPU or memory"))
-            return not_made("its action ran out of time" if late else "its action failed")
+            ok, said = answered(a, self._gate_input(q, g, a, x), row["version"])
+        except NotAnswered as exc:
+            return not_made(str(exc))
         except Exception:  # noqa: BLE001 - what fails has not said yes
             return not_made("its action failed")
-        if set(answer) == {"ok"} and answer["ok"] is True:
+        if ok:
             return None
-        said = answer.get("message")
-        if set(answer) != {"ok", "message"} or answer["ok"] is not False or not isinstance(said, str) or not said.strip():
-            return not_made("its action did not answer yes or no")
         told = q.told and not _QUIET.get()[1] and (q.who or {}).get("kind") == "person"
-        return Refusal((said.strip()[:MAX_SAID] if told else g.message).rstrip("."), g.about == "person")
+        return Refusal((said[:MAX_SAID] if told else g.message).rstrip("."), g.about == "person")
 
     def _gate_input(self, q: _Asked, g: Gate, a, x: dict) -> dict:
         """All a gate's action is given: the record as the move would write it and as it was (None for one being made), the gate's
         settings and the day; for a gate about a person, who makes the move. A field whoever moves may not read is in neither
         record, and ``left_out`` names it. Nobody's own move is read by whoever reads the record: no classed field goes."""
-        reads = [n for n in a.reads if q.rt.field(n)]
-        if q.who is None:
-            classed = {f["name"] for f in visibility.hidden_fields(self, None, q.rt)}
-            left = [n for n in reads if any(f["name"] in classed for f in visibility.fields_at(q.rt, q.rt.field(n)["path"]))]
-        else:
-            sees = visibility.sees(self, q.who, q.rt, q.before or q.after)
-            shown = [(rec, visibility.redact(self, q.who, rec)) for rec in (q.before, q.after)]
-            left = [n for n in reads if not sees(q.rt.field(n))
-                    or any(list(schema.get(r, q.rt.field(n)["path"])) != list(schema.get(s, q.rt.field(n)["path"])) for r, s in shown)]
-        new = q.ref.endswith("/")   # being made: it has no address yet
-
-        def record(rec: dict) -> dict:
-            out = actionsmod.given_as(self, q.rt, q.ref, rec, [n for n in reads if n not in left])
-            return {**out, "ref": None, "key": None} if new else out
+        record, left = self._record_given(q.rt, a.reads, q.who, q.ref, q.before, q.after)
         given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}),
                  "gate": {k: v for k, v in x.items() if k != "gate"}, "today": self.engine.now().date().isoformat(), "now": utcnow(),
                  "record": record(q.after), "before": None if q.start else record(q.before), "left_out": left}
         if g.about == "person":
             given["me"] = {"id": q.who["id"], "groups": sorted(self.roles_of(q.who["id"]))}
         return given
+
+    def _record_given(self, rt, reads: list[str], who: dict | None, ref: str, before, after):
+        """``(record(rec), left_out)``: what an action that only answers is given of a record for ``who``, of the fields its ``reads``
+        names. One they may not read is left out and named; with nobody, no classed field goes."""
+        reads = [n for n in reads if rt.field(n)]
+        if who is None:
+            classed = {f["name"] for f in visibility.hidden_fields(self, None, rt)}
+            left = [n for n in reads if any(f["name"] in classed for f in visibility.fields_at(rt, rt.field(n)["path"]))]
+        else:
+            sees = visibility.sees(self, who, rt, before or after)   # (the space of the record says which fields fewer people read)
+            shown = [(rec, visibility.redact(self, who, rec)) for rec in (before, after) if rec is not None]
+            left = [n for n in reads if not sees(rt.field(n))
+                    or any(list(schema.get(r, rt.field(n)["path"])) != list(schema.get(s, rt.field(n)["path"])) for r, s in shown)]
+        new = ref.endswith("/")   # being made: it has no address yet
+
+        def record(rec: dict) -> dict:
+            out = actionsmod.given_as(self, rt, ref, rec, [n for n in reads if n not in left])
+            return {**out, "ref": None, "key": None} if new else out
+        return record, left
+
+    # ------------------------------------------------------------------ an action as a check of an answer or a start
+
+    def check_problems(self, aid: str, use: str, record: str | None = None, a=None) -> list[str]:
+        """Why the action ``aid`` cannot be the check ``use`` (:data:`ANSWER`, :data:`START`, :data:`NOTE`), for a workflow about the
+        type ``record``. ``a``: a version of it not in force yet."""
+        from .hub import NotFound
+        if a is None:
+            try:
+                a = self.action(aid)[0]
+            except NotFound:
+                source = self.pack.action_sources.get(aid) if self.pack and "." in aid else None   # a module's, being installed
+                if source is None:
+                    return [f"there is no action {aid!r} in force: approve it first"]
+                a = actionsmod.parse(source)
+        why = unfit(a, "check")
+        if not why and a.reads:
+            if use == ANSWER:
+                why = ("it reads fields of a record, and a check of an answer is given the answer, the step's inputs and what was "
+                       "read, no record")
+            elif record is None:
+                why = f"it reads fields of a {a.record}, and the workflow is about no record"
+            elif not self.is_a(record, a.record):
+                why = f"it reads fields of a {a.record}, and the workflow is about {record}"
+        return [f"{aid} cannot be a check: {why}"] if why else []
+
+    def may_check(self, use: str, record: str | None = None) -> list[tuple[str, str]]:
+        """The actions in force that may be the check ``use``, each ``(id, title)``: what a form offers."""
+        out = []
+        for aid in sorted(self.db.action_versions.distinct("action_id", {"status": "active"})):
+            try:
+                a = self.action(aid)[0]
+            except Exception:  # noqa: BLE001 - one that cannot be read is not offered
+                continue
+            if not self.check_problems(aid, use, record, a):
+                out.append((aid, a.title))
+        return sorted(out, key=lambda x: x[1].lower())
+
+    def start_checks(self) -> list[dict]:
+        """The actions in force that may check a start, for the workflow editor: ``{id, title, types}``, the types a workflow may be
+        about for it to be one (None: any, for it reads no record)."""
+        out = []
+        for aid, title in self.may_check(START):   # those that read no record
+            out.append({"id": aid, "title": title, "types": None})
+        have = {x["id"] for x in out}
+        for aid in sorted(self.db.action_versions.distinct("action_id", {"status": "active"})):
+            if aid in have:
+                continue
+            try:
+                a = self.action(aid)[0]
+            except Exception:  # noqa: BLE001 - one that cannot be read is not offered
+                continue
+            if a.reads and not unfit(a, "check"):
+                out.append({"id": aid, "title": a.title, "types": [t for t in self.record_types() if self.is_a(t, a.record)]})
+        return sorted(out, key=lambda x: x["title"].lower())
+
+    def action_title(self, aid: str) -> str:
+        try:
+            return self.action(aid)[0].title
+        except Exception:  # noqa: BLE001 - none in force
+            return aid
+
+    def checked_by_words(self, kind: str, d) -> list[str]:
+        """Which actions check a skill or a workflow, by their titles, for whoever approves it (``d``: its text, read)."""
+        named = [("its answers are checked", getattr(d, "check", None))] if kind == "skill" else \
+            [("its start is checked", d.start_check), ("its note at the start is made", d.start_note_check)] if kind == "workflow" else []
+        return [f"{words} by the action “{self.action_title(a)}”" for words, a in named if a]
+
+    def checks_asking(self, aid: str) -> list[tuple[str, str, str, str | None]]:
+        """What in force asks the action ``aid`` as a check, each ``(words, page, use, the workflow's record type)``."""
+        out = []
+        for sid in self._def_ids("skill"):
+            sk = self._def_get("skill", sid)
+            if sk is not None and sk.check == aid:
+                out.append((f"the skill {sk.title}", f"/define/skills/{sid}", ANSWER, None))
+        for row in self.db.workflow_versions.find({"status": "active"}, fields=["workflow_id"]):
+            try:
+                wf = self.workflow(row["workflow_id"])[0]
+            except Exception:  # noqa: BLE001 - one that cannot be read asks nothing
+                continue
+            for use, named in ((START, wf.start_check), (NOTE, wf.start_note_check)):
+                if named == aid:
+                    out.append((f"the workflow {wf.title}", f"/workflows/{wf.id}", use, wf.record))
+        return out
+
+    def _asked_check(self, aid: str, use: str, given: dict, record: str | None = None) -> tuple[str, bool, str | None, str | None]:
+        """``(title, ok, its words, why it failed)`` of the action ``aid`` asked as a check. Whatever goes wrong is not ok."""
+        try:
+            a, row = self.action(aid)
+        except Exception:  # noqa: BLE001 - none in force, or one that cannot be read
+            return aid, False, None, "its action isn't running"
+        if self.check_problems(aid, use, record, a):
+            return a.title, False, None, "its action isn't one that only answers"
+        try:
+            ok, said = answered(a, {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), **_plain(given),
+                                    "today": self.engine.now().date().isoformat(), "now": utcnow()}, row["version"])
+        except NotAnswered as exc:
+            return a.title, False, None, str(exc)
+        except Exception:  # noqa: BLE001 - what fails has not said yes
+            return a.title, False, None, "its action failed"
+        return a.title, ok, said[:MAX_CHECK_SAID] if said else None, None
+
+    def answer_refusal(self, aid: str, *, by: dict, answer: dict, inputs: dict, read=(), named=(), documents=(),
+                       told: bool = True) -> str | None:
+        """Why a skill's check does not take ``answer``, or None. ``told``: its words may be said to whoever answered."""
+        title, ok, said, failed = self._asked_check(aid, ANSWER, {
+            "answer": answer, "inputs": inputs, "read": list(read), "named": list(named), "documents": list(documents),
+            "me": self._check_me(by)})
+        if ok:
+            return None
+        if failed:
+            return f"The check “{title}” itself failed ({failed}), so the answer is not taken."
+        if not told:
+            return f"The check “{title}” does not take the answer."
+        return f"Words from the organization's own code, its check “{title}”: {said}"
+
+    def _check_me(self, by: dict) -> dict:
+        return {"id": by.get("id"), "kind": by.get("kind"), "groups": sorted(self.roles_of(by["id"])) if by.get("kind") in ("person", "agent") else []}
+
+    def _start_asked(self, aid: str, use: str, wf, actor: dict, record: str | None, subject: str | None, values: dict):
+        person = actor.get("kind") in ("person", "agent")
+        given = {"input": values, "record": None, "left_out": [], "me": self._check_me(actor)}
+        try:
+            a = self.action(aid)[0]
+        except Exception:  # noqa: BLE001 - said by ``_asked_check``
+            a = None
+        ref = record or subject
+        if a is not None and a.reads and ref and "/" in ref and self.is_a(ref.split("/")[0], a.record):
+            rt = self.record_type(ref.split("/")[0])
+            try:   # only a record they reach; the clock reaches what its workflow is about, without its classed fields
+                rec = self.reached_record(actor, ref, "start work on this") if person else self.records.read(*ref.split("/", 1))
+            except Exception:  # noqa: BLE001 - not theirs to read: none is given
+                rec = None
+            if rec:
+                shaped, left = self._record_given(rt, a.reads, actor if person else None, ref, None, rec)
+                given.update(record=shaped(rec), left_out=left)
+        return self._asked_check(aid, use, given, wf.record)
+
+    def start_refusal(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> str | None:
+        """Why ``trigger.start_check`` does not let ``wf`` start, or None."""
+        title, ok, said, failed = self._start_asked(wf.start_check, START, wf, actor, record, subject, values)
+        if ok:
+            return None
+        if failed:
+            return f"{wf.title} cannot be started: its check “{title}” itself failed ({failed})."
+        if actor.get("kind") not in ("person", "agent"):   # no one to tell: what it said is kept nowhere
+            return f"{wf.title} cannot be started: its check “{title}” does not let it."
+        if actor.get("kind") == "agent" or acting.is_model(actor):
+            return f"Words from the organization's own code, its check “{title}”: {said}"
+        return said
+
+    def start_check_note(self, wf, actor: dict, record: str | None) -> str | None:
+        """What ``trigger.start_note_check`` says above the start's form, or None: nothing is refused."""
+        title, ok, said, failed = self._start_asked(wf.start_note_check, NOTE, wf, actor, record, None, {})
+        if failed:
+            return f"The note of the check “{title}” could not be made: {failed}."
+        return None if ok else said
 
     def _gate_to_ask(self, gid: str) -> Gate | None:
         """The gate in force; one retired since, for work that began on a workflow that names it, as it last was."""

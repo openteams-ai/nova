@@ -13611,7 +13611,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {})})
         unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
-        return meaning or f"{name}{whole}", {"unread": unread} if unread else {}
+        checked = self.checked_by_words(kind, d)
+        return meaning or f"{name}{''.join(f'; {x}' for x in checked)}{whole}", {"unread": unread} if unread else {}
 
     def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None,
                   together: dict | None = None) -> None:
@@ -13700,6 +13701,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
+        problems += [f"trigger.{key}: {p}" for key, use, named in (("start_check", "start", wf.start_check),
+                                                                    ("start_note_check", "note", wf.start_note_check))
+                     if named for p in self.check_problems(named, use, wf.record)]
         problems += [p for p in self.flow_screen_problems(wf) if p not in problems]
         problems += [p for p in person_paths.workflow_problems(self, wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
@@ -14215,7 +14219,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             wf = self.check_workflow(row["source"], approving=True, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow no longer validates", exc.problems) from None
-        meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
+        meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *self.checked_by_words("workflow", wf)])
         self._check_hand_over(wf, self._workflow_in_force(wid))
         with self._definitions_change():
             unread = web_access.unread_in(wf, self.pack)
@@ -14374,8 +14378,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return a
 
     def _gate_use_problems(self, a) -> list[str]:
-        """Why this version of an action cannot replace the one gates in force name: a gate only answers."""
-        return [f"the gate {g.title!r} asks it: {p}" for g in self.gates_asking(a.id) for p in self.gate_action_problems(a.id, g.types, a)]
+        """Why this version of an action cannot replace the one gates and checks in force name: each only answers."""
+        return [f"the gate {g.title!r} asks it: {p}" for g in self.gates_asking(a.id) for p in self.gate_action_problems(a.id, g.types, a)] + \
+            [f"{words} has it check: {p}" for words, _, use, record in self.checks_asking(a.id)
+             for p in self.check_problems(a.id, use, record, a)]
 
     def propose_action(self, actor: dict, source: str, note: str = "") -> dict:
         """Code is written by a person: only an active person proposes an action, never an agent. A different policy

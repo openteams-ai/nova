@@ -2427,6 +2427,16 @@ track; a person who pressed Start on a record's page sees the words on the start
 refuses every start, and a workflow naming a guard no part of the organization declares is refused when it is proposed or
 installed (core contract 1.7).
 
+**An action as a start's check** (core 1.299). `"trigger": { "start_check": "has-estimate" }` names one of your own actions (or a
+module's, by its id) that is asked whenever the workflow is started, by a person or by a schedule. It only answers, as an
+action a gate asks does: `{"ok": true}`, or `{"ok": false, "message": "..."}`, and then nothing is started and the person reads
+the message. `"start_note_check"` names one whose message is shown above the start's form and refuses nothing. It is given the start
+form's values (`input`), who starts (`me`: id, kind, groups), its `settings`, `today` and `now`, and, where its `reads` names
+fields, the record the run is about with those fields as that person may read them (`record`, and `left_out` for the others; a
+schedule's start leaves every classed field out). Such a workflow is about that action's type. A check that fails, or runs too
+long, refuses the start and says that the check itself failed. What it says to a schedule's start is kept nowhere. Pick one in
+the workflow editor, under How it starts.
+
 A late run is flagged once, `run.deadline_missed` on the track, and keeps `deadline_at` and `deadline_missed_at` (a
 run that finishes late before the tick sees it is marked too). Schedules: `hourly`, `every 15m` to `every 24h`
 (stretches counted from midnight), `daily 07:00`, `weekdays 07:00`, `weekly mon 08:00` or `weekly mon,wed,fri 08:00`,

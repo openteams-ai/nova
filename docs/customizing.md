@@ -394,6 +394,16 @@ such a file, and **From a file** opens one in the editor. A skill in JSON is rea
 The answer is checked against the output fields exactly like a form a person fills in. A task in a workflow asks for
 the skill with `"skill": "client-brief"`, and any member in the groups that may take the exit and with the skill may take it: a person or an agent.
 
+**An action as the check of an answer** (core 1.299). A skill's setting `check: <action id>` names an action that reads every
+answer to a step with that skill before it is taken. Pick it on the skill's page. It only answers, `{"ok": true}` or
+`{"ok": false, "message": "..."}`: it writes nothing, fetches nothing, asks Nova for nothing and reads no record's fields. It is
+given `answer`, `inputs` (what the step shows whoever answers), and for an agent `read` (the pages it read, with their titles and
+addresses), `named` (the addresses its searches and pages named) and `documents` (the organization's documents it was shown),
+all of this visit of the step; with them `me` (id, kind, groups), `settings`, `today` and `now`. Not ok: the agent is told the
+message, marked as words from the organization's own code and at most 1,000 characters, and may try again as after a guard. A
+check that fails or runs too long refuses, and says that the check itself failed. A new version of the action is approved as any
+is, and may still only answer.
+
 For checks a schema cannot express, a module's `pack.py` (or an overlay's script) adds a **guard** for the skill: a Python function that
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.

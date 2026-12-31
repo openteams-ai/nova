@@ -3,6 +3,9 @@
   "$id": "skill.json",
   "type": "object",
   "properties": {
+    "check": {
+      "type": "string"
+    },
     "id": {
       "type": "string"
     },

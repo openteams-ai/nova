@@ -2987,6 +2987,8 @@ class CatalogMixin:
             from . import actions as actionsmod
             return actionsmod.check_definition(self, source)
         d = self._def_parse(kind, source, self)
+        if kind == "skill" and d.check and (problems := self.check_problems(d.check, gates.ANSWER)):
+            raise DefinitionError(problems)
         if kind == "type" and not legacy:
             problems = self.unmarked_problems(d)
             if problems:
@@ -3065,7 +3067,7 @@ class CatalogMixin:
             raise Invalid(f"the {DEFINITIONS[kind][2]} no longer validates", exc.problems) from None
         noun = DEFINITIONS[kind][2]
         title = getattr(d, "label", None) or getattr(d, "title", None) or did
-        meaning = meaning or f"I approve version {version} of the {title} {noun}"
+        meaning = meaning or "; ".join([f"I approve version {version} of the {title} {noun}", *self.checked_by_words(kind, d)])
         before = self.record_type(did) if kind == "type" else None
         held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
         with self._definitions_change():
@@ -3825,6 +3827,7 @@ class CatalogMixin:
         users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
         if kind == "action":
             users += [(f"the gate {g.title}", f"/define/gates/{g.id}") for g in self.gates_asking(did)]
+            users += [(words, page) for words, page, _, _ in self.checks_asking(did) if (words, page) not in users]
         if kind == "type":
             table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})

@@ -846,6 +846,16 @@ def act_record_advance(engine, run, step, params, actor):
                                                             **taken(guard, hub=hub)) or [])
             if problems:
                 raise Invalid("the answer does not pass the step's checks", problems)
+    checked = engine.skill_of(wrun, wstep)
+    if checked is not None and checked.check:   # the same check on the workflow's own answer, whose words are said to nobody
+        from .hub import ProviderMissing
+        try:
+            view = engine._build_step_view(actor, item, wrun, wf, wstep)
+        except ProviderMissing as exc:
+            return no(f"'{wstep.title}' cannot be checked now, so it is not taken: {exc}", "not-running")
+        if refused := hub.answer_refusal(checked.check, by={"id": actor["id"], "kind": "automation"}, answer=values,
+                                         inputs=view["context"], told=False):
+            raise Invalid("the answer does not pass the step's checks", [refused])
     if edge["to"] == to:  # as a person's finish says it: the move would fail after the step
         refused = engine._refused_move(wrun, move, values, actor)
         if refused:
@@ -1699,6 +1709,8 @@ class Engine:
             raise Invalid(why)  # its package keeps it as it was: said before the workflow's own words on it
         if wf.start_guard:  # the workflow's own words on why it cannot start: said before anything is written
             self._start_guard(wf, actor, record, subject, values)
+        if wf.start_check and (why := hub.start_refusal(wf, actor, record, subject, values)):
+            raise Invalid(why)
         run_id = _new_id("run")
         # who the run is about is shown per viewer (Hub.run_title): a title stored with a name in it would reach
         # everyone who can list runs, whether or not they may read the record
@@ -1784,18 +1796,21 @@ class Engine:
 
     def start_notes(self, wf, actor: dict, record: str | None = None) -> list[dict]:
         """What the start's form says before it is sent (``trigger.start_note``), as ``[{"words", "links": [(address, words)]}]``. It refuses
-        nothing, so one that is not loaded, or goes wrong, says nothing: the start itself is checked by ``start_guard``."""
+        nothing: the start itself is checked by ``start_guard`` and ``start_check``. A guard that is not loaded, or goes wrong, says
+        nothing."""
+        noted = self.hub.start_check_note(wf, actor, record) if wf.start_note_check else None
+        first = [{"words": noted, "links": []}] if noted else []
         guard = self.hub.pack.guards.get(wf.start_note) if self.hub.pack and wf.start_note else None
         if guard is None:
-            return []
+            return first
         ctx = {"run": {"record": record, "subject": None, "started_by": actor.get("id"), "workflow": wf.id},
                "input": {}, "by": {"id": actor.get("id"), "kind": actor.get("kind")}}
         try:
             said = guard({}, ctx, **taken(guard, hub=self.hub)) or []
         except Exception:  # noqa: BLE001 - a note never keeps anybody from the form
-            return []
+            return first
         rows = [x if isinstance(x, dict) else {"words": str(x)} for x in said]
-        return [{"words": str(x.get("words") or ""), "links": [(str(a), str(w)) for a, w in x.get("links") or ()
+        return first + [{"words": str(x.get("words") or ""), "links": [(str(a), str(w)) for a, w in x.get("links") or ()
                                                               if str(a).startswith("/") and not str(a).startswith("//")]} for x in rows]
 
     def _start_guard(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> None:
@@ -7311,6 +7326,11 @@ class Engine:
         engine keeps. Empty when the item is not at the step, or nothing was read."""
         item = ((run.get("steps") or {}).get(step_id) or {}).get("item")
         row = self.hub.db.items.get(item) if item else None
+        return self._pages_opened(row, step_id)
+
+    @staticmethod
+    def _pages_opened(row: dict | None, step_id: str) -> list[dict]:
+        """:meth:`web_opened`, of one item's stored row."""
         got = (row or {}).get("internet_seen") or {}
         if not got or got.get("step") != step_id or row.get("step_id") != step_id or got.get("since") != row.get("step_started_at"):
             return []
@@ -7945,6 +7965,11 @@ class Engine:
                 # a model is not the person a guard may ask for
                 by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
                 found = guard(values, {**ctxview, "by": by}, **taken(guard, hub=hub)) or []
+            else:
+                found = []
+            if why := self._answer_checked(member, item, run, step, values, ctxview["context"]):
+                found = [*found, why]
+            if found:
                 problems = self._to_refuse(member, item, found)
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems,
@@ -7966,6 +7991,20 @@ class Engine:
             if member["kind"] == "agent" and step.risk == "high":
                 return self._hold(member, item, run, step, values, action="item.completed")
             return self._finish(member, item, run, step, values, action="item.completed", cause=cause, version=version)
+
+    def _answer_checked(self, member: dict, item: dict, run: dict, step, values: dict, inputs: dict) -> str | None:
+        """Why the check of the step's skill (its ``check``, an action) does not take this answer, or None. It is given what the
+        answerer was shown, and, for an agent, what it read and searched in this visit of the step: never more than the agent had."""
+        skill = self.skill_of(run, step)
+        if skill is None or not skill.check:
+            return None
+        agent = member.get("kind") == "agent"
+        row = self.hub.db.items.get(item["id"]) if agent else None
+        row = self._item_row(row) if row else None
+        return self.hub.answer_refusal(
+            skill.check, by={"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}, answer=values,
+            inputs=inputs, read=self._pages_opened(row, step.id) if row else [],
+            named=self._internet_state(row)["kept"] if row else [], documents=self._sources_state(row)["docs"] if row else [])
 
     def _pick_problems(self, fields: list[dict], values: dict) -> list[str]:
         """A member field with ``roles`` names only someone switched on who holds one of them (a job's lead, a

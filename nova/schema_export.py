@@ -136,8 +136,8 @@ def _screen() -> dict:
 
 
 def _skill() -> dict:
-    out = _table({"id", "title", "instructions", "output", "reading", "organization_rules"},
-                 {**_prose("instructions"), "output": {"type": "array"}, "id": {"type": "string"}}, closed=False, top=True,
+    out = _table({"id", "title", "instructions", "output", "reading", "organization_rules", "check"},
+                 {**_prose("instructions"), "output": {"type": "array"}, "id": {"type": "string"}, "check": {"type": "string"}}, closed=False, top=True,
                  title="A Nova skill")
     out["required"] = ["id", "instructions"]
     return out
