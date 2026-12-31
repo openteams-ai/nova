@@ -1,11 +1,12 @@
 """A solicitation's profile written and superseded by an organization's own actions (#770): the module's tests of the profile, run with its
 two automations replaced by ``modules/sbir/own/write-profile`` and ``supersede-profile``, and what differs, said."""
 import json
+import re
 
 import pytest
 
 import test_sbir_solicitation as theirs
-from builders.sbir_own import APPROVER
+from builders.sbir_own import APPROVER, own_solicitation
 from conftest import item_for, quiet
 from nova import acting, agent_writes
 from nova.agents.runner import run_all_local
@@ -14,6 +15,9 @@ from test_sbir_limits import Firm
 from test_sbir_setup_own import ALONE, OWN, own_action
 from test_sbir_submission import comments_on
 from test_sbir_solicitation import (  # noqa: F401
+    WF,
+    make_pdf,
+    words,
     approve,
     drafted,
     lib,
@@ -161,3 +165,59 @@ def test_the_check_answers_as_the_modules_guard_does(sol):
             assert (refused is None) == (not want), (raw[:80], refused, want)
             assert refused is None or "; ".join(want)[:300] in refused
     assert h.answer_refusal("check-profile", by=by, answer={"outcome": "approve"}, inputs={}) is None
+
+
+OWN_TEXT = "action:own.solicitation-text"
+
+
+@pytest.fixture
+def cut_sol(sol):
+    """As ``sol``, and the analyst agent is shown the file by the organization's own action."""
+    h = sol
+    own_action(h, "solicitation-text")
+    wf = json.loads((OWN.parent / "workflows" / "sbir-solicitation.json").read_text(encoding="utf-8"))
+    boss = h.member(APPROVER)
+    try:
+        got = h.propose_workflow(boss, json.dumps(own_solicitation(wf)))
+    except Exception as exc:
+        raise AssertionError(getattr(exc, "problems", exc)) from None
+    h.approve_workflow(boss, theirs.WF, got["version"], alone=ALONE)
+    return h
+
+
+def own_shown(h, data, who=None, name="solicitation.txt", content_type="text/plain"):
+    """What the own action shows ``who`` (the analyst agent) of a profile whose file is ``data``: its words joined, what it says was left out,
+    and the draft item."""
+    who = who or AGENT
+    att = h.add_file(h.member("priya"), "SbirSolicitation", data, name, content_type)
+    rec = h.create_record(h.member("priya"), "SbirSolicitation", {"solicitation_number": "DEMO-2027-02", "keeper": "priya", "file": att})
+    item = item_for(h, run_of(h, f"SbirSolicitation/{rec['id']}", WF, status="running"), "draft")
+    h.engine.claim(h.member(who), item)   # it is given as the workflow only to whoever has taken the work
+    sections = h.engine.context(h.member(who), item)["context"][OWN_TEXT]["sections"]
+    text = "".join(x["text"].split("]\n", 1)[1].split("\n", 1)[1] for x in sections)   # past each frame and its title
+    text = text.split("\n[END UNTRUSTED")[0] if len(sections) == 1 else text.replace("\n[END UNTRUSTED CONTENT FROM THE WEB]", "")
+    left = re.search(r"Left out, for the model holds no more: (.*?)\.(?:\n|$)", text)
+    return text, left.group(1) if left else "", item
+
+
+def test_a_small_window_cuts_the_own_text_and_says_what_is_left_out(cut_sol, monkeypatch):
+    h = cut_sol
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    text = words(40000).strip()
+    got, left_out, item = own_shown(h, text.encode())
+    start = int(left_out.split("characters ")[1].split("–")[0])
+    assert f"–{len(text)} of {len(text)}" in left_out and 1000 < start < 20000
+    assert text[:start - 1] in got and text[:start] not in got
+    size, room = h.models.prompt_size(h.member(AGENT), h.engine.context(h.member(AGENT), item))
+    assert size <= room
+
+
+def test_a_pdf_is_cut_by_characters_and_a_large_window_takes_all(cut_sol, monkeypatch):
+    h = cut_sol
+    pdf = make_pdf([[f"page {n} " + "invented words " * 5] * 4 for n in range(1, 51)])
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    got, left_out, _ = own_shown(h, pdf, name="solicitation.pdf", content_type="application/pdf")
+    assert left_out.startswith("characters ") and "page 1 " in got and "page 50 " not in got   # by characters: an action is given no page breaks
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "200000")
+    got, left_out, _ = own_shown(h, pdf, name="solicitation.pdf", content_type="application/pdf")
+    assert not left_out and "page 50 " in got

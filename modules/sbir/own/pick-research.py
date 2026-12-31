@@ -32,6 +32,12 @@ def run(input, nova):
         why = "the review rated no topic strong or possible"
     elif not any(m["kind"] == "agent" for m in nova.group(GROUP)):
         why = "the organization has no active agent in the SBIR researcher group"
+    else:
+        able = nova.agent_for("research")
+        if not able["web"]:
+            why = "this server lets no agent read the web"
+        elif able["agent"] and not able["search"]:
+            why = "no web search is set up on this server"
     if why:
         said = f"No topic was researched on the web: {why}."
         return {"comments": [{"ref": ref, "body": said}], "output": {"topics": 0, "summary": said}}

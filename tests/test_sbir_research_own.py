@@ -6,9 +6,9 @@ import pytest
 
 import test_sbir_research as theirs
 from builders.sbir_own import APPROVER
-from conftest import item_for
-from test_sbir import decide, firm, run_of, stop  # noqa: F401
+from test_sbir import decide, firm, stop  # noqa: F401
 from test_sbir_setup_own import ALONE, OWN, own_action
+from test_sbir_submission import comments_on
 from test_sbir_research import (  # noqa: F401
     BATCH,
     test_a_dropped_review_goes_straight_to_assigning_with_no_research,
@@ -46,9 +46,9 @@ def test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_
     theirs.test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_why(team, monkeypatch, why)
 
 
-def test_with_no_search_set_up_the_research_waits_for_the_lead(team, monkeypatch):
-    """It differs: the module goes on and says why. An action cannot ask what the server lets an agent do."""
+def test_with_no_search_set_up_the_batch_goes_on_and_says_why(team, monkeypatch):
     ref = theirs.drafted(team)
     monkeypatch.delenv("NOVA_SEARCH_URL")
     decide(team, "priya", ref, BATCH, "look", "keep")
-    assert stop(team, ref) == "researching" and item_for(team, run_of(team, ref, BATCH), "research")
+    assert stop(team, ref) != "researching"
+    assert any("no web search is set up on this server" in c["body"] for c in comments_on(team, ref))

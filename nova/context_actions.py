@@ -529,7 +529,7 @@ def count_read(engine, run: dict, step, item: dict) -> None:
             at[ref] = sorted({*at.get(ref, ()), *names})
 
 
-def worked_out(engine, a, version: int, ref: str, member: dict, answering, **run):
+def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_run: dict | None = None, **run):
     """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
     ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
     from . import asks as asksmod
@@ -540,6 +540,7 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, **run
     block.limits, block.given, block.given_limits = limits.holding(hub, ref) if ref else set(), [], set()
     block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
     answers = answering(hub, block, ref, member)
+    answers.run = of_run   # what ``agent_for`` finds the work in
     record = None
     if a.reads and "/" in ref and hub.is_a(ref.split("/")[0], a.record):
         rt = hub.record_type(ref.split("/")[0])
@@ -573,9 +574,9 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         if flows:   # only as the workflow reads it, and only what the step names beyond what the agent may read
             answer, answers, record, block = worked_out(
                 engine, a, version, ref, engine.automation_actor(run), partial(asksmod.Shows, doer=member,
-                                                                               steered=bool(agent_writes.mark_of(_record(hub, ref)))))
+                                                                               steered=bool(agent_writes.mark_of(_record(hub, ref)))), of_run=run)
         else:
-            answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows)
+            answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run)
         out = held(answer)
     except Exception:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
         line = f"“{got[0].title if got else key}” could not be worked out, so this step is shown without it."

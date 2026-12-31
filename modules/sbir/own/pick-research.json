@@ -1,8 +1,7 @@
 {
   "remark": [
     "sbir.pick-research as an action of an organization's own (#770): after the lead keeps the review, how many topics are to be researched on the web,",
-    "and with none, a comment that says why. It cannot know whether this server lets an agent read the web or a search is set up (the research then waits",
-    "for the lead, who goes on without it). The module does not run it yet."
+    "and with none, a comment that says why. The module does not run it yet."
   ],
   "id": "sbir.pick-research",
   "title": "See which topics are worth looking up on the web",
@@ -10,6 +9,7 @@
   "record": "SbirBatch",
   "reads": ["topics", "snapshot"],
   "groups": ["sbir-researcher"],
+  "asks_agents": ["research"],
   "writes": {
     "comments": ["SbirBatch"]
   },

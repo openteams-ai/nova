@@ -2,7 +2,7 @@
   "remark": [
     "The provider sbir-solicitation as an action of an organization's own (#770): a step's context names it, action:own.solicitation-text, and says as: workflow,",
     "since the analyst agent may not open the profile's record. The words are those nova.text gives (at most 200,000 characters and, of a PDF, the first",
-    "50 pages); it cannot yet know what the reading model holds. The module does not run it yet."
+    "50 pages), cut to what the reading model holds (nova.agent_for). The module does not run it yet."
   ],
   "id": "sbir.solicitation-text",
   "title": "The solicitation's words",
@@ -12,5 +12,6 @@
   "asks": {
     "SbirSolicitation": ["file"]
   },
+  "asks_agents": ["draft"],
   "outside": "the text of one solicitation, written by the agency"
 }

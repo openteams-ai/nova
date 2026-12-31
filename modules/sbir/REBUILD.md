@@ -34,7 +34,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G12 | A card or page worked out from a record's documents (fields still to fill by who answers, a workbook's named cells, pages counted by the office editor, signatures missing, the score). Views show rows, days left, who has the work and words by case (core 1.311); they read no file. | **Built** (core 1.328): an action that says `"gives": "list"`, shown by a list widget of a screen or a view as the person looking, with `nova.fields`, `nova.cells` and `nova.pages`. `own/still-open` gives the card's rows; it cannot yet tell that the analyst agent is still filling (where the workflow has the record), and it reads the template's field definitions as they are now, not as at the revision the submission was made from. | built |
 | G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | not needed for sbir-stays-released: final states, the workflow's moves and a required reason on the way out cover it | not needed |
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
-| G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
+| G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). Whether an agent could, and how many characters its model holds for that work: `nova.agent_for` (never who or which model). | built |
 | G16 | An agent's reading step leads to a step inside the same state (`within`: Being checked, inside Being drafted). The module's install takes it; an organization's proposal of the same workflow was refused. | **Built**: a `within` state counts as the state it is inside, and is refused only where that changes the record's state (`web_access.work_problems`). | built |
 | G17 | An action writes a file into a field that changes only through a workflow (a batch's `snapshot` and `research`). `set` takes no file, and `change` takes no `by: workflow` field. | A file in `set`, for a `by: workflow` file field of the action's own record | built |
 | G18 | An action, and an answer's check, read the sections the agent kept while it worked (its scratchpad), and an action reads which documents it was shown. | Both given to the unread action after the agent's step, and to its answer check | build |
@@ -205,8 +205,9 @@ finished without them.
    supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. The guard is `own/check-profile`, a skill's `check: check-profile`, held to the module's by a test. The provider is
    `own/solicitation-text`, in a task that says `as: workflow`, for the analyst agent may not read the profile's record. So
    `sbir-solicitation` goes in (`builders/sbir_own.py`), and the module's tests of it run on the organization without the module
-   but three, which ask what the module's provider cuts to the reading model's window (G15). It differs in this:
-   - the whole text is shown (at most 200,000 characters and 50 pages of a PDF), not cut to what the model holds (G15);
+   but three, which ask the module's provider by its name; `tests/test_sbir_profile_own.py` asks the same of the own action. It differs in this:
+   - the text is cut to what the reading model holds (`nova.agent_for`), but from at most 200,000 characters and 50 pages of a PDF, and
+     what is left out is said in characters, never in pages (`nova.text` gives no page breaks);
    - the profile is marked **Written by an agent, not read yet** until the lead signs the approval on a page (or presses "I have
      read it"); an approval not signed on a page leaves it, and a newer profile with a comment on it then cannot supersede an
      older one (the step fails in words);
@@ -214,10 +215,9 @@ finished without them.
    - a newer profile under a limit supersedes nothing (the module supersedes and says "a newer profile");
    - more than 200 profiles in force with one number supersede nothing;
    - `solicitation.parse` is written again in the action, held together by a test.
-4. **Research and review.** `own/pick-research` stands for `sbir.pick-research` (`tests/test_sbir_research_own.py`): it cannot
-   ask whether this server lets an agent read the web or a search is set up, so with neither the research waits for the lead,
-   who goes on without it (the module goes on by itself and says why). Not written: `load-export` (G17), `write-research` and
-   `write-draft` (G1 for the Word file, G17, G18), the research guard (G18), and the researcher's provider (G4: the agent may
+4. **Research and review.** `own/pick-research` stands for `sbir.pick-research` (`tests/test_sbir_research_own.py`): it asks
+   `nova.agent_for` what the module asks of the server, but where no agent can take the research at all it waits for the lead
+   instead of saying that no search is set up. Not written: `write-research` and `write-draft` (G1 for the Word file, G18), the research guard (G18), and the researcher's provider (G4: the agent may
    not read the batch).
 5. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.

@@ -50,7 +50,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filecomments, filetext, flows, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
+from . import acting, agent_writes, clock, decimals, fetches, filecomments, filetext, flows, hooks, internet, limits, listing, models, outside, permission_lines, schema, space_starts, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -603,8 +603,9 @@ class Asks:
 
     def agent_for(self, member: dict, work=None) -> dict:
         """Whether an agent here can do a work of the workflow this runs in: ``{"web": this server lets an agent read the web, "agent":
-        some active agent here could take the work, "search": one of those could both search and read a page there}``. Yes or no,
-        never who, how many or why not; it gives nobody work."""
+        some active agent here could take the work, "search": one of those could both search and read a page there, "room": the
+        characters its prompt for that work still holds, or None}``. Never who, how many agents, which model or why not; it gives nobody
+        work."""
         if work not in self.a.asks_agents:
             raise Refused(f"it asks whether an agent can do {str(work)[:48]!r}, which its definition does not name (asks_agents)")
         run = self.run
@@ -613,7 +614,21 @@ class Asks:
             raise Refused(f"the workflow it runs in has no work {str(work)[:48]!r}")
         able = self.hub.engine.agents_that_could(step)
         return {"web": web_access.server_allows(), "agent": bool(able),
-                "search": any({"web_search", "web_fetch"} <= {t["name"] for t in web_access.step_tools(self.hub, m, step)} for m in able)}
+                "search": any({"web_search", "web_fetch"} <= {t["name"] for t in web_access.step_tools(self.hub, m, step)} for m in able), "room": self._room(run, step, able)}
+
+    def _room(self, run: dict, step, able: list[dict]) -> int | None:
+        """The characters a step's prompt can still hold beside what Nova itself puts in it (and the frame round this action's
+        ``outside`` words): by the model of the agent it is worked out for, else the smallest of those that could take the work.
+        None where no agent could (a person does it): there is no model to measure."""
+        doer = getattr(self, "doer", None) or self.actor
+        agents = [doer] if (doer or {}).get("kind") == "agent" else able
+        if not agents:
+            return None
+        skill = self.hub.engine.skill_of(run, step)
+        used = (len(models.SYSTEM) + len(skill.instructions if skill else "") + len(step.instructions or "")
+                + sum(len(str(f.get("help") or "")) for f in step.fields or [])
+                + (len(web_access.framed(self.a.outside, "")) if self.a.outside else 0))
+        return min(self.hub.models.text_room(self.hub.models.spec_of(m), used) for m in agents)
 
     def group(self, member: dict, id=None) -> list[dict]:
         """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
@@ -659,7 +674,7 @@ CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comme
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 
-SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "comments", "group")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "comments", "group", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):

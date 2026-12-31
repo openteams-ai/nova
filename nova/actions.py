@@ -167,7 +167,7 @@ class Action:
     def agents_in_words(self) -> str:
         """What it may learn of the organization's agents, for its approver."""
         return (f"whether an agent here can do the work {', '.join(self.asks_agents)} of the workflow it runs in, and search the web "
-                f"there (yes or no, never who)")
+                f"there, and how much text its model holds (never who)")
 
     def fetches_in_words(self) -> list[str]:
         """Each place it may fetch from, and why, for its approver."""
