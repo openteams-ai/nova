@@ -897,6 +897,86 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .details dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px 8px;margin:12px 0}
 .details dt{color:var(--subtle);font-weight:600}.details dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .details h3{margin:12px 0 0;color:var(--fg)}
+/* ---- settings in a popup (settingsPopup): one dialog, its head and foot in place, the fields between */
+dialog.sp{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);padding:0;border:0;border-radius:var(--radius);
+background:var(--raised);color:var(--fg);box-shadow:var(--shadow-overlay,var(--shadow-raised));overflow:hidden}
+dialog.sp[open]{display:flex;flex-direction:column}
+dialog.sp:focus{outline:0}
+dialog.sp::backdrop{background:var(--backdrop)}
+.sp-head{display:flex;align-items:center;gap:8px;padding:12px 16px 0 24px;color:var(--subtle)}
+.sp-where{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;font-size:13px;line-height:18px}
+.sp-head .sp-x{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;background:transparent;border:0;box-shadow:none;color:var(--fg)}
+.sp-head .sp-x:hover{background:var(--neutral-hover)}
+.sp-icon{display:inline-grid;place-items:center;flex:none}
+.sp-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sp-body{flex:1;min-height:0;overflow:auto;padding:4px 24px 24px;overflow-wrap:anywhere}
+.sp-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 24px;border-top:1px solid var(--border);background:var(--header)}
+.sp-gap{flex:1}
+.sp-foot button{min-height:36px}
+.sp-foot .sp-remove{background:transparent;color:var(--danger-fg);box-shadow:none}
+.sp-foot .sp-remove:hover{background:var(--danger-bg)}
+.sp-body label{font-size:14px;line-height:20px;font-weight:600;color:var(--fg);margin:16px 0 0}
+.sp-body label small,.sp-body fieldset small,.sp-body .sp-title small,.sp-body .sp-hint{display:block;font-size:13px;line-height:18px;font-weight:400;color:var(--subtle)}
+.sp-body :is(input:not([type=checkbox],[type=radio]),select,textarea){min-height:40px;margin-top:6px;padding:8px 10px}
+.sp-body input.sp-name{margin:4px 0 0;padding:4px 0;border:0;border-bottom:2px solid var(--border);border-radius:0;background:transparent;
+box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
+.sp-body input.sp-name:focus{border-color:var(--brand)}
+.sp-body h2.sp-name{margin:4px 0 0;font-size:24px;line-height:32px}
+.sp-body fieldset{border:0;margin:20px 0 0;padding:0;min-width:0}
+.sp-body legend{padding:0;margin:0 0 6px;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
+.sp-sec{margin-top:24px}
+.sp-sec>h3{margin:0 0 8px;font-size:15px;line-height:20px;color:var(--fg)}
+.sp-sec>h3 small{margin-left:8px;font-size:13px;font-weight:400;color:var(--subtle)}
+.sp-sec>fieldset:first-of-type,.sp-sec>h3+*{margin-top:0}
+.sp-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.sp-two>*,.sp-sec .sp-two>label{margin-top:0}
+.sp-route{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);gap:8px;align-items:end;margin-top:16px}
+.sp-route>label{margin:0}.sp-route>.sp-icon{height:40px}
+.sp-body .checks{display:flex;flex-wrap:wrap;gap:0 12px;margin-top:4px}
+.sp-body .checks label,.sp-body label.radio{margin:4px 0;font-weight:400}
+.sp-body .checks label{display:inline-flex;align-items:center}
+.sp-body label.sp-switch{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius);cursor:pointer}
+.sp-switch>span:not(.sp-icon){flex:1;min-width:0}.sp-switch b{display:block}
+.sp-switch input.switch{margin-top:1px}
+.sp-switch:hover{border-color:var(--border-bold)}
+.sp-switch:has(:checked){background:var(--selected-bg);border-color:var(--brand)}
+.sp-switch:has(:disabled){opacity:.6;cursor:default}
+.sp-pick legend{float:left;width:100%}
+.sp-pick{display:flex;flex-wrap:wrap;gap:8px}
+.sp-body .sp-pick label{position:relative;margin:0;font-weight:500;cursor:pointer}
+.sp-pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.sp-pick label>span{display:flex;align-items:center;gap:8px;min-height:36px;padding:6px 14px;border-radius:var(--radius-md);box-shadow:inset 0 0 0 1px var(--border)}
+.sp-pick label>span.loz{display:flex;text-transform:none;letter-spacing:0;font-size:13px;line-height:18px;box-shadow:none}
+.sp-pick input:checked+span{background:var(--selected-bg);color:var(--selected-fg);box-shadow:inset 0 0 0 2px var(--brand)}
+.sp-pick.tags input:checked+span.loz{background:var(--loz-default-bg);color:var(--loz-default-fg)}
+.sp-pick.tags input:checked+span.loz.inprogress{background:var(--loz-inprogress-bg);color:var(--loz-inprogress-fg)}
+.sp-pick.tags input:checked+span.loz.moved{background:var(--loz-moved-bg);color:var(--loz-moved-fg)}
+.sp-pick.tags input:checked+span.loz.success{background:var(--loz-success-bg);color:var(--loz-success-fg)}
+.sp-pick.tags input:checked+span.loz.removed{background:var(--loz-removed-bg);color:var(--loz-removed-fg)}
+.sp-pick input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+.sp-pick label:has(:disabled){opacity:.5;cursor:default}
+.sp-body .sp-row{display:flex;align-items:center;gap:12px;width:100%;height:auto;min-height:56px;margin:0 0 8px;padding:8px 12px;background:transparent;
+border:1px solid var(--border);border-radius:var(--radius);box-shadow:none;color:var(--fg);text-align:left;white-space:normal}
+.sp-body .sp-row:hover{border-color:var(--brand);background:var(--selected-bg)}
+.sp-row-words{flex:1;min-width:0}.sp-row b{display:block}.sp-row small{display:block;font-size:13px;line-height:18px;font-weight:400;color:var(--subtle)}
+.sp-adds{display:flex;flex-wrap:wrap;gap:8px}
+.sp-body .sp-adds button{display:inline-flex;align-items:center;gap:6px;min-height:36px;border:1px dashed var(--border-bold);background:transparent;box-shadow:none}
+.sp-body .sp-adds button:hover:not(:disabled){background:var(--neutral-hover)}
+.sp-chips>div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sp-chips .chip{display:inline-flex;align-items:center;height:auto;min-height:32px;max-width:100%;padding:0 0 0 4px;font-size:14px;line-height:20px}
+.sp-chips .chip>span{padding:0 6px}
+.sp-body .sp-chips .chip button{height:auto;min-height:28px;margin:0;padding:4px 6px;background:transparent;box-shadow:none;color:inherit;text-align:left;white-space:normal}
+.sp-body .sp-chips .chip button:hover{text-decoration:underline}
+.sp-body details.sp-more{margin-top:24px;border-top:1px solid var(--border);padding-top:12px}
+.sp-more>summary{cursor:pointer;font-weight:600;color:var(--subtle)}
+.sp-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 24px);
+padding:8px 8px 8px 16px;border-radius:var(--radius);background:var(--overlay);color:var(--fg);box-shadow:var(--shadow-overlay)}
+.sp-toast[hidden]{display:none}
+@media (max-width:640px){dialog.sp{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;border-radius:0}
+.sp-head{padding-left:16px}.sp-body{padding:4px 16px 24px}.sp-foot{padding:12px 16px}.sp-two{grid-template-columns:minmax(0,1fr)}
+.sp-body :is(input:not([type=checkbox],[type=radio]),select,textarea){min-height:44px;font-size:16px}.sp-body input.sp-name{font-size:22px}
+.sp-foot button,.sp-pick label>span,.sp-body .sp-adds button{min-height:44px}.sp-head .sp-x{width:44px;height:44px}}
+@media (prefers-reduced-motion:no-preference){dialog.sp[open]{animation:sp-up .16s ease-out}@keyframes sp-up{from{opacity:0;transform:translateY(10px)}}}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
 .wf-canvas{min-height:160px;overflow:hidden}
 .wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */
@@ -2464,6 +2544,204 @@ function mdEditor(area) {
   if (mentionRef && window.PH && window.PH.atPickerCE) { window.PH.atPickerCE(surface, mentionRef); window.PH.atPicker(area, mentionRef); }
   if (document.documentElement.dataset.editor === "markdown") setMode("source", true);
   try { document.execCommand("defaultParagraphSeparator", false, "p"); document.execCommand("styleWithCSS", false, false); } catch (err) { /* older browsers */ }
+}
+
+// ------------------------------------------------------------------ settings in a popup
+// What is set of one part opens over the page in one dialog. A part of that part opens inside it, one level in, with a way back (never a
+// dialog on a dialog), and Done keeps what was set or Cancel leaves it. The fields are made here too, so that every page that sets
+// something of a part draws them the same. Nothing here knows what is being set.
+const SET_ICONS = {
+  x: '<path d="m6 6 12 12M18 6 6 18"/>', back: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>', to: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/>', sign: '<path d="M4 20h16M6 15.5 15.5 6l3 3L9 18.5H6z"/>',
+  bolt: '<path d="M13 3 5 13.5h6L10 21l9-11h-6.5z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  flag: '<path d="M6 21V4h11l-2.5 4L17 12H6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7"/>', hand: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>',
+};
+function setIcon(name) {
+  const s = el("span", { class: "sp-icon", "aria-hidden": "true" });
+  s.innerHTML = '<svg viewBox="0 0 24 24" focusable="false">' + (SET_ICONS[name] || "") + "</svg>";
+  return s;
+}
+let setSeq = 0;  // for the ids the fields need, one count for the page
+
+// The dialog. A level is { draw(body), which fills the body and answers { title, where, remove: { label, run } } }. ``how``:
+// { levels, ok (the primary button's words), back (the words of the way back), readonly, close (the name of the cross), check() (false:
+// it stays open), done(), cancel(), fresh (the first field takes the focus) }.
+function settingsPopup(host, o) {
+  o = o || {};
+  const head = el("div", { class: "sp-head" }), body = el("div", { class: "sp-body" + (o.body ? " " + o.body : ""), id: o.id || null });
+  const foot = el("div", { class: "sp-foot" }), d = el("dialog", { class: "sp", tabindex: "-1" }, head, body, foot);
+  host.append(d);
+  let how = null, levels = [], made = {}, drawn = null;
+  const controls = () => [...d.querySelectorAll("input, select, textarea, button, summary, a[href]")];
+  const nameOf = (n) => n && d.contains(n) ? n.tagName + (n.getAttribute("data-key") || n.getAttribute("aria-label")
+    || ((n.closest("label") || n).firstChild || n).textContent) : null;
+  const find = (name, nth) => { const same = controls().filter((n) => nameOf(n) === name); return same[nth] || same[0]; };
+  const placeOf = () => { const on = document.activeElement, name = nameOf(on);
+    return name && { name, nth: controls().filter((n) => nameOf(n) === name).indexOf(on) }; };
+  const top = () => levels[levels.length - 1];
+  function draw() {
+    const level = top(), same = drawn === level, was = same ? placeOf() : null, y = same ? body.scrollTop : 0;
+    const more = same ? [...body.querySelectorAll("details.sp-more")].map((x) => x.open) : [];
+    body.textContent = "";
+    drawn = level;
+    made = level.draw(body) || {};
+    body.querySelectorAll("details.sp-more").forEach((x, i) => { if (more[i]) x.open = true; });
+    d.setAttribute("aria-label", made.title || "");
+    const nested = levels.length > 1;
+    head.replaceChildren(...[
+      nested ? el("button", { type: "button", class: "sp-x", "data-back": true, "aria-label": how.back || "Back", onclick: pop }, setIcon("back")) : null,
+      el("div", { class: "sp-where" }, made.where || null),
+      el("button", { type: "button", class: "sp-x", "data-close": true, "aria-label": how.close || (how.readonly ? "Close" : "Close without keeping the changes"),
+        onclick: cancel }, setIcon("x"))].filter(Boolean));
+    foot.replaceChildren(...[
+      made.remove ? el("button", { type: "button", class: "sp-remove", onclick: made.remove.run }, made.remove.label) : null,
+      el("span", { class: "sp-gap" }),
+      how.readonly ? el("button", { type: "button", "data-close": true, onclick: cancel }, "Close")
+        : nested ? el("button", { type: "button", "data-primary": true, onclick: pop }, how.back || "Back") : null,
+      how.readonly || nested ? null : el("button", { type: "button", class: "secondary", "data-close": true, onclick: cancel }, "Cancel"),
+      how.readonly || nested ? null : el("button", { type: "button", "data-primary": true, onclick: done }, how.ok || "Done")].filter(Boolean));
+    body.scrollTop = y;
+    const again = was && find(was.name, was.nth);
+    if (again) again.focus({ preventScroll: true });
+    else if (same && !d.contains(document.activeElement)) d.focus({ preventScroll: true });
+  }
+  function into() {  // a level just opened: its name, to be typed over
+    const first = body.querySelector(".sp-name");
+    if (first && !how.readonly) { first.focus(); first.select(); } else d.focus({ preventScroll: true });
+  }
+  function push(level) { level.from = placeOf(); levels.push(level); draw(); into(); }
+  function pop() {
+    if (levels.length < 2) return cancel();
+    const left = levels.pop();
+    draw();
+    const back = left.from && find(left.from.name, left.from.nth);
+    (back || d).focus({ preventScroll: true });
+  }
+  function shut() { if (d.open) d.close(); levels = []; drawn = null; body.textContent = ""; }
+  function cancel() { const f = how.cancel; shut(); if (f) f(); }
+  function done() { if (how.check && how.check() === false) return; const f = how.done; shut(); if (f) f(); }
+  d.addEventListener("keydown", (ev) => {
+    if (ev.defaultPrevented) return;  // a list that is open closes first
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); pop(); }
+    else if (ev.key === "Enter" && ev.target.matches("input:not([type=checkbox]):not([type=radio]):not([role=combobox])")) {
+      ev.preventDefault();
+      const b = foot.querySelector("[data-primary]");
+      if (b) b.click();
+    }
+  });
+  d.addEventListener("cancel", (ev) => { ev.preventDefault(); pop(); });  // the other ways a browser asks a dialog to close
+  d.addEventListener("click", (ev) => {  // a click beside it
+    if (ev.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) cancel();
+  });
+  return {
+    el: d, body, draw, push, pop, shut,
+    isOpen: () => d.open,
+    levels: () => levels.slice(),
+    open(next) {
+      how = next; levels = how.levels.slice(); drawn = null;
+      draw();
+      if (!d.open) d.showModal();
+      body.scrollTop = 0;
+      if (how.fresh) into(); else d.focus({ preventScroll: true });
+    },
+  };
+}
+
+// a word at the foot of the page, with one thing to press about it
+function settingsToast(host) {
+  const words = el("span"), act = el("button", { type: "button", class: "subtle" });
+  const box = el("div", { class: "sp-toast", hidden: true }, el("div", { role: "status" }, words), act);
+  host.append(box);
+  let run = null;
+  const hide = () => { box.hidden = true; words.textContent = ""; };
+  act.addEventListener("click", () => { hide(); run(); });
+  return { hide, say(text, action, f) { words.textContent = text; act.textContent = action; run = f; box.hidden = false; } };
+}
+
+// The fields: each is bound to a key of an object, writes it as it is changed and says so (``changed(rebuild)``; ``rebuild``: what is
+// shown depends on it). ``data-k`` names the key, for whatever leads to a field.
+function settingsFields(changed) {
+  const said = (o) => (o.help ? el("small", {}, o.help) : null);
+  const f = {};
+  f.text = (label, obj, k, o) => {
+    o = o || {};
+    const attrs = { value: obj[k] === undefined || obj[k] === null ? "" : String(obj[k]), placeholder: o.placeholder || "",
+      oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
+    if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
+    const known = o.offers ? el("datalist", { id: "sp-offers-" + (++setSeq) }) : null;  // what it may be: offered, not the only words taken
+    if (known) Object.assign(attrs, { list: known.id, onfocus: () => known.replaceChildren(...o.offers().map(([v, t]) => el("option", { value: v }, t))) });
+    const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs))
+      : el("input", Object.assign({ type: o.number ? "number" : o.type || "text" }, attrs));
+    return el("label", { "data-k": k }, label, ctl, known, said(o), o.under ? o.under() : null);
+  };
+  f.name = (label, obj, k, o) => {  // the name of the part, as a heading that is typed in
+    o = o || {};
+    return el("div", { class: "sp-title", "data-k": k }, el("input", { type: "text", class: "sp-name", "aria-label": label,
+      value: obj[k] === undefined || obj[k] === null ? "" : String(obj[k]), placeholder: o.placeholder || label, autocomplete: "off",
+      oninput: (ev) => { obj[k] = ev.target.value; if (o.after) o.after(ev.target.value); changed(false); } }), o.help ? el("small", {}, o.help) : null);
+  };
+  f.select = (label, obj, k, options, o) => {
+    o = o || {};
+    const s = el("select", { onchange: (ev) => { obj[k] = ev.target.value || undefined; if (o.after) o.after(); changed(!!o.rebuild); } },
+      o.blank !== undefined ? el("option", { value: "" }, o.blank) : null,
+      options.map(([v, t]) => el("option", { value: v, selected: String(obj[k] ?? "") === String(v) ? "selected" : null }, t)));
+    return el("label", { "data-k": k }, label, s, said(o));
+  };
+  f.bool = (label, obj, k, o) => el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
+    onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label, o && o.help ? el("small", {}, o.help) : null);
+  f.checks = (label, obj, k, options, o) => {
+    o = o || {};
+    const cur = new Set(obj[k] || []);
+    const box = el("div", { class: "checks" }, options.length ? options.map(([v, t]) => el("label", {},
+      el("input", { type: "checkbox", checked: cur.has(v), onchange: (ev) => {
+        const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
+        obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
+        changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
+    return el("label", { "data-k": k }, label, box, said(o));
+  };
+  f.csv = (label, obj, k, o) => {
+    o = o || {};
+    return el("label", { "data-k": k }, label, el("input", { type: "text", value: (obj[k] || []).join(", "), placeholder: o.placeholder || "",
+      oninput: (ev) => { obj[k] = ev.target.value.split(",").map((x) => x.trim()).filter(Boolean); changed(false); } }), said(o));
+  };
+  f.switchRow = (label, obj, k, o) => {  // on or off, with a sentence on what it does
+    const id = "sp-switch-" + (++setSeq);
+    return el("label", { class: "sp-switch", "data-k": k }, setIcon(o.icon),
+      el("span", {}, el("b", { id: id + "-l" }, label), el("small", { id }, o.help)),
+      el("input", { type: "checkbox", role: "switch", class: "switch", "data-key": k, checked: !!obj[k], disabled: !!o.disabled,
+        "aria-labelledby": id + "-l", "aria-describedby": id, onchange: (ev) => { obj[k] = ev.target.checked; changed(true); } }));
+  };
+  // one of a few, each a button that is picked: [value, what it shows, a class, whether it cannot be taken, why]
+  f.choice = (label, k, value, options, pick, o) => {
+    const name = "sp-choice-" + (++setSeq);
+    return el("fieldset", { class: "sp-pick" + (o && o.tags ? " tags" : ""), "data-k": k }, el("legend", {}, label),
+      options.map(([v, shows, cls, off, why]) => el("label", { title: off ? why : null },
+        el("input", { type: "radio", name, value: v, "data-key": k + ":" + v, checked: value === v, disabled: !!off, onchange: () => pick(v) }),
+        el("span", { class: cls || null }, shows))));
+  };
+  // several of a few, each a button that stays pressed: [value, what it shows]
+  f.press = (label, k, on, options, toggle) => el("fieldset", { class: "sp-pick", "data-k": k }, el("legend", {}, label),
+    options.map(([v, shows]) => el("label", {}, el("input", { type: "checkbox", value: v, "data-key": k + ":" + v, checked: on.includes(v),
+      onchange: (ev) => toggle(v, ev.target.checked) }), el("span", {}, shows))));
+  f.section = (title, hint, ...kids) => el("section", { class: "sp-sec" },
+    title ? el("h3", {}, title, hint ? el("small", {}, hint) : null) : null, kids);
+  f.two = (...kids) => el("div", { class: "sp-two" }, kids);
+  f.more = (open, ...kids) => el("details", { class: "sp-more", open: !!open }, el("summary", {}, "More"), el("div", {}, kids));
+  f.row = (lead, title, sub, onclick, o) => el("button", Object.assign({ type: "button", class: "sp-row", onclick }, o || {}), lead,
+    el("span", { class: "sp-row-words" }, el("b", {}, title), sub ? el("small", {}, sub) : null), setIcon("next"));
+  // [words, icon, what it does, why it cannot]
+  f.adds = (items) => el("div", { class: "sp-adds" }, items.map(([words, icon, run, off]) => el("button",
+    { type: "button", class: "secondary", disabled: !!off, title: off || null, onclick: run }, icon ? setIcon(icon) : null, words)));
+  // things chosen, each a chip that opens (``open``) and can be taken off (``drop``); ``add``: what stands after them
+  f.chips = (label, k, items, add, help) => el("fieldset", { class: "sp-chips", "data-k": k }, el("legend", {}, label),
+    el("div", {}, items.map((x) => el("span", { class: "chip on" },
+      x.open ? el("button", { type: "button", class: "sp-chip-open", onclick: x.open }, x.words) : el("span", {}, x.words),
+      el("button", { type: "button", class: "subtle", "aria-label": "Take off " + x.words, title: "Take off", onclick: x.drop }, "×"))), add),
+    help ? el("small", {}, help) : null);
+  return f;
 }
 
 // ------------------------------------------------------------------ the editor
