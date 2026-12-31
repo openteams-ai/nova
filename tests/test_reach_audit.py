@@ -351,7 +351,7 @@ FUNCTIONS = {
                                                       "proposal that has asked who may open the space, and to an approval, which names no space",
     ("nova/space_choice.py", "_space_to_change"): "the space a proposal is about, for the proposal's own checks: whoever proposes has opened it "
                                                   "(``read_record``), and an approver who may not is told only that it is one (``_what``)",
-    ("nova/specifications.py", "_give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
+    ("nova/specifications.py", "give"): "Nova's own bookkeeping, as the hub: each space that names no specification is given the first one; "
                                          "nothing is shown",
     ("nova/shown.py", "_who"): "whom the hub asks to fill a screen in: only the assignee is read of the record, and nobody is asked who may not "
                                "open and edit it (``why_not``)",
