@@ -44,7 +44,7 @@ def test_lines_are_read_as_the_lists_of_the_schemes_their_types_name():
 
 def test_what_nova_ships_suggests_lines():
     said = [json.loads(p.read_text())["module"].get("starts_with") or {} for p in sorted(ROOT.glob("modules/*/module.json"))]
-    said.append(json.loads((ROOT / "overlays/openteams/pack.json").read_text())["access"])
+    said += [json.loads(p.read_text())["access"] for p in sorted(ROOT.glob("overlays/*/pack.json"))]
     assert any("lines" in x for x in said)
     typed = {sid for k, v in packmod.shipped_types().items() if (sid := packmod.scheme_of(k, packmod.shipped_types()))}
     assert [sid for x in said for sid in x.get("schemes") or {} if sid in typed] == []

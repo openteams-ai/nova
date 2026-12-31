@@ -8,7 +8,6 @@ import pytest
 from conftest import M, dms_org
 from nova import permission_lines as lines
 from nova.hub import Invalid
-from nova.schema import MEMBER_BASE
 from nova.web.server import App
 from test_module_added_pages import _at, _get
 
@@ -101,9 +100,8 @@ def test_a_draft_s_lines_may_change_and_go_with_it_when_it_is_sent(yard):
 
 def test_what_standard_s_form_refuses_is_refused_at_the_proposal_and_at_the_approval(yard):
     rana = M(yard, "rana")
-    band = BERTH.replace('"extends": "Record"', f'"extends": "{MEMBER_BASE}"')
-    with pytest.raises(Invalid, match="everyone views berths: that is not changed"):
-        yard.propose("type", rana, band, "Berths", lines={"view": ["document-controller"]})
+    with pytest.raises(Invalid, match="there is no group nobody-here"):
+        yard.propose("type", rana, BERTH, "Berths", lines={"view": ["nobody-here"]})
     version = yard.propose("type", rana, BERTH, "Berths", lines={"view": ["document-controller"]})["version"]
     yard.db.roles.delete({"_id": "document-controller"})
     yard._defs_reset()

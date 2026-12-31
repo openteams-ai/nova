@@ -325,6 +325,7 @@ FUNCTIONS = {
                                                                 "specification yet; nothing comes back",
     ("nova/permission_lines.py", "_to_name"): "Nova's own, at its start: which record specification all spaces using one name; only that comes back, to Nova",
     ("nova/permission_lines.py", "_name"): "the same record, written by Nova with the one name added; whoever may read it read the rest",
+    ("nova/permission_lines.py", "new_problems"): "Standard as stored, checked with the lines chosen for new types; only what is wrong with those is said",
     ("nova/permission_lines.py", "_newly_unlisted"): "the draft as it is stored, to tell a type its writer adds from one it had; only types the writer "
                                                      "names come back",
     ("nova/specification_pick.py", "_types"): "Nova's own, at its start: which types have records, to compare who may do what before and after",

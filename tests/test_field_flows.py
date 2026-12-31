@@ -217,46 +217,47 @@ PASS_ON = passing("pass-on", writes={"comment": True}, params=[{"name": "by", "t
                   code="def run(input):\n    return {'comment': input['params']['words']}\n")
 
 
-def passed_on(h, yard, who: str, limited: bool = False):
-    """A run of two steps, the second quoting what the first read, on a quote in the yard, or in a space whose price the desk alone reads."""
+def passed_on(h, yard, meanwhile=None):
+    """A run of two steps on a quote in the yard, the second quoting what the first read. ``meanwhile``: called once the steps are approved."""
     for source in (FETCH, PASS_ON):
         out = h.propose_action(M(h, "jo"), source, "x")
         h.approve_action(M(h, "rana"), out["action_id"], out["version"])
-    in_force_flow = json.dumps({"id": "pass-price", "title": "Pass the price", "record": "Quote", "start": {"label": "Go", "do": [
+    put_flow(h, json.dumps({"id": "pass-price", "title": "Pass the price", "record": "Quote", "start": {"label": "Go", "do": [
         {"id": "fetch", "title": "Fetch", "action": "own.fetch-price"},
-        {"id": "say", "title": "Say", "action": "own.pass-on", "params": {"by": "{{run.started_by}}", "words": "{{fetch.words}}"}}]}})
-    put_flow(h, in_force_flow)
+        {"id": "say", "title": "Say", "action": "own.pass-on", "params": {"by": "{{run.started_by}}", "words": "{{fetch.words}}"}}]}}))
     set_access(h, "pass-price", start=["everyone"])
-    annex = limit(h) if limited else yard   # limited after the steps were approved
-    at = ref(h.create_record(NOVA, "Quote", {"title": "Zephyr", "price": "seven pounds", "owned_by": link(annex)}))
-    run = h.engine.start(M(h, who), "pass-price", record=at)
+    if meanwhile:
+        meanwhile()
+    at = ref(h.create_record(NOVA, "Quote", {"title": "Zephyr", "price": "seven pounds", "owned_by": link(yard)}))
+    run = h.engine.start(M(h, "sam"), "pass-price", record=at)
     h.engine.tick()
     run = h.engine.run(run["id"])
-    said = [c for c in h.db.events.find({"action": "comment.added", "subject": at})]
     assert run["steps"]["fetch"]["state"] == "done", run["steps"]["fetch"]
-    assert "seven pounds" in str(run["steps"]["fetch"].get("answered") or run["ctx"]), run["ctx"]
-    return run, said
+    return run, at, [c for c in h.db.events.find({"action": "comment.added", "subject": at})]
 
 
-@pytest.mark.parametrize("limited", [False, True], ids=["read by all who read the quote", "read by the desk"])
-def test_what_a_step_quotes_counts_as_read_by_it(open_hub, limited):
+def test_what_a_step_read_is_kept_for_the_steps_that_quote_it(open_hub):
     h, yard = open_hub
-    run, said = passed_on(h, yard, "jo" if limited else "sam", limited)
-    if limited:
-        assert run["steps"]["say"]["state"] == "failed" and not said, run["steps"]["say"]
-    else:
-        assert run["steps"]["say"]["state"] == "done" and len(said) == 1, run["steps"]["say"]
+    run, at, said = passed_on(h, yard)
+    assert "price" in run["ctx"]["run"]["read_by"]["fetch"][at]
+    assert run["steps"]["say"]["state"] == "done" and len(said) == 1, run["steps"]["say"]
 
 
-def test_a_record_a_quoted_step_read_that_is_not_there_keeps_its_words(open_hub, monkeypatch):
+@pytest.mark.parametrize("gone", [False, True], ids=["read by the desk", "not there"])
+def test_what_a_step_quotes_counts_as_read_by_it(open_hub, monkeypatch, gone):
+    """The first step is said to have read another record too, as it would have where who reads that was narrowed since."""
     h, yard = open_hub
+    other = []
+
+    def narrower():
+        annex = limit(h)
+        other.append("Quote/gone" if gone else ref(h.create_record(NOVA, "Quote", {"title": "Aside", "price": "nine", "owned_by": link(annex)})))
     given = h.engine._own_given
 
-    def gone(run, step, params, read=None):
-        out = given(run, step, params, read)
+    def read_more(run, step, *args):
         if step.id == "say":
-            read["Quote/gone"] = {"price"}
-        return out
-    monkeypatch.setattr(h.engine, "_own_given", gone)
-    run, said = passed_on(h, yard, "sam")
+            run["ctx"]["run"]["read_by"]["fetch"][other[0]] = ["price"]
+        return given(run, step, *args)
+    monkeypatch.setattr(h.engine, "_own_given", read_more)
+    run, _, said = passed_on(h, yard, narrower)
     assert run["steps"]["say"]["state"] == "failed" and not said, run["steps"]["say"]
