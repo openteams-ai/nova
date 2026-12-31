@@ -11,6 +11,9 @@
     nova.group("manager")                                                 [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
+    nova.cells("Report/report-3", "file")                                 the cells a workbook names (``filetext.named_cells``), or None
+    nova.pages("Report/report-3", "file")                                 how many pages the office editor lays it out on; None: not counted
+    nova.fields("Report/report-3", "file")                                [{"key", "title", "state"}] of its fields to fill in, or None
 
 A question goes over the pipe the action's process has (``nova/sandbox.py``), as data, and is answered here, on Nova's side: the action has no
 connection to the database and never gets one. So sealing its process off further changes nothing for an action.
@@ -102,6 +105,7 @@ class Asks:
         self.changes: dict[str, dict] = {}   # the changes it asked for, by record: {field name: (its value as the code could read it, the new one)}
         self.read, self.wrote = 0, 0   # the bytes of the files it was given, and of those it put in records
         self.tables: dict = {}   # the tables read, by ``(blob, n)``
+        self.opened: dict = {}   # what was made of the files opened, by ``(blob, what)``
 
     def __call__(self, what: str, given: dict):
         from .hub import HubError
@@ -304,6 +308,30 @@ class Asks:
                 break
             out.append(row)
         return out
+
+    def cells(self, member: dict, ref=None, field=None) -> dict | None:
+        """The named cells of a workbook it may be given (``file``)."""
+        return self._made(member, ref, field, "cells", lambda data, name: filetext.named_cells(data))
+
+    def pages(self, member: dict, ref=None, field=None) -> int | None:
+        """How many pages the file comes to, as whatever edits office files here lays it out. None where nothing does, or it cannot:
+        never a guess."""
+        return self._made(member, ref, field, "pages", lambda data, name: hooks.pages_of(self.hub, data, name))
+
+    def fields(self, member: dict, ref=None, field=None) -> list[dict] | None:
+        """The fields to fill in of a Word document, workbook or presentation, as the module that keeps documents reads them."""
+        return self._made(member, ref, field, "fields", lambda data, name: hooks.fields_of(self.hub, data, filetext.extension(name)))
+
+    def _made(self, member: dict, ref, field, what: str, make):
+        """``make(bytes, file name)`` of a file it may be given, asked of whoever set it going every time and worked out once a run."""
+        if (got := self._file(member, ref, field, self.opened)) is None:
+            return None
+        held, data = got
+        if (key := (held["blob"], what)) not in self.opened:
+            if data is None:   # (something else was made of it before)
+                data = self.hub.db.get_file(held["blob"])[0]
+            self.opened[key] = make(data, held.get("name") or "")
+        return self.opened[key]
 
     def _file(self, member: dict, ref, field, had: dict = {}) -> tuple[dict, bytes | None] | None:
         """``(what the record says of it, its bytes)`` of the file in a field, counted against what one run reads. ``had``: the tables read
@@ -568,10 +596,10 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
 
 
-SHOWING = ("records.one", "records.find", "text", "file", "table", "group")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "group")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):

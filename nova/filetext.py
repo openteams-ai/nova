@@ -498,6 +498,80 @@ def table_of(data: bytes, name: str, n: int) -> list[list[str]] | None:
     return rows
 
 
+_NAMED_AT = re.compile(r"(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")   # 'Cost sheet'!$B$12
+MAX_NAMED = 2000   # the names of one workbook read
+
+
+def named_cells(data: bytes) -> dict[str, dict] | None:
+    """What the cells a workbook (or its template) names hold, as the workbook itself last worked them out: ``{name: {"sheet", "cell",
+    "kind": "number" | "text" | "error" | "empty", "value": the words stored, "note": the note on the cell}}``. A name that points to
+    a merged cell points to one cell; any other that points to several, or to none of this workbook, gives ``{"problem": words}``.
+    None for what is not a workbook."""
+    S = "{%s}" % _S
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            book = _xml(zf, "xl/workbook.xml")
+            if book is None:
+                return None
+            rels = _rels(zf, "xl/workbook.xml")
+            shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")), "xl/sharedStrings.xml"))
+            sheets = {}
+            for s in book.iter(S + "sheet"):
+                if target := rels.get(s.get("{%s}id" % _R) or ""):
+                    sheets[(s.get("name") or "").casefold()] = (s.get("name") or "", target[1])
+            read: dict = {}
+            out: dict[str, dict] = {}
+            for d in islice(book.iter(S + "definedName"), MAX_NAMED):
+                name = d.get("name") or ""
+                if not name or name.startswith("_xlnm.") or name in out:
+                    continue
+                at = _NAMED_AT.fullmatch((d.text or "").strip())
+                sheet = sheets.get((at.group(1).replace("''", "'") if at.group(1) else at.group(2)).casefold()) if at else None
+                if sheet is None:
+                    out[name] = {"problem": "names no cell of the workbook"}
+                    continue
+                if sheet[1] not in read:
+                    read[sheet[1]] = _cells_of(zf, sheet[1], shared)
+                cells, merged, notes = read[sheet[1]]
+                first = (at.group(3).upper() + at.group(4))
+                if at.group(5) and f"{first}:{at.group(5).upper()}{at.group(6)}" not in merged:
+                    out[name] = {"problem": "names more than one cell"}
+                    continue
+                kind, value = cells.get(first, ("empty", ""))
+                out[name] = {"sheet": sheet[0], "cell": first, "kind": kind, "value": value, "note": notes.get(first, "")}
+            return out
+    except (zipfile.BadZipFile, OSError, ValueError, KeyError):
+        return None
+
+
+def _cells_of(zf: zipfile.ZipFile, path: str, shared: list[str]) -> tuple[dict, set, dict]:
+    """A sheet's ``({cell: (kind, words)}, merged ranges, {cell: note})``."""
+    S = "{%s}" % _S
+    root = _xml(zf, path)
+    if root is None:
+        return {}, set(), {}
+    cells = {}
+    for c in root.iter(S + "c"):
+        t, v = c.get("t") or "n", c.find(S + "v")
+        raw = (v.text or "") if v is not None else ""
+        if t == "inlineStr":
+            words = _rich_text(c.find(S + "is")) if c.find(S + "is") is not None else ""
+        elif t == "s":
+            words = shared[int(raw)] if raw.isdigit() and int(raw) < len(shared) else ""
+        else:
+            words = raw
+        words = words.strip()
+        kind = "empty" if not words else "error" if t == "e" else "number" if t == "n" else "text"
+        cells[c.get("r") or ""] = (kind, words)
+    merged = {(m.get("ref") or "").upper() for m in root.iter(S + "mergeCell")}
+    notes = {}
+    for target in (p for t, p in _rels(zf, path).values() if t.endswith("/comments")):
+        got = _xml(zf, target)
+        for c in got.iter(S + "comment") if got is not None else ():
+            notes[c.get("ref") or ""] = "".join(t.text or "" for t in c.iter(S + "t")).strip()
+    return cells, merged, notes
+
+
 def csv_table(data: bytes) -> list[list[str]]:
     """The rows of a CSV file, each its cells' words: UTF-8 with or without its mark, commas, a quoted cell may hold line breaks. An empty
     line is left out. ValueError, in words: not UTF-8, or not CSV."""

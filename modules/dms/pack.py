@@ -887,6 +887,8 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
     return out
 
 
+# what an organization's own action is told of a file's fields (``nova.fields``)
+FILE_FIELDS = {"dms.fields": lambda data, ext: lib.package_fields.file_fields(data, ext) if ext in ("docx", "xlsx", "pptx") else None}   # noqa: F821
 PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
           "dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
           "dms.left-blank-in-package": {"of": "DocumentPackage", "show": lib.left_blank.panel_package},   # noqa: F821

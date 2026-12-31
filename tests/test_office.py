@@ -1292,3 +1292,18 @@ def test_a_file_is_held_open_while_somebody_has_it_open_or_has_typed_what_no_ver
     assert _call(w, "POST", fid, token, _odt("typed"), x_wopi_lock="L2", x_cool_wopi_isautosave="true")[0] == 200
     hub.db["office_drafts"].update({"_id": fid}, {"$set": {"lock": None}})   # their lock ran out, what they typed is no version yet
     assert hooks.held_open(hub, ref, "file", blob)
+
+
+def test_how_many_pages_a_file_comes_to_is_counted_on_the_pdf_the_editor_makes(docs, monkeypatch):
+    from nova import filetext, hooks
+    from nova.integrations import convert
+    hub = docs[0]
+    asked = []
+    monkeypatch.setattr(convert, "convert_url", lambda: "http://editor.invalid")
+    monkeypatch.setattr(convert, "convert", lambda data, ext, to: asked.append((ext, to)) or b"%PDF")
+    monkeypatch.setattr(filetext, "pdf_page_count", lambda pdf: 3)
+    assert hooks.pages_of(hub, b"words", "report.docx") == 3 and asked == [("docx", "pdf")]
+    monkeypatch.setattr(convert, "convert", lambda data, ext, to: None)
+    assert hooks.pages_of(hub, b"words", "report.docx") is None
+    monkeypatch.setattr(convert, "convert_url", lambda: None)
+    assert hooks.pages_of(hub, b"words", "report.docx") is None

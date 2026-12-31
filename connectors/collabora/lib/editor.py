@@ -17,7 +17,8 @@ import os
 import urllib.parse
 import urllib.request
 
-from nova import connectors, filecomments, hooks, selfcheck
+from nova import connectors, filecomments, filetext, hooks, selfcheck
+from nova.integrations import convert
 from nova.hub import HubError
 
 NAME = "collabora.office"
@@ -157,6 +158,12 @@ def let_go(hub, member: dict) -> None:
     hub.db[lib.wopi.DRAFTS].update({}, {"$set": {"lock": None, "joined": []}}, many=True)
 
 
+def pages(data: bytes, name: str) -> int | None:
+    """How many pages Collabora lays the file out on: it is made a PDF and that is counted. None when it cannot be."""
+    pdf = convert.convert(data, filetext.extension(name), "pdf") if convert.convert_url() else None
+    return filetext.pdf_page_count(pdf) if pdf else None
+
+
 def found(hub) -> tuple[bool, str]:
     """For the connector's page: whether a server answers, where, and what is missing if not."""
     wopi = _host(hub)
@@ -193,6 +200,7 @@ EDITING = {NAME: {
     "save": save,
     "let_go": let_go,
     "found": found,
+    "pages": pages,
     "events": {"coedit.step": "wrote in the document", "coedit.saved": "saved the document", "coedit.replied": "answered a comment",
                "coedit.stopped": "stopped writing in the document", "coedit.refused": "could not write in the document"},
     "refusal": lambda hub, mention_id: lib.coedit.Coedit(_host(hub)).offer(mention_id),

@@ -1,6 +1,6 @@
 """What a module may add to the web server, to a record's page and to the install's checks, from its pack.py.
 
-Six tables, each read at load (``read_*``, checked in words) and merged into the organization with the module's other
+Seven tables, each read at load (``read_*``, checked in words) and merged into the organization with the module's other
 code (``nova/pack.py`` ``CODE_TABLES``):
 
 ``ROUTES``  ``{"<module>.<name>": spec}``, an address the module answers. Three kinds:
@@ -72,6 +72,9 @@ server says which modules it runs (``/api/selfcheck``): a plain ``nova selfcheck
 ``AGENT_READS``  ``{"<module>.<name>": fn(hub, record, file, data) -> None or {sheet: {row number: {column number: words}}}}``,
 the files agents are given only in part, whatever they search or read them with (``nova/agent_reads.py``, which gives the
 arguments and the answer).
+
+``FILE_FIELDS``  ``{"<module>.<name>": fn(data, extension) -> None or [{"key", "title", "state"}]}``, the fields to fill in of an
+office file, for ``nova.fields`` (``nova/asks.py``): ``state`` is filled, empty, guidance or marked. None for a kind it does not read.
 
 The core has no entry of its own in any of them: where no part gives one, its addresses are not there, a file is a box to
 download, nothing edits a file, and an agent reads all of a file it may read. An office editor is a connector's."""
@@ -454,7 +457,7 @@ _EDITING_FNS = {"host": "fn(hub) giving what edits files here, or None", "refusa
                 "new_html": "fn(app, type, record, fields) giving html"}
 
 
-_EDITING_MAY = {"working": "fn(hub, ref, field, blob) giving bytes or None", "open": "fn(hub, ref, field, blob) giving whether somebody has it open", "save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)"}
+_EDITING_MAY = {"working": "fn(hub, ref, field, blob) giving bytes or None", "open": "fn(hub, ref, field, blob) giving whether somebody has it open", "save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)", "pages": "fn(data, name) giving how many pages, or None"}
 
 
 def read_editing(table, module: str | None, where: str) -> dict:
@@ -494,6 +497,40 @@ def read_agent_reads(table, module: str | None, where: str) -> dict:
             raise ValueError(f"{where}: AGENT_READS {key}: a function fn(hub, record, file, data) giving None, or the sheets of the "
                              f"file agents are given in part")
     return dict(table)
+
+
+def pages_of(hub, data: bytes, name: str) -> int | None:
+    """How many pages the file comes to, as what edits office files here lays it out; None where nothing does, or it can't say."""
+    count = editing(hub.pack).get("pages")
+    try:
+        return count(data, name) if count else None
+    except Exception as exc:  # noqa: BLE001 - a part that fails costs the count alone
+        log.warning("the pages of a file were not counted: %s", type(exc).__name__)
+        return None
+
+
+def read_file_fields(table, module: str | None, where: str) -> dict:
+    """``FILE_FIELDS`` of a pack.py, checked in words."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: FILE_FIELDS is a table of \"<module>.<name>\" = fn(data, extension)")
+    for key, fn in table.items():
+        _id_of(key, module, "FILE_FIELDS", where)
+        if not callable(fn):
+            raise ValueError(f"{where}: FILE_FIELDS {key}: a function fn(data, extension) giving [{{\"key\", \"title\", \"state\"}}], or None")
+    return dict(table)
+
+
+def fields_of(hub, data: bytes, ext: str) -> list[dict] | None:
+    """The fields to fill in of a file, from the first part that reads that kind of file; None where none does."""
+    for key, fn in sorted((getattr(hub.pack, "file_fields", None) or {}).items()):
+        try:
+            got = fn(data, ext)
+        except Exception as exc:  # noqa: BLE001 - a part that fails costs its reading alone
+            log.warning("%s did not read the fields of a file: %s", key, type(exc).__name__)
+            continue
+        if got is not None:
+            return [{"key": str(f["key"]), "title": str(f["title"]), "state": str(f["state"])} for f in got]
+    return None
 
 
 def read_selfchecks(table, where: str) -> dict:
