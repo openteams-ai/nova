@@ -2,6 +2,7 @@
 policy owners; Noor is not (all invented)."""
 import html
 import re
+import urllib.parse
 
 import pytest
 
@@ -152,3 +153,25 @@ def test_a_copy_is_only_a_policy_owners(yard):
     was = sales(yard)
     code, _, _ = _post(yard, "noor", "/specification-sets-copy", **{"from": was[SPEC], "name": "Trade"})
     assert code == 403 and called(yard, SPEC, "Trade") == []
+
+
+@pytest.mark.parametrize("kind", [PERMS, WORKFLOWS, SCREENS])
+def test_the_create_pages_offer_a_draft_record_specification_to_who_may_open_it(yard, monkeypatch, kind):
+    drafted = specs.draft(yard, RECORDS, "rana", name="Trade records", types=[{"type": "Sketch"}])
+    path = f"/records/{kind}/new"
+    said = _get(yard, "rana", path)
+    assert "Trade records (draft: approved together with this one)" in said and (drafted in said or urllib.parse.quote(drafted, safe="") in said)
+    pages = __import__("nova.web.records_pages", fromlist=["RecordPages"]).RecordPages
+    real = pages._record_closed
+    monkeypatch.setattr(pages, "_record_closed", lambda self, me, ref: ref == drafted or real(self, me, ref))
+    hidden = _get(yard, "rana", path)
+    assert "Trade records" not in hidden and drafted not in hidden and urllib.parse.quote(drafted, safe="") not in hidden
+
+
+def test_a_permission_specification_written_for_a_draft_from_its_own_page_goes_with_the_set(yard):
+    drafted = specs.draft(yard, RECORDS, "rana", name="Trade records", types=[{"type": "Sketch"}])
+    there = where(_post(yard, "rana", "/settings/permissions", name="Trade permissions", like=f"{PERMS}/standard",
+                        record_specification=drafted))
+    perms = f"{PERMS}/{there.rsplit('/', 1)[1]}"
+    ref = f"{SPEC}/{yard.create_record(M(yard, 'rana'), SPEC, {'name': 'Trade', 'record_specification': {'reference': drafted}, 'permission_specification': {'reference': perms}})['id']}"
+    assert specification_set.parts(yard, ref) == [drafted, perms, ref]

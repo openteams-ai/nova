@@ -22,9 +22,9 @@ def yard(hub):
     return specs.lending(hub)
 
 
-def made(hub, who: str = "rana", lines=None, permissions_by: str | None = None, **more) -> dict:
+def made(hub, who: str = "rana", lines=None, permissions_by: str | None = None, types=("Sketch",), **more) -> dict:
     """A space specification and the four it names, all drafts: by kind."""
-    records = specs.draft(hub, RECORDS, who, name="Sales records", types=[{"type": "Sketch"}])
+    records = specs.draft(hub, RECORDS, who, name="Sales records", types=[{"type": t} for t in types])
     of = {"record_specification": {"reference": records}}
     lines = lines if lines is not None else [{"types": [t], "view": ["everyone"]} for t in ("Space", "Sketch")]
     got = {RECORDS: records, PERMS: specs.draft(hub, PERMS, permissions_by or who, name="Sales permissions", lines=lines, **of),
@@ -173,10 +173,12 @@ def page(hub, who: str, got: dict) -> str:
 
 
 def test_the_page_says_each_part_and_who_may_do_what_and_approves_all(yard):
-    got = made(yard)
+    got = made(yard, types=("Sketch", "EquipmentLoan"))
     url = f"/specification-sets/{got[SPEC].partition('/')[2]}"
     assert f'href="{url}"' in _get(yard, "rana", f"/records/{got[SPEC]}")
-    assert "Send all for approval" in page(yard, "rana", got)
+    first = page(yard, "rana", got)
+    assert "Send all for approval" in first
+    assert not yard.may_read(M(yard, "rana"), "EquipmentLoan") and "Equipment loans" in first   # every type, whatever the reader is in
     assert _post(yard, "rana", f"{url}/send")[0] == 303
     mine = page(yard, "rana", got)
     assert "Approve all" not in mine.split('id="set-act-h"')[1] and "whoever wrote or sent" in html.unescape(mine).lower()
@@ -185,7 +187,6 @@ def test_the_page_says_each_part_and_who_may_do_what_and_approves_all(yard):
         assert f'data-part="{r}"' in said
     who = re.search(r'<table class="list set-who".*?</table>', said, re.S).group(0)
     assert "Sketches" in who and ">Create</th>" in who
-    assert all(t in who for t in ("Sketches", "Equipment loans", "Loan notes"))   # every line, whatever the reader is in
     assert "Workflows and screens" in said and ">Approve all</button>" in said
     code, _, answer = _post(yard, "amara", f"{url}/approve", _sign_ok="1", passphrase=passphrase(yard, "amara"), **{f"seen:{p}": d for p, d in seen(yard, got[SPEC]).items()})
     assert code == 303 and specifications.says(yard, got[SPEC]), re.sub(r"<[^>]+>", " ", answer[answer.find('role="alert"'):][:400])

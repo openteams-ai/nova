@@ -589,9 +589,8 @@ class PermissionPages:
         which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()], like, blank=None)
         records = ""
         if permission_lines.linkable(hub):
-            asked = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK)
-            choices = [Choice(r, str(written_for.said(hub, r).get("name")), str(written_for.said(hub, r).get("about") or ""))
-                       for r in self._record_choices(req["me"], also=asked)]
+            choices = [Choice(r, self._spec_name(r), str(written_for.said(hub, r).get("about") or ""))
+                       for r in self._record_choices(req["me"])]
             chosen = kept.get(permission_lines.LINK) or req["query"].get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
             records = (f'<label>Record specification{picker(permission_lines.LINK, choices, chosen, blank=None)}</label>'
                        '<p class="muted">The types it has a line for.</p>')
@@ -608,12 +607,12 @@ class PermissionPages:
         rt = hub.record_type(permission_lines.TYPE)
         return self.layout(req, f"New {self._lower(rt.label)}", body, crumbs=[("/settings", "Settings"), (f"/records/{rt.id}", rt.plural), (None, "New")])
 
-    def _record_choices(self, me: dict, also: str | None = None) -> list[str]:
-        """The record specifications in force that this person may name: those they may open. ``also``: one that was never in force, which a
-        draft may name, to be approved with it."""
+    def _record_choices(self, me: dict) -> list[str]:
+        """The record specifications this person may name: those in force, then the drafts that were never in force, which a draft may name,
+        to be approved with it. Only those they may open."""
         refs = specifications.in_force_of(self.hub, specifications.RECORDS)
-        if also and also.partition("/")[0] == specifications.RECORDS and also not in refs and written_for.unborn(self.hub, also):
-            refs.append(also)
+        refs += [r for x in self.hub.records.search(specifications.RECORDS, limit=None, aside=True)
+                 if (r := f"{specifications.RECORDS}/{x['id']}") not in refs and written_for.unborn(self.hub, r)]
         return [r for r in refs if not self._record_closed(me, r)]
 
     def post_permissions_new(self, req):
@@ -626,7 +625,7 @@ class PermissionPages:
             if kept["like"] not in self._copy_choices(req["me"]):
                 raise Invalid("choose one that is in force to start with")
             records = kept[permission_lines.LINK] if permission_lines.linkable(hub) else ""
-            if records and records not in self._record_choices(req["me"], also=records):
+            if records and records not in self._record_choices(req["me"]):
                 raise Invalid("choose a record specification that is in force")
             made = hub.create_record(req["me"], permission_lines.TYPE, {
                 "name": kept["name"], **({"about": kept["about"]} if kept["about"] else {}),

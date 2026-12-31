@@ -58,7 +58,7 @@ class SpecificationNewPages:
         records = typed[specifications.NAMES[specifications.RECORDS]]
         query = {"for_space": "1"}
         if kind != specifications.RECORDS:
-            if not records or records not in self._record_choices(me, also=records):
+            if not records or records not in self._record_choices(me):
                 raise Invalid(FIRST)
             query[written_for.LINK] = records
         self._keep_draft(me, {"at": rid, "kind": kind, "typed": typed})
@@ -135,7 +135,7 @@ class SpecificationNewPages:
         sources = self._copy_sources(me)
         like = str((kept or {}).get("from") or req["query"].get("from") or "")
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
-        crumbs = [("/records", "Records"), (f"/records/{specifications.SPACE}", "Space specifications"), (None, "Copy")]
+        crumbs = [("/records", "Records"), (f"/records/{specifications.SPACE}", hub.record_type(specifications.SPACE).plural), (None, "Copy")]
         said = lambda r: specifications.says(hub, r)   # noqa: E731
         if like not in sources:
             rows = "".join(f'<li><a href="{PAGE}-copy?{e(urllib.parse.urlencode({"from": r}))}" data-modal>{e(str(said(r).get("name")))}</a></li>'

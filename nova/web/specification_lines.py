@@ -28,6 +28,7 @@ e = html.escape
 LINES, KEPT = "lines", "="   # what a form with a line for each type says of its table; and before the place of a row, what a cell sends that holds what the reader may not open
 SHUT = ("workflow", "screen", "view")   # the columns that may say so
 UNLIKE = "Differs from Standard"
+DRAFT_MARK = "draft: approved together with this one"
 NOT_USED = "Not used: the record specification doesn't list this type"
 USUAL_WORKFLOW = "Its usual workflow:"
 
@@ -131,7 +132,7 @@ class SpecificationLines:
         label = f"<b>{e(f['label'])}:</b>"
         if rec.get("id"):
             return f'<div class="spec-link" data-wide><p>{label} {self.record_link(ref)}</p></div>' if ref else ""
-        choices = self._record_choices(me, also=ref)
+        choices = self._record_choices(me)
         if ref not in choices:
             return ""   # (the form every record has: nothing to choose among that the reader may open)
         base = f"/records/{rt.id}/new"
@@ -152,7 +153,7 @@ class SpecificationLines:
         hub = self.hub
         kind = next(k for k, name in specifications.NAMES.items() if name == f["name"])
         records = written_for.linked(rec)
-        choices = self._record_choices(me, also=records)
+        choices = self._record_choices(me)
         name = lambda r: self._spec_name(r)   # noqa: E731
         new = (f'<button class="btn subtle" name="_new" value="{e(kind)}" formnovalidate '
                f'aria-label="New {e(schema.mid_sentence(specifications.KINDS[kind].label))}">New</button>'
@@ -189,7 +190,7 @@ class SpecificationLines:
         said = written_for.said(self.hub, ref)
         if said is None:
             return ref
-        return str(said.get("name")) + (" (draft)" if written_for.unborn(self.hub, ref) else "")
+        return str(said.get("name")) + (f" ({DRAFT_MARK})" if written_for.unborn(self.hub, ref) else "")
 
     def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else
@@ -198,7 +199,7 @@ class SpecificationLines:
             return seed
         seed = dict(seed or {})
         if not written_for.linked(seed):
-            choices = self._record_choices(me, also=q.get(written_for.LINK))
+            choices = self._record_choices(me)
             ref = next((r for r in (q.get(written_for.LINK), written_for.STANDARD_RECORDS, *choices) if r in choices), None)
             if ref:
                 seed[written_for.LINK] = {"reference": ref}
