@@ -2,7 +2,7 @@
 #790): each done once, refused once for who asks, and refused once by the page's own rule."""
 from conftest import M, private
 from nova.live import live_of
-from tasks_yard import space, task, work
+from tasks_yard import space, stored, task, work
 from test_doable import call, offered, ok, refused, yard  # noqa: F401 - the fixture
 from test_mentions import AGENT, _let_read, _page, notes  # noqa: F401 - the fixture
 from test_rules import CHIT, _packet, _type
@@ -168,3 +168,49 @@ def test_work_is_taken_from_whoever_has_it(yard):
     kept_out(do(hub, who, "item.take_over", theirs["run_id"], item=theirs["id"], note="x", to="me"))
     res = do(hub, who, "item.take_over", run, item=theirs["id"], note="x", to="me")   # nor by naming it beside another work
     assert refused(res, "not_found") == hub.engine.NO_ITEM and hub.engine.item(theirs["id"])["assignee"] == "mel"
+
+
+# ------------------------------------------------------------------------------------------------- one's own
+def test_ones_own_filters(yard):
+    hub, _, _ = yard
+    ok(do(hub, "mel", "filter.save", name="Done work", type="Task", query="?f.status=done"))
+    mine = hub.saved_filters("mel")[0]
+    assert offered(hub, "mel")["filter.rename"]["needs"][0]["choices"] == {mine["id"]: "Done work"}
+    assert "filter.rename" not in offered(hub, "bo") and "no such saved filter" in refused(do(hub, "bo", "filter.rename", filter=mine["id"], name="x"), "not_found")
+    assert "there is no record type" in refused(do(hub, "mel", "filter.save", name="x", type="Nothing", query="f.a=b"), "invalid")
+    ok(do(hub, "mel", "filter.rename", filter="Done work", name="Finished"))
+    assert do(hub, "bo", "filter.delete", tool="remove_it", filter=mine["id"])["isError"]
+    ok(do(hub, "mel", "filter.delete", tool="remove_it", filter="Finished"))
+    assert hub.saved_filters("mel") == []
+
+
+def test_ones_own_settings_and_pins(yard):
+    hub, _, sign = yard
+    keel = shut_task(hub)
+    ok(do(hub, "mel", "own.settings", theme="dark"))
+    assert hub.preferences("mel")["theme"] == "dark" and hub.preferences("bo")["theme"] == "system"
+    assert "choose one of" in refused(do(hub, "mel", "own.settings", theme="plaid"), "invalid")
+    assert do(hub, "mel", "own.settings", theme="dark", shirt="x")["isError"]
+    space_ref = stored(hub, sign)["owned_by"]["reference"]
+    ok(do(hub, "mel", "panel.pin", what=space_ref))
+    assert offered(hub, "mel")["panel.unpin"]["needs"][0]["choices"] == {space_ref: space_ref}
+    assert "panel.unpin" not in offered(hub, "bo") and "not there" in refused(do(hub, "bo", "panel.unpin", what=space_ref), "not_found")
+    shut = stored(hub, keel)["owned_by"]["reference"]
+    for what in (shut, "Refit"):
+        res = do(hub, "bo", "panel.pin", what=what)   # one kept out of it, by its id or its name
+        assert res["isError"], res
+    assert hub.panel_kept(M(hub, "bo"))["pins"] == []
+    ok(do(hub, "mel", "panel.unpin", what=space_ref))
+    assert hub.panel_kept(M(hub, "mel"))["pins"] == []
+
+
+def test_a_modules_page_is_linked_and_a_lesson_put_off(yard, monkeypatch):
+    hub, _, _ = yard
+    pages = {"yard.tides": {"title": "Tides", "exists": lambda h: True, "may": lambda h, m: m["id"] == "mel"}}
+    monkeypatch.setattr(hub.pack, "pages", pages, raising=False)
+    out = ok(do(hub, "mel", "pack.page", page="Tides"))
+    assert out["done"] is False and out["link"] == "/pages/yard/tides"
+    assert "pack.page" not in offered(hub, "bo") and refused(do(hub, "bo", "pack.page", page="yard.tides"), "not_found")
+    if "lesson.later" in offered(hub, "mel"):
+        ok(do(hub, "mel", "lesson.later"))
+    assert "lesson.later" not in offered(hub, "mel") and "no lesson" in refused(do(hub, "mel", "lesson.later"), "invalid")

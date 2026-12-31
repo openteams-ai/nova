@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.parse
 from dataclasses import dataclass
 
-from . import acting, mcp_names, naming
+from . import acting, learn, mcp_names, naming
 from .hub import Denied, Invalid, NotFound
 from .live import live_of
 from .outbox import HELD, OPEN
+from .panel import PIN
 from .pull_back import NOTHING_TO_TAKE_BACK
 
 
@@ -352,3 +354,110 @@ def read_again(hub, member, ref, given):
     blob = next((a["blob"] for a in hub.unread_files(member, ref) if said in (a["blob"], a.get("name"))), said)
     got = hub.read_again(member, ref, blob)
     return {"ref": ref, "said": "its words are read now" if got else "its words still could not be read"}
+
+
+# ------------------------------------------------------------------------------------------------- one's own
+def may_save_filter(hub, member, thing):
+    return {} if member.get("kind") == "person" else None
+
+
+def save_filter(hub, member, thing, given):
+    query = dict(urllib.parse.parse_qsl(str(given["query"]).lstrip("?")))
+    got = hub.save_filter(member, str(given["name"]), str(given["type"]), query)
+    return {"filter": got["id"], "said": f"the filter {got['name']!r} is kept"}
+
+
+def may_filters(hub, member, thing):
+    got = {r["id"]: r["name"] for r in hub.saved_filters(member["id"])}
+    return {"filter": got} if got else None
+
+
+def _filter(hub, member, given) -> str:
+    said = str(given["filter"])
+    return next((r["id"] for r in hub.saved_filters(member["id"]) if said in (r["id"], r["name"])), said)
+
+
+def rename_filter(hub, member, thing, given):
+    hub.rename_filter(member, _filter(hub, member, given), str(given["name"]))
+    return {"said": "the filter is renamed"}
+
+
+def delete_filter(hub, member, thing, given):
+    hub.delete_filter(member, _filter(hub, member, given))
+    return {"said": "the filter is deleted"}
+
+
+def may_settings(hub, member, thing):
+    return {k: {v: v for v in choices} for k, choices in hub.PREFERENCES.items()}
+
+
+def settings(hub, member, thing, given):
+    got = hub.set_preferences(member, {k: str(v) for k, v in given.items()})
+    return {**got, "said": "your settings are " + ", ".join(f"{k} {v}" for k, v in got.items())}
+
+
+def may_pin(hub, member, thing):
+    return {}
+
+
+def _pinned(hub, member) -> list[str]:
+    return hub.panel_pinned(member, hub.panel_kept(member)["pins"])
+
+
+def pin(hub, member, thing, given):
+    what = str(given["what"]).strip()
+    if not PIN.fullmatch(what):
+        names = mcp_names.Names(hub, member)
+        what = names.record("with.what", what, ["*"])
+        names.done()
+    hub.panel_pin(member, what)
+    return {"said": "it is pinned"}
+
+
+def may_unpin(hub, member, thing):
+    got = {n: n for n in _pinned(hub, member)}
+    return {"what": got} if got else None
+
+
+def unpin(hub, member, thing, given):
+    what = str(given["what"]).strip()
+    if what not in _pinned(hub, member):
+        raise NotFound("That is not there.")
+    hub.panel_pin(member, what, False)
+    return {"said": "the pin is taken down"}
+
+
+def may_put_off(hub, member, thing):
+    return {} if learn.offered(hub, member) else None
+
+
+def put_off(hub, member, thing, given):
+    if not learn.offered(hub, member):
+        raise Invalid("no lesson is offered to you")
+    learn.put_offer_away(hub, member)
+    return {"said": "no lesson is offered on your work"}
+
+
+def _pages(hub, member) -> dict:
+    """The module pages the member may use: ``{id: (title, address)}``."""
+    out = {}
+    for pid, spec in (getattr(hub.pack, "pages", None) or {}).items():
+        try:
+            if spec["exists"](hub) and spec["may"](hub, member):
+                out[pid] = (spec["title"], spec.get("moved") or "/pages/" + pid.replace(".", "/", 1))
+        except Exception:  # noqa: BLE001 - a module's check that fails is a page that is not there
+            continue
+    return out
+
+
+def may_page(hub, member, thing):
+    got = {pid: title for pid, (title, _) in _pages(hub, member).items()}
+    return {"page": got} if got else None
+
+
+def page(hub, member, thing, given):
+    said = str(given["page"])
+    got = next((at for pid, (title, at) in _pages(hub, member).items() if said in (pid, title)), None)
+    if got is None:
+        raise NotFound("there is no such page")
+    return on_the_page(got, "what that page does is done on it:")
