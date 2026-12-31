@@ -11,6 +11,14 @@ The module names no groups. It declares one **scheme**, `spaces`; the organizati
 [Overlays and modules](overlays.md#groups-schemes-and-access)) say who may view, create, edit, delete and move a space and its pictures.
 What else is kept in a space has schemes of its own.
 
+## How a space is put together
+
+![Record types, workflows, screens and groups go into four specifications, and a space uses the four to hold its records](pictures/space-model.svg)
+
+A record gets its fields from its type, its states and moves from the workflow it follows, the way it is shown from its screens, and who
+may do what with it from the permissions. The last three are the space's to say, in its specifications, so the same type can work differently in two spaces.
+Several spaces can use the same four.
+
 ## Private spaces
 
 A space is open to whoever may read spaces and what is in them, unless it is limited to some people and groups. A private space, and
