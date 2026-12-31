@@ -2575,7 +2575,7 @@ class RecordPages:
             return f'<div class="muted small">{e(schema.clip(str(said), 160))}</div>' if said else ""
         rows = "".join(
             "<tr>" + (f'<td class="key">{e(key(r))}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.definition_mark(rt.id, r["id"])}{self.unread_label(me, ref_of(r), r)}{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
+            + f'<td><a href="{e(self.record_href(ref_of(r)))}">{e(hub.title(r))}</a>{self.definition_mark(r.get("resourceType") or rtype, r["id"])}{self.unread_label(me, ref_of(r), r)}{self.lock_beside(on, ref_of(r))}{about(r)}</td>'
             + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
             + (f"<td>{status(r)}</td>" if staged else "")
             + "".join(f"<td>{cell(c, r)}</td>" for c in columns) + "".join(f"<td>{says(r)}</td>" for _, says in more)
