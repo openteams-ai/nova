@@ -418,25 +418,29 @@ class ScreenKind(CanvasKind):
 
     def lists(self) -> list[dict]:
         """The record types a list, a board or a number on this page can show, each with what its short form offers: only types
-        and fields the person may read."""
+        and fields the person may read. Those with a field made to point at this page's type come first (``points``)."""
         out = []
+        here = {self.rt.id, *self.rt.ancestors}
         for t in sorted(self.hub.record_types().values(), key=lambda t: (t.label.casefold(), t.id)):
             if t.abstract or not self.hub.may_read(self.me, t.id):
                 continue
             gone = {f["name"] for f in (*visibility.hidden_fields(self.hub, self.me, t), *visibility.from_files(self.hub, self.me, t))}
             fields = [f for f in t.fields if f["name"] not in gone and f.get("show", True) is not False]
-            refs = [(f["name"], f["label"]) for f in fields if f["type"] == "reference"] + [(x["rel"], x["label"]) for x in t.links]
+            refs = [(f["name"], f["label"], f.get("target")) for f in fields if f["type"] == "reference"] + \
+                [(x["rel"], x["label"], x["to"]) for x in t.links]
+            refs.sort(key=lambda r: not here & set(r[2] or ()))
+            points = any(here & set(r[2] or ()) for r in refs)
             lc = t.lifecycle or {}
             state = next((f for f in fields if f["path"] == lc.get("path")), None)
             groups = [(state["name"], state["label"])] if state else []
             groups += [(f["name"], f["label"]) for f in fields if f is not state and f["type"] in ("choice", "boolean", "member", "reference")]
-            out.append({"id": t.id, "label": t.label,
-                        "via": [list(r) for r in refs if views_query.via_problem(self.hub.record_type, t, r[0], self.rt.id) is None],
+            out.append({"id": t.id, "label": t.label, "points": points,
+                        "via": [list(r[:2]) for r in refs if views_query.via_problem(self.hub.record_type, t, r[0], self.rt.id) is None],
                         "columns": [[f["name"], f["label"]] for f in fields if f["name"] != "title" and f["type"] != "table"],
                         "groups": [list(g) for g in groups],
                         "totals": [[f"sum({f['name']})", f"Total of {schema.mid_sentence(f['label'])}"] for f in fields
                                    if f["type"] in ("number", "decimal")]})
-        return out
+        return sorted(out, key=lambda t: not t["points"])
 
     def _on_form(self, f: dict) -> str:
         rt, app = self.rt, self.app

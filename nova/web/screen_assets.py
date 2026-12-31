@@ -75,7 +75,7 @@ window.PH.canvas(root, (c) => {
   const ofType = (id) => boot.lists.find((t) => t.id === id);
   function fresh(kind, type) {
     const t = ofType(type), said = { type: type || "" };
-    if (t && t.via.length) said.via = t.via[0][0];
+    if (t && t.points) said.via = t.via[0][0];
     if (kind === "board" && t && t.groups.length) said.group_by = t.groups[0][0];
     return said;
   }
@@ -125,7 +125,7 @@ window.PH.canvas(root, (c) => {
       if (!id.startsWith("widget:")) return { field: id, is: id };
       const k = id.slice(7);
       if (k === "details") return { widget: k, title: "", fields: [], names: {} };
-      const first = boot.lists.find((t) => t.via.length) || null;
+      const first = boot.lists.find((t) => t.points) || null;
       return { widget: k, title: "", said: fresh(k, first && first.id) };
     },
     of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
