@@ -68,6 +68,14 @@ def free_states(hub, rt, wf) -> set[str]:
     return _free(rt, _moves(hub, rt, wf))
 
 
+def open_states(hub, rt, wf) -> set[str]:
+    """Those of :func:`free_states` reached over ways with no check at all, of the record either (a field that has to be filled in,
+    children that have to be finished, work that has to be done in a state on the way): a state somebody names for a record that has
+    none of its own may be one of these, so that naming it passes no check (``nova/move_space.py``). A gate that a person makes the
+    move and no agent (``a-person``) is no check: a person names the state."""
+    return _free(rt, {st: [m for m in out if not m["shut"]] for st, out in _moves(hub, rt, wf).items()})
+
+
 def _free(rt, moves: dict[str, list[dict]]) -> set[str]:
     free, todo = set(), [rt.lifecycle["initial"], *(rt.lifecycle.get("starts") or [])]
     while todo:
@@ -82,17 +90,21 @@ def _said(rt, st: str) -> str:
 
 
 def _moves(hub, rt, wf) -> dict[str, list[dict]]:
-    """Every move out of each state, and out of each stop its workflow has inside one: ``{"to", "label", "asks"}``, ``asks`` what it
-    asks somebody for, in words, or None."""
+    """Every move out of each state, and out of each stop its workflow has inside one: ``{"to", "label", "asks", "shut"}``, ``asks``
+    what it asks somebody for, in words, or None; ``shut``: something has to hold, or be done, before a record goes this way."""
     lc = rt.bare_lifecycle or rt.lifecycle
     rows = [t for t in lc.get("transition") or [] if not t.get("abandon")]
     edges = ways(wf.shape or {}) if wf else []
     lands = lambda e: e.get("lands") or [e["to"]]  # noqa: E731
     out: dict[str, list[dict]] = {}
+    former = [move for _, move in hub.former_checks(rt)]   # a check that became a gate is asked of a way that lists no such gate
+    bare_of_gates = lambda e: not e.get("when") and all(_no_check(x) for x in e.get("gates") or [])  # noqa: E731
 
-    def add(st, to, label, *asks):
+    def add(st, to, label, *asks, shut=False):
         if to and st != to:
-            out.setdefault(st, []).append({"to": to, "label": label or rt.state_label(to), "asks": next((a for a in asks if a), None)})
+            asked = next((a for a in asks if a), None)
+            shut = shut or bool(asked) or any(m is None or (to == m[1] and {st, "*"} & set(m[0])) for m in former)
+            out.setdefault(st, []).append({"to": to, "label": label or rt.state_label(to), "asks": asked, "shut": shut})
     for t in rows:
         to = t["to"]
         for st in rt.states() if "*" in t["from"] else t["from"]:
@@ -106,14 +118,33 @@ def _moves(hub, rt, wf) -> dict[str, list[dict]]:
                 continue
             asked = [_gates_ask(hub, e.get("gates")) for e in same]   # by hand, it is that way out: one that is open lets it through
             add(st, to, t["label"], signed, "somebody its type names" if t.get("only_by") else None, _work_asks(hub, wf, st),
-                next(iter(asked), None) if all(asked) else None)
+                next(iter(asked), None) if all(asked) else None,
+                shut=bool(t.get("check") or t.get("requires")) or bool(same) and not any(map(bare_of_gates, same)))
+    automations = (wf.shape or {}).get("automation_edges") or [] if wf else []
     for e in edges:
         st = e["from"] or lc["initial"]   # (none: the way in)
         for to in lands(e):
             signed = _package_signs(rt, to) or any(t.get("sign") and t["to"] == to and (st in t["from"] or "*" in t["from"] or st not in rt.states())
                                                    for t in rows)
-            add(st, to, e.get("label"), SIGNED if signed else None, _work_asks(hub, wf, e["from"]), _gates_ask(hub, e.get("gates")))
+            shut = (not bare_of_gates(e) or e in automations or not e.get("hand") and _work_holds(wf, e["from"], to)
+                    or any(s.on_edge == e.get("id") and s.refuses for s in wf.steps))
+            add(st, to, e.get("label"), SIGNED if signed else None, _work_asks(hub, wf, e["from"]), _gates_ask(hub, e.get("gates")), shut=shut)
     return out
+
+
+def _work_holds(wf, st: str | None, to: str) -> bool:
+    """Whether work of the state ``st`` has to be done before a record leaves it for ``to``: not work a person does by making that
+    very move (its ``moves``), which asks for nothing to be written."""
+    return bool(st) and any(s.at_state == st and not (to in s.moves and not s.fields) for s in wf.steps)
+
+
+def _no_check(x: dict) -> bool:
+    """Whether a gate as a way lists it holds of every record, for whichever person makes the move."""
+    if "all" in x:
+        return all(map(_no_check, x["all"]))
+    if "any" in x:
+        return any(map(_no_check, x["any"]))
+    return x["gate"] == ANYBODY
 
 
 def _package_signs(rt, to: str) -> bool:

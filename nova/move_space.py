@@ -20,7 +20,8 @@ What a move does, in one transaction:
   good (``Hub.find_key`` reads the event that names both).
 - **Workflows.** Only where the new space gives the type another one than the space it leaves. Where the two share a record's state
   (``state_keys``) and a record gets there with nobody asked (``begins_at.free_states``), it begins or goes on there. For any other state
-  whoever moves it says where it goes (``states``; the question offers the choices, the one of the same id and name chosen beforehand),
+  whoever moves it says where it goes (``states``; the question offers the choices: where one begins, a state reached with no check of
+  any kind on the way, ``begins_at.open_states``, and the one of the same id and name, chosen beforehand),
   and without that nothing moves. One that is in force, locked or signed, or that a package holds, keeps its state, its signatures and
   its workflow, and follows the new one from its next change on (``meta.then_workflow``); so does one that is finished, unless the
   finished state of the same name is one it may be given.
@@ -289,8 +290,12 @@ class MoveSpaceMixin:
             g.how, g.at = GOES_ON, where
             return None
         start = ((wf.shape or {}).get("start") or {}).get("to")
-        choices = [s["id"] for s in (wf.shape or {}).get("states", []) if s["id"] in free or s["id"] == start]
-        same = where if where in choices and self._state_said(g.rt, old, where) == self._state_said(there, wf, where) else ""
+        # the one of its id and name it may keep where no move that asks somebody leads there: it stands there already. Another one
+        # that is said passes no check at all on the way, so that nobody names a state to get past one
+        kept = where in free | {start} and self._state_said(g.rt, old, where) == self._state_said(there, wf, where)
+        same = where if kept else ""
+        named = begins_at.open_states(self, there, wf) | {start, same}
+        choices = [s["id"] for s in (wf.shape or {}).get("states", []) if s["id"] in named]
         if g.settled:   # finished: to a finished state, where the one of its name is one it may be given
             if not (same and there.is_terminal(same)):
                 g.how, g.by_name = THEN, True

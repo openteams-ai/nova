@@ -335,8 +335,10 @@ API and an import do the same. It goes with everything under it, and Nova asks f
   - What is under way goes on from the state it is in, where the two workflows share it (both use the states their type once listed)
     and a record gets there without anybody being asked for a signature, an approval or a gate.
   - For any other state, whoever moves it says where it goes, once for each kind of record in each state: to a state a record gets to
-    with nobody asked, or to where one begins. The state of the same name is chosen beforehand on the page, and pressing *Move* confirms
-    it. A chat, an import and code give it (`states`); without it nothing moves, and the words name what may be chosen. A record that
+    with no check on the way, or to where one begins. A state behind anything that has to hold or be done first is not offered: a field
+    that has to be filled in, what is under the record being finished, a condition, a signature, an approval, or work of a state that has
+    to be done before the record leaves it. The state of the same name is offered besides, where a record gets there without anybody being
+    asked: the record stands there already. It is chosen beforehand on the page, and pressing *Move* confirms it. A chat, an import and code give it (`states`); without it nothing moves, and the words name what may be chosen. A record that
     goes to another state gets a version that says so, and its history says from which to which, and who.
   - What is finished goes to the finished state of the same name, where it may; else it stays as it is, as what is in force, locked or
     signed, or held by a package, does, with its signatures. Such a record follows the new workflow from its next change on, if it is

@@ -13,7 +13,7 @@ from nova.hub import Denied, Hub, Invalid, MoveAsks
 from nova.web.server import App
 from tasks_yard import a_yard, go, reviewed, space, stored, task
 from test_module_added_pages import _at, _fields, _get, _post
-from test_move_space import in_force
+from test_move_space import asked, in_force, options, ways
 
 BUOY = {"id": "Buoy", "label": "Buoy", "plural": "Buoys", "owner": ["Space"], "scheme": "tasks", "key": {"from": "owner"}, "title": "{name}",
         "field": [{"name": "name", "label": "Name", "required": True}]}
@@ -124,8 +124,39 @@ def test_a_chat_is_given_the_choices_and_says_the_states(yard):
     assert one["key"] == "Task|tasks-review|in-review" and one["chosen"] == "" and not got["moved"]
     res = chat(hub, "tasks__move_to_place", {**move, "confirm": got["confirm"]})
     assert res["isError"] and "say which state" in res["content"][0]["text"] and hub.direct_owner(stored(hub, sign)) != home
-    res = chat(hub, "tasks__move_to_place", {**move, "confirm": got["confirm"], "states": {one["key"]: "in-progress"}})
-    assert not res["isError"] and hub.direct_owner(stored(hub, sign)) == home and stored(hub, sign)["status"] == "in-progress"
+    res = chat(hub, "tasks__move_to_place", {**move, "confirm": got["confirm"], "states": {one["key"]: "to-do"}})
+    assert not res["isError"] and hub.direct_owner(stored(hub, sign)) == home and stored(hub, sign)["status"] == "to-do"
+
+
+def test_a_state_behind_a_check_about_the_record_is_not_offered_nor_taken_when_sent_by_hand(yard):
+    """Naming a state on a move passes no check: only the start and what is reached with none on the way may be named, and the state of
+    the same name, where the record stands already."""
+    hub, _, _ = yard
+    doc = ways("yard-checked", "Checked", {"id": "look", "title": "Look at it", "kind": "task", "assign_to": "{{record.meta.assignee}}"})
+    doc["state"] += [{"id": "parked", "label": "Parked"}, {"id": "costed", "label": "Costed"}]
+    due = {"gate": "field-value", "field": "due", "is": "filled"}
+    doc["edge"] += [{"id": "park", "label": "Park", "from": "to-do", "to": "parked", "by_hand": True, "gates": [{"gate": "a-person"}]},
+                    {"id": "cost", "label": "Cost it", "from": "to-do", "to": "costed", "by_hand": True, "gates": [due]},
+                    {"id": "back", "label": "Back", "from": "parked", "to": "to-do"},
+                    {"id": "again", "label": "Again", "from": "costed", "to": "to-do"}]
+    in_force(hub, "workflow", doc)
+    home = reviewed(hub, "Slip")
+    sign = task(hub, home, "Paint the sign")
+    go(hub, "bo", sign, "begin")
+    there = reviewed(hub, "Loft", workflow="yard-checked")
+    ask = asked(hub, "bo", sign, there)
+    key = "Task|tasks-review|in-progress"
+    # “Parked” asks nothing but a person; “In progress” is where it stands; “Costed” wants a date first, the rest work
+    assert options(ask) == {key: ("in-progress", ["to-do", "in-progress", "parked"])}
+    refused = "cannot be taken up in 'costed' there"
+    _, _, said = _post(hub, "bo", f"/records/{sign}/place", to=there, agreed=ask["mark"], **{f"to:{key}": "costed"})
+    assert refused in said
+    code, got = api(hub, "bo", "PATCH", f"/api/records/{sign}", {"owned_by": {"reference": there}, "_agreed": ask["mark"],
+                                                               "_states": {key: "costed"}}, **{"if-match": stored(hub, sign)["meta"]["versionId"]})
+    assert code >= 400 and refused in " ".join(got["problems"])
+    res = chat(hub, "tasks__move_to_place", {"ref": "Paint the sign", "to": "Loft", "confirm": ask["mark"], "states": {key: "costed"}})
+    assert res["isError"] and refused in res["content"][0]["text"]
+    assert hub.direct_owner(stored(hub, sign)) == home and stored(hub, sign)["status"] == "in-progress"
 
 
 def test_a_move_among_several_changes_is_asked_about_before_any_is_saved(yard):

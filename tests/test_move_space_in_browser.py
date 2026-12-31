@@ -117,14 +117,14 @@ def test_where_the_other_workflow_has_not_the_state_the_dialog_asks_for_it_and_m
                   f"document.querySelector('dialog.ot-picker .ot-ok').click(); }})()")
             d.until(pick)
             d.settle()
-            assert d.run(f"[...{pick}.options].map((o) => o.text).join()") == "Choose…,To do,In progress,Done,Won't do"
+            assert d.run(f"[...{pick}.options].map((o) => o.text).join()") == "Choose…,To do"
             assert d.run(f"{pick}.value") == "" and d.run(FITS) == "true,true,true,true" and sideways(d) <= 0
             d.click("dialog.ot-confirm .ot-ok")   # nothing is chosen: it stays open
             assert d.run(f"!!{ASKED}") and hub.key_of(sign) == "WEB-1"
-            d.run(f"{pick}.value = 'in-progress'")
+            d.run(f"{pick}.value = 'to-do'")
             d.click("dialog.ot-confirm .ot-ok")
             d.until("document.querySelector('.ot-note .ot-undo')")
-            assert hub.key_of(sign) == "WS-1" and stored(hub, sign)["status"] == "in-progress"
+            assert hub.key_of(sign) == "WS-1" and stored(hub, sign)["status"] == "to-do"
     finally:
         httpd.shutdown()
         httpd.server_close()

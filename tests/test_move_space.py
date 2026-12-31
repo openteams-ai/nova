@@ -203,14 +203,13 @@ def test_one_whose_state_the_new_workflow_has_not_is_named_and_nothing_moves(hub
     post = task(hub, sign, "Dig the post in")
     go(hub, "bo", post, "begin", "send")
     before = hub.db.events.count({}), stored(hub, sign), stored(hub, post)
-    named = ("WEB-2, “Dig the post in”, is “In review”: say which state of “Task” it goes to, “To do”, “In progress”, “Done” or "
-             "“Won't do”.")
+    named = "WEB-2, “Dig the post in”, is “In review”: say which state of “Task” it goes to, “To do”."   # (the rest: behind work)
     with pytest.raises(MoveAsks) as no:
         hub.place(M(hub, "mel"), sign, other)
     assert named in str(no.value) and "Nothing has moved yet." in str(no.value)
     # no state has that name there, so none is chosen for it; agreeing without saying one moves nothing
     ask = no.value.ask
-    assert options(ask)["Task|tasks-review|in-review"] == ("", ["to-do", "in-progress", "done", "wont-do"])
+    assert options(ask)["Task|tasks-review|in-review"] == ("", ["to-do"])
     with pytest.raises(Invalid) as no:
         hub.place(M(hub, "mel"), sign, other, agreed=ask["mark"], states=chosen(ask))
     assert not isinstance(no.value, MoveAsks) and str(no.value) == f"{named} Nothing was moved."
@@ -255,13 +254,13 @@ def test_records_that_need_a_state_move_all_together_or_not_at_all_and_their_his
     with pytest.raises(Invalid, match="and 1 more like it is “In review”"):
         hub.place(M(hub, "mel"), sign, other, agreed=ask["mark"], states={mine["key"]: "to-do"})
     assert (hub.db.events.count({}), [stored(hub, r) for r in (sign, post, hole)]) == before
-    over(hub, "mel", sign, other, states={theirs["key"]: "done"})
-    assert [status(hub, r) for r in (sign, post, hole)] == ["in-progress", "done", "done"]
-    assert flow(hub, sign) == ("tasks-simple", None, ["tasks-simple"]) and flow(hub, post) == ("tasks-simple", None, [])
-    (went,) = hub.db.events.find({"action": "record.transitioned", "subject": post, "data.to": "done"})
-    assert (went["actor"], went["data"]) == ("mel", {"from": "in-review", "to": "done"})
+    over(hub, "mel", sign, other, states={theirs["key"]: "to-do"})
+    assert [status(hub, r) for r in (sign, post, hole)] == ["in-progress", "to-do", "to-do"]
+    assert flow(hub, sign) == ("tasks-simple", None, ["tasks-simple"]) and flow(hub, post) == ("tasks-simple", None, ["tasks-simple"])
+    (went,) = hub.db.events.find({"action": "record.transitioned", "subject": post, "data.to": "to-do"})
+    assert (went["actor"], went["data"]) == ("mel", {"from": "in-review", "to": "to-do"})
     (handed,) = hub.db.events.find({"action": "record.handed_over", "subject": post})
-    assert (handed["data"]["from_state"], handed["data"]["to_state"]) == ("in-review", "done")
+    assert (handed["data"]["from_state"], handed["data"]["to_state"]) == ("in-review", "to-do")
     assert hub.track.verify()["ok"]
 
 
