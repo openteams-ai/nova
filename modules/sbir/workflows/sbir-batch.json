@@ -23,6 +23,17 @@
   },
   "state": [
     {
+      "remark": "a batch is a draft until it is released, whatever step its month's work is at",
+      "id": "draft",
+      "label": "Draft",
+      "tone": "active",
+      "edit_by": {
+        "fields": ["keeper"],
+        "roles": ["document-controller"],
+        "authors": true
+      }
+    },
+    {
       "id": "pending",
       "label": "Collecting topics",
       "tone": "waiting",
@@ -34,7 +45,8 @@
           "until": "record.snapshot != null or record.fetch_error != null",
           "timeout": "3d"
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "to-load",
@@ -63,7 +75,8 @@
           "say_why": ["close"],
           "checked": true
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "drafting",
@@ -155,7 +168,8 @@
             "or drops it."
           ]
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "to-keep",
@@ -200,7 +214,8 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "redrafting",
@@ -282,7 +297,8 @@
             "double brackets). Nova writes each topic's section from them, exactly as you wrote them."
           ]
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "to-keep-again",
@@ -314,7 +330,8 @@
             }
           ]
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "researching",
@@ -377,7 +394,8 @@
             "Whatever the agent kept by then is added to the document."
           ]
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "under-review",
@@ -405,7 +423,8 @@
           "say_why": ["reject-all"],
           "checked": true
         }
-      ]
+      ],
+      "within": "draft"
     },
     {
       "id": "released",

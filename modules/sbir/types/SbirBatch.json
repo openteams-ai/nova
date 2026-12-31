@@ -42,34 +42,6 @@
     "id": "sbir-batch",
     "when": "record.status == 'draft'"
   },
-  "lifecycle": {
-    "remark": [
-      "A document's moves a batch never makes, so its page and boards never offer or name them: it is released by its own workflow",
-      "(Release with its package), never sent for review, revised, discarded or proposed for superseding (the check below refuses each",
-      "too). Cancelled work leaves a draft batch a draft."
-    ],
-    "transition": [
-      {
-        "label": "Send for review",
-        "drop": true
-      },
-      {
-        "label": "Revise",
-        "drop": true
-      },
-      {
-        "label": "Discard draft",
-        "drop": true
-      },
-      {
-        "label": "Propose superseding it",
-        "drop": true
-      }
-    ],
-    "abandoned": {
-      "draft": "draft"
-    }
-  },
   "summary": "A month's new solicitation topics: its Word document holds a table of the topics (who each one is assigned to), the month's summary and the analyst's review.",
   "signature": [
     {

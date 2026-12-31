@@ -1,0 +1,436 @@
+{
+  "remark": [
+    "The Document type names this workflow: making a document starts it, and the document's status is its position.",
+    "Written as the document's states and the edges between them (nova/states.py), listed in the order a revision",
+    "goes through them. A revision is one run: an edge back to an earlier state (returned, revised, sent back for review,",
+    "kept) ends the run there, and the next one walks the next revision, knowing who wrote it; who wrote a revision never",
+    "approves it. Each run is walked from where the document is when it starts. Nothing else starts it. The periodic",
+    "review (dms-periodic-review) never moves the status: choosing revise there sets revise_asked, and this opens it."
+  ],
+  "id": "dms-document",
+  "title": "Control a document",
+  "summary": [
+    "One revision of a controlled document, from draft to in force: its owner writes it and sends it for review,",
+    "a document controller who did not write it approves it (and signs) or returns it with the reason, and it is released and in force",
+    "until it is revised again or superseded. Superseding it is a document controller's signed decision. The",
+    "document's status is where this work is: draft, review, released, superseded (and, while superseding it is proposed,",
+    "proposed for withdrawal)."
+  ],
+  "record": "Document",
+  "start": {
+    "to": "draft",
+    "label": "Taken under control",
+    "do": [
+      {
+        "remark": "a revision may start in review (a CAPA sent it back), in force, or proposed for retirement: it is walked from there",
+        "id": "from-review",
+        "title": "Walk it from review",
+        "when": "record.status == 'review'",
+        "to": "review"
+      },
+      {
+        "id": "from-released",
+        "title": "Walk it from released",
+        "when": "record.status == 'released'",
+        "to": "released"
+      },
+      {
+        "id": "from-retiring",
+        "title": "Walk it from proposed for withdrawal",
+        "when": "record.status == 'retiring'",
+        "to": "retiring"
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "draft",
+      "label": "Draft",
+      "tone": "active",
+      "work": [
+        {
+          "remark": [
+            "default_to: whoever moves the document to draft (opens a revision, or returns it) picks who writes it, a document author, in the dialog.",
+            "It offers first the person making a move (Revise), then who opened this revision (revised_by: a return goes back to them), then the",
+            "keeper (a first draft's maker). A decision's return has no mover. Work no move gives to anyone (a document just made, a revision its",
+            "periodic review asked for) goes to the first of them that is there: revised_by is cleared when an automation makes the move to draft (its stamp),",
+            "so a revision asked for by a review goes to the keeper.",
+            "when: proposed for retirement while it is written, the task is withdrawn",
+            "moves: sent for review on its page (that does this task), proposed for retirement, or discarded (a draft never released)"
+          ],
+          "id": "revise",
+          "title": "Write the revision and send it for review",
+          "kind": "task",
+          "default_to": ["mover", "{{record.revised_by}}", "{{record.keeper}}"],
+          "when": "record.status == 'draft'",
+          "moves": ["review", "retiring", "discarded"],
+          "due": "14d",
+          "escalate_to": "document-controller",
+          "context": ["record:documents"],
+          "instructions": [
+            "Write or revise the document, then send it for review (here, or on its page). A Word, Excel, PowerPoint or OpenDocument file",
+            "opens in the browser to edit (Edit document, at the top of its page; New document makes a blank one); or attach",
+            "a new file. If it was returned, the reason is on the document: Returned because. Whoever writes this revision cannot",
+            "approve it."
+          ],
+          "fields": [
+            {
+              "name": "change_summary",
+              "label": "What changed since the last revision",
+              "type": "text",
+              "help": "for the reviewer, starting from why the revision was opened: sending it for review on its page does this step too"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "In review",
+      "locked": true,
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "not_by: whoever wrote it (record.editors), opened its revision (record.revised_by) or sent it for review (revise, the step",
+            "that did it) never approves it; its keeper may approve a revision someone else wrote (owner, 2026-12-11).",
+            "say_why: a return says why. reassign_by: only a document controller, or whoever holds it, moves the approval to someone else.",
+            "warn: a document whose fields are still to fill (made from a template) says so above the decision; it does not stop it."
+          ],
+          "id": "approve",
+          "title": "Approve the document for use",
+          "kind": "gate",
+          "signer": "person",
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "wrote": true,
+              "fields": ["revised_by"],
+              "work": ["revise"]
+            }
+          ],
+          "reassign_by": ["document-controller"],
+          "meaning": "I approve this document for use",
+          "say_why": ["return"],
+          "unsigned": ["return"],
+          "context": ["record:documents"],
+          "warn": "dms-still-to-fill",
+          "due": "3d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Read the document in full: what you sign is the text shown here, at this revision. Approve it for use,",
+            "or return it to its author with what to change (your comment is required, is written on the document as the reason",
+            "and is sent to its author as a notice). What the revision changes, and why, is on the document.",
+            "A return is not signed: it is kept in the history, with your name and your comment."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released",
+      "in_force": true,
+      "locked": true,
+      "tone": "done",
+      "terminal": true,
+      "work": [
+        {
+          "remark": "until: revised, sent back (a CAPA), proposed for retirement, or its review asks",
+          "id": "in-force",
+          "title": "In force until revised or superseded",
+          "kind": "wait",
+          "until": "record.status != 'released' or record.revise_asked == true",
+          "instructions": [
+            "The approved revision is in force: staff read it and sign that they understood it. Revising it",
+            "starts the next revision; the one in force stays in use until that is approved."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "retiring",
+      "label": "Proposed for withdrawal",
+      "locked": true,
+      "tone": "attention",
+      "work": [
+        {
+          "remark": "not_by: whoever proposed superseding it (record.proposed_by) does not also decide it",
+          "id": "retire",
+          "title": "Decide whether to supersede the document",
+          "kind": "gate",
+          "signer": "person",
+          "gates": [
+            {
+              "gate": "not-earlier",
+              "fields": ["proposed_by"]
+            }
+          ],
+          "meaning": "I supersede this document",
+          "unsigned": ["keep"],
+          "context": ["record:documents"],
+          "due": "5d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Someone proposed superseding this document; their reason is on it. Superseded, staff no",
+            "longer read or follow it and nothing revises it again; superseding it is signed. Kept, it goes back to where it",
+            "was, and keeping it is not signed: it is kept in the history, with your name and your comment."
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "tone: waiting, so its badge is muted: nobody follows it any more",
+      "id": "superseded",
+      "label": "Superseded",
+      "locked": true,
+      "tone": "waiting",
+      "terminal": true
+    },
+    {
+      "remark": "a draft never released, put aside by hand (Discard draft): no run walks it, and nothing leaves it",
+      "id": "discarded",
+      "label": "Discarded",
+      "put_aside": true,
+      "tone": "ended",
+      "terminal": true
+    }
+  ],
+  "edge": [
+    {
+      "id": "send",
+      "label": "Send for review",
+      "from": "draft",
+      "to": "review",
+      "gates": [
+        {
+          "gate": "dms-has-file"
+        },
+        {
+          "gate": "dms-template-file"
+        },
+        {
+          "gate": "dms-left-blank"
+        },
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve",
+      "from": "review",
+      "to": "released",
+      "gates": [
+        {
+          "gate": "dms-agent-changes-settled"
+        }
+      ],
+      "do": [
+        {
+          "remark": "a first issue is revision 1; a document that has a number keeps it (each later one is numbered when opened)",
+          "id": "first-number",
+          "title": "Number the first issue",
+          "action": "record.update",
+          "when": "record.revision == null",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "revision": 1
+            }
+          }
+        },
+        {
+          "remark": "a document of a template, or one left blank, gets no day to be reviewed by: nobody reads it as one in force (dms.publish)",
+          "id": "publish",
+          "title": "Publish the approved document",
+          "action": "dms.publish",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "effective": "{{run.today}}",
+              "review_by": "{{run.today + 1y}}",
+              "returned_because": "",
+              "revise_asked": false
+            }
+          }
+        },
+        {
+          "remark": [
+            "The revision comes into force: each person the document names (by a role they hold, or by name) who has not signed",
+            "it is asked to read it, by a training record of their own (dms-training); what is still waiting to be read of an",
+            "earlier revision is withdrawn, replaced by this one. days: how long each has to read it, unless the document says",
+            "(training_days); keep it the same as dms-training-ask's."
+          ],
+          "id": "ask-trainees",
+          "title": "Ask whoever must read it",
+          "action": "dms.ask-trainees",
+          "params": {
+            "days": 30
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: the next revision is the next run's",
+      "id": "return",
+      "label": "Return to the author",
+      "from": "review",
+      "to": "draft",
+      "do": [
+        {
+          "id": "returned",
+          "title": "Write why it was returned on the document",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": "{{approve.comment}}"
+            }
+          }
+        },
+        {
+          "id": "tell-author",
+          "title": "Tell its author it was returned, and why",
+          "action": "dms.notify",
+          "params": {
+            "to": ["keeper"],
+            "by": "{{approve.by}}",
+            "text": "{{approve.by_name}} returned “{{record.title}}” to you: {{approve.comment}}"
+          }
+        }
+      ]
+    },
+    {
+      "remark": [
+        "to: the next revision is the next run's",
+        "when: still in force: its periodic review asked"
+      ],
+      "id": "revision-asked",
+      "label": "Open the revision its review asked for",
+      "from": "released",
+      "to": "draft",
+      "when": "record.status == 'released' and record.revise_asked == true",
+      "do": [
+        {
+          "id": "open-revision",
+          "title": "Open the revision its periodic review asked for",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "increment": ["revision"],
+            "set": {
+              "remark": "effective, review_by: the revision in force keeps its dates; the new one has none until it is approved",
+              "effective": "",
+              "review_by": "",
+              "revise_asked": false,
+              "revision_reason": "Its periodic review asked for a revision",
+              "change_summary": "Its periodic review asked for a revision"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: by a person, a CAPA or a change order: the next revision is the next run's",
+      "id": "revised",
+      "label": "Revise",
+      "from": "released",
+      "to": "draft",
+      "when": "record.status == 'draft'",
+      "do": [
+        {
+          "id": "next-revision",
+          "title": "Number the new revision",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "increment": ["revision"],
+            "set": {
+              "remark": [
+                "revise_asked: revised by hand while its review asked for it: that is the revision it asked for",
+                "effective, review_by: the revision in force keeps its dates; the new one has none until it is approved"
+              ],
+              "effective": "",
+              "review_by": "",
+              "revise_asked": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: a CAPA sends an approved document straight back for review: the next run reviews it",
+      "id": "sent-back",
+      "label": "Send back for review",
+      "from": "released",
+      "to": "review",
+      "when": "record.status == 'review'"
+    },
+    {
+      "id": "proposed-retirement",
+      "label": "Propose superseding it",
+      "from": "released",
+      "to": "retiring",
+      "when": "record.status == 'retiring'"
+    },
+    {
+      "id": "supersede",
+      "label": "Supersede it",
+      "from": "retiring",
+      "to": "superseded",
+      "do": [
+        {
+          "remark": "nobody is to read it any more: what was still waiting to be read is withdrawn, and what was read is kept",
+          "id": "withdraw-training",
+          "title": "Withdraw the training still waiting",
+          "action": "dms.withdraw-training",
+          "params": {
+            "reason": "the document was superseded"
+          }
+        },
+        {
+          "remark": "it is out of use: its dates say so (no review is due), and whoever read it, or must, is told",
+          "id": "out-of-use",
+          "title": "Write that it is superseded, and when",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "superseded_on": "{{run.today}}",
+              "review_by": "",
+              "review_asked": "",
+              "revise_asked": false
+            }
+          }
+        },
+        {
+          "id": "tell-readers",
+          "title": "Tell its readers it is superseded",
+          "action": "dms.notify",
+          "params": {
+            "to": ["readers", "keeper"],
+            "by": "{{retire.by}}",
+            "text": "“{{record.title}}” ({{record.number}}) was superseded on {{run.today}}: do not follow it any more."
+          }
+        }
+      ]
+    },
+    {
+      "remark": "to: proposed while in force: back in force, and the next run walks it",
+      "id": "keep",
+      "label": "Keep it",
+      "from": "retiring",
+      "to": "released",
+      "do": [
+        {
+          "remark": "Proposed while it was being written, the writing run ended there and this run started here: it goes back to draft.",
+          "id": "keep-draft",
+          "title": "Keep the draft",
+          "when": "run.start_state == 'retiring'",
+          "to": "draft"
+        }
+      ]
+    }
+  ]
+}

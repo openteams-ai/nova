@@ -82,7 +82,18 @@
             }
           ]
         }
-      ]
+      ],
+      "edit_by": {
+        "remark": [
+          "a draft is edited by its keeper, whoever has written it so far and a document controller; others comment.",
+          "work: and whoever the revision was given to (the revise task of this workflow, picked in the dialog of Revise or of a",
+          "return), who has written none of it yet and may not be its keeper: while it is theirs they edit and attach it"
+        ],
+        "fields": ["keeper"],
+        "roles": ["document-controller"],
+        "authors": true,
+        "work": ["revise"]
+      }
     },
     {
       "id": "review",
@@ -124,7 +135,14 @@
             "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
-      ]
+      ],
+      "comment_by": {
+        "remark": [
+          "in review the document is locked, but whoever the approval was given to opens its file with editing to comment in it:",
+          "a save is kept only when the words are unchanged (comments only), and it makes no one an author of the revision"
+        ],
+        "work": ["approve"]
+      }
     },
     {
       "id": "released",
@@ -145,7 +163,8 @@
             "starts the next revision; the one in force stays in use until that is approved."
           ]
         }
-      ]
+      ],
+      "signatures": ["I have read and understood this document"]
     },
     {
       "id": "retiring",
@@ -214,7 +233,9 @@
         {
           "gate": "dms-agent-changes-settled"
         }
-      ]
+      ],
+      "by_hand": true,
+      "asks": ["change_summary"]
     },
     {
       "id": "approve",
@@ -357,7 +378,21 @@
             }
           }
         }
-      ]
+      ],
+      "by_hand": true,
+      "writes": "dms.revise-writes",
+      "stamp": ["revised_by"],
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "revision_reason",
+          "is": "filled"
+        }
+      ],
+      "only_by": {
+        "fields": ["keeper"],
+        "roles": ["document-controller"]
+      }
     },
     {
       "remark": "to: a CAPA sends an approved document straight back for review: the next run reviews it",
@@ -372,7 +407,17 @@
       "label": "Propose superseding it",
       "from": "released",
       "to": "retiring",
-      "when": "record.status == 'retiring'"
+      "when": "record.status == 'retiring'",
+      "by_hand": true,
+      "stamp": ["proposed_by"],
+      "asks": ["replaced_by"],
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "obsolete_reason",
+          "is": "filled"
+        }
+      ]
     },
     {
       "id": "supersede",
@@ -414,7 +459,12 @@
             "text": "“{{record.title}}” ({{record.number}}) was superseded on {{run.today}}: do not follow it any more."
           }
         }
-      ]
+      ],
+      "out_of_use": {
+        "remark": "a superseded document says since when and by what, is shown muted with no review date, and its downloads and prints are marked OBSOLETE",
+        "on": "superseded_on",
+        "by": "replaced_by"
+      }
     },
     {
       "remark": "to: proposed while in force: back in force, and the next run walks it",
@@ -431,6 +481,108 @@
           "to": "draft"
         }
       ]
+    },
+    {
+      "remark": [
+        "Superseding a document takes it out of use: whoever works on it proposes it and says why. A draft is proposed only when it is a",
+        "revision of a document that was in force; one never released has nothing to supersede, and discarding it is its way out."
+      ],
+      "id": "propose-retirement-draft",
+      "label": "Propose superseding it",
+      "from": "draft",
+      "to": "retiring",
+      "by_hand": true,
+      "stamp": ["proposed_by"],
+      "asks": ["replaced_by"],
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "obsolete_reason",
+          "is": "filled"
+        },
+        {
+          "gate": "dms-was-released"
+        }
+      ]
+    },
+    {
+      "remark": [
+        "Discarding a draft puts it aside: only its keeper, a document controller or the organization's escalation group does it, and only",
+        "a document that was never released; a revision of one that was is dropped, or the document superseded.",
+        "A package that holds it ignores it; while the package is locked, only the package's own workflow moves what is in it."
+      ],
+      "id": "discard",
+      "label": "Discard draft",
+      "from": "draft",
+      "to": "discarded",
+      "by_hand": true,
+      "escalation": true,
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "discarded_because",
+          "is": "filled"
+        },
+        {
+          "gate": "dms-not-numbered"
+        },
+        {
+          "gate": "dms-never-released"
+        }
+      ],
+      "only_by": {
+        "fields": ["keeper"],
+        "roles": ["document-controller"]
+      }
+    },
+    {
+      "remark": [
+        "a revision opened by mistake: the owner or a document controller drops the draft, with a reason, and the released revision is the",
+        "document again, approval and all; the next one opened takes the number this one had. (A document's first draft is discarded.)",
+        "clear: what had asked for the revision, or for the review that did: a review still due asks again"
+      ],
+      "id": "drop",
+      "label": "Drop this revision",
+      "from": "draft",
+      "to": "released",
+      "drop_revision": {
+        "clear": ["revise_asked", "review_asked"]
+      },
+      "gates": [
+        {
+          "any": [
+            {
+              "gate": "named-in",
+              "fields": ["keeper"]
+            },
+            {
+              "gate": "in-group",
+              "groups": ["document-controller"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "the document package's own run (dms.release-package) releases each document it holds, in one move",
+      "id": "release-with-package",
+      "label": "Release with its package",
+      "from": "draft",
+      "to": "released",
+      "by_automation": true
+    },
+    {
+      "remark": "cancelled work hands it back as a draft: never released or superseded by a cancel",
+      "id": "cancelled-review",
+      "from": "review",
+      "to": "draft",
+      "on": "cancelled"
+    },
+    {
+      "id": "cancelled-retiring",
+      "from": "retiring",
+      "to": "draft",
+      "on": "cancelled"
     }
   ]
 }

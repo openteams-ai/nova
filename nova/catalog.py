@@ -115,7 +115,8 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     """``rt`` with the states of the workflow ``wf`` in place of its own (``takes_states``), before their moves, words and marks
     are read into them as any workflow's are. The state is kept where the type keeps it, else under ``status``. Of what the type says
     by the name of a state nothing is left; a signature it gives only in some states is given in the workflow's ``in_force`` one
-    where one of those is the type's state in use, and else in none."""
+    where one of those is the type's state in use, and else in none. One that names no state and no group, so anyone who reads
+    the record gives it, is given in the ``in_force`` one where the workflow has one."""
     lc = rt.lifecycle or {}
     states = [st["id"] for st in wf.shape["states"] if not st.get("within")]   # a step inside a state is that state to its record
     path = lc.get("path", schema.STATE_KEY)
@@ -134,7 +135,7 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
         made, _ = schema._spec({"name": out.lifecycle["field"], "label": "Status", "type": "choice", "choices": states}, len(out.fields))
         out.fields.append({**made, "of_workflow": True})
     out.signatures = [{**g, "moves_to": None, "states": ([*live] if lc.get("in_use") in g["states"] and live else [None])
-                       if g["states"] else []} for g in rt.signatures]
+                       if g["states"] else [] if g.get("roles") else list(live)} for g in rt.signatures]
     return out
 
 
@@ -231,8 +232,11 @@ def lifecycle_fit(rt: schema.RecordType, wf) -> list[str]:
     lc, shape = rt.lifecycle, getattr(wf, "shape", None) or {}
     problems = _says_of_type(rt, wf) if shape.get("states") else []
     if shape.get("states") and takes_states(rt, wf):   # (its states are the workflow's: only what its edges name has to be there)
-        return problems + [f"edge {e['id']} of the {wf.id} workflow: stamp: there is no field {n!r} on {schema.a_an(schema.mid_sentence(rt.label))}"
-                           for e in ways(shape) for n in e.get("stamp") or [] if rt.field(n) is None]
+        return problems + [f"edge {e['id']} of the {wf.id} workflow: {k}: there is no field {n!r} on {schema.a_an(schema.mid_sentence(rt.label))}"
+                           for e in ways(shape) for k in ("stamp", "asks") for n in e.get(k) or [] if rt.field(n) is None] + [
+            f"edge {e['id']} of the {wf.id} workflow: only_by: named-in: {n!r} is not a member field of {schema.a_an(schema.mid_sentence(rt.label))}"
+            for e in ways(shape) if e.get("hand") or e.get("offered") for n in (e.get("only_by") or {}).get("fields", [])
+            if (rt.field(n) or {}).get("type") != "member"]
     if not lc or not shape.get("states"):
         return problems
     has = {s["id"] for s in shape["states"]}
@@ -1261,6 +1265,8 @@ class CatalogMixin:
             return rt
         first = rt.chain and rt.chain[0][1] == 1   # (the first version of a type had no version before it to list any)
         former = None if first else self._former_states(rt.id)
+        # else those of the type above it that let them go: a kind of it listed none of its own, and had its states
+        former = former or next((got for tid in reversed(rt.ancestors) if (got := self._former_states(tid))), None)
         if former is None:
             return rt
         was, since, note, let_go = former
@@ -1387,14 +1393,16 @@ class CatalogMixin:
 
         def said_of(e):
             return {**{k: (list(e[k]) if k == "stamp" else e[k]) for k in ("stamp", "confirm", "sign", "comment", "writes") if e.get(k)},
-                    **({"only_by": {"fields": [], "roles": [], "escalation": True}} if e.get("escalation") and not e.get("gates") else {})}
+                    **({"only_by": {"fields": [], "roles": [], **(e.get("only_by") or {}), "escalation": True}}
+                       if e.get("escalation") and (e.get("only_by") or not e.get("gates")) else
+                       {"only_by": dict(e["only_by"])} if e.get("only_by") else {})}
 
         def filled_in(row, e):
-            """The row asking and requiring what the edge's ``field-value`` gates say has to be filled: a move by hand says it in
-            its dialog, and whoever takes it gives it, by the Move list."""
+            """The row asking what the edge says it ``asks``, and asking and requiring what its ``field-value`` gates say has to be
+            filled: a move by hand says it in its dialog, and whoever takes it gives it, by the Move list."""
             names = [g["field"] for g in e.get("gates") or []
                      if g.get("gate") == "field-value" and g.get("is") == "filled" and rt.field(g.get("field") or "")]
-            row["asks"] = list(dict.fromkeys([*row["asks"], *names]))
+            row["asks"] = list(dict.fromkeys([*row["asks"], *names, *(n for n in e.get("asks") or [] if rt.field(n))]))
             row["requires"] = list(dict.fromkeys([*row["requires"], *names]))
             return row
 
@@ -1455,7 +1463,7 @@ class CatalogMixin:
                                           **({"entry": True} if not e["from"] else {}))
                 row.update(said_of(e))
                 moves.append(row)
-        for e in sorted(wf.shape["edges"], key=lambda x: not x.get("hand")):
+        for e in sorted(wf.shape["edges"], key=lambda x: not (x.get("hand") or x.get("offered"))):   # a person's moves first
             edge_moves(e)
         for e in wf.shape.get("pull_backs") or []:   # by hand, saying why: unless the type writes the move itself, with what it asks
             if e["from"] in states and e["to"] in states and uncovered([e["from"]], e["to"]):
@@ -2602,7 +2610,11 @@ class CatalogMixin:
                 try:
                     schema.parse(row["source"], self, parent=rt)
                 except DefinitionError as exc:
-                    out.append(specifications.reason(f"{row[col]} would no longer hold: ", *specifications.between("; ", exc.problems)))
+                    next_step = []
+                    if not rt.lifecycle and {"lifecycle", "package"} & set(remarks.loads(row["source"])):
+                        next_step = [f". {rt.label} no longer says states: take lifecycle and package out of {row[col]} (a workflow of its "
+                                     f"own says its states and moves), have that approved, then upgrade again"]
+                    out.append(specifications.reason(f"{row[col]} would no longer hold: ", *specifications.between("; ", exc.problems), *next_step))
         finally:
             checking.discard(rt.id)
         return out
@@ -3462,7 +3474,11 @@ class CatalogMixin:
                     notes.append(f"New field {after[n]['label']}" + (f", in the {apart} scheme" if apart else "")
                                  + (" (required: existing records without it can no longer be saved until it is filled)"
                                     if after[n]["required"] else "") + ".")
+                # a type that stops saying states hands them to its workflow: the field that held one stays on every record, and is shown
+                given = bool(old.lifecycle) and not new.lifecycle and bool(new.workflow)
                 for f in sorted(changes.removed, key=lambda f: f["name"]):
+                    if given and f["path"] == old.lifecycle["path"]:
+                        continue
                     notes.append(f"Field {f['label']} is removed" +
                                  (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
                 was = {f["name"]: f for f in old.fields}
@@ -3473,7 +3489,10 @@ class CatalogMixin:
                         notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
                 notes += who_changes.of_fields(old, new)
                 notes += self._screens_impact(old, new)
-                if (old.lifecycle or {}) != (new.lifecycle or {}):
+                if given:
+                    notes.append("It no longer says states or moves: its workflow says them. Each record keeps the state it is in, and it "
+                                 "goes on being shown.")
+                elif (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
                 notes += self._workflow_impact(old, new)
             before = old.instead_of if old is not None else {}

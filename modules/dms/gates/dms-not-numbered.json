@@ -1,0 +1,8 @@
+{
+  "id": "dms-not-numbered",
+  "title": "A released document is not discarded",
+  "about": "record",
+  "types": ["Document"],
+  "must": "record.revision == null",
+  "message": "it was released once, so it is not discarded: drop this revision, or propose superseding the document"
+}

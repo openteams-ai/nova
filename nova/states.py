@@ -235,6 +235,7 @@ def _by_hand_keys(e: dict, where: str, problems: list) -> dict:
     """What an edge says of the move a person makes along it (``by_hand``, ``stamp``, ``confirm``, ``comment``, ``sign``), checked."""
     out = {}
     for k, kind, says in (("by_hand", bool, "true or false"), ("comment", bool, "true or false"), ("stamp", list, "a list of fields"),
+                          ("asks", list, "a list of fields"),
                           ("confirm", str, "what the person is told before the move"), ("sign", str, "what the signature means")):
         if k not in e:
             continue
@@ -267,6 +268,12 @@ def _said_keys(e: dict, where: str, problems: list) -> dict:
             problems.append(f"{where}: escalation is true or false: whether the organization's escalation group may take it too")
         elif e["escalation"]:
             out["escalation"] = True
+    if "only_by" in e:
+        v = e["only_by"]
+        if isinstance(v, dict) and v and set(v) <= {"fields", "roles"} and all(isinstance(v.get(k, []), list) and all(isinstance(x, str) for x in v.get(k, [])) for k in v):
+            out["only_by"] = {"fields": list(v.get("fields", [])), "roles": list(v.get("roles", []))}
+        else:
+            problems.append(f"{where}: only_by is {{\"fields\": [member fields], \"roles\": [groups]}}: whose the move is")
     if "writes" in e:
         if isinstance(e["writes"], str) and e["writes"].strip():
             out["writes"] = e["writes"].strip()
@@ -294,7 +301,7 @@ def who_of(gates: list | None) -> tuple[bool, dict | None]:
 def _drop_edge(e: dict, raw_states: list, at: int, problems: list) -> dict:
     """An edge that drops a revision, checked: it leads back to the state in force, and says nothing but who may."""
     where = f"edge {e['id']}: it drops a revision"
-    for k in ("when", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "writes", "out_of_use"):
+    for k in ("when", "do", "main", "screen", "by_hand", "asks", "only_by", "stamp", "confirm", "comment", "sign", "writes", "out_of_use"):
         if e.get(k):
             problems.append(Problem(f"{where}, so it takes no {k}", ("edge", at)))
     if e["from"] == e["to"] or not any(str(s.get("id", "")) == e["to"] and s.get("in_force") is True for s in raw_states):
@@ -383,7 +390,7 @@ KEYS = {
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
-EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation", "on",
+EDGE_KEYS = {"id", "label", "from", "to", "when", "gates", "do", "help", "main", "screen", "by_hand", "asks", "only_by", "stamp", "confirm", "comment", "sign", "by_automation", "on",
              "out_of_use", "drop_revision", "escalation", "writes"}
 CONTENTS = ("open", "locked", "frozen", "let_go")   # what a state does to what is kept in the record (``contents``)
 # what an edge with ``on`` is taken by: Nova, when this happens to the record's work. Its words where it has no label of its own.
@@ -1076,7 +1083,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             said = f"edge {e['id']}: Nova takes it (on: {on})"
             if only:
                 problems.append(f"{said}, so it says no by_automation")
-            for k in ("when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "drop_revision",
+            for k in ("when", "gates", "do", "main", "screen", "by_hand", "asks", "only_by", "stamp", "confirm", "comment", "sign", "drop_revision",
                       "escalation", "writes", "out_of_use"):
                 if e.get(k):
                     problems.append(f"{said}, so it takes no {k}")
@@ -1089,7 +1096,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             taken_on.add((on, e["from"]))
             e["when"] = None
             e.pop("gates", None)
-        for k in ("do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "drop_revision", "escalation", "writes"):
+        for k in ("do", "main", "screen", "by_hand", "asks", "only_by", "stamp", "confirm", "comment", "sign", "drop_revision", "escalation", "writes"):
             if e.get(k) and not e.get("on"):
                 problems.append(f"edge {e['id']}: only an automation takes it (by_automation), so it takes no {k}")
         placed(problems, since, "edge", edge_at[i])
@@ -1130,7 +1137,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             e["hand"] = True
         elif e.get("sign") and (why := _not_one_task(e, raw_states, edges)):
             problems.append(Problem(f"edge {e['id']}: sign: {why}", ("edge", edge_at[i])))
-        if not e.get("hand") and (said := [k for k in ("escalation", "writes") if e.get(k)]):
+        if not (e.get("hand") or e.get("offered")) and (said := [k for k in ("escalation", "writes", "asks", "only_by") if e.get(k)]):
             problems.append(Problem(f"edge {e['id']}: {' and '.join(said)}: said of a move somebody makes by hand (by_hand)",
                                     ("edge", edge_at[i])))
     out_of: dict = {sid: [e for e in edges if e["from"] == sid and not e.get("hand")] for sid in state_ids}
@@ -1232,7 +1239,8 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         if s.get("terminal") is True and kinds - {"wait"}:
             problems.append(f"{state_said(sid)}: the work is finished there (terminal), so it holds no work for anyone: only a wait may stand in "
                             f"it, until something takes the record on")
-        elif not every and not ws and s.get("terminal") is not True:
+        elif not every and not ws and s.get("terminal") is not True and not any(   # (or a step inside it has a way out)
+                str(x.get("within")) == sid and all_out.get(str(x.get("id", ""))) for x in raw_states):
             unmarked.append(Problem(f"{state_said(sid)}: nothing leads out of it: say that the work is finished there (\"terminal\": true), or "
                                     f"give it a way out", ("state", state_at[si]), sid))
         automated = bool(ws) and kinds <= {"automation", "wait"}

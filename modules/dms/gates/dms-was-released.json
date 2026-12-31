@@ -1,0 +1,8 @@
+{
+  "id": "dms-was-released",
+  "title": "Only a released document is superseded",
+  "about": "record",
+  "types": ["Document"],
+  "must": "record.revision != null",
+  "message": "it was never released, so there is nothing to supersede, and discarding the draft is its way out"
+}

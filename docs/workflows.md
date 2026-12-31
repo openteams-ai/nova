@@ -325,11 +325,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   workflow, and who approves it, reads where none of its states locks a package, no way asks for its signature, or a signature
   can be given in none of its states. In every state
   but an open one the record's own fields are written by its workflow alone. `"signatures": ["…"]` lists which of the type's
-  signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere.
+  signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere. A signature
+  whose type names no state and no group (anyone who reads the record gives it) is otherwise given in the `in_force` state.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
   meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
   included.
-- **Moves made by hand** take `screen` as other ways do, `"writes": "<code>"` (what the move fills in; a code that is not
+- **Moves made by hand** take `screen` as other ways do, `"asks": ["<field>"]` (fields the move's dialog asks for and may
+  be left empty), `"only_by": {"fields": ["<member field>"], "roles": ["<group>"]}` (whose the move is: whoever a field names,
+  or a member of a group, whoever holds the work of the state), `"writes": "<code>"` (what the move fills in; a code that is not
   there is refused when the workflow is proposed), and
   `"escalation": true` (the organization's escalation group may take it as well as whom its gates name). An edge with
   `"out_of_use": {"on": "<date field>", "by": "<reference field>"}` leaves a record out of use. An edge with
@@ -345,7 +348,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   either says so to whoever approves it, and the permission specification's page says it by state.
 - **A step inside a state** (`"within": "<state>"`): the record says the outer state while the work is in this one, one level
   deep, and the marks are said on the outer state. A step may say `"terminal": true` itself, where the work ends there while
-  the record goes on saying the outer state (core contract 1.352).
+  the record goes on saying the outer state (core contract 1.352). A state whose steps have the ways out
+  needs none of its own.
 - **A way only Nova takes** (`"by_automation": true` on an edge): only an automation makes the move; it is offered to nobody, a
   person or an agent who asks for it is refused, and its `gates` and `when` are asked.
 - **A workflow with no work and no automation** starts no run: its records are moved by hand, or by others' automations.
