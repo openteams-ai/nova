@@ -970,6 +970,38 @@ def with_made(value, made: list[str]):
     return {k: with_made(v, made) for k, v in value.items()}
 
 
+def names_made(value) -> bool:
+    """Whether ``value`` holds ``{"reference": "$..."}``: a record the same answer makes."""
+    if isinstance(value, list):
+        return any(map(names_made, value))
+    if not isinstance(value, dict):
+        return False
+    named = value.get("reference")
+    return named.startswith("$") if isinstance(named, str) else any(map(names_made, value.values()))
+
+
+def _placed(hub, f: dict, value, types: list[str], name: str):
+    """``value``, a value of ``set`` that names records the answer makes (``types``: theirs, in order), with each as a stand-in of its
+    type, so that the whole is checked before anything is written. Raises ValueError where ``$n`` is no record of this answer or the
+    field (or the column of a table) does not take one of its type."""
+    if not names_made(value):
+        return value
+    if f.get("list") and isinstance(value, list):
+        return [_placed(hub, {**f, "list": False}, v, types, name) for v in value]
+    if f["type"] == "table" and isinstance(value, list) and all(isinstance(row, dict) for row in value):
+        columns = {c["name"]: c for c in f.get("columns") or ()}
+        return [{k: _placed(hub, columns.get(k) or {"type": ""}, v, types, f"{name}.{k}") for k, v in row.items()} for row in value]
+    named = value.get("reference") if f["type"] == "reference" and isinstance(value, dict) and set(value) == {"reference"} else None
+    if not isinstance(named, str):
+        raise ValueError(f"{name} to a record the answer makes, which it does not take")
+    if not (named[1:].isdecimal() and int(named[1:]) < len(types)):
+        raise ValueError(f"{name} to {named!r}, which is not a record the answer makes")
+    made = types[int(named[1:])]
+    if (targets := f.get("target")) and not any(hub.is_a(made, t) for t in targets):
+        raise ValueError(f"{name} to {named!r}, a record of a type it does not take")
+    return {"reference": f"{made}/made"}
+
+
 def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
     """All the code is given, as data: its parameters, what it is set to, the declared fields of the run's record, and the day and time."""
     rt = hub.record_type(ref.split("/", 1)[0]) if rec is not None else None
@@ -1094,7 +1126,7 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
     if not isinstance(sets, dict):
         raise ValueError("set: a table of field = value")
     decides = audience_fields(hub, rt) if sets else {}  # a version approved before this was checked declares them still
-    out_set = {}
+    out_set, later = {}, {}   # ``later``: by path, the fields whose values name a record this answer makes, held once it has
     for name, value in sets.items():
         if name not in a.set:
             raise ValueError(f"the action set {name}, which it did not declare (it declares: "
@@ -1102,6 +1134,9 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         if name in decides:
             raise ValueError(f"the action set {name}, which it may not: {decides[name]}")
         spec = rt.field(name)
+        if names_made(value):
+            out_set[spec["path"]], later[spec["path"]] = value, spec
+            continue
         try:
             out_set[spec["path"]] = held_value(spec, value)
         except ValueError as exc:
@@ -1168,7 +1203,12 @@ def check_writes(hub, a: Action, answer: dict, written: int = 0) -> dict:
         output = coerce(a.output, answer.get("output") or {}) if a.output else {}
     except FieldError as exc:
         raise ValueError(f"the action's output has problems: {'; '.join(exc.problems)}") from None
-    return {"set": out_set, "create": out_create, "comment": comment or None, "notice": notice or None, "output": output,
+    for path, spec in later.items():
+        try:
+            held_value(spec, _placed(hub, spec, out_set[path], [m["type"] for m in out_create], spec["name"]))
+        except ValueError as exc:
+            raise ValueError(f"the action set {exc}") from None
+    return {"later": later, "set": out_set, "create": out_create, "comment": comment or None, "notice": notice or None, "output": output,
             "comments": _comments(hub, a, answer), "notices": _notices(a, answer), "moves": _moves(hub, a, answer)}
 
 

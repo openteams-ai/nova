@@ -1414,7 +1414,7 @@ about, or a record whose next version is being drafted goes nowhere else.
 
 A space it creates gets the organization's record, workflow and screen specifications where its data names none, as the form does. An action never writes limits. A space it creates may take over those of the space it is made in, or of one its definition names in `limits_from`:
 `{"type": "Space", "data": {...}, "limits_from": "Space/9"}`. `limits_from` may name a space as `Space/<its name or key>`, so long as no other has that name. In `create`, `{"reference": "$0"}` names the record the
-first item made, so what is made can be kept in what was made before it. An action may be a start's `makes`: it is given no record
+first item made, so what is made can be kept in what was made before it. A value of `set` may name them the same way, in a reference field or a reference column of a table that takes their type: it is checked before anything is written, written after the records are made, and an answer that is refused leaves none of them. An action may be a start's `makes`: it is given no record
 (`input["record"]` is `None`), and `{{run.started_by_kind}}` says whether a person started the run. They are copied as a person set them there, when the space is made and never after,
 and only if whoever set the action going may see that space. If it has none, the new one has none.
 

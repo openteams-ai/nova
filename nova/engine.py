@@ -4837,22 +4837,26 @@ class Engine:
                 if by:
                     agent_writes.mark(self.hub, str(run["record"]), **says, fields=list((res.get("output") or {}).get("set") or {}),
                                       words=bool(writes["comment"] or writes["notice"]))
-            if writes["set"]:
-                # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
-                now = self.hub.records.read(*str(run["record"]).split("/", 1)) or {}
-                moved = [p for p in writes["set"] if schema.first(now, p) != block.read.get(p)]
-                if moved:
-                    raise ValueError(f"{', '.join(moved)} changed while the action ran: run it again")
-                # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
-                # not the record.update parameter of that name)
-                shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
-                as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
-                mark(str(run["record"]))
-            if run["record"] and (writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values())
-                                  or later and later["words"]):
-                self._own_writes_kept(run, block, before, bool(writes["set"]),
-                                      [f["name"] for f in self.hub.record_type(a.record).fields if f["path"] in writes["set"]]
-                                      if not (writes["comment"] or writes["notice"]) and all(v is None for v in writes["output"].values()) else [])
+            def set_fields() -> None:
+                if writes["set"]:
+                    # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
+                    now = self.hub.records.read(*str(run["record"]).split("/", 1)) or {}
+                    moved = [p for p in writes["set"] if schema.first(now, p) != block.read.get(p)]
+                    if moved:
+                        raise ValueError(f"{', '.join(moved)} changed while the action ran: run it again")
+                    # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
+                    # not the record.update parameter of that name)
+                    shown = {f["path"] for f in self.hub.record_type(a.record).fields if f.get("show") is not False}   # (what no page shows is no news to who follows it)
+                    as_run(act_record_update, {"set": writes["set"], "_quiet": not shown & set(writes["set"])}, dataclasses.replace(step, params={}))
+                    mark(str(run["record"]))
+                if run["record"] and (writes["set"] or writes["comment"] or writes["notice"] or any(v is not None for v in writes["output"].values())
+                                      or later and later["words"]):
+                    self._own_writes_kept(run, block, before, bool(writes["set"]),
+                                          [f["name"] for f in self.hub.record_type(a.record).fields if f["path"] in writes["set"]]
+                                          if not (writes["comment"] or writes["notice"]) and all(v is None for v in writes["output"].values()) else [])
+
+            if not writes["later"]:
+                set_fields()
             self._own_apart_made(block, writes["create"])
             for made in writes["create"]:
                 made = {**made, "data": actionsmod.with_made(made["data"], made_refs)}
@@ -4873,6 +4877,10 @@ class Engine:
                     agent_writes.draft_only(self.hub, new_ref)
                 if by:
                     agent_writes.mark(self.hub, new_ref, **says, fields=[], words=True)
+            if writes["later"]:   # it names records made just above: written once they are there, checked as any ``set`` is
+                for path, spec in writes["later"].items():
+                    writes["set"][path] = actionsmod.held_value(spec, actionsmod.with_made(writes["set"][path], made_refs))
+                set_fields()
             if writes["comment"]:
                 as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"], **({"fetched": True} if outside else {})})
             if writes["notice"]:
