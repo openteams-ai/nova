@@ -36,7 +36,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "whether an old list of a field lets in exactly who its groups hold, before the upgrade moves the field into the specifications: the list is "
     "asked about, and no record is": [("nova/field_schemes.py", "_same_people")],
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
-        ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"), ("nova/state_keys.py", "__init__"),
+        ("nova/query.py", "find_type"), ("nova/query.py", "types_of_any"), ("nova/query.py", "_followed"), ("nova/state_keys.py", "__init__"), ("nova/state_keys.py", "word_problems"),
         ("nova/query.py", "_of_person"), ("nova/query.py", "offered_columns"), ("nova/drawing_agent.py", "offer"), ("nova/web/screen_kind.py", "lists"),
         ("nova/query_help.py", "readable"), ("nova/query_help.py", "_holders"), ("nova/mcp_names.py", "record"),
         ("nova/sources.py", "own_types"), ("nova/setup_space.py", "setup_counts"), ("nova/setup_space.py", "who_works_here"), ("nova/listing.py", "links"), ("nova/listing.py", "save"), ("nova/hub.py", "_readable_kin"),
