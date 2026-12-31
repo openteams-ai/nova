@@ -30,13 +30,12 @@ def says(hub, ref: str) -> dict | None:
 # ------------------------------------------------------------------------------------------------ a space names its specifications
 def test_a_space_is_not_made_without_its_specifications(yard):
     rana = M(yard, "rana")
-    fields = [f["name"] for f in specifications.fields_of(yard.record_type("Space")).values()]
-    for left_out in fields:
-        with pytest.raises(Invalid, match="problems") as no:
-            space(yard, **{left_out: None})
-        assert [p for p in no.value.problems if left_out.split("_")[0] in p.lower()], no.value.problems
-    made = yard.records.read(*space(yard).split("/"))
-    assert {schema.ref_of(made[f]) for f in fields} == STANDARD
+    with pytest.raises(Invalid, match="problems") as no:
+        space(yard, permission_specification=None)
+    assert [p for p in no.value.problems if "permission" in p.lower()], no.value.problems
+    made = yard.records.read(*space(yard).split("/"))   # Nova fills in the other two
+    named = {k: schema.ref_of(made[f["name"]]) for k, f in specifications.fields_of(yard.record_type("Space")).items()}
+    assert named == {k: f"{k}/standard" for k in (specifications.PERMISSIONS, specifications.WORKFLOWS, specifications.SCREENS)}
     with pytest.raises(Denied, match="not changed by editing the space"):   # nor does one lose it
         yard.update_record(rana, f"Space/{made['id']}", {"permission_specification": None})
 
@@ -169,10 +168,10 @@ def test_a_space_from_before_is_given_standard_and_no_work_begins(yard):
     versions = {r: yard.record_version(r) for r in (home, other)}
     yard.keep_groups()
     now = yard.records.read(*home.split("/"))
-    assert {schema.ref_of(now[f]) for f in fields} == STANDARD
+    assert {schema.ref_of(now[f]) for f in fields if f in now} == STANDARD
     assert yard.record_version(home) == versions[home] + 1 and yard.record_version(other) == versions[other]
     ev = yard.db.events.find_one({"subject": home}, sort=[("seq", -1)])
-    assert (ev["action"], ev["actor"], ev["data"]["changed"]) == ("record.updated", "hub", sorted(fields))
+    assert (ev["action"], ev["actor"], ev["data"]["changed"]) == ("record.updated", "hub", ["permission_specification"])
     assert specifications.spaces_using(yard, f"{RECORDS}/standard") == sorted([home, other])
     yard.keep_groups()
     assert yard.db.events.max("seq") == ev["seq"]
