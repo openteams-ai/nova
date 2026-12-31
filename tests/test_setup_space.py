@@ -11,7 +11,7 @@ from nova.definition_records import KEPT_IN, type_source
 from nova.groups import HUB
 from nova.hub import Denied, Hub, Invalid
 from nova.setup_space import SAYS, SETUP_BASE, SETUP_REF, SETUP_SEEN, SETUP_TYPE, setup_type_source
-from nova.specifications import KINDS, RECORDS, STANDARD
+from nova.specifications import KINDS, RECORDS, REPLACED, STANDARD
 from nova.web.server import App
 from panel_yard import marked, spaces_in
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn own policy; bo and mel do not)
@@ -241,7 +241,7 @@ def _spec(hub, name="Loans", who="mel") -> str:
 def test_a_specification_is_in_it_without_anyone_saying_so(yard):  # noqa: F811
     hub, _ = yard
     ref = _spec(hub)
-    assert {ref, f"{RECORDS}/{STANDARD}"} <= set(hub.owned_directly(SETUP_REF)) and set(KINDS) <= set(hub.types_ruled_by_setup())
+    assert {ref, f"{RECORDS}/{STANDARD}"} <= set(hub.owned_directly(SETUP_REF)) and set(KINDS) - set(REPLACED) <= set(hub.types_ruled_by_setup())
     assert KEPT_IN not in [f["name"] for f in mcp.editable(hub.record_type(RECORDS))]
     app = App(hub, dev=True)
     text = lambda path: app.handle("GET", path, {"cookie": "nova_as=una", "sec-fetch-site": "same-origin"}, b"")[2].decode()   # noqa: E731

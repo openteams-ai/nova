@@ -165,7 +165,7 @@ def test_an_action_is_told_the_state_the_space_s_workflow_gives_a_record(yard):
     hub, *_ = yard
     in_force(hub, ("type", GADGET), ("workflow", {**PLAIN, "id": "gadget-flow", "record": "Gadget"}))
     set_access(hub, "gadget-flow", exits={"shut": ["document-controller"]})
-    there = space(hub, "Workshop", workflow_specification=approve(hub, draft(hub, WORKFLOWS, workflows=follows(Gadget="gadget-flow"))))
+    there = space(hub, "Workshop", record_specification=approve(hub, draft(hub, WORKFLOWS, workflows=follows(Gadget="gadget-flow"))))
     one = ref(hub.create_record(M(hub, "rana"), "Gadget", {"title": "Winch", "owned_by": {"reference": there}}))
     given = lambda: {k: actions.given_as(hub, hub.record_type("Gadget"), one, held(hub, one), ["title"])[k] for k in ("state", "finished")}   # noqa: E731
     assert not hub.record_type("Gadget").lifecycle and given() == {"state": "open", "finished": False}

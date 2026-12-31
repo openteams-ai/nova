@@ -98,7 +98,7 @@ def test_the_line_a_page_is_on(hub, y, here, line):
 def test_setup_opens_to_the_kinds_of_what_it_holds_also_those_there_is_none_of(hub, y):
     [(name, parts)] = [x for x in py.panel(hub, "una", Here(ref=SETUP_REF)) if not isinstance(x, str)]
     kinds = [k for rows in parts.values() for k in rows]
-    assert name == "Setup" and {"Workflows", "Record types", "Screen specifications", "Views"} <= set(kinds)
+    assert name == "Setup" and {"Workflows", "Record types", "Record specifications", "Views"} <= set(kinds)
     assert not [k for k in kinds if k.endswith("+")]   # each is the way to its list
 
 
