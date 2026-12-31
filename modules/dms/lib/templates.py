@@ -17,7 +17,7 @@ import time
 import zipfile
 from html import unescape
 
-from nova import agent_writes, filetext, keylinks, notices, schema
+from nova import agent_writes, filetext, keylinks, limits, notices, schema
 from nova import workflows as wfmod
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -867,7 +867,19 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
     is one fixed released record and some of its fields are given no value. ``[(parameter, words)]``. Nothing is said to
     a ``member`` who may not open the template: the answer is the one for a record that is not there."""
     ref = params.get("template")
-    if _later(params) or params.get("answer") is not None or not isinstance(ref, str) or "{{" in ref or "/" not in ref:
+    if not isinstance(ref, str) or not ref.strip() or "{{" in ref:
+        return []   # which template is not known until it runs
+    kind, _, rid = ref.partition("/")
+    if not (rid and hub.record_type(kind) and hub.is_a(kind, "Document")):   # (a record's key is not read where the template is filled)
+        return [("template", f"{ref} is not how a template is named here: write it as its type, a slash and its own id, as Document/<id>. A "
+                             f"record's key, such as DOC-12, is not read.")]
+    if not (hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref) and hub.face_of(member, hub.records.read(kind, rid)) is not None):
+        return []
+    doc = _document(hub, ref)
+    # (not what only this server lacks: the definition is as good on one that has Collabora)
+    if wrong := [p for p in template_problems(hub, doc) if p != _cool().NOT_CONFIGURED]:
+        return [("template", wrong[0])]
+    if _later(params) or params.get("answer") is not None:
         return []
     values = params.get("values")
     if values in (None, "", {}) and _figures_given(params) is not None:
@@ -879,10 +891,6 @@ def check_fill(hub, member, params: dict) -> list[tuple[str, str]]:
             return []
     values = values or {}
     if not isinstance(values, dict):
-        return []
-    kind, _, rid = ref.partition("/")
-    if not (hub.record_type(kind) and hub.may_read(member, kind) and not hub.reach(member).keeps_from(ref)
-            and hub.face_of(member, hub.records.read(kind, rid)) is not None):
         return []
     try:
         doc, data, ext = _template(hub, ref)
@@ -940,12 +948,19 @@ def act_fill(engine, run, step, params, actor):
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
                        PPTX if slides else DOCX)   # what is made is the template's own kind of document
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
+    source = f"{doc['resourceType']}/{doc['id']}"
     left, still = [], ""
     if later:
         left = [t for t in tags if not str(values.get(t, "")).strip()]
         titles = {f["key"]: f["title"] for f in lib.package_fields.file_fields(flipped, "pptx" if slides else "docx") or []}   # noqa: F821
         still = f"still to be filled: {', '.join(titles.get(t, t) for t in left)}" if left else ""
-    source = f"{doc['resourceType']}/{doc['id']}"
+    in_space = bool(run.get("space") and not run.get("record"))
+    if in_space:   # the record a run set in a space is about is made there, not beside the template (core 1.324)
+        where = {"owned_by": {"reference": run["space"]}}
+        held = limits.holding(hub, source)
+        if hub.restrictions.restricted(doc) or limits.missing(hub, held, rec={**where, "resourceType": doc["resourceType"]}):
+            raise ValueError("The template is kept from some people, and a document made from it in that space could be read by them. "
+                             "Use a template that everyone who reads the space may read.")
     body = {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
         "made_from_version": hub.record_version(source),   # the exact release it was filled from (it is in force, so its last version is it)

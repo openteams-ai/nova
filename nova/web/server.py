@@ -5270,7 +5270,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
-                impact = hub.agent_impact(wid, v["version"])
+                impact = hub.agent_impact(wid, v["version"]) + hub.action_check_notes(wid, v["version"], me)
                 buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'

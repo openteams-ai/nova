@@ -1,0 +1,132 @@
+"""A weekly report that the clock starts in each space that uses it: made from a released Word template that is kept somewhere else, in the space
+the run is for (all invented)."""
+import json
+from datetime import datetime
+
+import pytest
+from conftest import M, item_for, tree_org
+from dmstree import decide, open_run, space
+from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
+from test_web import token
+
+from nova import limits, workflows
+from nova.web.server import App
+
+SUNDAY, MONDAY = datetime(2026, 12, 6, 12, 0), datetime(2026, 12, 7, 8, 0)
+TYPE = {"id": "Report", "extends": "Document", "label": "Report", "plural": "Reports", "key": "RPT", "title": "{title}", "scheme": "documents",
+        "workflow": {"id": "report-monday"}}
+GATES = [{"gate": "dms-has-file"}]
+
+
+def flow(template: str) -> str:
+    return json.dumps({
+        "id": "report-monday", "title": "How a report moves, from Monday", "record": "Report",
+        "trigger": {"schedule": "weekly mon 08:00", "in_spaces": True},
+        "start": {"to": "draft", "makes": "make", "do": [{"id": "make", "title": "Make the report from the template", "action": "dms.fill-template",
+                                                          "params": {"template": template, "title": "Weekly sales report, {{run.today}}",
+                                                                     "values": {"week": "{{run.today}}"}}}]},
+        "state": [
+            {"id": "draft", "label": "Draft", "work": [{"id": "write", "title": "Write the report", "kind": "task", "default_to": ["mover"],
+                                                         "fields": [{"name": "change_summary", "label": "What changed", "type": "text"}]}]},
+            {"id": "review", "label": "In review", "locked": True, "work": [{"id": "approve", "title": "Approve the report", "kind": "gate",
+                                                                            "signer": "person", "meaning": "I approve this report",
+                                                                            "say_why": ["return"], "unsigned": ["return"]}]},
+            {"id": "released", "label": "Released", "in_force": True, "locked": True, "terminal": True}],
+        "edge": [{"id": "send", "label": "Send for review", "from": "draft", "to": "review", "gates": GATES},
+                 {"id": "approve", "label": "Approve", "from": "review", "to": "released"},
+                 {"id": "return", "label": "Return to the author", "from": "review", "to": "draft"}]})
+
+
+def propose(hub, source: str) -> int:
+    return hub.propose_workflow(M(hub, "rana"), source, "weekly")["version"]
+
+
+def made(hub, template: bool = True, title: str = "Weekly sales template") -> str:
+    """A report made by hand, in the templates' space."""
+    where = next((r for r in hub.records.search("Space", limit=None) if r["name"] == "Templates"), None) or space(hub)
+    data = docx(para("Week: ", sdt(1, "week", "Week")))
+    att = hub.add_file(M(hub, "rana"), "Report", data, "Weekly.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    rec = hub.create_record(M(hub, "rana"), "Report", {"title": title, "keeper": "rana", "file": att, "template": template,
+                                                       "owned_by": {"reference": f"Space/{where['id']}"}})
+    return f"Report/{rec['id']}"
+
+
+def release(hub, ref: str) -> None:
+    run = open_run(hub, "report-monday", ref)
+    rana = M(hub, "rana")
+    task = item_for(hub, run, "write")
+    hub.engine.claim(rana, task)
+    hub.engine.complete(rana, task, {"change_summary": "First issue."})
+    if hub.records.read(*ref.split("/"))["status"] == "draft":
+        hub.move_record(rana, ref, "review")
+    decide(hub, ref, "approve", "amara", workflow="report-monday")
+    assert hub.records.read(*ref.split("/"))["status"] == "released"
+
+
+@pytest.fixture
+def org(hub, fake):
+    tree_org(hub)
+    fake()
+    hub.approve(M(hub, "amara"), "type", "Report", hub.propose("type", M(hub, "rana"), json.dumps(TYPE), "reports")["version"])
+    hub.approve_workflow(M(hub, "amara"), "report-monday", propose(hub, flow("{{run.record}}")))
+    hub.engine._now = SUNDAY
+    return hub
+
+
+def put_in_force(hub, template: str) -> None:
+    hub.approve_workflow(M(hub, "amara"), "report-monday", propose(hub, flow(template)))
+
+
+def reports(hub, but: str) -> dict:
+    return {r["owned_by"]["reference"]: f"Report/{r['id']}" for r in hub.records.search("Report", limit=None) if f"Report/{r['id']}" != but}
+
+
+def test_the_report_is_made_from_a_template_kept_elsewhere_in_the_space_the_run_is_for(org):
+    template = made(org)
+    release(org, template)
+    put_in_force(org, template)
+    north = f"Space/{space(org, 'North shed')['id']}"
+    org.engine.tick(SUNDAY)
+    org.engine.tick(MONDAY)
+    got = reports(org, template)
+    assert north in got
+    rec = org.records.read(*got[north].split("/"))
+    assert rec["status"] == "draft" and rec["made_from"]["reference"] == template
+    assert "2026-12-07" in document_xml(org.db.get_file(rec["file"]["blob"])[0])
+    assert [r["workflow_id"] for r in org.engine.runs(record=got[north])] == ["report-monday"]
+
+
+def test_a_template_limited_to_some_people_is_not_copied_where_others_would_read_it(org):
+    template = made(org)
+    release(org, template)
+    put_in_force(org, template)
+    north = f"Space/{space(org, 'North shed')['id']}"
+    org.engine.tick(SUNDAY)
+    org.write_limit(limits.NOVA, template, limits.SEE, ["rana", "amara"], [])
+    org.engine.tick(MONDAY)
+    assert north not in reports(org, template)
+    (run,) = [r for r in (org.engine.run(x["id"]) for x in org.engine.runs(limit=100)) if r.get("space") == north]
+    assert run["status"] == "cancelled" and "kept from some people" in run["steps"]["make"]["error"]
+
+
+@pytest.mark.parametrize("which, says", [("key", "is not how a template is named here"), ("draft", "not in force"),
+                                         ("plain", "is not a template")])
+def test_a_template_that_would_fail_on_the_day_is_refused_where_it_is_proposed(org, which, says):
+    ref = made(org, template=which != "plain")
+    if which == "plain":
+        release(org, ref)
+    named = org.key_of(ref) if which == "key" else ref
+    with pytest.raises(workflows.DefinitionError) as refused:
+        org.check_workflow(flow(named), member=M(org, "rana"))
+    assert any(says in p for p in refused.value.problems), refused.value.problems
+
+
+def test_the_approval_page_says_that_the_template_is_not_in_force(org, monkeypatch):
+    template = made(org)
+    with monkeypatch.context() as m:   # (proposed as a version from before the check was)
+        m.setattr(org, "_action_checks", lambda *a: [])
+        version = propose(org, flow(template))
+    said = org.action_check_notes("report-monday", version, M(org, "amara"))
+    assert said and "not in force" in said[0]
+    page = App(org, dev=False).respond("GET", "/workflows/report-monday", {"authorization": f"Bearer {token(org, 'amara')}"}, b"")[2].decode()
+    assert "would fail when it runs" in page and "not in force" in page

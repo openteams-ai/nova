@@ -13902,6 +13902,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [wfmod.ParamProblem(f"step {s.id}: {words}", param)
                 for s in steps for param, words in checks[s.action](self, member, s.params or {})]
 
+    def action_check_notes(self, wid: str, version: int, member: dict) -> list[str]:
+        """What a step's action would refuse a proposed version for when it runs, as things stand now (``ACTION_CHECKS``), for its approver:
+        what was so when it was proposed may not be any more."""
+        wf, row = self.workflow(wid, version)
+        return [f"As things stand it would fail when it runs: {p}" for p in self._action_checks(wf, member, row["source"])]
+
     def _start_field_problems(self, wf: wfmod.Workflow) -> list[str]:
         """A workflow that starts by itself, on a record's event or by the clock, asks nobody its start form
         (``Engine.on_record``, ``Engine._tick``): a required input that such a start cannot give refuses every one of them.
