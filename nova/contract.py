@@ -100,6 +100,8 @@ from . import decimals
 #        view's conditions and columns, queries and filters. A state no workflow has is refused by the view check, queries and filter saves, in
 #        words that list the states; a view in force says so to whoever may change it. ``||`` and ``&&`` are answered with the word to write.
 #        Also: a step inside the state a record is in does not move the record, when an agent's work leads to it.
+# 1.354: a parameter may say ``who_did``: it takes only ``{{<work>.by}}`` of a work of the same workflow, checked with the workflow and as
+#        the step runs. An action may name ``asks_agents`` and ask ``nova.agent_for(work)``, yes or no, never who.
 CORE_CONTRACT = "1.355"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
