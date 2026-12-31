@@ -1,0 +1,89 @@
+"""The part "Set up Nova" in headless Chrome (#789): on a phone its steps stand one under another, on a wide window side by side, the keyboard
+alone reaches every lesson of it, and it reads the same where motion is turned down."""
+import contextlib
+
+import pytest
+
+import test_lessons   # noqa: F401  (it puts the recorder's folder on the path)
+import setup as world
+from chrome_helper import chrome_tab
+from lesson_play import KEYS
+from live_page import _serving
+
+from nova.hub import Hub
+from nova.web.server import App, make_handler
+
+from test_lessons_setup import few, secret  # noqa: F401  (fixtures)
+
+pytestmark = pytest.mark.integration
+
+WIDE, PHONE = (1440, 900), (390, 844)
+STEPS = "[...document.querySelectorAll('.flow-head')].map((h) => { const r = h.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })"
+ACROSS = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+
+
+@pytest.fixture
+def hub(secret):
+    centre = Hub(None, pack=str(world.PACK))
+    world.build(centre, "all")
+    return centre
+
+
+def opened(hub, path: str, window, who: str = "david"):
+    """A context with ``(chrome, tab, run)`` on the page at ``path``."""
+    @contextlib.contextmanager
+    def on():
+        with _serving(make_handler(App(hub, dev=True))) as url, chrome_tab(url + path, cookie=("nova_as", who), window=window) as got:
+            yield got
+    return on()
+
+
+@pytest.mark.parametrize("path", ["/learn", "/learn/setup"])
+def test_on_a_phone_the_steps_stand_one_under_another(hub, few, path):
+    with opened(hub, path, PHONE) as (_, _, run):
+        steps = run(STEPS)
+        assert len(steps) == 5
+        assert len({x for x, _ in steps}) == 1 and [y for _, y in steps] == sorted({y for _, y in steps})
+        assert run(ACROSS) <= 0
+
+
+@pytest.mark.parametrize("path", ["/learn", "/learn/setup"])
+def test_on_a_wide_window_the_steps_stand_side_by_side(hub, few, path):
+    with opened(hub, path, WIDE) as (_, _, run):
+        steps = run(STEPS)
+        assert len({y for _, y in steps}) == 1 and [x for x, _ in steps] == sorted({x for x, _ in steps})
+        assert run(ACROSS) <= 0
+
+
+def key(chrome, tab, name: str) -> None:
+    code, text = KEYS[name]
+    for kind in ("keyDown", "keyUp"):
+        chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": name, "windowsVirtualKeyCode": code,
+                                               **({"text": text} if text and kind == "keyDown" else {})}, tab)
+
+
+@pytest.mark.parametrize("path", ["/learn", "/learn/setup"])
+def test_the_keyboard_alone_reaches_every_lesson_in_the_order_of_the_steps(hub, few, path):
+    with opened(hub, path, WIDE) as (chrome, tab, run):
+        reached = []
+        for _ in range(60):
+            key(chrome, tab, "Tab")
+            href = run("document.activeElement.closest('main') && document.activeElement.getAttribute('href')")
+            if href and href.startswith("/learn/") and href != "/learn/setup":
+                reached.append(href.removeprefix("/learn/"))
+                if reached[-1] == "a-space":
+                    break
+        assert reached[reached.index("over"):] == ["over", "a-type", "a-space"]
+        key(chrome, tab, "Enter")
+        chrome.event("Page.loadEventFired")
+        assert run("location.pathname") == "/learn/a-space"
+
+
+@pytest.mark.parametrize("path", ["/learn", "/learn/setup"])
+def test_the_part_is_the_same_where_motion_is_turned_down(hub, few, path):
+    with opened(hub, path, WIDE) as (chrome, tab, run):
+        as_it_was = run(STEPS)
+        chrome.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}, tab)
+        assert run("matchMedia('(prefers-reduced-motion:reduce)').matches")
+        assert run(STEPS) == as_it_was
+        assert run("document.getAnimations().length") == 0

@@ -234,6 +234,12 @@ def test_each_lesson_starts_with_what_the_ones_before_it_made(lid):
     assert holds(hub) == STARTS[lid]
 
 
+def test_whoever_writes_the_workflow_may_see_repairs_by_then():
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, "make-a-workflow")
+    assert hub.may_read(hub.member(world.WRITER), "Repair")   # the workflow editor offers only the types its writer may see
+
+
 def test_the_safety_check_is_made_on_monday(centre):
     """The clock of the workflow makes one Repair in the space, once for its slot."""
     before = holds(centre)["repairs"]
