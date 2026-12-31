@@ -1,0 +1,237 @@
+"""An organization's own action writes an agent's answer before anybody has read it (#770, ``nova/agent_writes.py``): only where the step says
+``"unread": true``, only into a draft, and the record says so until a person has read it."""
+from functools import partial
+from types import SimpleNamespace
+
+import pytest
+
+from builders import agent_writes as world
+from builders.agent_writes import AGENT, drafted, rec, step
+from conftest import M, off_the_list
+from nova import acting, agent_writes, state_moves, web_access
+from nova.hub import Conflict, Denied, Invalid
+from nova.web.server import App
+from test_internet_isolation import internet_on  # noqa: F401 (a fixture)
+from test_own_actions import a_problem, approved
+
+drafting = partial(world.drafting, web=True)
+
+
+@pytest.fixture
+def made(hub, monkeypatch, internet_on):
+    """The agent reads words from outside, so what it writes is a draft."""
+    monkeypatch.setattr(hub.pack, "internet", world.OUTSIDE, raising=False)
+    # (the states of this little workflow are not what these tests are about: that an agent's draft moves no record is test_web_work.py's)
+    monkeypatch.setattr(web_access, "states_for", lambda *a: frozenset())
+    refs = world.build(hub)
+    approved(hub, world.keep())
+    return hub, refs
+
+
+def kept(hub, refs, wid="drafting", ref="sheet", check=None, done=None, **over):
+    world.in_force(hub, drafting(step(**{"unread": True, **over}), wid, check, done))
+    return drafted(hub, wid, refs[ref])
+
+
+def refused(hub, source):
+    with pytest.raises(Invalid) as e:
+        hub.propose_workflow(M(hub, "jo"), source, "x")
+    return e.value.problems
+
+
+def mark(hub, refs):
+    return agent_writes.mark_of(rec(hub, refs["sheet"]))
+
+
+# ------------------------------------------------------------------------------------------------ 1: said on the step, or refused as before
+def test_an_own_action_writes_unread_only_where_its_step_says_so(made):
+    hub, _ = made
+    a_problem(refused(hub, drafting(step())), "runs keep before a person has decided on what the agent wrote")
+    hub.propose_workflow(M(hub, "jo"), drafting(step(unread=True)), "x")
+
+
+def test_unread_stays_for_work_on_outside_words(made, monkeypatch):
+    hub, _ = made
+    monkeypatch.setattr(hub.pack, "internet", {})
+    a_problem(refused(hub, world.drafting(step(unread=True))), "unread = true belongs only on the one edge")
+
+
+def test_nothing_reads_what_an_unread_action_answered(made):
+    hub, _ = made
+    a_problem(refused(hub, drafting(step(unread=True), check={"context": ["write", "keep"]})), "so nothing reads what it answered")
+
+
+# ------------------------------------------------------------------------------------------------ 2: only into a draft
+@pytest.mark.parametrize("state, words", [("released", "is in force"), ("held", "is locked"), ("filed", "is finished")])
+def test_it_writes_only_into_a_draft_as_the_record_stands_when_it_writes(made, state, words):
+    hub, refs = made
+    world.in_force(hub, drafting(step(unread=True)))
+    run = hub.engine.start(M(hub, "rana"), "drafting", record=refs["sheet"])
+    hub.move_record(M(hub, "amara"), refs["sheet"], state)
+    for it in hub.db.items.find({"run_id": run["id"], "step_id": "write"}):
+        if it["status"] == "open":
+            hub.engine.complete(M(hub, AGENT), it["_id"], {"body": "Order the brooms"})
+    st = hub.engine.run(run["id"])["steps"]["keep"]
+    assert st["state"] == "failed" and f"written only into a draft, and the sheet it would be written into {words}" in st["error"], st
+    assert not rec(hub, refs["sheet"]).get("summary") and mark(hub, refs) is None
+
+
+def test_a_record_it_makes_is_marked_and_must_be_a_draft(made):
+    hub, refs = made
+    code = "def run(input):\n    return {'create': [{'type': 'Batch', 'data': {'title': input['params']['body']}}]}\n"
+    approved(hub, world.keep(writes={"create": ["Batch"]}, code=code))
+    _, st = kept(hub, refs)
+    assert st["state"] == "done", st
+    new = next(r for r in hub.search_records(M(hub, "amara"), "Batch") if r["title"] == "Order the brooms")
+    assert agent_writes.mark_of(new)["words"] is True
+
+
+# ------------------------------------------------------------------------------------------------ 3: the mark
+def test_the_record_then_says_who_wrote_it_at_which_step_and_when(made):
+    hub, refs = made
+    run, st = kept(hub, refs)
+    assert st["state"] == "done", st
+    found = mark(hub, refs)
+    assert found["by"] == M(hub, AGENT)["name"] and found["step"] == "Keep it" and found["run"] == run["id"] and found["at"] and found["n"] == 1
+    hub.update_record(M(hub, "amara"), refs["sheet"], {**rec(hub, refs["sheet"]), "title": "Another"})
+    assert mark(hub, refs) == found                                                   # an edit keeps it
+    hub.update_record(M(hub, "amara"), refs["sheet"], {**rec(hub, refs["sheet"]), "meta": {}, "title": "Third"})
+    assert mark(hub, refs) == found                                                   # and no write's data takes it off
+    drafted(hub, "drafting", refs["sheet"], "Order sand")
+    assert mark(hub, refs)["n"] == 2                                                  # written again
+
+
+def test_no_write_s_data_puts_the_mark_on(made):
+    hub, refs = made
+    new = hub.create_record(M(hub, "amara"), "Sheet", {"title": "x", "owned_by": {"reference": refs["mine"]}, "meta": {"unread": {"by": "me"}}})
+    assert agent_writes.mark_of(rec(hub, f"Sheet/{new['id']}")) is None
+
+
+def test_its_page_and_lists_say_it_to_who_may_read_the_record(made, monkeypatch):
+    hub, refs = made
+    kept(hub, refs)
+    app, ref, amara = App(hub), refs["sheet"], M(hub, "amara")
+    note = app.unread_note(amara, rec(hub, ref), ref)
+    assert "Written by an agent, not read yet" in note and "I have read it" in note and "Keep it" in note
+    assert "Not read yet" in app.unread_label(amara, ref, rec(hub, ref))
+    off_the_list(hub, monkeypatch, {"Sheet"}, "amara", act="edit")
+    assert "I have read it" not in app.unread_note(amara, rec(hub, ref), ref)
+    monkeypatch.setattr(hub, "in_force_rows", lambda rows: {ref: {}})                 # read as the revision in force
+    monkeypatch.setattr(hub, "sees_draft", lambda member, at: False)
+    assert app.unread_note(amara, rec(hub, ref), ref) == "" == app.unread_label(amara, ref, rec(hub, ref))
+
+
+# ------------------------------------------------------------------------------------------------ 4: who takes it off
+def test_a_person_who_may_edit_it_says_they_have_read_it(made):
+    hub, refs = made
+    kept(hub, refs)
+    ref = refs["sheet"]
+    with pytest.raises(Conflict, match="wrote on it again"):
+        hub.mark_read(M(hub, "amara"), ref, 7)
+    hub.mark_read(M(hub, "amara"), ref, 1)
+    assert mark(hub, refs) is None
+    assert [e["actor"] for e in hub.db.events.find({"action": "record.read", "subject": ref})] == ["amara"]
+
+
+def test_an_agent_a_chat_and_who_may_not_edit_it_never_take_it_off(made, monkeypatch):
+    hub, refs = made
+    kept(hub, refs)
+    ref = refs["sheet"]
+    with pytest.raises(Denied, match="only a person"):
+        hub.mark_read(M(hub, AGENT), ref)
+    with acting.acting_for(hub, M(hub, "amara"), "assistant") as mine:
+        with pytest.raises(Denied, match="only a person"):
+            hub.mark_read(mine, ref)
+    off_the_list(hub, monkeypatch, {"Sheet"}, "amara", act="edit")
+    with pytest.raises(Denied, match="may not write"):
+        hub.mark_read(M(hub, "amara"), ref)
+    assert mark(hub, refs)
+
+
+def test_finishing_work_that_showed_the_record_takes_it_off(made):
+    hub, refs = made
+    run, _ = kept(hub, refs, check={"context": ["write", "record:workshop-service"]})
+    hub.engine.complete(M(hub, "amara"), world.item(hub, run, "check")["_id"], {})
+    assert mark(hub, refs) is None
+
+
+@pytest.mark.parametrize("case", ["not shown", "a comment too", "written since"])
+def test_finishing_work_that_did_not_show_what_was_written_does_not(made, monkeypatch, case):
+    hub, refs = made
+    over = {}
+    if case == "a comment too":
+        code = "def run(input):\n    return {'set': {'summary': input['params']['body']}, 'comment': 'see this'}\n"
+        approved(hub, world.keep(writes={"set": ["summary"], "comment": True},
+                                 params=[{"name": "body", "type": "string"}, {"name": "by", "type": "member"}], code=code))
+        over = {"params": {"body": "{{write.body}}", "by": "amara"}}
+    run, st = kept(hub, refs, check={"context": ["write"] if case == "not shown" else ["write", "record:workshop-service"]}, **over)
+    assert st["state"] == "done", st
+    if case == "written since":
+        monkeypatch.setattr(agent_writes, "utcnow", lambda: "2099-01-01T00:00:00")
+        agent_writes.mark(hub, refs["sheet"], by="x", step="y", run="z", fields=["summary"], words=False)
+    hub.engine.complete(M(hub, "amara"), world.item(hub, run, "check")["_id"], {})
+    assert mark(hub, refs)
+
+
+# ------------------------------------------------------------------------------------------------ 5: into force
+def test_only_a_person_s_own_move_puts_it_into_force(made):
+    hub, refs = made
+    run, _ = kept(hub, refs)
+    ref = refs["sheet"]
+    released = {**rec(hub, ref), "status": "released"}
+    with pytest.raises(Invalid, match="nobody has read it yet: only a person puts it into"):
+        hub.update_record(hub.engine.automation_actor(run), ref, released)
+    with pytest.raises(Invalid, match="nobody has read it yet"):
+        hub.update_record(M(hub, "amara"), ref, released, run_id=run["id"])
+    hub.move_record(M(hub, "amara"), ref, "released")
+    assert rec(hub, ref)["status"] == "released" and mark(hub, refs) is None
+
+
+def test_a_person_is_told_before_they_move_it_into_force(made):
+    hub, refs = made
+    kept(hub, refs)
+    ref, app = refs["sheet"], App(hub)
+    rt = hub.type_for(hub.record_type("Sheet"), rec(hub, ref))
+    into, aside = rt.transition("draft", "released"), rt.transition("draft", "filed")
+    assert hub.move_asks(M(hub, "amara"), rt, ref, rec(hub, ref), into) and not hub.move_asks(M(hub, "amara"), rt, ref, rec(hub, ref), aside)
+    assert "Putting it into force says you have read it" in app.move_confirm(rt, into, rec(hub, ref))
+
+
+def test_finishing_work_that_puts_it_into_force_is_told_first_and_counts(made):
+    hub, refs = made
+    run, _ = kept(hub, refs, done={"id": "released", "label": "Released"})
+    check = world.item(hub, run, "check")
+    at = hub.engine.run(run["id"])
+    assert any("Written by an agent, not read yet" in x for x in hub.engine.warnings(M(hub, "amara"), at, hub.engine.step_of(check)[2]))
+    hub.engine.complete(M(hub, "amara"), check["_id"], {})
+    assert mark(hub, refs) is None
+
+
+def test_the_workflow_itself_does_not_put_it_into_force(made, monkeypatch):
+    hub, refs = made
+    run, _ = kept(hub, refs, done={"id": "released", "label": "Released"})
+    monkeypatch.setattr(agent_writes, "finished", lambda *a: None)                     # as if nobody had been told
+    hub.engine.complete(M(hub, "amara"), world.item(hub, run, "check")["_id"], {})
+    said = [str(s.get("error")) for s in hub.engine.run(run["id"])["steps"].values() if s["state"] == "failed"]
+    assert said and "nobody has read it yet" in said[0] and mark(hub, refs)
+
+
+def test_a_change_of_states_does_not_put_it_into_force(made, monkeypatch):
+    hub, refs = made
+    kept(hub, refs)
+    monkeypatch.setattr(state_moves, "refuse_unmapped", lambda *a: None)
+    group = SimpleNamespace(refs=[refs["sheet"]], new="w", wid="x", state="draft", then=hub.record_type("Sheet"))
+    with pytest.raises(Invalid, match="1 of these records would be put into force"):
+        state_moves.move(hub, M(hub, "amara"), [group], {"k": "released"}, lambda g: "k", {"workflow": "w", "version": 2})
+
+
+# ------------------------------------------------------------------------------------------------ 6: the approver
+def test_the_approver_reads_which_answer_goes_into_which_field(made):
+    hub, _ = made
+    version = hub.propose_workflow(M(hub, "jo"), drafting(step(unread=True)), "x")["version"]
+    wf = hub.check_workflow(drafting(step(unread=True)))
+    line = ("workflow drafting: Keep it (Keep the draft) writes the answer of the agent doing “Write” into the summary of sheets "
+            "before anybody has read it")
+    assert line in agent_writes.told(hub, wf)
+    said = [e["data"].get("unread") for e in hub.track.list(limit=200) if e["action"] == "workflow.proposed"]
+    assert any(line in (x or []) for x in said) and version > 0
