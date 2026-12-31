@@ -124,7 +124,8 @@ def whole(h, spaces: list[str]) -> dict:
 
 def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
     loans, sketches = records(yard), records(yard, "Sketches", "Sketch")
-    spec = specification(yard, "Shed work", EquipmentLoan=ALL, Sketch={a: ["workshop-manager"] for a in ALL})
+    spec = approve(yard, written(yard, rows=[{"types": ["EquipmentLoan"], "comment": "view", **ALL},
+                                            {"types": ["Sketch"], **{a: ["workshop-manager"] for a in ALL}}]), by="rana")
     shed, home = space(yard, "Shed", permission_specification=spec), space(yard)
     for at in (shed, home):
         yard.create_record({"id": "hub", "kind": "automation", "name": "Nova"}, "EquipmentLoan", {"item": "Drill", "owned_by": {"reference": at}})
