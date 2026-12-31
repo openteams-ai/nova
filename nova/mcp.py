@@ -732,6 +732,12 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
         hand = moves_for(rt, member)
         edges = mcp_moves.by_task(hub, rt) if member.get("kind") == "person" else []
         moves = [*hand, *edges]
+        # a space may give these records another workflow: its moves too, by the records the member sees that follow it
+        own = (rt.workflow or {}).get("id")
+        others = [(hub.workflow(wid)[0].title, as_rt, [*moves_for(as_rt, member), *(mcp_moves.by_task(hub, as_rt) if member.get("kind") == "person" else [])])
+                  for wid, as_rt in flows.of.get(rt.id, {}).items() if wid != own and as_rt is not None] if member.get("kind") == "person" else []
+        more = "".join(f" One that follows {title}: " + "; ".join(dict.fromkeys(f"{t['label']}: {' or '.join(t['from'])} -> {t['to']}" for t in ts)) + "."
+                       for title, _, ts in others if ts)
         if moves:
             need = []
             for t in moves:
@@ -747,8 +753,10 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             mprops, _ = _fields_props(hub, mfields, all_optional=True)
             mprops = {"id": ID_PROP, "version": VERSION_PROP, **mprops, **mcp_moves.properties(rt, hand, edges),
                       "comment": {"type": "string", "description": "why (kept when the move asks for one)"}}
+            if "enum" in mprops["to"]:
+                mprops["to"] = {**mprops["to"], "enum": sorted({*mprops["to"]["enum"], *(t["to"] for _, _, ts in others for t in ts)})}
             add({"name": f"move_{n}", "title": f"Move {schema.a_an(lab.lower())}",
-                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle. The moves: " + "; ".join(dict.fromkeys(need)) + ". "
+                 "description": f"Move {schema.a_an(lab.lower())} along its lifecycle. The moves: " + "; ".join(dict.fromkeys(need)) + "." + more + " "
                                 f"When something is needed first (who does the next work, a field), nothing is changed and the "
                                 f"answer lists it under missing. Approving and signing are a person's, on the record's page.",
                  "inputSchema": _obj(mprops, ["id", "version", "to"]),

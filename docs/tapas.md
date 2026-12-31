@@ -156,7 +156,7 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 
 **The tools.**
 - `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions (the JSON text, with
-  its remarks). `read_definition` without an `id` gives the keys a definition of that kind takes, as its JSON schema.
+  its remarks). `read_definition` without an `id` says how one of that kind is written (`writing`, with an `example` or a specification's `fields`: `nova/mcp_shapes.py`), and its JSON schema.
 - `check_change` takes `kind`, `id`, and one of `ops` (structural operations, such as add a field or a state, where the
   kind has them), `edits` (`{"old", "new"}`: a passage of the text to replace, written there once) or `text` (a whole
   definition), and optionally `based_on` (a version still waiting). It stores nothing and answers with the
@@ -176,13 +176,16 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   Who may do what (a permission or space specification) is written only in person, so a chat drafts none. One at a time,
   each after the ones it names, but for a new space specification with the new ones it names (ids like `new:records`): that
   is one ask on a page of its own (`/asks/…`), which shows every part; a yes there writes them all as the person and sends
-  them for approval together, and another policy owner approves them.
+  them for approval together, and another policy owner approves them. In the set, one names another
+  as `{"reference": "new:records"}`, with no type before; what is wrong with a set is said fault by fault.
 - **An agent** (`kind: agent`) is what it may do: its models, highest risk, skills, thinking, whether it settles its
   questions and changes records directly. It is proposed by itself, by a member admin or its sponsor, and waits for approval
   on the agent's page, also when it only takes something away. What it reads to answer a mention and its Frames are changed
   on its page. A new agent is not proposed: with an id that is not there yet and the text
   `{id, name, title, sponsor, groups, model, skills}`, the answer says what the add form would refuse and links the form
   filled in (`/team/new`). A person presses Add.
+- **A space's own workflow.** A record type's move tool also lists the moves of another workflow that records the person
+  sees follow, so a chat in a space with a review finds "Send for review".
 - **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
   type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
   `together_with`: up to five more, each with its own `kind`, `id`, `ops`, `edits` or `text`, and `based_on`. More than five, or a
