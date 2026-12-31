@@ -635,7 +635,7 @@ def test_a_widget_over_rows_says_what_it_cannot_count(hub):
     _books(hub)
     e = dict(type="Entry")
     cases = [
-        (dict(kind="table", rows="lines"), "rows is for a number, a bar chart or a line chart of records"),
+        (dict(kind="timeline", rows="lines", start="on", end="on"), "rows is for a table, a list, a number, a bar chart or a line chart of records"),
         (dict(kind="count", rows=["lines"]), "rows is the name of one of the type's tables"),
         (dict(kind="count", rows="memo"), "rows: Entry has no table 'memo' (its tables: lines)"),
         (dict(kind="count", rows="lines", measure="sum(qty)"), "each row of Lines is counted once"),
