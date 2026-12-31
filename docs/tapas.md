@@ -155,7 +155,7 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 `/mcp/all` its tools are `setup__<tool>`, and Tapas shows them as `nova__setup__<tool>`.
 
 **The tools.**
-- `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills and gates (the JSON text, with
+- `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates and settings pages (the JSON text, with
   its remarks). `read_definition` without an `id` gives the keys a definition of that kind takes, as its JSON schema.
 - `check_change` takes `kind`, `id`, and one of `ops` (structural operations, such as add a field or a state, where the
   kind has them), `edits` (`{"old", "new"}`: a passage of the text to replace, written there once) or `text` (a whole

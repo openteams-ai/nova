@@ -90,13 +90,13 @@ def test_an_unknown_definition_is_not_found(hub):
     assert out["isError"]
 
 
-@pytest.mark.parametrize("kind", ["block", "action", "agent", "settings", "script"])
+@pytest.mark.parametrize("kind", ["block", "action", "agent", "script"])
 def test_a_kind_the_chat_does_not_build_is_refused_in_words(hub, kind):
     on(hub)
     for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
         out = call(hub, SETUP, "jo", tool, args)
         assert out["isError"] and text_of(out)["error"] == "denied"
-        assert "record types, workflows, views, screens, skills and gates" in text_of(out)["reason"]
+        assert "record types, workflows, views, screens, skills, gates and settings pages" in text_of(out)["reason"]
         assert "changed in Nova" in text_of(out)["reason"]
 
 
@@ -865,3 +865,31 @@ def test_a_gate_is_proposed_from_the_chat_and_novas_own_are_read(hub):
     assert own["version"] is None and json.loads(own["text"])["id"] == "a-person"
     changed = text_of(call(hub, SETUP, "jo", "check_change", {"kind": "gate", "id": "a-person", "text": json.dumps({**gate, "id": "a-person"})}))
     assert any("one of Nova's own gates" in p for p in changed["problems"])
+
+
+# ------------------------------------------------------------------ settings pages
+PURCHASING = {"id": "purchasing", "title": "Purchasing", "summary": "How we buy.", "field": [{"name": "limit", "label": "Order limit", "kind": "amount"}]}
+
+
+def test_a_settings_page_is_proposed_from_the_chat(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "rana", "propose_change", {"kind": "settings", "id": "purchasing", "text": json.dumps(PURCHASING)}))
+    assert out.get("status") == "proposed", out
+    assert out["link"] == f"/define/settings/purchasing#v{out['version']}"
+    assert "purchasing" not in hub.declared_groups()
+    hub.approve(M(hub, "amara"), "settings", "purchasing", out["version"])
+    assert "Order limit" in text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "settings", "id": "purchasing"}))["text"]
+
+
+def test_who_is_no_policy_owner_makes_no_settings_page_from_the_chat(hub):
+    on(hub)
+    got = call(hub, SETUP, "jo", "propose_change", {"kind": "settings", "id": "purchasing", "text": json.dumps(PURCHASING)})
+    assert got["isError"] and text_of(got)["reason"] == "a settings page is made by a policy owner"
+    assert not hub.definition_versions("settings", "purchasing")
+
+
+def test_a_settings_page_that_asks_for_a_key_is_refused_as_on_its_page(hub):
+    on(hub)
+    asks = {**PURCHASING, "field": [{"name": "api_key", "label": "API key", "kind": "text"}]}
+    got = text_of(call(hub, SETUP, "rana", "check_change", {"kind": "settings", "id": "purchasing", "text": json.dumps(asks)}))
+    assert any("isn't kept in settings" in p for p in got["problems"])
