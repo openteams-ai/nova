@@ -5787,10 +5787,10 @@ class Engine:
         rows.sort(key=_queue_key)
         return rows
 
-    def eligibility(self, member: dict, item: dict, reach=None) -> tuple[bool, str]:
+    def eligibility(self, member: dict, item: dict, reach=None, *, ticked: bool = False) -> tuple[bool, str]:
         """Whether this member may take this item, and if not, why (in words a person can act on): the first of
         ``_refusals``. ``reach``: the member's Reach, built once by a caller that asks of many items in one pass."""
-        for why in self._refusals(member, item, reach=reach):
+        for why in self._refusals(member, item, reach=reach, ticked=ticked):
             return False, why
         return True, ""
 
@@ -5858,7 +5858,7 @@ class Engine:
         except Exception:  # noqa: BLE001 - what cannot be read is not allowed
             return False
 
-    def _refusals(self, member: dict, item: dict, *, you: bool = False, reach=None):
+    def _refusals(self, member: dict, item: dict, *, you: bool = False, reach=None, ticked: bool = False):
         """Each reason this member may not take this item, in the order ``eligibility`` judges them. ``you``: the
         reasons a person's own history gives (``not_by``) said to them, and only the first of those. ``reach``: the
         member's Reach, one for all the questions this asks about the run's record (and for a caller's many items)."""
@@ -5868,7 +5868,7 @@ class Engine:
             yield f"{member['name']} is not active"
             return
         web = hub.is_web_agent(member)  # reads outside words: only a step it drafts, for a person to decide on
-        if acting.is_model(member) and (why := acting.why_not(hub, member, item)):
+        if not ticked and acting.is_model(member) and (why := acting.why_not(hub, member, item)):
             yield why  # wherever a person is required, a model acting for one is not that person
             return
         if item["status"] == "waiting":
@@ -6355,9 +6355,9 @@ class Engine:
                 out[e["id"] if step.outcomes else ""] = titles
         return out
 
-    def _require_eligible(self, member: dict, item: dict) -> None:
+    def _require_eligible(self, member: dict, item: dict, *, ticked: bool = False) -> None:
         from .hub import Denied
-        ok, why = self.eligibility(member, item)
+        ok, why = self.eligibility(member, item, ticked=ticked)
         if not ok:
             self.hub.track.append(member, "item.refused", f"item:{item['id']}", run_id=item["run_id"],
                                   cause=item["cause"], data={"reason": why})
@@ -8666,7 +8666,9 @@ class Engine:
             raise Invalid("only notices are acknowledged")
         if item["status"] not in ("open", "claimed"):
             raise Invalid("this notice has been acknowledged already")
-        self._require_eligible(member, item)
+        model = acting.is_model(member)   # theirs to tick off where the model is told of it (``acting.notices_for_model``)
+        self._require_eligible(member, item, ticked=model and any(
+            n["id"] == item_id for n in acting.notices_for_model(self.hub, member)["notices"]))
         with self.hub.db:  # one unit: an event the track refuses (the bottom guard) undoes the item's change too
             # the event is written first, while the notice is still open: the bottom guard (``Hub.web_barred``) lets a
             # web agent acknowledge only its own mention notice, and only an open one
@@ -8675,7 +8677,7 @@ class Engine:
             self.hub.db.items.set(item_id, {"status": "done", "claimed_by": member["id"], "updated_at": utcnow()})
             if self._is_its_mention(member, item):
                 self._tell_mentioner(member, item)
-        return self.item(item_id)
+        return {"id": item_id, "status": "done"} if model else self.item(item_id)   # (a notice's words are the person's)
 
     def _tell_mentioner(self, agent: dict, item: dict) -> None:
         """A web agent put its own mention notice aside without answering it: the mention is closed (``declined``; a

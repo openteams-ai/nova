@@ -462,6 +462,37 @@ def test_a_notice_is_never_the_models(harbour):
     refused(call(hub, "una", "read_item", {"item": nid}))
 
 
+def test_a_chat_reads_and_ticks_off_a_notice_about_what_it_may_open_without_its_words(harbour):
+    hub, ids = harbour
+    note = hub.engine._notice(hub.engine.run(ids["inspect"]), None, f"About {SECRET}", assignee="una")
+    shut = hub.engine._notice(hub.engine.run(ids["hearing"]), None, f"About {SECRET}", assignee="una")
+    with acting.acting_for(hub, M(hub, "una"), CLIENT) as me:
+        got = acting.notices_for_model(hub, me)
+        assert got["more"] and SECRET not in json.dumps(got)
+        assert shut not in [n["id"] for n in got["notices"]]
+        (row,) = [n for n in got["notices"] if n["id"] == note]
+        assert (row["kind"], row["record"]) == (acting.NOTICE_KINDS["work"], ids["note"])
+        with pytest.raises(Denied):
+            hub.engine.acknowledge(me, shut)
+        assert hub.engine.acknowledge(me, note) == {"id": note, "status": "done"}
+        assert note not in [n["id"] for n in acting.notices_for_model(hub, me)["notices"]]
+    assert hub.engine.item(shut)["status"] == "open" and hub.engine.item(note)["status"] == "done"
+
+
+def test_the_chat_of_somebody_else_and_an_agent_tick_off_nothing(harbour):
+    hub, ids = harbour
+    note = hub.engine._notice(hub.engine.run(ids["inspect"]), None, "A word", assignee="una")
+    agent = hub.members("agent")[0]
+    with acting.acting_for(hub, M(hub, "bo"), CLIENT) as me:
+        assert note not in [n["id"] for n in acting.notices_for_model(hub, me)["notices"]]
+        with pytest.raises(Denied):
+            hub.engine.acknowledge(me, note)
+    assert acting.notices_for_model(hub, agent) == {"notices": [], "more": False}
+    with pytest.raises(Denied):
+        hub.engine.acknowledge(agent, note)
+    assert hub.engine.item(note)["status"] == "open"
+
+
 def test_views_list_no_work_run_or_record_it_may_not_see(harbour):
     hub, ids = harbour
     with acting.acting_for(hub, M(hub, "una"), CLIENT) as me:

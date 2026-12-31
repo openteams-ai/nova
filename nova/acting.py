@@ -10,6 +10,9 @@ a model reads them and acts, so:
   their chat only where its step says so (:func:`_their_own`);
 * what it writes is marked as an agent's words (``Records``, ``nova/keep.py``), and every event says ``via: "model"``.
 
+A notice is the person's, in words made for them: a model is never given those words. It reads and ticks off only what
+:func:`notices_for_model` gives, a kind in fixed words and the record, where it may open all that the notice is about.
+
 It is otherwise the person: it is not an agent, and it creates, changes, moves (never into force) and finishes
 ordinary work. "Never into force" is held where a record's state is written (``Hub._no_model_into_force``), so it
 covers what the model's call sets going too: the whole call is undone. A record's row also remembers that a model last
@@ -230,6 +233,62 @@ def why_not(hub, member: dict, item: dict) -> str | None:
     if not step.agents_may or step.signer == "person" or step.risk == "high":
         return A_PERSONS
     return None
+
+
+NOTICE_KINDS = {"mention": "somebody mentioned you, or replied in a thread you are in", "escalates": "work is overdue",
+                "hands": "work was handed to you", "given": "a record was given to you",
+                "review": "emergency access to review", "work": "a notice from the work on this record"}
+SOME_NOTICES = "Some notices are only on your page."
+
+
+def _notice_kind(item: dict, run: dict) -> str | None:
+    """Which of :data:`NOTICE_KINDS` a notice is, by what it holds and never by its words; None where only they say."""
+    from .restrictions import OVERRIDE_WORKFLOW
+    out = item.get("output") if isinstance(item.get("output"), dict) else {}
+    if out.get("mention"):
+        return "mention"
+    for key in ("escalates", "hands", "given"):
+        if item.get(key):
+            return key
+    if run.get("workflow_id") == OVERRIDE_WORKFLOW:
+        return "review"
+    return "work" if run.get("version") != 0 else None
+
+
+def notices_for_model(hub, member: dict) -> dict:
+    """The person's open notices as a model acting for them is told of them: ``{"notices": [{"id", "at", "kind",
+    "record", "key", "title"}], "more": bool}``, ``record``, ``key`` and ``title`` being the record it is about as the
+    model reads it. A notice is here only where the model may open every record it names or is about and its kind can be
+    said without its words, which are never given. ``more``: there are others (:data:`SOME_NOTICES`). Nothing for an
+    agent or a service, and nothing outside a model's block: a person's own notices are on their pages."""
+    from . import keep, notices, visibility
+    out = {"notices": [], "more": False}
+    if member.get("kind") != "person" or not is_model(member):
+        return out
+    mid = member["id"]
+    member = held(hub, member)
+    every = {o.split(":", 1)[1] for o, r, _ in hub.authz.read(subject=f"member:{mid}") if o.startswith("group:") and r == "member"}
+    mine = set(member.get("roles") or [])
+    with hub.reading_as(member):
+        viewer = visibility.Viewer(hub, member)
+        for row in hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
+                                      "$or": [{"assignee": mid}, {"assignee": None, "role": {"$in": sorted(every)}}]}, sort="n"):
+            item = hub.engine.item(row["_id"])
+            run = hub.engine.run(item["run_id"])
+            kind = _notice_kind(item, run)
+            about = item.get("output") if isinstance(item.get("output"), dict) else {}
+            refs = {str(r) for r in (*notices.records_in(item), run.get("record"), run.get("subject")) if r and "/" in str(r)}
+            shown = next((str(r) for r in (about.get("about"), item.get("given"), run.get("record")) if r and "/" in str(r)), None)
+            if (kind is None or shown is None or hub.records.read(*shown.split("/", 1)) is None
+                    or item.get("role") and hub.role_people_only(item["role"])
+                    or not item.get("assignee") and item.get("role") not in mine
+                    or not all(may_see_ref(hub, member, r) and notices.opens(viewer, r) and not notices.shut(viewer, r) for r in refs)):
+                out["more"] = True
+                continue
+            rec = keep.framed_for(hub, member, hub.read_record(member, shown))   # an agent's outside words stay marked
+            out["notices"].append({"id": item["id"], "at": item["created_at"], "kind": NOTICE_KINDS[kind], "record": shown,
+                                   "key": (rec.get("meta") or {}).get("key") or "", "title": hub.title(rec)})
+    return out
 
 
 def brief_item(hub, member: dict, item: dict) -> dict:
