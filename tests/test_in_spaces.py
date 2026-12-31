@@ -98,7 +98,7 @@ def test_a_space_that_follows_another_workflow_for_the_type_gets_none(yard):
              + state("draft", task("look", script=False)) + state("review") + edge("seen", "draft", "review"))
     yard.approve_workflow(M(yard, "amara"), "other-flow", yard.propose_workflow(M(yard, "rana"), other, "another")["version"])
     theirs = approve(yard, draft(yard, WORKFLOWS, workflows=follows(Writeup="other-flow")))
-    at = space(yard, "Office", record_specification=theirs)
+    at = space(yard, "Office", workflow_specification=theirs)
     assert at not in space_starts.spaces(yard, yard.workflow("pieces-flow")[0])
 
 
