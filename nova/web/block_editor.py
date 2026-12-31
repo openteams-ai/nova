@@ -27,7 +27,7 @@ class BlockEditor:
 
     # ------------------------------------------------------------------------------------------ what a class may name
     def _asked_types(self, me) -> list:
-        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_read(me, rt.id)]
+        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_name_type(me, rt.id)]
         return sorted(types, key=lambda t: t.label)
 
     @staticmethod
@@ -44,19 +44,27 @@ class BlockEditor:
 
     def _asked_type(self, me, name: str):
         rt = self.hub.record_type(name) if name else None
-        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_read(me, rt.id):
+        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_name_type(me, rt.id):
             raise NotFound(f"there is no record type {name!r} you can read")
         return rt
+
+    def _offered_to(self, me, rt) -> dict[str, protocols.Want]:
+        """:meth:`_offered`, for this person: where they may not read the type's records, without the fields they are not offered."""
+        offered = self._offered(rt)
+        if not self.hub.may_read(me, rt.id):
+            for f in self.hub.fields_not_named(me, rt):
+                offered.pop(f["name"], None)
+        return offered
 
     def api_block_fields(self, req):
         rt = self._asked_type(req["me"], req["query"].get("type", ""))
         return {"fields": [{"name": n, "label": rt.field(n).get("label") or n, "line": w.written}
-                           for n, w in self._offered(rt).items()]}
+                           for n, w in self._offered_to(req["me"], rt).items()]}
 
     def api_block_class(self, req):
         """The code with the line of one field of a record type in its class. Nothing is saved, and nothing is run."""
         b = self.body_json(req)
-        want = self._offered(self._asked_type(req["me"], str(b.get("type", "")))).get(str(b.get("field", "")))
+        want = self._offered_to(req["me"], self._asked_type(req["me"], str(b.get("type", "")))).get(str(b.get("field", "")))
         if want is None:
             raise NotFound("that record type has no such field a block may take")
         try:

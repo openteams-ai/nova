@@ -18,7 +18,7 @@ from test_reach_audit import ROOT, _names
 
 GUARDS = REACH_GUARDS | {"may", "those", "reached_record", "count_records", "group_records", "may_open", "records_numbers"}
 OF_A_TYPE = {"may_read": "view", "_may_read": "view", "may_write": "edit", "_may_write": "edit", "may_create": "create",
-             "_may_create": "create", "may_move": "move", "may_delete": "delete"}
+             "_may_create": "create", "may_move": "move", "may_delete": "delete", "may_name_type": "view"}
 ASKED_OF = {"may": 2, "listed": 2, "require_listed": 2, "require_writer": 1}   # which argument says what it is asked of
 TYPE_NAMES = {"rtype", "rt", "t", "tid", "kt", "st"}
 
@@ -50,7 +50,8 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
         ("nova/web/action_pages.py", "_types_to_ask"), ("nova/web/action_pages.py", "_asked_fields"),
         ("nova/web/server.py", "_workflow_types"), ("nova/web/server.py", "_places"), ("nova/web/settings_pages.py", "_held_team"),
-        ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
+        ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type"),
+        ("nova/hub.py", "may_name_type"), ("nova/hub.py", "fields_not_named"), ("nova/web/block_editor.py", "_offered_to")],
     "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
         ("nova/visibility.py", "sees"), ("nova/visibility.py", "hidden_fields"), ("nova/visibility.py", "may_field"),
         ("nova/web/action_pages.py", "_readable_fields")],

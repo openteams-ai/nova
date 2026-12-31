@@ -4871,8 +4871,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """The fields of each record type the person may pick as a workflow's record (the same types the editor's About list
         offers), as ``{type: [{name, label, type}]}`` (``list: true`` on a field that holds a list): for an ``object``
         parameter such as ``set`` to pick its keys from, and for a step's due date and assignee. A
-        field in a scheme the person may not read is left out."""
-        from .. import visibility
+        field the person is not offered is left out (:meth:`~nova.hub.Hub.fields_not_named`)."""
         hub = self.hub
         types = hub.record_types()
         out = {}
@@ -4880,7 +4879,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             rt = types.get(t["id"])
             if rt is None:
                 continue
-            hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
+            hidden = {f["path"] for f in hub.fields_not_named(me, rt)}
             out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
                            **({"list": True} if f.get("list") else {}),
                            **({"choices": f["choices"], "labels": f.get("labels") or {}} if f.get("choices") else {}),
@@ -4916,7 +4915,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _workflow_types(self, me) -> list[dict]:
         """The record types a workflow may be about, for the editor's About list: every type of the organization the
-        person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
+        person may name (:meth:`~nova.hub.Hub.may_name_type`), the main subject first. A person who is not known (a read-only
         page) is offered the main subject only."""
         hub = self.hub
         if me is None:
@@ -4924,7 +4923,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if self.main else []
         main = self.main["type"] if self.main else None
         apart = hub.types_not_automated()   # nothing is automated on how the organization works
-        rts = [t for t in hub.record_types().values() if (not t.abstract or names_all(t)) and t.id not in apart and hub.may_read(me, t.id)]
+        rts = [t for t in hub.record_types().values() if (not t.abstract or names_all(t)) and t.id not in apart and hub.may_name_type(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
         # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label)), "from": hub.origin("type", t.id)} for t in rts]

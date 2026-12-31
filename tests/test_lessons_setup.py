@@ -250,10 +250,10 @@ def test_each_lesson_starts_with_what_the_ones_before_it_made(lid):
     assert holds(hub) == STARTS[lid]
 
 
-def test_whoever_writes_the_workflow_may_see_repairs_by_then():
+def test_whoever_writes_the_workflow_is_offered_repairs_by_then():
     hub = Hub(None, pack=str(world.PACK))
     world.build(hub, "make-a-workflow")
-    assert hub.may_read(hub.member(world.WRITER), "Repair")   # the workflow editor offers only the types its writer may see
+    assert hub.may_name_type(hub.member(world.WRITER), "Repair")   # the workflow editor offers it, though nobody may open repairs
 
 
 def test_the_safety_check_is_made_on_monday(centre):

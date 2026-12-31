@@ -16,7 +16,6 @@ import textwrap
 from .. import actions as actionsmod
 from .. import remarks
 from .. import schema
-from .. import visibility
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
@@ -186,28 +185,28 @@ class ActionPages:
     # ------------------------------------------------------------------------------------------ what a person may name
     def _readable_fields(self, me, rt) -> list[str]:
         """The record type's field names an action may read, and the person may: not the lifecycle, a stamp, the number or
-        a file, and none kept in a scheme the person may not view."""
+        a file, and none the person is not offered."""
         banned = actionsmod.unsettable(rt)
-        hidden = {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
-        return [f["name"] for f in rt.fields if f["name"] not in banned and f["name"] not in hidden] if self.hub.may_read(me, rt.id) else []
+        hidden = {f["name"] for f in self.hub.fields_not_named(me, rt)}
+        return [f["name"] for f in rt.fields if f["name"] not in banned and f["name"] not in hidden] if self.hub.may_name_type(me, rt.id) else []
 
     def _types_to_ask(self, me) -> list:
-        """The record types an action may ask for, of those the person may read."""
+        """The record types an action may ask for, of those the person may name."""
         types = [rt for t, rt in self.hub.record_types().items()
-                 if not rt.abstract and t not in self.hub.types_not_automated() and self.hub.may_read(me, t)]
+                 if not rt.abstract and t not in self.hub.types_not_automated() and self.hub.may_name_type(me, t)]
         return self.types_to_choose(sorted(types, key=lambda t: t.label))
 
     def _asked_fields(self, me, rt) -> list[list[str]]:
-        """``[name, label]`` of each field an action may ask for of ``rt``, of those the person may read."""
-        if not self.hub.may_read(me, rt.id):
+        """``[name, label]`` of each field an action may ask for of ``rt``, of those the person is offered."""
+        if not self.hub.may_name_type(me, rt.id):
             return []
-        banned, hidden = actionsmod.unsettable(rt), {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
+        banned, hidden = actionsmod.unsettable(rt), {f["name"] for f in self.hub.fields_not_named(me, rt)}
         return [[f["name"], f.get("label") or f["name"]] for f in rt.fields
                 if f["name"] not in hidden and (f["name"] not in banned or f["type"] == "attachment")]
 
     def _type_for(self, me, name: str):
         rt = self.hub.record_type(name) if name else None
-        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_read(me, rt.id):
+        if rt is None or rt.abstract and not names_all(rt) or not self.hub.may_name_type(me, rt.id):
             raise NotFound(f"there is no record type {name!r} you can read")
         return rt
 
@@ -328,7 +327,7 @@ class ActionPages:
 
     def _action_new_form(self, req, problems):
         me = req["me"]
-        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_read(me, rt.id)]
+        types = [rt for rt in self.hub.record_types().values() if (not rt.abstract or names_all(rt)) and self.hub.may_name_type(me, rt.id)]
         which = picker("record", self.types_to_choose(sorted(types, key=lambda t: t.label)), blank=None, required=True)
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"

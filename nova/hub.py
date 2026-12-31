@@ -5951,6 +5951,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except Exception:  # noqa: BLE001 - what cannot be read is not allowed
             return False
 
+    # ------------------------------------------------------------------ what an editor offers
+    def may_name_type(self, member: dict | None, type_id: str) -> bool:
+        """Whether an editor may offer the type ``type_id``, and its fields, to ``member``, to write a definition about it: they may
+        read its records, or it is in force, and then its definition page (Setup > Record types) is open to every member. This reads
+        no record and gives nobody one. Where records are read, :meth:`may_read` is asked."""
+        if not member or self.record_type(type_id) is None:
+            return False
+        table, col = self.KINDS["type"]
+        return self.may_read(member, type_id) or self.db[table].exists({col: type_id, "status": "active"})
+
+    def fields_not_named(self, member: dict | None, rt) -> list[dict]:
+        """The fields of ``rt`` that an editor does not offer ``member``: those kept from them, and, where they may not read the
+        type's records, every field that has fewer readers than the type."""
+        kept = visibility.hidden_fields(self, member, rt)
+        if rt is None or not member or self.may_read(member, rt.id):
+            return kept
+        return [*kept, *field_lines.guarded(self, rt)]
+
     def may_read_file(self, member: dict, ref: str, blob: str, *, but_model: bool = False) -> bool:
         """Whether the member may be shown this file through the record ``ref`` now (``read_file``'s own rule, without
         reading it). ``but_model``: leaving aside that their model is off the premises and the organization has not let

@@ -9,7 +9,7 @@ import json
 from html import escape as e
 
 from .. import context_actions
-from .. import expr, gates, person_paths, remarks, schema, text_files, visibility
+from .. import expr, gates, person_paths, remarks, schema, text_files
 from .. import workflows as wfmod
 from ..bpmn import slug
 from ..hub import NotFound
@@ -322,7 +322,7 @@ class GatePages:
         people = [p.removeprefix("record.") for p, _ in person_paths.offered(hub)]
         fields, above, also, move = {}, {}, {}, {}
         for rt in shown:
-            hidden = {f["name"] for f in visibility.hidden_fields(hub, me, rt)}
+            hidden = {f["name"] for f in hub.fields_not_named(me, rt)}
             names = _Names(self, {"record": rt.id})
             fields[rt.id] = [{"name": f["name"], "label": f["label"], "type": f["type"],
                               **({"only": self.gate_said({"gate": "named-in", "fields": [f["name"]]}, names)} if f["type"] == "member" else {}),

@@ -422,13 +422,13 @@ class ScreenKind(CanvasKind):
 
     def lists(self) -> list[dict]:
         """The record types a list, a board or a number on this page can show, each with what its short form offers: only types
-        and fields the person may read. Those with a field made to point at this page's type come first (``points``)."""
+        and fields the person may name (``Hub.may_name_type``). Those with a field made to point at this page's type come first (``points``)."""
         out = []
         here = {self.rt.id, *self.rt.ancestors}
         for t in sorted(self.hub.record_types().values(), key=lambda t: (t.label.casefold(), t.id)):
-            if t.abstract or not self.hub.may_read(self.me, t.id):
+            if t.abstract or not self.hub.may_name_type(self.me, t.id):
                 continue
-            gone = {f["name"] for f in (*visibility.hidden_fields(self.hub, self.me, t), *visibility.from_files(self.hub, self.me, t))}
+            gone = {f["name"] for f in (*self.hub.fields_not_named(self.me, t), *visibility.from_files(self.hub, self.me, t))}
             fields = [f for f in t.fields if f["name"] not in gone and f.get("show", True) is not False]
             refs = [(f["name"], f["label"], f.get("target")) for f in fields if f["type"] == "reference"] + \
                 [(x["rel"], x["label"], x["to"]) for x in t.links]
