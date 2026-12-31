@@ -35,7 +35,11 @@ Two things hold at every level:
   Whoever proposed several changes one by one makes them one later: on the page of one of them, **Approve it together with other changes**
   lists their others that wait. Who may write a kind is the same either way: an agent never proposes code, nor what it is itself told to do.
   Which records follow a workflow is said by workflow specifications, not by record types: the workflow editor says which
-  ones name it, or that none does yet.
+  ones name it, or that none does yet, and then has **Propose it and name it in a workflow specification**. That proposes
+  the workflow and the next version of the specification you choose, with a line that names it: one approval, on one page,
+  puts both into force or neither, and whoever wrote either does not give it. It is not offered for a specification that
+  holds a change of someone's, or where records in its spaces follow another workflow of the type: change it on its own
+  page, which asks what becomes of them. Declined or withdrawn, the specification is left a draft that says what is in force.
   A change to any definition may also be kept as a **draft** while somebody writes it: **Keep as a draft** in its editor, also while it
   has mistakes. A draft runs nowhere, and nobody is asked about it. Its author carries it on, sends it for review from the definition's page
   (it is checked then, and waits for a second policy owner under the same version number) or drops it. Each draft is one person's; somebody else

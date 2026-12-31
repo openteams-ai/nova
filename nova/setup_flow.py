@@ -671,12 +671,15 @@ class SetupFlowMixin:
             return tuple(row["rule"] or (True, True))
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
         got = [tuple(r["rules"].get(self.setup_stage_of(r), (True, True))) if r.get("rules") else (True, True) for r in rows]
+        if named := self.named_in([("", r) for r in rows]):   # and what the specification proposed with them was sent under
+            got.append(self.signing_rule(named["ref"]))
         return any(two for two, _ in got), all(alone for two, alone in got if two)
 
     def _definition_authors(self, row: dict) -> set[str]:
         """Who wrote what a version says: its author, and those of the versions it was built on; of a set, of all of them."""
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
-        return {p["author"] for r in rows for p in self._proposal_chain(r)}
+        named = self.named_in([("", r) for r in rows])
+        return {p["author"] for r in rows for p in self._proposal_chain(r)} | (self.revision_authors(named["ref"]) if named else set())
 
     def _definition_move_refusal(self, actor: dict, kind: str, did: str, frm: str, to: str, row: dict | None = None, comment: str | None = None) -> str | None:
         """``setup_move_refusal`` for a definition: the version ``row`` of it, or what is in force."""
@@ -691,6 +694,9 @@ class SetupFlowMixin:
         move, and those that put a drawing into force and retire it. Who is a second person for a retirement is asked of whoever
         asked for it (``Hub.retire_refusal``), not of who wrote the record."""
         from .drawings import DRAWING_TYPE   # (which imports this)
+        from . import workflow_naming   # (which imports this)
+        if t["to"] == IN_FORCE and (why := workflow_naming.alone_refusal(self, ref)):
+            return why
         drawn = rt.id == DRAWING_TYPE and t["to"] in (IN_FORCE, RETIRED)
         if actor.get("kind") == "automation" or not (drawn or rt.id in self.specification_types()):
             return None

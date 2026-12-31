@@ -33,7 +33,6 @@ from .. import agent_screens
 from .. import clock
 from ..agent_workers import APART
 from ..credentials import CODE, THE_SERVER
-from .. import config_ops
 from .. import markup
 from .. import mcp
 from .. import policy
@@ -4821,7 +4820,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
                 f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small>'
                 + (self._unnamed_html(unnamed) if unnamed else "") + '<button>Propose</button>'
-                + ('<button class="secondary" name="both" value="1">Propose both</button>' if unnamed and unnamed["both"] else "")
+                + (self._naming_button(unnamed["choices"], "secondary") if unnamed and unnamed["choices"] else "")
                 + '<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button></form>')
 
     def _actions(self):
@@ -5079,7 +5078,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
             f'<input type="hidden" name="source"><input type="hidden" name="model">{self._begun_field(begun)}<div class="status" id="wf-status"></div>'
             f'<input name="note" value="{e(note)}" placeholder="What changes, and why" required aria-label="What changes, and why">'
-            '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button>'
+            '<button>Propose change</button>' + self._naming_button([], "") +
             '<button name="keep" value="1" class="secondary" formnovalidate>Keep as a draft</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
@@ -5088,29 +5087,27 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def post_propose(self, req):
         f = self.form(req)
         source = source_of(f)  # the text editor's text, or the visual editor's model written out
-        items = self._with_its_type(source) if f.get("both") else []
+        naming = f.get("specification", "") if f.get("both") and not f.get("keep") else ""
+        items = [{"kind": "workflow", "id": self._source_id(source), "source": source}] if naming else []
         hub, me, note = self.hub, req["me"], f.get("note", "")
         begun = self._begun(req, "workflow", None)
         try:
             draft = self._own_draft(me, "workflow", source)
-            if items and not f.get("keep") and (begun or draft and draft.get("based_on")):
-                raise Invalid("A change begun from somebody else's draft is proposed on its own. Propose it, propose the change to the record type, "
-                              "then have both approved together from the page of either.")
-            if items and not f.get("keep"):
+            if naming and (begun or draft and draft.get("based_on")):
+                raise Invalid("A change begun from somebody else's draft is proposed on its own. Propose it, then name it on the page of "
+                              "the workflow specification.")
+            if naming:
                 with hub.db:
-                    out = hub.propose_together(me, items, note)
+                    out = hub.propose_together(me, items, note, naming=naming)
                     if draft:   # what they were writing is in what they propose
                         hub.drop_draft(me, "workflow", draft["workflow_id"], draft["version"])
                 raise Redirect(f"/define/together/{out['together']}")
             out = self._kept_or_proposed(me, "workflow", source, note, begun, bool(f.get("keep")))
         except Invalid as exc:
-            try:
-                wid = remarks.loads(source).get("id")
-            except remarks.TextError:
-                wid = None
-            wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
+            wid = self._source_id(source)
+            wid = wid if wid and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
-                                           problems=self._own_problems(exc.problems, items))
+                                           problems=self._own_problems(exc.problems or [str(exc)], items))
         raise Redirect(f"/workflows/{out['workflow_id']}#v{out['version']}")
 
     def api_check_workflow(self, req):
@@ -5152,55 +5149,56 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _draft_unnamed(self, source: str) -> dict | None:
         """What the editor says of where records follow a workflow's text (``nova/workflow_naming.py``), as the member may be told
-        it: ``says``, in words; ``href``: the workflow specifications, where that is where to go on; and ``both``: whether "Propose
-        both" can change the record type to name it, where no specification can. None when there is nothing to say. It says no more
-        than the type's page does, which every member may open."""
+        it: ``says``, in words; ``href``: the workflow specifications, where that is where to go on; and ``choices``: those the
+        member may name it in as they propose it. None when there is nothing to say. It says no more than the type's page does,
+        which every member may open."""
+        me = self._local.me
         try:
-            said = workflow_naming.of(self.hub, wfmod.parse(source))
+            wf = wfmod.parse(source)
+            said = workflow_naming.of(self.hub, wf)
         except Exception:  # noqa: BLE001 - a text that cannot be read: its problems are said by the check, not here
             return None
         if said is None:
             return None
-        return {"both": said["on_type"], "says": specifications.told(self.hub, [specifications.reason(*said["says"])], self._local.me)[0],
-                "href": workflow_naming.LIST if said["listed"] else ""}
+        choices, asked, unfit = workflow_naming.offer(self.hub, me, wf)
+        says = list(said["says"])
+        if unfit:
+            says.append(f" None can name it as the two are: {'; '.join(unfit[:3])}.")
+        for ref in asked:
+            says += [" Records there follow another workflow, so name it on the page of ", specifications.Of(ref),
+                     ", which asks what becomes of them."]
+        return {"says": specifications.told(self.hub, [specifications.reason(*says)], me)[0], "choices": choices,
+                "href": (self.record_href(asked[0]) if asked else workflow_naming.LIST) if said["listed"] else "",
+                "link": specifications.called(self.hub, asked[0], me) if asked else "Workflow specifications"}
+
+    @staticmethod
+    def _naming_button(choices: list[dict], cls: str) -> str:
+        """The press that proposes a workflow with a line of a workflow specification, and which one where there is more than one.
+        With no choice it is there unseen, for the editor's script to show."""
+        options = "".join(f'<option value="{e(c["ref"])}">{e(c["name"])}</option>' for c in choices)
+        return (f'<span class="wf-naming"{"" if choices else " hidden"}><label{"" if len(choices) > 1 else " hidden"}>Workflow specification '
+                f'<select name="specification">{options}</select></label> <button{f" class={cls}" if cls else ""} name="both" value="1">'
+                'Propose it and name it in a workflow specification</button></span>')
 
     @staticmethod
     def _unnamed_html(unnamed: dict) -> str:
-        link = f' <a href="{e(unnamed["href"])}">Workflow specifications</a>' if unnamed["href"] else ""
+        link = f' <a href="{e(unnamed["href"])}">{e(schema.sentence(unnamed["link"]))}</a>' if unnamed["href"] else ""
         return f'<p class="ed-type">{e(unnamed["says"])}{link}</p>'
 
-    def _with_its_type(self, source: str) -> list[dict]:
-        """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
-        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say; and a
-        state's words and tone the workflow now says the same come off the type, since a state is named once
-        (``catalog.lifecycle_fit``). Empty when the type names it already, or cannot be changed so: the workflow is proposed
-        alone."""
-        if not (self._draft_unnamed(source) or {}).get("both"):
-            return []
-        wf = wfmod.parse(source)
-        text = schema.own_text(self._in_force("type", wf.record))
-        had = remarks.raw(text).get("workflow")
-        name = {**had, "id": wf.id} if isinstance(had, dict) else wf.id
-        ops = [{"op": "set_key", "set": {"workflow": v}} for v in ([None, name] if isinstance(had, dict) else [name])]
-        doc = remarks.raw(config_ops.apply_ops("type", text, ops))
-        lc, said = doc.get("lifecycle") or {}, {s["id"]: s for s in (wf.shape or {}).get("states") or []}
-        for key, one in (("labels", "label"), ("tones", "tone")):
-            if isinstance(lc.get(key), dict):
-                lc[key] = {st: v for st, v in lc[key].items() if (said.get(st) or {}).get(one) != v}
-                if not lc[key]:
-                    del lc[key]
-        return [{"kind": "type", "id": wf.record, "source": remarks.dumps(doc)},
-                {"kind": "workflow", "id": wf.id, "source": source}]
+    @staticmethod
+    def _source_id(source: str) -> str:
+        """The id a workflow's text says, or ""."""
+        try:
+            wid = remarks.loads(source).get("id")
+        except (remarks.TextError, AttributeError):
+            return ""
+        return wid if isinstance(wid, str) else ""
 
     def _own_problems(self, problems: list[str], items: list[dict]) -> list[str]:
-        """The problems of definitions proposed together, as the workflow's editor lists them: the workflow's own as its check
-        says them, then those of the type that are not the same thing said again."""
+        """The problems of a workflow proposed with a specification's line, as its editor lists them: as its check says them."""
         if not items:
             return problems
-        problems = self.told(problems)
-        its, mine = f"record type {items[0]['id']}: ", f"workflow {items[1]['id']}: "
-        own = [p.removeprefix(mine) for p in problems if p.startswith(mine)]
-        return own + [p for p in problems if not p.startswith(mine) and p.removeprefix(its) not in own]
+        return [p.removeprefix(f"workflow {items[0]['id']}: ") for p in self.told(problems)]
 
     def _places(self, me, data, problems, model=None) -> list:
         """``workflow_editor.places``, with the record type's page for who may read the type."""

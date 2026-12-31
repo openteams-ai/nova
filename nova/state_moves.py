@@ -116,6 +116,11 @@ def of_specification(hub, ref: str, data: dict) -> list[Group]:
     lines = {t: w for t, w in changed_lines(hub, ref, data).items() if hub._active_workflow(w) is not None}
     if not lines:
         return []
+    return _grouped(hub, _there(hub, ref, data, lines), lambda t, wid: (lines[t], hub._active_workflow(lines[t])))
+
+
+def _there(hub, ref: str, data: dict, lines: dict[str, str]) -> list[dict]:
+    """The records in the spaces that use ``ref`` whose type is one of ``lines`` and that follow another workflow than its line there."""
     held: dict = {}
     takes = set(specifications.takes_on(hub, ref, data))   # spaces that have none and come to use it when it is approved (#785)
 
@@ -128,8 +133,13 @@ def of_specification(hub, ref: str, data: dict) -> list[Group]:
                 or space is not None and f"{space['resourceType']}/{space['id']}" in takes
         return held[owner]
 
-    rows = [r for r in _rows(hub, {"type": {"$in": sorted(lines)}}) if r.get("workflow") and r["workflow"] != lines[r["type"]] and uses(r)]
-    return _grouped(hub, rows, lambda t, wid: (lines[t], hub._active_workflow(lines[t])))
+    return [r for r in _rows(hub, {"type": {"$in": sorted(lines)}}) if r.get("workflow") and r["workflow"] != lines[r["type"]] and uses(r)]
+
+
+def would_ask(hub, ref: str, tid: str, wid: str) -> bool:
+    """Whether a line of the specification ``ref`` giving the type the workflow ``wid``, in force or not yet, is one that says what
+    becomes of records that are there."""
+    return bool(_there(hub, ref, specifications.says(hub, ref) or {}, {tid: wid}))
 
 
 def of_space(hub, ref: str, was: dict, now: dict) -> list[Group]:

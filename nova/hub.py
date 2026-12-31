@@ -13964,8 +13964,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not self.second_person_asked(row)[0]:
             return None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
-        for i, proposal, who in [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
-                                 for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]:
+        wrote = [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
+                 for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]
+        if named := self.named_in([("", r) for r in rows]):   # whoever wrote the specification's line, or the rest of its next version
+            wrote += [(0, None, who) for who in sorted(self.revision_authors(named["ref"]))]
+        for i, proposal, who in wrote:
             mine = "" if i == 0 else " in the change it builds on"
             how = self.no_second_person(actor["id"], who)
             if how == "own":
@@ -14219,6 +14222,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if why := self.decline_refusal(actor, kind, row, reason):
                 raise Denied(why)
             tid = row.get("together")
+            if tid and (named := self.named_in(self.rows_together(tid))):
+                workflow_naming.withdraw(self, actor, named, reason)
             for k, r in self.rows_together(tid) if tid else [(kind, row)]:
                 self.db[self.KINDS[k][0]].update({"_id": r["_id"], "status": "proposed"}, {"$set": {"status": "withdrawn"}})
                 self.track.append(actor, f"{k}.withdrawn", f"{k}:{r[self.KINDS[k][1]]}",

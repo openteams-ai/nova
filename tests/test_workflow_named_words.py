@@ -34,7 +34,8 @@ def test_it_says_that_no_specification_names_it_yet_and_then_which_one_does(hub,
     in_force(hub, ("type", kept(errand())))
     one = flow(hub, server)
     got = check(server, token(hub, "amara"), one)["unnamed"]
-    assert got == {"both": False, "says": NONE, "href": "/records/WorkflowSpecification"}
+    assert got == {"says": NONE, "href": "/records/WorkflowSpecification", "link": "Workflow specifications",
+                   "choices": [{"ref": "WorkflowSpecification/standard", "name": "Standard"}]}
     version = hub.propose_workflow(M(hub, "rana"), json.dumps(one))["version"]
     assert NONE in hub.agent_impact("errand-tracking", version)
     page = call(server, "GET", "/workflows/errand-tracking", token(hub, "amara"))[1]
@@ -42,7 +43,7 @@ def test_it_says_that_no_specification_names_it_yet_and_then_which_one_does(hub,
     hub.approve_workflow(M(hub, "amara"), "errand-tracking", version)
     name_it(hub, "errand-tracking")
     got = check(server, token(hub, "amara"), one)["unnamed"]
-    assert got["says"] == "It is named for errands by the workflow specification Yard." and not got["both"]
+    assert got["says"] == "It is named for errands by the workflow specification Yard." and not got["choices"]
     said = workflow_naming.of(hub, hub.workflow("errand-tracking")[0])
     assert str(specifications.reason(*said["says"])) == "It is named for errands by a workflow specification."
 

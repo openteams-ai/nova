@@ -3,7 +3,10 @@ workflow specification a space follows says which workflow its records follow th
 its records follow where no specification names another."""
 from __future__ import annotations
 
-from . import schema, specifications
+import contextlib
+from contextvars import ContextVar
+
+from . import approved, schema, specifications, state_moves, written_for
 
 UNNAMED = "No workflow specification names it yet."
 WHERE = "Records follow it in the spaces whose workflow specification names it."
@@ -13,8 +16,8 @@ LIST = f"/records/{specifications.WORKFLOWS}"
 def of(hub, wf) -> dict | None:
     """What is to be said of the workflow ``wf`` and the record type it is about, or None: that type names it and no specification
     names another, or it only runs beside the one that walks the record. ``says``: the parts of a ``specifications.reason``.
-    ``listed``: whether the list of workflow specifications is where to go on. ``on_type``: no specification can name it for this
-    type, whose records no space keeps."""
+    ``listed``: whether the list of workflow specifications is where to go on. ``nameable``: no specification names it yet, and one
+    may."""
     rt = hub.record_type(wf.record) if wf.record else None
     if rt is None:
         return None
@@ -55,14 +58,155 @@ def of(hub, wf) -> dict | None:
     if specifications.WORKFLOWS in specifications.KINDS and hub.record_type(specifications.WORKFLOWS) is not None \
             and set(family) & set(hub.kept_in_spaces()):
         return _said([f"{UNNAMED} {WHERE}"]
-                     + ([f" Elsewhere {records} follow {title}, which the {rt.label} record type still names."] if other else []))
+                     + ([f" Elsewhere {records} follow {title}, which the {rt.label} record type still names."] if other else []), nameable=True)
     return _said([f"{rt.plural} are kept in no space, so no workflow specification can name it."]
-                 + ([f" They follow {title}, which their record type names."] if other else []), listed=False, on_type=bool(rt.states()))
+                 + ([f" They follow {title}, which their record type names."] if other else []), listed=False)
 
 
 def _each(refs: list[str]) -> list:
     return [x for ref in refs for x in (" and ", specifications.Of(ref))][1:]
 
 
-def _said(says: list, listed: bool = True, on_type: bool = False) -> dict:
-    return {"says": says, "listed": listed, "on_type": on_type}
+def _said(says: list, listed: bool = True, nameable: bool = False) -> dict:
+    return {"says": says, "listed": listed, "nameable": nameable}
+
+
+# ------------------------------------------------------------------ proposing the workflow and naming it, as one change
+# While this is set, the specification's next version is being approved with the workflow it names.
+_APPROVING: ContextVar[str] = ContextVar("nova_specification_approved_with_a_workflow", default="")
+
+
+def offer(hub, member: dict, wf) -> tuple[list[dict], list[str], list[str]]:
+    """The workflow specifications in force in whose next version ``member`` may name ``wf`` for its record type, each ``{ref, name}``
+    (those spaces use first, Standard first of them), those left out because records there follow another workflow, which only
+    the specification's own page asks about, and why no specification can name it for that type as the two are."""
+    said = of(hub, wf)
+    tid = wf.record
+    if not said or not said["nameable"] or tid not in hub.kept_in_spaces():
+        return [], [], []
+    from .catalog import lifecycle_fit   # (which imports this)
+    written = hub._def_get("type", tid)
+    if unfit := hub._unlike(written, wf) or lifecycle_fit(written, wf):
+        return [], [], unfit
+    out, asked = [], []
+    for ref in specifications.in_force_of(hub, specifications.WORKFLOWS):
+        rec, now = hub.records.read(*ref.split("/", 1)), specifications.says(hub, ref)
+        records = written_for.linked(now)
+        if written_for.unlisted(hub, written_for.said(hub, records) or {})(tid) if records else False:
+            continue
+        if not (hub.may(member, "view", ref) and hub.may(member, "edit", ref)) or not _unchanged(rec, now):
+            continue
+        if state_moves.would_ask(hub, ref, tid, wf.id):
+            asked.append(ref)
+            continue
+        used = bool(specifications.spaces_using(hub, ref))
+        out.append((not used, ref != f"{specifications.WORKFLOWS}/{specifications.STANDARD}", str(now.get("name")).casefold(), ref,
+                    str(now.get("name"))))
+    return [{"ref": ref, "name": name} for *_, ref, name in sorted(out)], asked, []
+
+
+def _unchanged(rec: dict, now: dict) -> bool:
+    """Whether the record holds no change that waits or is being written: it is in force, or a draft that says what is in force."""
+    said = lambda x: (x.get("name"), x.get("about") or None, specifications.lists(specifications.WORKFLOWS, x))   # noqa: E731
+    return rec.get(approved.STATUS) == approved.IN_FORCE or rec.get(approved.STATUS) == approved.DRAFT and said(rec) == said(now)
+
+
+def write(hub, actor: dict, ref: str, versions: list[dict]) -> None:
+    """Write the next version of the specification ``ref``, as ``actor``, with a line for the one workflow among ``versions`` (those
+    just proposed together), send it for approval, and keep on that workflow's version what goes with it. Refused as any part would be.
+    Inside the transaction that proposes them."""
+    from . import specification_set
+    from .hub import Invalid
+    flows = [v for v in versions if v["kind"] == "workflow"]
+    if len(flows) != 1:
+        raise Invalid("a workflow specification is named with one workflow")
+    table, col = hub.KINDS["workflow"]
+    key = {col: flows[0]["id"], "version": flows[0]["version"]}
+    row = hub.db[table].find_one(key)
+    wf = hub._parsed_workflow(row["source"])
+    if ref not in [x["ref"] for x in offer(hub, actor, wf)[0]]:
+        raise Invalid("that workflow specification cannot be changed with this workflow now: see its own page")
+    new = {wf.id: row["source"]} if hub._active_workflow(wf.id) is None else {}
+    with specifications.proposing(new):
+        rec = hub.read_record(actor, ref, raw=True)
+        if rec.get(approved.STATUS) == approved.IN_FORCE:
+            hub.move_record(actor, ref, approved.DRAFT)
+        lines = [r for r in rec.get("workflows") or [] if r.get("type") != wf.record]
+        hub.update_record(actor, ref, {"workflows": [*lines, {"type": wf.record, "workflow": wf.id}],
+                                       "moves": [r for r in rec.get("moves") or [] if r.get("type") != wf.record]})
+        hub.move_record(actor, ref, approved.REVIEW)
+    if _waiting_move(hub, ref) is None:
+        raise Invalid("Setup’s workflow has more steps before a specification is approved: propose the workflow on its own, "
+                      "then change the specification on its page")
+    hub.db[table].update(key, {"$set": {"named_in": {"ref": ref, "type": wf.record, "workflow": wf.id,
+                                                     "content": specification_set.content(hub, ref)}}})
+
+
+def _waiting_move(hub, ref: str) -> dict | None:
+    from . import specification_set   # (which imports the hub, which imports this)
+    return specification_set._power_move(hub, ref)
+
+
+def moved_on(hub, named: dict) -> str:
+    """Why the specification proposed with a workflow is not approved with it as it stands, or ""."""
+    from . import specification_set
+    if specification_set.content(hub, named["ref"]) == named["content"] and _waiting_move(hub, named["ref"]):
+        return ""
+    return (f"{schema.sentence(specifications.called(hub, named['ref']))} changed since it was proposed, so none of it is approved: "
+            f"decline it and propose it again")
+
+
+@contextlib.contextmanager
+def _approving(ref: str):
+    token = _APPROVING.set(ref)
+    try:
+        yield
+    finally:
+        _APPROVING.reset(token)
+
+
+def approve(hub, actor: dict, named: dict, row: dict) -> None:
+    """Sign the specification into force, as its own page would: every check of that move is asked."""
+    ref = named["ref"]
+    hub._request_forgets()
+    t, comment = _waiting_move(hub, ref), row.get("_comment") or ""
+    with _approving(ref):
+        hub._move_record(actor, ref, approved.IN_FORCE, None,
+                         {"meaning": t["sign"], "comment": comment, "seen": hub._record_digest(hub.records.read(*ref.split("/", 1)))},
+                         comment=comment if t["comment"] else None, _sole=row.get("_alone") or {})
+    hub._request_forgets()
+
+
+def withdraw(hub, actor: dict, named: dict, reason: str) -> None:
+    """With the change declined or taken back, the specification goes back to a draft that says what is in force. One that was changed
+    since is left as it is."""
+    from . import specification_set
+    ref = named["ref"]
+    if specification_set.content(hub, ref) != named["content"] or not _waiting_move(hub, ref):
+        return
+    was = specifications.lists(specifications.WORKFLOWS, specifications.says(hub, ref))
+    hub.move_record(actor, ref, approved.DRAFT, comment=reason or "Declined with the change it was proposed with")
+    hub.update_record(actor, ref, {k: v or [] for k, v in was.items()})
+
+
+def pending(hub, ref: str) -> dict | None:
+    """The workflow's version that waits with a line of the specification ``ref``, as ``named_in`` and its ``together``, while the
+    specification still has that line; else None."""
+    if ref.partition("/")[0] != specifications.WORKFLOWS:
+        return None
+    row = hub.db.workflow_versions.find_one({"status": "proposed", "named_in.ref": ref})
+    if not row:
+        return None
+    named = row["named_in"]
+    rec = hub.records.read(*ref.split("/", 1)) or {}
+    if not any(r.get("type") == named["type"] and r.get("workflow") == named["workflow"] for r in rec.get("workflows") or []):
+        return None
+    return {**named, "together": row["together"]}
+
+
+def alone_refusal(hub, ref: str) -> str | None:
+    """Why the specification is not put into force on its own page: it was proposed with a workflow."""
+    if _APPROVING.get() == ref or not (got := pending(hub, ref)):
+        return None
+    flow = next(r for k, r in hub.rows_together(got["together"]) if r.get("named_in"))
+    return f"it was proposed together with {hub._together_name('workflow', flow)}: they are approved together"

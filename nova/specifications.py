@@ -34,8 +34,10 @@ The types are Nova's own, made once a type of spaces points at one (:func:`keep`
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from . import approved, permission_lines, remarks, schema, setup_space, space_panel, written_for
@@ -449,6 +451,24 @@ def default(hub, kind: str) -> str:
     """The specification of a kind that a record in no space follows, and a space that names none: Nova's own first one, but where the
     organization chose another to say who may do what (``permission_lines.usual``)."""
     return permission_lines.usual(hub) if kind == PERMISSIONS else f"{kind}/{STANDARD}"
+
+
+# the workflows never in force that are proposed with a specification that names one (``nova/workflow_naming.py``), each its text, for the
+# length of the one write of that specification: its checks read them as they will be once both are approved
+_PROPOSED: ContextVar[dict] = ContextVar("nova_workflows_proposed_with_a_specification", default={})
+
+
+@contextlib.contextmanager
+def proposing(flows: dict[str, str]):
+    token = _PROPOSED.set(flows)
+    try:
+        yield
+    finally:
+        _PROPOSED.reset(token)
+
+
+def proposed() -> dict[str, str]:
+    return _PROPOSED.get()
 
 
 def followed(hub, kind: str, rec: dict | None) -> str:

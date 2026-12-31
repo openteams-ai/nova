@@ -810,6 +810,7 @@ class MovesMixin:
 
     def _records_waiting(self, actor: dict, skip, alone: bool) -> list[dict]:
         """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are, and those asked to be retired."""
+        from . import workflow_naming   # (which imports this)
         out = []
         for row in self.db.settings.find({"_id": {"$regex": "^retire_ask:"}}):
             ref, ask = row["_id"].removeprefix("retire_ask:"), row["value"] or {}
@@ -833,7 +834,8 @@ class MovesMixin:
                 rec, ref = row["data"], f"{tid}/{row['data']['id']}"
                 own = self.as_held(rt, rec)   # (a state of one workflow is not waited in for another's of the same name)
                 t = next((t for t in self.power_moves(own, own.state_of(rec)) if not skip(bool(self.power_refusal(actor, own.signature(t["sign"]), ref)))), None)
-                if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref) or alone and not self.signing_rule(ref)[1]:
+                if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref) or alone and not self.signing_rule(ref)[1] \
+                        or workflow_naming.pending(self, ref):   # (listed once, with the workflow it was proposed with)
                     continue
                 sent = self.db.events.find_one({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"}, sort=[("seq", -1)]) or {}
                 out.append({"what": f"The {schema.mid_sentence(rt.label)} {self.title(rec)}", "by": sent.get("actor"), "at": sent.get("at") or "",

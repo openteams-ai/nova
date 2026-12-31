@@ -1,5 +1,5 @@
 """A new workflow about a record type that has states of its own starts from them (issue #569): the editor's starter is the
-type's lifecycle, so once the type names the workflow ("Propose both") the record's status is where its work is and its page
+type's lifecycle, so once its records follow the workflow the record's status is where its work is and its page
 draws one line. A workflow whose stages are not the type's states is warned of in words wherever a workflow is checked."""
 import copy
 import json
@@ -12,7 +12,7 @@ from nova import cli, schema
 from nova.hub import Denied, Invalid
 from nova.web.workflow_editor import from_lifecycle
 from test_check_together import FLOW, LOAN, in_force
-from test_propose_both import BARE, check, propose
+from test_propose_both import BARE, check, propose, yard
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 from test_workflow_editor_in_browser import READY, card, done, editing, go, model
 from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
@@ -23,6 +23,7 @@ WAYS = [{"from": ["to do"], "to": "in progress", "label": "Start"}, {"from": ["i
 
 def errand(tid="Errand", states=STATES, ways=WAYS, **lifecycle):
     return {"id": tid, "label": tid, "plural": f"{tid}s", "scheme": "workshop-service", "title": "{what}",
+            "owner": ["Space"],
             "field": [{"name": "what", "label": "What", "type": "string", "required": True},
                       {"name": "reason", "label": "Reason", "type": "text"},
                       {"name": "status", "label": "Status", "type": "choice", "choices": states}],
@@ -41,11 +42,11 @@ def flow_of(starter, tid="Errand"):
 
 
 def walked(hub, server, doc):  # noqa: F811
-    """The type in force, and the workflow the editor starts from for it, by "Propose both": how each stage is got to."""
+    """The type in force, and the workflow the editor starts from for it, proposed and named with one press: how each stage is got to."""
     in_force(hub, ("type", doc))
     flow = flow_of(starters(server, token(hub, "amara"))[1][doc["id"]], doc["id"])
     got = check(server, token(hub, "amara"), flow)
-    assert got["ok"] and not got["problems"] and not got["warnings"] and got["unnamed"]["both"], got
+    assert got["ok"] and not got["problems"] and not got["warnings"] and got["unnamed"]["choices"], got
     where = propose(hub, server, flow)
     assert where.startswith("/define/together/"), where[:2000]
     hub.approve_together(M(hub, "amara"), where.removeprefix("/define/together/"))
@@ -53,7 +54,8 @@ def walked(hub, server, doc):  # noqa: F811
 
 
 def made(hub, tid="Errand", **data):
-    return f"{tid}/{hub.create_record(M(hub, 'amara'), tid, {'what': 'Order paper', **data})['id']}"
+    owned = {"owned_by": {"reference": yard(hub)}} if hub.record_type(tid).owner else {}
+    return f"{tid}/{hub.create_record(M(hub, 'amara'), tid, {'what': 'Order paper', **owned, **data})['id']}"
 
 
 def status(hub, ref):
@@ -110,7 +112,7 @@ def test_states_no_move_leads_to_from_the_first_are_entered_where_a_record_is_in
 
 @pytest.mark.parametrize("by", ["the work", "a move"])
 def test_a_record_it_walks_has_one_line_and_its_status_is_where_the_work_is(hub, server, by):  # noqa: F811
-    walked(hub, server, errand(labels={"to do": "To do", "done": "Done"}, tones={"done": "done"}))
+    walked(hub, server, errand())
     ref = made(hub)
     for n, (at, said) in enumerate(zip(STATES, ("To do", "In progress", "Done"))):
         run, = hub.engine.runs(record=ref, limit=9)
@@ -119,6 +121,13 @@ def test_a_record_it_walks_has_one_line_and_its_status_is_where_the_work_is(hub,
         assert said in line
         if at != "done":
             finish(hub, ref) if by == "the work" else hub.move_record(M(hub, "amara"), ref, STATES[n + 1])
+
+
+def test_a_type_that_names_its_states_too_is_told_why_no_specification_can_name_it(hub, server):  # noqa: F811
+    in_force(hub, ("type", errand(labels={"to do": "Waiting to start"})))
+    flow = flow_of(starters(server, token(hub, "amara"))[1]["Errand"])
+    said = check(server, token(hub, "amara"), flow)["unnamed"]
+    assert not said["choices"] and "None can name it as the two are: lifecycle.labels: 'to do'" in said["says"]
 
 
 def test_a_move_that_asks_and_a_correction_and_a_reopening_stay_the_types_own(hub, server):  # noqa: F811

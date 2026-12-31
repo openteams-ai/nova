@@ -1241,6 +1241,8 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
+.wf-naming{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.wf-naming[hidden]{display:none}.wf-naming select{width:auto;margin:0}
+.wf-naming button{white-space:normal;height:auto;min-height:32px;padding-top:6px;padding-bottom:6px;line-height:1.35}
 .ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}.ed-type{margin:4px 0 0}
 .ed-bar:has(.ed-type) .status{flex:2}
 @media (max-width:640px){.ed-bar:has(.ed-type){position:static}}
@@ -3408,8 +3410,12 @@ function editor(root, boot) {
     }
     for (const w of warnings || []) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "warning"), " " + w + "."));
     if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its records"), " " + unnamed.says + " ",
-      unnamed.href ? el("a", { href: unnamed.href, target: "_blank" }, "Workflow specifications") : null));
-    form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
+      unnamed.href ? el("a", { href: unnamed.href, target: "_blank" }, unnamed.link[0].toUpperCase() + unnamed.link.slice(1)) : null));
+    const naming = form.querySelector(".wf-naming"), pick = naming.querySelector("select"), choices = (unnamed && unnamed.choices) || [];
+    if (JSON.stringify([...pick.options].map((o) => o.value)) !== JSON.stringify(choices.map((c) => c.ref)))
+      pick.replaceChildren(...choices.map((c) => el("option", { value: c.ref }, c.name)));
+    naming.hidden = !choices.length;
+    pick.parentElement.hidden = choices.length < 2;
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 

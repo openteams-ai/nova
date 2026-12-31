@@ -7,7 +7,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import approved, permission_lines, schema, specification_effects as effects, specification_set, specifications, written_for
+from .. import approved, permission_lines, schema, specification_effects as effects, specification_set, specifications, workflow_naming, written_for
 from ..hub import Denied, Invalid, NotFound
 from .permission_pages import LABELS
 from .specification_screens import SLOTS
@@ -27,6 +27,9 @@ class SpecificationSetPages:
     def set_link(self, me: dict, ref: str) -> str:
         """On the page of a space specification that names what is not in force yet: the way to the one approval."""
         hub = self.hub
+        if waits := workflow_naming.pending(hub, ref):
+            return (f'<p class="flash info spec-set-link">It waits with a workflow that was proposed with a line of it. '
+                    f'<a class="btn secondary" href="/define/together/{e(waits["together"])}">Approve them together</a></p>')
         if ref.partition("/")[0] != specifications.SPACE:
             return ""
         more = len(specification_set.parts(hub, ref)) - 1

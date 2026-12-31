@@ -25,6 +25,7 @@ from .. import text_files
 from .. import type_changes
 from .. import type_keys
 from .. import view_files
+from .. import workflow_naming
 from ..definition_records import type_of
 from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
@@ -447,18 +448,35 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         hub = self.hub
         parts = [(kind, row[hub.KINDS[kind][1]], row) for kind, row in rows]
         drawn, unfit, gone = self._worked_out(parts)   # (each says its own note there, where they are not all the same)
+        named = hub.named_in(rows)
+        moved = workflow_naming.moved_on(hub, named) if named else ""
         chat = next(filter(None, (self.from_chat_note(k, d, r["version"], r["author"]) for k, d, r in parts)), "")
         names = {(kind, did): e(schema.sentence(hub._together_name(kind, row))) for kind, did, row in parts}
         links = "".join(f'<li><a href="#{e(kind)}-{e(did)}">{name}</a></li>' for (kind, did), name in names.items())
+        if named:
+            drawn += self._named_line(me, named, rows)
+            links += f'<li><a href="#named">{e(schema.sentence(specifications.called(hub, named["ref"], me)))}</a></li>'
         stop = "".join(f"<p>{names[kind, did]} has changed since: version {newer} was approved after this was proposed.</p>"
                        for kind, did, newer in hub.stale_together(tid))
         if stop:
             stop += "<p>None of it can be approved: propose all of it again on what is in force.</p>"
+        elif moved:
+            stop = f"<p>{e(moved)}.</p>"
         elif unfit:
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
                 f'{drawn}{self.views_note(gone)}{self.reach_note(me, [(kind, did) for kind, did, _ in parts])}{self._decide_together(me, tid, bool(stop))}')
+
+    def _named_line(self, me: dict, named: dict, rows: list[tuple[str, dict]]) -> str:
+        """The line of a workflow specification that is proposed with a workflow: what it says, and the spaces that use it."""
+        hub, ref = self.hub, named["ref"]
+        rt = hub.record_type(named["type"])
+        title = next((hub._together_name(k, r) for k, r in rows if r.get("named_in")), named["workflow"])
+        seen, hidden = self.spaces_told(me, specifications.spaces_using(hub, ref))
+        return (f'<section class="section" id="named"><h2>{e(schema.sentence(specifications.called(hub, ref, me)))}</h2>'
+                f'<p>{self.record_link(ref)} gets a line: {e(rt.plural if rt else named["type"])} follow {e(title)}.</p>'
+                f'<p>{e(specifications.reach_in_words(hub, ref, len(seen), hidden))}</p></section>')
 
     SETS_KEPT = 4
 
@@ -517,6 +535,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         ``versions`` and ``was``: its versions, and the record type in force, from before; ``said``: its own note is said here."""
         active = next((x for x in versions if x["status"] == "active"), None)
         wrong = [*got["problems"], *got["broken"]]
+        if row.get("named_in"):   # it is named with this change, as said below
+            got = {**got, "impact": [n for n in got["impact"] if workflow_naming.UNNAMED not in n]}
         if wrong:
             impact = ('<div class="error" role="alert"><p>It does not fit what is in force now:</p><ul>'
                       + "".join(f"<li>{e(schema.sentence(p))}</li>" for p in wrong) + "</ul></div>")
@@ -559,6 +579,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
     def _decided(self, rows: list[tuple[str, dict]]) -> str:
         """What became of the change, and each definition's own page."""
         hub, (kind, row) = self.hub, rows[0]
+        named = hub.named_in(rows)
         if row.get("replaced_by"):
             said = "<p>Replaced by a later change that carries it, now approved.</p>"
         elif row.get("approved_by"):
@@ -574,6 +595,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         page = lambda k: f"/define/{hub.PAGES[k][0]}/" if k in hub.PAGES else f"/{k}s/"  # noqa: E731
         links = "".join(f'<li><a href="{page(k)}{e(r[hub.KINDS[k][1]])}#v{r["version"]}">'
                         f'{e(schema.sentence(hub._together_name(k, r)))}</a>, v{r["version"]}</li>' for k, r in rows)
+        if named:
+            links += f"<li>{self.record_link(named['ref'])}</li>"
         return f'<div class="card" role="status">{said}<ul>{links}</ul></div>'
 
     def post_together(self, req, tid, verb):

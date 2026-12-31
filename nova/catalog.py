@@ -33,7 +33,7 @@ from . import screens as screensmod
 from . import shown as shownmod
 from . import state_keys
 from . import approved, permission_lines, setup_flow, specification_join, specifications
-from . import state_moves, type_changes
+from . import state_moves, type_changes, workflow_naming
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
 from .actions import key_of
@@ -921,6 +921,9 @@ class CatalogMixin:
     def _active_workflow(self, wid: str, version: int | None = None):
         """The workflow ``wid`` as its version in force reads (or as ``version`` reads, in force or not), or None (none
         is in force, or it cannot be read)."""
+        if version is None and (source := specifications.proposed().get(wid)):   # (never in force: see there)
+            from . import workflows as wfmod
+            return self._with_takers(wfmod.parse(source, after=True))
         if version is None:
             wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
                 {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source", "status", "moves_after"]))
@@ -2404,14 +2407,14 @@ class CatalogMixin:
         def work():
             out = []
             self._workflows_named([x for t in self.kept_in_spaces() if (rt := self.record_type(t)) for x in (t, *rt.ancestors)])   # (in one read)
-            for wid in sorted(self.db.workflow_versions.distinct("workflow_id", {"status": "active"})):
+            for wid in sorted({*self.db.workflow_versions.distinct("workflow_id", {"status": "active"}), *specifications.proposed()}):
                 wf = self._active_workflow(wid)
                 if wf is not None and wf.record and any(self.is_a(t, wf.record) and not self.other_workflow_problems(t, wid)
                                                         for t in self.kept_in_spaces()):
                     about = self.record_type(wf.record)
                     out.append({"value": wid, "label": f"{wf.title} ({about.label if about else wf.record})", "about": wf.summary})
             return sorted(out, key=lambda c: c["label"].casefold())
-        return self._worked_out(("kept workflows",), work)
+        return work() if specifications.proposed() else self._worked_out(("kept workflows",), work)
 
     def _from_problems(self, rt, scopes: dict | None = None) -> list[str]:
         """What is wrong with the workflows a type's scope record chooses between (``workflow.from``), in words:
@@ -3846,13 +3849,22 @@ class CatalogMixin:
     def names_together(self, tid: str) -> str:
         """In words, every definition proposed together under this id."""
         from .hub import _and
-        return _and([self._together_name(k, r) for k, r in self.rows_together(tid)])
+        rows = self.rows_together(tid)
+        return _and([*(self._together_name(k, r) for k, r in rows), *self._named_with(rows)])
+
+    def named_in(self, rows: list[tuple[str, dict]]) -> dict | None:
+        """The line of a workflow specification that is proposed with these versions (``nova/workflow_naming.py``), or None."""
+        return next((r["named_in"] for _, r in rows if r.get("named_in")), None)
+
+    def _named_with(self, rows: list[tuple[str, dict]]) -> list[str]:
+        named = self.named_in(rows)
+        return [specifications.called(self, named["ref"])] if named else []
 
     def _others_together(self, kind: str, row: dict) -> str:
         """In words, what this version was proposed together with."""
         from .hub import _and
-        return _and([self._together_name(k, r) for k, r in self.rows_together(row["together"])
-                     if (k, r["_id"]) != (kind, row["_id"])])
+        rows = self.rows_together(row["together"])
+        return _and([*(self._together_name(k, r) for k, r in rows if (k, r["_id"]) != (kind, row["_id"])), *self._named_with(rows)])
 
     def stale_together(self, tid: str) -> list[tuple[str, str, int]]:
         """Those proposed together under this id that are stale (``stale_by``), as ``(kind, id, the version approved
@@ -3870,16 +3882,19 @@ class CatalogMixin:
             raise Invalid(refusal, problems)
         return got
 
-    def propose_together(self, actor: dict, items: list[dict], note: str = "") -> dict:
+    def propose_together(self, actor: dict, items: list[dict], note: str = "", naming: str | None = None) -> dict:
         """Propose several definitions, of any kinds, as one change: all are stored or none is, and a policy owner
         approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
         version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
         and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
-        this gives back."""
+        this gives back.
+
+        ``naming``: a workflow specification whose next version, with a line that names the one workflow among ``items`` for its
+        record type, is part of the change (``nova/workflow_naming.py``)."""
         from .hub import Denied, Invalid, _and
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
-        if len(items) < 2:
+        if len(items) < 2 and not naming:
             raise Invalid("two definitions or more are proposed together: one is proposed on its own")
         tid = ids.new("set-")
         for x in items:
@@ -3892,6 +3907,9 @@ class CatalogMixin:
                 under = self.db[self.KINDS[kind][0]].get(key)
                 if not under or not under.get("together"):
                     continue
+                if self.named_in(self.rows_together(under["together"])):
+                    raise Invalid(f"{self._together_name(kind, under)} was proposed together with a line of a workflow specification: "
+                                  f"withdraw that change first, then propose this one")
                 if left := [self._together_name(k, r) for k, r in self.rows_together(under["together"])
                             if (k, r["_id"]) not in built_on]:
                     raise Invalid(f"{self._together_name(kind, under)} was proposed together with {_and(left)}: a change "
@@ -3904,6 +3922,8 @@ class CatalogMixin:
                                     extra={**(item.get("extra") or {}), **({"unread": unread} if unread else {})},
                                     together=tid)
                 out.append({"kind": x["kind"], "id": x["id"], "version": new["version"]})
+            if naming:
+                workflow_naming.write(self, actor, naming, out)
             self._tell_of_together(actor, tid, note)
         return {"together": tid, "definitions": out}
 
@@ -3995,9 +4015,12 @@ class CatalogMixin:
         whole = {"id": tid, "definitions": [{"kind": kind, "id": did, "version": row["version"],
                                              "source_sha256": self._sha(row["source"])} for kind, did, row in rows]}
         types = [did for kind, did, _ in rows if kind == "type"]
+        named = self.named_in([(kind, row) for kind, _, row in rows])
         with self._definitions_change():
             self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
                                "the definitions no longer fit together", actor)
+            if named and (why := workflow_naming.moved_on(self, named)):
+                raise Invalid(why)
             # what is in force until now: once these are, it can no longer be asked for
             before = {did: self.record_type(did) for did in types}
             flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
@@ -4021,6 +4044,8 @@ class CatalogMixin:
                 self._scopes_given(before[did], did)
             for wid, n, going, chose in moving:
                 state_moves.move(self, actor, going, chose["map"], lambda g: g.state, {"workflow": wid, "version": n})
+            if named:   # after the workflow it names is in force, in the same transaction
+                workflow_naming.approve(self, actor, named, next(r for _, _, r in rows if r.get("named_in")))
         if types:
             self.keep_own_types()
         for kind, did, row in rows:

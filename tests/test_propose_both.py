@@ -1,6 +1,6 @@
-"""The workflow editor's "Propose both" (issue #448, P5): when the record type a workflow is about does not name it, the editor
-says so, with what naming it changes, and proposes the workflow and the type naming it as one change. Walked on the equipment
-loan of tests/test_check_together.py."""
+"""The workflow editor's "Propose it and name it in a workflow specification" (issue #448, P5; #768): where no workflow specification
+names a workflow for its record type yet, one press proposes the workflow and the next version of a specification with a line that
+names it, approved once, both or neither. Walked on the equipment loan of tests/test_check_together.py, kept in spaces."""
 import copy
 import json
 import re
@@ -8,8 +8,9 @@ from urllib.parse import urlencode
 
 import pytest
 
-from conftest import M
-from nova import remarks
+from conftest import M, a_document_space
+from nova import approved, specifications
+from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_check_together import FLOW, LOAN, in_force, kept
 from test_propose_together import statuses
@@ -17,9 +18,12 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 from test_workflow_editor_in_browser import READY, editing
 
-BARE = {k: v for k, v in LOAN.items() if k != "workflow"}   # a type that names no workflow
+BARE = {**{k: v for k, v in LOAN.items() if k != "workflow"}, "owner": ["Space"]}   # a type that names no workflow, kept in spaces
 BARE["lifecycle"] = {**LOAN["lifecycle"], "transition": [{"from": ["asked"], "to": "lent"}, {"from": ["lent"], "to": "back"}]}
 OTHER = {**copy.deepcopy(FLOW), "id": "lend-by-post", "title": "Lend by post"}
+NAMED = {**LOAN, "owner": ["Space"]}
+STANDARD = f"{specifications.WORKFLOWS}/{specifications.STANDARD}"
+NONE = "No workflow specification names it yet. Records follow it in the spaces whose workflow specification names it."
 
 
 def check(server, who, flow) -> dict:  # noqa: F811
@@ -28,65 +32,145 @@ def check(server, who, flow) -> dict:  # noqa: F811
     return json.loads(reply)
 
 
-def propose(hub, server, flow, who="jo", **more):  # noqa: F811
-    """The editor's form posted with "Propose both", and where it leads (``Location``), or the page that came back."""
+def propose(hub, server, flow, who="jo", spec=STANDARD, **more):  # noqa: F811
+    """The editor's form posted with that button, and where it leads (``Location``), or the page that came back."""
     app = App(hub, dev=True)
-    body = urlencode({"source": "", "model": json.dumps(flow), "note": "to lend tools", "both": "1", **more})
+    body = urlencode({"source": "", "model": json.dumps(flow), "note": "to lend tools", "both": "1", "specification": spec, **more})
     code, headers, page = app.handle("POST", "/workflows/propose", {
         "cookie": f"nova_as={who}", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"}, body.encode())
     return headers["Location"] if code == 303 else page.decode()
 
 
-def test_a_type_that_names_no_workflow_is_changed_with_it_and_approved_once(hub, server):  # noqa: F811
+def lines(hub) -> list:
+    return specifications.says(hub, STANDARD).get("workflows") or []
+
+
+def state(hub) -> str:
+    return hub.records.read(*STANDARD.split("/"))[approved.STATUS]
+
+
+def yard(hub) -> str:
+    return a_document_space(hub)   # the first open space there is, or one made
+
+
+def loan(hub, space, item="ladder") -> str:
+    return f"EquipmentLoan/{hub.create_record(M(hub, 'amara'), 'EquipmentLoan', {'item': item, 'owned_by': {'reference': space}})['id']}"
+
+
+def runs(hub, ref) -> list:
+    return [(r["workflow_id"], r["status"]) for r in hub.db.runs.find({"record": ref})]
+
+
+def test_one_press_proposes_the_workflow_and_the_line_and_one_approval_puts_both_in_force(hub, server):  # noqa: F811
     in_force(hub, ("type", BARE))
     got = check(server, token(hub, "jo"), FLOW)
-    assert got["ok"] and got["unnamed"] == {"both": True, "href": "",
-                                            "says": "Equipment loans are kept in no space, so no workflow specification can name it."}
-    where = propose(hub, server, FLOW)
-    tid = where.removeprefix("/define/together/")
-    (loan, flow) = [row for _, row in hub.rows_together(tid)]
-    assert remarks.raw(loan["source"]) == {**BARE, "workflow": "equipment-loan"}
-    assert remarks.raw(flow["source"]) == {k: v for k, v in FLOW.items() if v}   # as the diagram writes it: no empty trigger
-    assert loan["author"] == flow["author"] == "jo" and loan["note"] == flow["note"] == "to lend tools"
-    page = call(server, "GET", where, token(hub, "amara"))[1]
-    assert "Its records follow the equipment-loan workflow." in page
-    hub.approve_together(M(hub, "amara"), tid)
-    assert statuses(hub, tid) == ["active"] * 2 and check(server, token(hub, "jo"), FLOW)["unnamed"] is None
-    rec = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
-    run = hub.db.runs.find_one({"record": f"EquipmentLoan/{rec['id']}"})
-    assert run["workflow_id"] == "equipment-loan" and run["status"] == "running"
-
-
-def test_a_type_that_names_another_says_that_only_new_records_follow_this_one_and_so_it_is(hub, server):  # noqa: F811
-    asked = {**LOAN, "workflow": {"id": "lend-by-post", "when": "record.status == 'asked'"}}
-    in_force(hub, ("type", asked), ("workflow", OTHER))
-    rec = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
-    says = check(server, token(hub, "jo"), FLOW)["unnamed"]["says"]
-    assert says == ("Equipment loans are kept in no space, so no workflow specification can name it. They follow Lend by post, "
-                    "which their record type names.")
+    assert got["ok"] and got["unnamed"]["says"] == NONE
+    assert got["unnamed"]["choices"] == [{"ref": STANDARD, "name": "Standard"}]
     tid = propose(hub, server, FLOW).removeprefix("/define/together/")
-    loan = remarks.raw(hub.rows_together(tid)[0][1]["source"])
-    assert loan["workflow"] == {"id": "equipment-loan", "when": "record.status == 'asked'"}   # when it starts one is as it was
-    page = call(server, "GET", f"/define/together/{tid}", token(hub, "amara"))[1]   # and whoever signs reads it too
-    assert ("New equipment loans follow the equipment-loan workflow instead of the lend-by-post workflow. The one equipment loan "
-            "there is keeps lend-by-post, and any open work goes on.") in page
+    ((kind, row),) = hub.rows_together(tid)
+    assert kind == "workflow" and row["author"] == "jo" and row["named_in"]["ref"] == STANDARD
+    assert state(hub) == approved.REVIEW and lines(hub) == []   # what is in force is as it was
+    assert hub.names_together(tid) == "the Lend equipment workflow and a workflow specification"
+    page = call(server, "GET", f"/define/together/{tid}", token(hub, "amara"))[1]
+    assert "gets a line: Equipment loans follow the Lend equipment workflow." in page and ">Approve and sign<" in page
+    assert NONE not in page   # named by this very change
+    assert [x["href"] for x in hub.waiting_approvals(M(hub, "amara"))] == [f"/define/together/{tid}"]   # once, as one
     hub.approve_together(M(hub, "amara"), tid)
-    new = hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "drill"})
-    assert [[(r["workflow_id"], r["status"]) for r in hub.db.runs.find({"record": f"EquipmentLoan/{x['id']}"})] for x in (rec, new)] \
-        == [[("lend-by-post", "running")], [("equipment-loan", "running")]]
+    assert statuses(hub, tid) == ["active"] and state(hub) == approved.IN_FORCE
+    assert lines(hub) == [{"type": "EquipmentLoan", "workflow": "equipment-loan"}]
+    again = check(server, token(hub, "jo"), FLOW)["unnamed"]
+    assert again["says"] == "It is named for equipment loans by the workflow specification Standard." and not again["choices"]
+    assert hub.record_type("EquipmentLoan").workflow is None   # the type is as it was
+    assert runs(hub, loan(hub, yard(hub))) == [("equipment-loan", "running")]
+
+
+def test_neither_part_is_approved_alone_and_neither_author_approves(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE))
+    tid = propose(hub, server, FLOW, who="rana").removeprefix("/define/together/")
+    with pytest.raises(Invalid, match="proposed together with a workflow specification"):
+        hub.approve_workflow(M(hub, "amara"), "equipment-loan", 1)
+    with pytest.raises(Denied, match="proposed together with the Lend equipment workflow"):
+        hub.approve_record(M(hub, "amara"), STANDARD, approved.IN_FORCE)
+    page = call(server, "GET", f"/records/{STANDARD}", token(hub, "amara"))[1]
+    assert f'href="/define/together/{tid}">Approve them together</a>' in page
+    with pytest.raises(Denied, match="does not approve it"):
+        hub.approve_together(M(hub, "rana"), tid)
+    assert statuses(hub, tid) == ["proposed"] and state(hub) == approved.REVIEW
+
+
+def test_whoever_wrote_the_specification_s_line_does_not_approve_either(hub):
+    in_force(hub, ("type", BARE))
+    tid = hub.propose_together(M(hub, "rana"), [{"kind": "workflow", "id": "equipment-loan", "source": json.dumps(FLOW)}],
+                               naming=STANDARD)["together"]
+    hub.db.workflow_versions.update({"together": tid}, {"$set": {"author": "jo"}})   # (as if another had written the workflow)
+    with pytest.raises(Denied, match="does not approve it"):
+        hub.approve_together(M(hub, "rana"), tid)
+
+
+@pytest.mark.parametrize("by", ["jo", "amara"], ids=["taken back", "declined"])
+def test_withdrawn_or_declined_the_specification_says_what_is_in_force(hub, server, by):  # noqa: F811
+    in_force(hub, ("type", BARE))
+    tid = propose(hub, server, FLOW).removeprefix("/define/together/")
+    hub.withdraw(M(hub, by), "workflow", "equipment-loan", 1, "not yet")
+    assert statuses(hub, tid) == ["withdrawn"] and state(hub) == approved.DRAFT
+    assert (hub.records.read(*STANDARD.split("/")).get("workflows") or []) == [] == lines(hub)
+    propose(hub, server, {**FLOW, "title": "Lend tools"})   # and the next one finds it free
+    assert state(hub) == approved.REVIEW
+
+
+def test_a_specification_sent_back_and_changed_is_not_approved_with_it(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE))
+    tid = propose(hub, server, FLOW).removeprefix("/define/together/")
+    hub.move_record(M(hub, "amara"), STANDARD, approved.DRAFT, comment="not so")
+    hub.update_record(M(hub, "amara"), STANDARD, {"about": "Changed."})
+    with pytest.raises(Invalid, match="changed since it was proposed"):
+        hub.approve_together(M(hub, "rana"), tid)
+    assert statuses(hub, tid) == ["proposed"] and hub.versions("equipment-loan")[0]["status"] == "proposed"
+    assert "changed since it was proposed" in call(server, "GET", f"/define/together/{tid}", token(hub, "rana"))[1]
+
+
+def test_a_specification_somebody_else_is_changing_is_not_offered(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE))
+    hub.move_record(M(hub, "amara"), STANDARD, approved.DRAFT)
+    hub.update_record(M(hub, "amara"), STANDARD, {"about": "Changing."})   # only its words: that would go in with ours
+    assert not check(server, token(hub, "jo"), FLOW)["unnamed"]["choices"]
+    assert "cannot be changed with this workflow now" in propose(hub, server, FLOW)
+
+
+def test_where_records_there_follow_another_it_is_named_on_the_specification_s_page(hub, server):  # noqa: F811
+    asked = {**NAMED, "workflow": {"id": "lend-by-post", "when": "record.status == 'asked'"}}
+    in_force(hub, ("type", BARE), ("workflow", OTHER), ("type", asked))
+    jo = token(hub, "jo")
+    assert check(server, jo, FLOW)["unnamed"]["choices"]   # no record there yet
+    ref = loan(hub, yard(hub))
+    said = check(server, jo, FLOW)["unnamed"]
+    used = bool(specifications.spaces_using(hub, STANDARD))
+    if not used:   # a space that names no workflow specification is on the usual: Standard sets up none of them
+        assert said["choices"]
+        return
+    assert not said["choices"] and said["href"] == f"/records/{STANDARD}" and "name it on the page of" in said["says"]
+    assert "cannot be changed with this workflow now" in propose(hub, server, FLOW)
+    assert runs(hub, ref) == [("lend-by-post", "running")]
+
+
+def test_a_type_that_names_another_keeps_it_where_no_specification_names_one(hub, server):  # noqa: F811
+    asked = {**NAMED, "workflow": {"id": "lend-by-post", "when": "record.status == 'asked'"}}
+    in_force(hub, ("type", BARE), ("workflow", OTHER), ("type", asked))
+    said = check(server, token(hub, "jo"), FLOW)["unnamed"]["says"]
+    assert said == f"{NONE} Elsewhere equipment loans follow Lend by post, which the Equipment loan record type still names."
 
 
 def test_it_is_not_said_of_a_workflow_that_needs_no_naming(hub, server):  # noqa: F811
-    in_force(hub, ("type", LOAN), ("workflow", FLOW))
+    in_force(hub, ("type", NAMED), ("workflow", FLOW))
     jo = token(hub, "jo")
     assert check(server, jo, FLOW)["unnamed"] is None
     beside = copy.deepcopy(OTHER)   # its stops are its own: it moves no loan
     for old, new in (("asked", "ringing"), ("lent", "rung"), ("back", "over")):
         beside = json.loads(json.dumps(beside).replace(f'"{old}"', f'"{new}"'))
     assert check(server, jo, beside)["unnamed"] is None
-    assert check(server, jo, OTHER)["unnamed"]["both"]   # this one moves it
+    assert check(server, jo, OTHER)["unnamed"]["choices"]   # this one moves it
     in_force(hub, ("type", BARE))
-    assert check(server, jo, beside)["unnamed"]["both"]   # nothing starts it: no trigger of its own, and no type names it
+    assert check(server, jo, beside)["unnamed"]["choices"]   # nothing starts it: no trigger of its own, and nothing names it
     assert check(server, jo, {**beside, "trigger": {"schedule": "daily 09:00"}})["unnamed"] is None
     assert check(server, jo, {**FLOW, "record": "Nothing"})["unnamed"] is None
 
@@ -97,10 +181,10 @@ def test_it_is_said_to_a_policy_owner_whose_groups_do_not_read_its_records(hub, 
     assert not hub.may_read(hub.member("jo"), "EquipmentLoan")
     code, page = call(server, "GET", "/define/types/EquipmentLoan", jo)   # what a type says is no secret: its page tells them
     assert code == 200 and "Due back" in page
-    assert check(server, jo, FLOW)["unnamed"]["both"]
+    assert check(server, jo, FLOW)["unnamed"]["choices"]
 
 
-def test_a_type_whose_scope_record_chooses_the_workflow_is_not_changed(hub, server):  # noqa: F811
+def test_a_type_whose_scope_record_chooses_the_workflow_is_offered_nothing(hub, server):  # noqa: F811
     desk = {"id": "LoanDesk", "label": "Loan desk", "plural": "Loan desks", "scheme": "workshop-service", "title": "{name}",
             "field": [{"name": "name", "label": "Name", "required": True},
                       {"name": "way", "label": "Way of lending", "type": "choice", "choices": ["lend-by-post", "lend-in-person"]}]}
@@ -109,45 +193,38 @@ def test_a_type_whose_scope_record_chooses_the_workflow_is_not_changed(hub, serv
     person = {**OTHER, "id": "lend-in-person", "title": "Lend in person"}
     in_force(hub, ("type", desk), ("type", LOAN), ("workflow", OTHER), ("workflow", person), ("type", scoped))
     jo = token(hub, "jo")
-    assert check(server, jo, FLOW)["unnamed"] == {"both": False, "href": "", "says": (
+    assert check(server, jo, FLOW)["unnamed"] == {"choices": [], "href": "", "link": "Workflow specifications", "says": (
         "Which workflow equipment loans follow is chosen by their desk: add this one to its choices.")}
     assert [check(server, jo, x)["unnamed"] for x in (OTHER, person)] == [None, None]   # the desks may choose either
-    assert propose(hub, server, FLOW) == "/workflows/equipment-loan#v1"
+    assert "cannot be changed with this workflow now" in propose(hub, server, FLOW)
+    assert hub.versions("equipment-loan") == []
 
 
-def test_a_type_that_names_it_by_now_is_left_as_it_is(hub, server):  # noqa: F811
-    in_force(hub, ("type", LOAN))
-    assert propose(hub, server, FLOW) == "/workflows/equipment-loan#v1"
-    assert len(hub.definition_versions("type", "EquipmentLoan")) == 1
-
-
-def test_a_problem_in_either_proposes_nothing_and_the_editor_says_it_once(hub, server):  # noqa: F811
-    named = {**BARE, "lifecycle": {**BARE["lifecycle"], "labels": {"lent": "Out"}}}
-    in_force(hub, ("type", named))
+def test_a_problem_in_either_proposes_nothing_and_the_editor_says_it(hub, server):  # noqa: F811
+    in_force(hub, ("type", BARE))
     before = kept(hub)
     bad = copy.deepcopy(FLOW)
     bad["state"][0]["work"][0]["due"] = "soon"
-    for flow, said in ((bad, ["step lend: due is a duration"]), (FLOW, ["lifecycle.labels: 'lent' is a state of the equipment-loan"])):
-        page = propose(hub, server, flow, who="amara")   # who may read the type, so its problem links to its page
-        boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S)[1])
-        assert [p[:len(s)] for p, s in zip(boot["problems"], said, strict=True)] == said
-        assert boot["data"]["state"] == flow["state"] and 'value="to lend tools"' in page
-        assert boot["unnamed"] is None if flow is bad else boot["unnamed"]["both"]   # one that cannot be read has its own problems first
-        assert boot["places"][0] == ({"at": ["work", 0, 0], "field": "due"} if flow is bad else
-                                     {"type": "EquipmentLoan", "href": "/define/types/EquipmentLoan"})
-    assert kept(hub) == before
+    page = propose(hub, server, bad, who="amara")
+    boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S)[1])
+    assert boot["problems"][0].startswith("step lend: due is a duration") and 'value="to lend tools"' in page
+    assert boot["data"]["state"] == bad["state"]
+    page = propose(hub, server, FLOW, spec="WorkflowSpecification/nothing")
+    boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S)[1])
+    assert "cannot be changed with this workflow now" in boot["problems"][0]
+    assert kept(hub)[0] == before[0] and state(hub) == approved.IN_FORCE
 
 
 def test_the_text_alone_offers_it_too(hub, server):  # noqa: F811
     in_force(hub, ("type", BARE), ("workflow", FLOW))
     page = call(server, "GET", "/workflows/equipment-loan/edit?plain=1", token(hub, "jo"))[1]
-    assert "so no workflow specification can name it" in page and '<button class="secondary" name="both" value="1">Propose both</button>' in page
-    in_force(hub, ("type", LOAN))
+    assert NONE in page and 'name="both" value="1">Propose it and name it in a workflow specification</button>' in page
+    in_force(hub, ("type", NAMED))
     page = call(server, "GET", "/workflows/equipment-loan/edit?plain=1", token(hub, "jo"))[1]
-    assert "no workflow specification" not in page and 'name="both"' not in page
+    assert NONE not in page and 'name="both"' not in page
 
 
-OFFER = "document.querySelector('#wf-propose [name=both]')"
+OFFER = "document.querySelector('#wf-propose .wf-naming')"
 
 
 def written(page):
@@ -157,10 +234,10 @@ def written(page):
     page.run(f"(() => {{ const t = document.querySelector('#wf-toml'); t.value = {json.dumps(json.dumps(FLOW))}; "
              "t.dispatchEvent(new Event('input', { bubbles: true })); })()")
     page.click("#wf-editor [data-tab=visual]")
-    page.until(f"!{OFFER}.hidden && document.querySelector('#wf-status .ed-type').textContent.includes('no workflow specification')")
+    page.until(f"!{OFFER}.hidden && document.querySelector('#wf-status').textContent.includes('No workflow specification names it')")
 
 
-def press_both(page):
+def press(page):
     page.click("#wf-propose [name=note]")
     page.type("to lend tools")
     page.click("#wf-propose [name=both]")
@@ -172,23 +249,26 @@ def test_the_editor_offers_it_as_the_workflow_is_edited_and_the_press_leads_to_t
     in_force(hub, ("type", BARE))
     with editing(hub, window=window, touch=touch) as page:
         page.until(READY)
-        assert page.run(f"{OFFER}.hidden")   # about the main type, not a loan
+        assert page.run(f"{OFFER}.offsetParent === null")   # about the main type, not a loan
         written(page)
         assert page.run(f"document.documentElement.scrollWidth <= {window[0]}")
-        press_both(page)
+        assert page.run(f"{OFFER}.querySelector('label').offsetParent === null")   # one specification: nothing to choose
+        press(page)
         page.until("location.pathname.startsWith('/define/together/') && document.querySelector('#decide')")
         assert page.run("document.querySelector('h1').textContent") == (
-            "A change to the Equipment loan record type and the Lend equipment workflow")
-        assert page.run("document.querySelector('#type-EquipmentLoan .type-preview').textContent.includes('Asked for')")
+            "A change to the Lend equipment workflow and a workflow specification")
+        assert page.run("document.querySelector('#named').textContent.includes('Equipment loans follow the Lend equipment workflow')")
 
 
 @pytest.mark.integration   # a browser
-def test_a_problem_of_the_type_comes_back_in_the_editor_with_the_button_still_there(hub):
-    in_force(hub, ("type", {**BARE, "lifecycle": {**BARE["lifecycle"], "labels": {"lent": "Out"}}}))
+def test_a_refusal_comes_back_in_the_editor_with_the_button_still_there(hub):
+    in_force(hub, ("type", BARE))
     with editing(hub) as page:
         page.until(READY)
         written(page)
-        press_both(page)
-        page.until("document.querySelector('#wf-status .ed-problems li')")   # the page came back: it says them without asking again
-        assert "'lent' is a state of the equipment-loan" in page.run("document.querySelector('#wf-status .ed-problems').textContent")
-        assert page.run(f"!{OFFER}.hidden && document.querySelector('#wf-propose [name=note]').value === 'to lend tools'")
+        hub.move_record(M(hub, "amara"), STANDARD, approved.DRAFT)   # somebody else begins a change of it meanwhile
+        hub.update_record(M(hub, "amara"), STANDARD, {"about": "Changing."})
+        press(page)
+        page.until("document.querySelector('#wf-status .ed-problems li')")
+        assert "cannot be changed with this workflow now" in page.run("document.querySelector('#wf-status .ed-problems').textContent")
+        assert page.run("document.querySelector('#wf-propose [name=note]').value === 'to lend tools'")
