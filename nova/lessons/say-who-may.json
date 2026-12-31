@@ -135,15 +135,9 @@
       }
     },
     {
-      "say": "Somebody else approves it. Press Send for review.",
-      "do": "press",
-      "at": {
-        "button": "Send for review"
-      }
-    },
-    {
-      "say": "Once it is approved, these groups may do these things in every space that follows it.",
+      "say": "It stays a draft: you send all of it together.",
       "do": "read"
     }
-  ]
+  ],
+  "draft": true
 }

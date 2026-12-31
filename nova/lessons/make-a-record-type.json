@@ -184,6 +184,30 @@
       "text": "To keep track of repairs"
     },
     {
+      "say": "Say who may see repairs, or nobody could make a workflow for them. Press Change it.",
+      "do": "press",
+      "at": {
+        "button": "Change it",
+        "in": ".new-lines"
+      }
+    },
+    {
+      "say": "Under View, tick Coordinator.",
+      "do": "press",
+      "at": {
+        "choice": "Coordinator",
+        "in": ".new-lines .line-act"
+      }
+    },
+    {
+      "say": "Tick Caretakers too.",
+      "do": "press",
+      "at": {
+        "choice": "Caretakers",
+        "in": ".new-lines .line-act"
+      }
+    },
+    {
       "say": "Press Propose. Nothing is used until it is approved.",
       "do": "press",
       "at": {

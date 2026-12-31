@@ -4,7 +4,7 @@ nothing in Setup yet. Each of those lessons starts where the one before it ended
 import json
 from pathlib import Path
 
-from nova import approved, permission_lines, specifications, state_moves
+from nova import approved, specification_set, specifications, state_moves
 
 PACK = Path(__file__).with_name("setup")
 PEOPLE = (("david", "David Wilson", "coordinator"), ("sarah", "Sarah Martin", "coordinator"), ("emily", "Emily Clark", "staff"),
@@ -34,6 +34,7 @@ SCREEN = {"id": "report-a-repair", "title": "Report a repair", "summary": "What 
 NAME = "Repairs"   # of the specifications, the space and the dashboard
 EVERYONE = ["everyone"]
 FIXERS = ["coordinator", "caretakers"]   # who moves a repair on, and back
+TYPE_LINES = {"view": FIXERS}   # who may see repairs, said as the type is made: who may read a type is offered it in a workflow
 LINES = [{"types": ["Repair"], "view": EVERYONE, "comment": "view", "create": EVERYONE, "edit": ["caretakers"], "move": FIXERS},
          {"types": ["Space"], "view": EVERYONE, "edit": ["coordinator"], "move": ["coordinator"]}]
 SAFETY_CHECK = "Weekly safety check"
@@ -52,14 +53,14 @@ class Centre:
     def who(self, mid: str) -> dict:
         return self.hub.member(mid)
 
-    def propose(self, kind: str, doc: dict) -> int:
+    def propose(self, kind: str, doc: dict, **more) -> int:
         text = json.dumps(doc)
         if kind == "workflow":
             return self.hub.propose_workflow(self.who(WRITER), text)["version"]
-        return self.hub.propose(kind, self.who(WRITER), text)["version"]
+        return self.hub.propose(kind, self.who(WRITER), text, **more)["version"]
 
-    def approve(self, kind: str, doc: dict) -> None:
-        version = self.propose(kind, doc)
+    def approve(self, kind: str, doc: dict, **more) -> None:
+        version = self.propose(kind, doc, **more)
         if kind == "workflow":
             table, key = self.hub.KINDS[kind]
             if self.hub.db[table].count({key: doc["id"]}) > 1:   # a change: the records there are stay as they are
@@ -77,24 +78,10 @@ class Centre:
     def ref(self, key: str, kind: str) -> str:
         return f"{kind}/{self.made[key]}"
 
-    def in_force(self, ref: str) -> None:
-        self.hub.move_record(self.who(WRITER), ref, approved.REVIEW)
-        self.hub.approve_record(self.who(APPROVER), ref, approved.IN_FORCE)
-
-    def again(self, ref: str, **says) -> None:
-        """A new version of a specification in force."""
-        self.hub.move_record(self.who(WRITER), ref, approved.DRAFT)
-        self.hub.update_record(self.who(WRITER), ref, says)
-        self.in_force(ref)
-
     # -------------------------------------------------------------------------------------------- what each lesson makes
     def record_type(self) -> None:
-        """The type, and who may see its records, said in the permission specification Standard: Nova's workflow editor offers only the
-        types its writer may see, and nobody sees a new type's records until a specification says who."""
-        self.approve("type", TYPE)
-        lines = specifications.says(self.hub, permission_lines.STANDARD)["lines"]   # it has a line for the new type, naming nobody
-        others = [{**x, "types": rest} for x in lines if (rest := [t for t in x["types"] if t != "Repair"])]
-        self.again(permission_lines.STANDARD, lines=[*others, {"types": ["Repair"], "view": EVERYONE}])
+        """The type, and who may see its records, said on the form that makes it."""
+        self.approve("type", TYPE, lines=TYPE_LINES)
 
     def workflow(self) -> None:
         self.approve("workflow", WORKFLOW)
@@ -105,30 +92,39 @@ class Centre:
     def approval(self) -> None:
         self.hub.approve(self.who(APPROVER), "screen", SCREEN["id"], self.screen_version)
 
+    # the four specifications of a space stay drafts until they are approved together
     def holds(self) -> None:
         self.records = self.keep("records", "RecordSpecification", {"name": NAME, "offers": "listed", "types": [{"type": "Repair"}]})
-        self.in_force(self.records)
 
     def how_it_works(self) -> None:
         """Which workflow a Repair follows there: a workflow specification, written for the record specification."""
-        self.in_force(self.keep("workflows", "WorkflowSpecification",
-                                {"name": NAME, "record_specification": {"reference": self.records},
-                                 "workflows": [{"type": "Repair", "workflow": WORKFLOW["id"]}]}))
+        self.keep("workflows", "WorkflowSpecification", {"name": NAME, "record_specification": {"reference": self.records},
+                                                         "workflows": [{"type": "Repair", "workflow": WORKFLOW["id"]}]})
 
     def what_is_filled_in(self) -> None:
         """Which screen a new Repair is reported on there: a screen specification, written for the record specification."""
-        self.in_force(self.keep("screens", "ScreenSpecification",
-                                {"name": NAME, "record_specification": {"reference": self.records},
-                                 "screens": [{"type": "Repair", "action": "create", "screen": SCREEN["id"]}]}))
+        self.keep("screens", "ScreenSpecification", {"name": NAME, "record_specification": {"reference": self.records},
+                                                     "screens": [{"type": "Repair", "action": "create", "screen": SCREEN["id"]}]})
 
     def who_may(self) -> None:
-        self.permissions = self.keep("permissions", "PermissionSpecification",
-                                     {"name": NAME, "record_specification": {"reference": self.records}, "lines": LINES})
-        self.in_force(self.permissions)
+        self.keep("permissions", "PermissionSpecification",
+                  {"name": NAME, "record_specification": {"reference": self.records}, "lines": LINES})
+
+    def together(self) -> None:
+        """The space specification that names the four, sent with them and approved as one."""
+        named = {specifications.NAMES[kind]: {"reference": self.ref(key, kind)} for key, kind in (
+            ("records", specifications.RECORDS), ("permissions", specifications.PERMISSIONS), ("workflows", specifications.WORKFLOWS),
+            ("screens", specifications.SCREENS))}
+        self.together_ref = self.keep("together", specifications.SPACE, {"name": NAME, **named})
+        specification_set.send(self.hub, self.who(WRITER), self.together_ref)
+        self.hub._request_forgets()
+        seen = {p: self.hub._record_digest(self.hub.records.read(*p.split("/", 1)))
+                for p in specification_set.waiting(self.hub, self.together_ref)}
+        specification_set.approve(self.hub, self.who(APPROVER), self.together_ref, seen)
 
     def space(self) -> None:
         self.space_ref = self.keep("space", "Space", {"name": NAME, "description": "What is broken at the centre, and who has it.",
-                                                      "permission_specification": {"reference": self.permissions}})  # (brings the rest)
+                                                      "space_specification": {"reference": self.together_ref}})
         self.keep("repair", "Repair", {"what": "The back door does not close", "where": "Back hall", "urgent": "soon",
                                        "owned_by": {"reference": self.space_ref}})
 
@@ -147,7 +143,8 @@ class Centre:
 STAGES = (("how-nova-fits", ()), ("make-a-record-type", ("record_type",)), ("make-a-workflow", ("workflow",)),
           ("make-a-screen", ("screen",)), ("approve-a-change", ("approval",)), ("say-what-a-space-holds", ("holds",)),
           ("say-how-it-works", ("how_it_works",)),
-          ("say-what-people-fill-in", ("what_is_filled_in",)), ("say-who-may", ("who_may",)), ("make-a-space", ("space",)),
+          ("say-what-people-fill-in", ("what_is_filled_in",)), ("say-who-may", ("who_may",)), ("put-them-together", ("together",)),
+          ("make-a-space", ("space",)),
           ("start-the-work", ("clock",)), ("make-a-dashboard", ("dashboard",)))
 
 

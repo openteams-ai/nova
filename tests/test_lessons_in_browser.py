@@ -278,3 +278,4 @@ def test_the_menu_step_of_a_small_window_is_no_step_on_a_wide_one(hub):
         assert f"Step 1 of {len(it.steps) - 1}" in person.words()
     with taking(hub, "make-a-space", "amara", PHONE) as person:
         assert person.step() == "0"
+        assert "Step " not in person.words()

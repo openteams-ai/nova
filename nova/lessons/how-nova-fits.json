@@ -41,14 +41,14 @@
       }
     },
     {
-      "say": "In Specification you say what a space holds, how it moves, what people fill in and who may do what.",
+      "say": "In Specification you say what a space holds, how it moves, what people fill in and who may do what. A space specification puts the four together.",
       "do": "read",
       "at": {
         "part": "#setup-specification"
       }
     },
     {
-      "say": "A space is where the work is done and where you find it. You give it a name and pick who may do what there, which brings the rest.",
+      "say": "A space is where the work is done and where you find it. You give it a name and pick its space specification.",
       "do": "read",
       "at": {
         "part": "#setup-spaces"

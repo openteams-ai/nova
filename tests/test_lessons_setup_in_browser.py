@@ -104,3 +104,11 @@ def test_the_four_specifications_stand_side_by_side_all_one_size(hub, few, windo
                     " return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; })")
         assert len(boxes) == 4 and len({w for _, _, w in boxes}) == 1
         assert [y for _, y, _ in boxes] == [boxes[0][1]] * 2 + [boxes[2][1]] * 2 and boxes[0][0] == boxes[2][0] < boxes[1][0] == boxes[3][0]
+
+
+@pytest.mark.parametrize("window", [PHONE, WIDE])
+def test_the_space_specification_stands_under_the_four_it_names_across_both(hub, few, window):
+    with opened(hub, "/learn/setup", window) as (_, _, run):
+        of = "((s) => [...document.querySelectorAll(s)].map((x) => x.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]))"
+        four, (one,) = run(f"{of}('.flow-four li')"), run(f"{of}('.flow-four + .flow-parts li')")
+        assert one[0] == four[0][0] and one[2] == four[1][2] and one[1] >= four[2][3]

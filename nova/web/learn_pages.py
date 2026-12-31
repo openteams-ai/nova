@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 
-from .. import learn
+from .. import learn, specifications
 from ..hub import NotFound
 from . import lesson_player, prefix as prefixmod, viewport
 from .records_pages import Download
@@ -15,9 +15,9 @@ def _finished(x: learn.Lesson, done: set) -> str:
     return ' <span class="loz done">Finished</span>' if x.id in done else ""
 
 
-def _in_step(those: list, step: learn.Step, done: set) -> str:
-    """The lessons of one step of a part, the finished ones marked."""
-    rows = "".join(f'<li><a href="/learn/{e(x.id)}">{e(x.title)}</a>{_finished(x, done)}</li>' for x in those if x.part[1] == step.id)
+def _in_step(those: list, step: learn.Step, done: set, called: str = "") -> str:
+    """The lessons of one step of a part, the finished ones marked; each by its title, or ``called``."""
+    rows = "".join(f'<li><a href="/learn/{e(x.id)}">{e(called or x.title)}</a>{_finished(x, done)}</li>' for x in those if x.part[1] == step.id)
     return f'<ul class="flow-lessons">{rows}</ul>' if rows else ""
 
 
@@ -31,7 +31,8 @@ _PICTURE = {
         ("Record types", "Repair"), ("Workflows", "how a repair moves"), ("Screens, views", "Report a repair"), ("Groups", "Caretakers"))) + "</ul>",
     "specification": '<ul class="flow-parts flow-four">' + "".join(_box(*x) for x in (
         ("Record specification", "what the space holds"), ("Workflow specification", "how each type moves", "under"),
-        ("Screen specification", "what people see", "under"), ("Permission specification", "who may do what", "under"))) + "</ul>",
+        ("Screen specification", "what people see", "under"), ("Permission specification", "who may do what", "under"))) + "</ul>"
+                     + '<ul class="flow-parts">' + _box(specifications.KINDS[specifications.SPACE].label, "Repairs: all four together") + "</ul>",
     "spaces": '<div class="flow-space"><p><b>Repairs</b><span>a name and one pick</span></p><ul class="flow-parts">'
               + "".join(_box(*x) for x in (("Repairs", "each one a record"), ("Dashboard", "how they stand"))) + "</ul></div>",
     "execution": '<ol class="flow-line">' + "".join(_box(*x) for x in (
@@ -96,7 +97,7 @@ class LearnPages:
             f'{runs.get(step.id, "")}<section class="flow-col" id="setup-{step.id}" aria-labelledby="setup-{step.id}-h"><h2 class="flow-head" id="setup-{step.id}-h">'
             f'{e(step.name)}</h2><p>{e(step.say)}</p>{_PICTURE[step.id]}{_in_step(those, step, done)}</section>' for step in steps)
         body = ('<p>An example: somebody reports that something is broken at a community centre, a caretaker repairs it, and the '
-                f'coordinator looks at it.</p>{_in_step(those, over, done)}<div class="flow"><div class="flow-grid">'
+                f'coordinator looks at it.</p>{_in_step(those, over, done, "See it as a lesson")}<div class="flow"><div class="flow-grid">'
                 f'<p class="flow-over flow-set">You set it up</p>{columns}</div></div>')
         return self.layout(req, "How Nova fits together", body, crumbs=[("/learn", "Learn Nova")], wide=True)
 

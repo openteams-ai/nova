@@ -795,6 +795,7 @@ ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0
 .flow-parts li b,.flow-parts li span,.flow-line b,.flow-line span,.flow-space>p b,.flow-space>p span{display:block;overflow-wrap:anywhere}
 .flow-parts span,.flow-line span,.flow-space>p span{color:var(--subtle)}
 .flow-parts .under{border-left:4px solid var(--brand)}
+.flow-four+.flow-parts{margin-top:8px}
 .flow-parts.flow-four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .flow-space{background:var(--sunken)}.flow-space>p{margin:0 0 8px}
 .flow-line{gap:0}.flow-line li{border-left:2px solid var(--brand);padding:0 0 12px 12px;position:relative}.flow-line li:last-child{padding-bottom:0}

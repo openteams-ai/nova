@@ -216,11 +216,11 @@ def holds(hub) -> dict:
         return [v["status"] for v in sorted(hub.db[table].find({key: did}), key=lambda v: v["version"])]
     return {"type": versions("type", "Repair"), "workflow": versions("workflow", "repair"), "screen": versions("screen", "report-a-repair"),
             "holds": records("RecordSpecification"), "follows": records("WorkflowSpecification"), "shows": records("ScreenSpecification"),
-            "may": records("PermissionSpecification"), "space": records("Space"),
+            "may": records("PermissionSpecification"), "together": records("SpaceSpecification"), "space": records("Space"),
             "repairs": records("Repair"), "view": bool(hub.definition_versions("view", "repairs"))}
 
 
-NOTHING = {"type": [], "workflow": [], "screen": [], "holds": [], "follows": [], "shows": [], "may": [], "space": [], "repairs": [],
+NOTHING = {"type": [], "workflow": [], "screen": [], "holds": [], "follows": [], "shows": [], "may": [], "together": [], "space": [], "repairs": [],
            "view": False}
 TYPED = {**NOTHING, "type": ["active"]}
 FLOWED = {**TYPED, "workflow": ["active"]}
@@ -228,11 +228,13 @@ SCREENED = {**FLOWED, "screen": ["active"]}
 HELD = {**SCREENED, "holds": ["Repairs"]}
 FOLLOWING = {**HELD, "follows": ["Repairs"]}
 SHOWN = {**FOLLOWING, "shows": ["Repairs"]}
-SPACED = {**SHOWN, "may": ["Repairs"], "space": ["Repairs"], "repairs": ["The back door does not close"]}
+TOGETHER = {**SHOWN, "may": ["Repairs"], "together": ["Repairs"]}
+SPACED = {**TOGETHER, "space": ["Repairs"], "repairs": ["The back door does not close"]}
 CLOCKED = {**SPACED, "workflow": ["retired", "active"]}
 STARTS = {"how-nova-fits": NOTHING, "make-a-record-type": NOTHING, "make-a-workflow": TYPED, "make-a-screen": FLOWED,
           "approve-a-change": {**FLOWED, "screen": ["proposed"]}, "say-what-a-space-holds": SCREENED, "say-how-it-works": HELD,
-          "say-what-people-fill-in": FOLLOWING, "say-who-may": SHOWN, "make-a-space": {**SHOWN, "may": ["Repairs"]}, "start-the-work": SPACED,
+          "say-what-people-fill-in": FOLLOWING, "say-who-may": SHOWN, "put-them-together": {**SHOWN, "may": ["Repairs"]}, "make-a-space": TOGETHER,
+          "start-the-work": SPACED,
           "make-a-dashboard": CLOCKED, "all": {**CLOCKED, "view": True}}
 
 
@@ -267,13 +269,13 @@ def test_the_safety_check_is_made_on_monday(centre):
 # ------------------------------------------------------------------------------------------------ the words
 def setting_up() -> list[learn.Lesson]:
     """The core's lessons of the part, recorded or not, in their order."""
-    return learn.of_part([x for x in test_lessons.record.every() if not x.module], "setup")
+    return learn.of_part(learn.in_folder(learn.HERE, drafts=True), "setup")
 
 
 def test_there_is_a_lesson_for_each_start_in_the_steps_of_the_part():
     assert [x.id for x in setting_up()] == [name for name, _ in world.STAGES]
     assert [x.part[1] for x in setting_up()] == ["overview", "config", "config", "config", "config", "specification", "specification",
-                                                  "specification", "specification", "spaces", "execution", "result"]
+                                                  "specification", "specification", "specification", "spaces", "execution", "result"]
     assert all(x.minutes <= 4 for x in setting_up())
 
 

@@ -75,15 +75,9 @@
       }
     },
     {
-      "say": "Somebody else approves it. Press Send for review.",
-      "do": "press",
-      "at": {
-        "button": "Send for review"
-      }
-    },
-    {
-      "say": "Once it is approved, a new repair is reported on your screen in every space for Repairs.",
+      "say": "It stays a draft: you send all of it together.",
       "do": "read"
     }
-  ]
+  ],
+  "draft": true
 }

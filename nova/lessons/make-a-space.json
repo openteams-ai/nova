@@ -54,14 +54,14 @@
       "text": "Repairs"
     },
     {
-      "say": "Pick who may do what there. Press Repairs.",
+      "say": "Pick its space specification. Press Repairs.",
       "do": "press",
       "at": {
         "choice": "Repairs"
       }
     },
     {
-      "say": "That one pick brings the rest: what the space holds, how a repair moves and what people fill in.",
+      "say": "That one pick brings all four: what the space holds, how a repair moves, what people fill in and who may do what.",
       "do": "read"
     },
     {

@@ -433,7 +433,8 @@ PLAYER_JS = r"""// Plays the lesson the page holds (nova/web/lesson_player.py).
     delete stage.dataset.lit;
     said.textContent = step.say;
     aside.textContent = "";
-    count.textContent = "Step " + Math.max(1, real.filter(function (s) { return s.n <= k; }).length) + " of " + real.length;
+    // (a step that is only there on a small window has no number: the next is the first)
+    count.textContent = step.if_shown ? "" : "Step " + real.filter(function (s) { return s.n <= k; }).length + " of " + real.length;
     back.disabled = k === 0;
     show.hidden = read;
     next.hidden = !read;

@@ -1,0 +1,114 @@
+{
+  "title": "Put them together",
+  "summary": "One space specification names the four, and they are approved as one.",
+  "minutes": 2,
+  "order": 40,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "specification"
+  },
+  "real": "/records/SpaceSpecification/new",
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "The four specifications are drafts. A space specification names them, and they are approved together. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New space specification.",
+      "do": "press",
+      "at": {
+        "link": "New space specification",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Name *"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Say what the space holds. Press Record specification.",
+      "do": "press",
+      "at": {
+        "field": "Record specification"
+      }
+    },
+    {
+      "say": "Choose Repairs.",
+      "do": "press",
+      "at": {
+        "choice": "Repairs"
+      }
+    },
+    {
+      "say": "Say who may do what. For Permission specification, choose Repairs.",
+      "do": "choose",
+      "at": {
+        "field": "Permission specification"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "For Workflow specification, choose Repairs.",
+      "do": "choose",
+      "at": {
+        "field": "Workflow specification"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "For Screen specification, choose Repairs.",
+      "do": "choose",
+      "at": {
+        "field": "Screen specification"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "Now send all five at once. Press Approve all together.",
+      "do": "press",
+      "at": {
+        "link": "Approve all together",
+        "in": "main"
+      }
+    },
+    {
+      "say": "Press Send all for approval.",
+      "do": "press",
+      "at": {
+        "button": "Send all for approval"
+      }
+    },
+    {
+      "say": "Sarah Martin reads all five on one page and presses Approve all. Then a space can be made with it.",
+      "do": "read"
+    }
+  ],
+  "draft": true
+}
