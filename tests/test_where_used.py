@@ -6,15 +6,20 @@ import pytest
 
 import specs
 from conftest import M, private
-from nova import approved, specifications
+from nova import approved, permission_lines, specifications
 from nova.setup_space import SETUP_REF
 from nova.where_used import Reach
-from specs import HOME, RECORDS, SCREENS, WORKFLOWS, approve, change, draft, follows, offers, space, written_for
+from specs import HOME, RECORDS, SCREENS, STD, WORKFLOWS, approve, change, draft, follows, offers, space
 from test_by_space import specification
 from test_carried_workflow import BY_HAND, HAND, POST
 from test_module_added_pages import _get
 from test_screens import but, put
 from test_spaces_follow import lend
+
+
+def plain(hub, name: str = "Yard", **by) -> str:
+    """A space that goes by Standard's workflows: named, since another specification is written for the same record specification."""
+    return space(hub, name, **{"workflow_specification": f"{WORKFLOWS}/standard", **by})
 
 
 @pytest.fixture
@@ -23,7 +28,7 @@ def yard(hub):
     the shed."""
     hub = specs.lending(hub)
     by_post = approve(hub, draft(hub, WORKFLOWS, name="By post", workflows=follows(EquipmentLoan=POST)))
-    hub.home, hub.shed = space(hub), space(hub, "Shed", record_specification=by_post)
+    hub.home, hub.shed = plain(hub), space(hub, "Shed", workflow_specification=by_post)
     hub.by_post, hub.loans = by_post, [lend(hub, hub.home, w) for w in ("ladder", "saw", "drill")] + [lend(hub, hub.shed, "kayak")]
     hub.create_record(M(hub, "amara"), "LoanNote", {"words": "Oiled.", "owned_by": hub.loans[0]})
     return hub
@@ -50,9 +55,9 @@ def test_the_spaces_and_the_records_a_definition_reaches_are_those_it_holds_for(
 
 
 def test_a_space_is_reached_by_what_a_new_record_would_follow(yard):
-    pier = space(yard, "Pier")   # nothing in it yet
+    pier = plain(yard, "Pier")   # nothing in it yet
     assert pier in reach(yard, ("workflow", HAND))[0] and pier not in reach(yard, ("workflow", POST))[0]
-    mail = space(yard, "Mail", record_specification=yard.by_post)   # what the space is set up by comes before what the type says
+    mail = space(yard, "Mail", workflow_specification=yard.by_post)   # what the space is set up by comes before what the type says
     assert mail in reach(yard, ("workflow", POST))[0] and mail not in reach(yard, ("workflow", HAND))[0]
     only = approve(yard, draft(yard, RECORDS, name="Sketches", types=offers("Sketch")))
     quay = space(yard, "Quay", record_specification=only)
@@ -68,9 +73,9 @@ def test_spaces_set_up_alike_are_asked_about_once_however_many_there_are(yard, m
         asked.clear()
         reach(yard, ("workflow", HAND))
         return len(asked)
-    space(yard, "Pier")   # one with nothing in it yet
+    plain(yard, "Pier")   # one with nothing in it yet
     few = often()
-    more = [space(yard, f"Pier {n}") for n in range(6)]
+    more = [plain(yard, f"Pier {n}") for n in range(6)]
     assert often() == few > 0 and set(more) < set(reach(yard, ("workflow", HAND))[0])
 
 
@@ -90,7 +95,7 @@ def test_a_shared_screen_reaches_the_records_whose_pages_show_it(yard):
     put(yard, "screen", *({"id": i, "title": t, "shows": True, "tab": [{"label": "Loan", "fields": ["item"]}]} for i, t in (("loan-usual", "Usual"), ("loan-short", "Short"))))
     put(yard, "type", but({**BY_HAND, **HOME}, screens={"view": "loan-usual"}))
     short = approve(yard, draft(yard, SCREENS, name="Short", screens=[{"type": "EquipmentLoan", "action": "view", "screen": "loan-short"}]))
-    pier = space(yard, "Pier", record_specification=short)
+    pier = plain(yard, "Pier", screen_specification=short)
     rt, at_pier = yard.record_type("EquipmentLoan"), lend(yard, pier, "rope")
     of = {r: yard.shared_screen_of(rt, "view", yard.records.read(*r.split("/")))[0] for r in [*yard.loans, at_pier]}   # as its page asks
     assert of == {**dict.fromkeys(yard.loans, "loan-usual"), at_pier: "loan-short"}
@@ -132,8 +137,8 @@ def test_setups_page_lists_every_space_with_what_it_is_set_up_by_and_counts_thos
     private(yard, yard.shed, ["rana"])
     said = lambda who: re.search(r'<section class="children contents setup-spaces".*?</section>', _get(yard, who, f"/records/{SETUP_REF}"), re.S).group(0)   # noqa: E731
     row = re.search(r'<tr><th scope="row">(?:(?!</tr>).)*Shed.*?</tr>', said("rana"), re.S).group(0)
-    assert f'href="/records/{yard.by_post}"' in row and f'href="/records/{written_for(yard, yard.by_post)}"' in row, row
+    assert all(f'href="/records/{ref}"' in row for ref in (STD, yard.by_post, f"{SCREENS}/standard", permission_lines.STANDARD)), row   # its four
     assert "you may not open" not in said("amara") and "Shed" not in said("amara") and "Yard" in said("amara")
     managers = {a: ["workshop-manager"] for a in ("view", "create", "edit", "move", "delete")}
-    space(yard, "Cold store", permission_specification=specification(yard, "Managers' spaces", Space=managers))
+    plain(yard, "Cold store", permission_specification=specification(yard, "Managers' spaces", Space=managers))
     assert "1 space you may not open" in said("amara") and "Cold store" not in said("amara") and "Cold store" in said("rana")
