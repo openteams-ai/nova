@@ -1381,11 +1381,13 @@ def _fill_each(engine, run, step, params: dict, actor) -> dict:
 
 def _by_agent(engine, params: dict) -> bool:
     """Whether what is being written is an agent's answer: worked out from one (``through``), or given as answered by an agent
-    (``by``, or a task's ``answer``)."""
+    (``by``, or a task's ``answer``), or, with neither given, written from the answer of work an agent did."""
     if (writing := engine.writing_unread()) is not None:
         return writing.agent
     answer = params.get("answer")
     given = (params.get("by"), answer.get("by") if isinstance(answer, dict) else None)
+    if not any(given):   # leaving ``by`` out gets nobody around the fields a person answers
+        return engine.quotes_an_agent(("values", "table_rows", "figures", "documents"))
     return any((engine.hub.db.members.get(str(m)) or {}).get("kind") == "agent" for m in given if m)
 
 

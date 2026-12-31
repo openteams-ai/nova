@@ -14178,7 +14178,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
-                     **({"asks_agents": d.asks_agents} if d.asks_agents else {}),
+                     **({"asks_agents": d.asks_agents} if d.asks_agents else {}), **({"leaves_out": d.leaves_out} if d.leaves_out else {}),
                      **({"outside": d.outside} if d.outside else {}),
                   **({"limits_from": spaces} if spaces else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
@@ -15163,7 +15163,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"What it reads of the record it works on changes. Until now: {', '.join(old.reads) or 'no fields'}.")
         if old is not None and old.declared_writes() != new.declared_writes():
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
-        if old is not None and (old.asks, old.within) != (new.asks, new.within):
+        if old is not None and (old.asks, old.leaves_out, old.within) != (new.asks, new.leaves_out, new.within):
             notes.append(f"What it may ask Nova for while it runs changes. Until now: {old.asks_in_words(self) or 'nothing'}.")
         if old is not None and set(old.organization) != set(new.organization):
             notes.append(f"Which of the organization's settings it is given changes. Until now: {old.organization_in_words(self) or 'none'}.")

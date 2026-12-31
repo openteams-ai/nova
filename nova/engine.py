@@ -4430,6 +4430,29 @@ class Engine:
                     raise ValueError(f"{name} says who answered, so the workflow writes it as {{{{<work>.by}}}} of its own work, "
                                      f"and here it does not: nothing was done")
 
+    def quotes_an_agent(self, names) -> bool:
+        """Whether one of these parameters of the automation running is written from an agent's answer: it quotes work of this run
+        (``{{<work>.…}}``) that an agent did. False where that can't be told."""
+        run, step = getattr(self._local, "quoting", None) or (None, None)
+        if step is None:
+            return False
+        wf = self.hub.workflow_of(run)[0]
+        works = {s.id for s in wf.steps if s.kind in ("task", "gate")}
+        said = [(step.params or {}).get(n) for n in names]
+        if step.for_each and "{{each" in json.dumps(said, default=str):
+            said.append(step.for_each)
+        todo = [got for m in wfmod.TEMPLATE.finditer(json.dumps(said, default=str))
+                if (root := m.group(1).partition(".")[0]) in works and (got := (run.get("ctx") or {}).get(root))]
+        while todo:
+            got = todo.pop()
+            if isinstance(got, list):
+                todo += got
+            elif isinstance(got, dict):
+                if got.get("by_kind") == "agent" or (self.hub.db.members.get(str(got.get("by") or "")) or {}).get("kind") == "agent":
+                    return True
+                todo += [v for v in got.values() if isinstance(v, (dict, list))]
+        return False
+
     def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
@@ -4438,6 +4461,7 @@ class Engine:
         titles for them (``Mentions._send``, ``reading_as`` there), as before. Nobody is at a page while it runs, whoever's act there set it going."""
         self._said_who_answered(run, step, params)
         before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
+        quoting, self._local.quoting = getattr(self._local, "quoting", None), (run, step)
         try:
             with self.hub.reading_as(None), acting.at_a_page(None):
                 if found := agent_writes.copying(self, run, step, params):
@@ -4445,7 +4469,7 @@ class Engine:
                         return agent_writes.copy_on(self, run, step, params, found, lambda: fn(self, run, step, params, actor) or {})
                 return fn(self, run, step, params, actor) or {}
         finally:
-            self._via = before
+            self._via, self._local.quoting = before, quoting
 
     def each_now(self):
         """What a step that is done for each of several (``for_each``) is doing now, or None."""

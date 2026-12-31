@@ -34,6 +34,10 @@ def overlay_dir() -> Path:
     pack["requires"] = [r for r in pack["requires"] if not r.startswith("sbir")]
     pack["schemes"] = module["schemes"]
     pack["settings"] = module["settings"]
+    for group in pack["settings"]:
+        if group["key"] == "sbir":   # the areas the research looks into: the organization's own form says them
+            group["fields"] = [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long",
+                                                  "help": "What the research looks into, as JSON."}]
     for m in pack.get("members", []):
         m["profile"]["skills"] = []   # theirs once the skills are in
     d.mkdir(parents=True, exist_ok=True)

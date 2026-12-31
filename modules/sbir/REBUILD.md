@@ -94,15 +94,16 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 
 - check-dossier and without-dossier are written as an organization's own (`own/`) and held to the module's tests
   (`tests/test_sbir_dossier_own.py`); the module does not run them yet. Whether an agent here can do the research is asked
-  of Nova (`nova.agent_for`, yes or no). They differ: the research areas are read from an SBIR setting that the settings
-  form must declare (`research_areas`; a form made in the web has only text for it, so it is written there as JSON); the
+  of Nova (`nova.agent_for`, yes or no). They differ: the research areas are read from a setting the organization's own SBIR
+  settings form declares (`research_areas`; a form made in the web has only text for it, so it is written there as JSON); the
   line on the submission is a comment by its lead, and none is made where it has no lead.
 
 - close-fill is written as two actions with document control's fill between them (`own/person-fields`, `dms.fill-document`,
   `own/close-fill`), held to the module's words (`tests/test_sbir_close_own.py`); the module does not run them yet. They
-  differ: the count is a comment by the submission's lead (none where it has none), written once a run; a document kept
-  closer than its submission makes the first action fail (Nova refuses what an action that was given it would write) where
-  the module leaves it out and counts the rest.
+  differ: the count is a comment by the submission's lead (none where it has none), written once for the step
+  and whoever set it going (`nova.kept`), where the module writes it once for the submission (an own action is not told what
+  comments its record has). A document kept closer than its submission is left out, as the module leaves it: both actions
+  ask for documents with `leaves_out`.
 
 With G5 and G8 built, and G1 to G3 and G6, what the table above still waits for on write-draft, write-research, write-profile,
 write-dossier, save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an

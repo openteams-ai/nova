@@ -185,6 +185,8 @@ class Asks:
         hub, ref = self.hub, f"{face['resourceType']}/{face['id']}"
         rt = hub.record_type(face["resourceType"])
         self._not_named(ref, rt)
+        if ref != self.ref and self._left_out(face, ref, fields):
+            return None
         self.outside = self.outside or bool(((face.get("meta") or {}).get("kept") or {}).get("fetched"))
         self.read_for.setdefault(ref, set()).update(fields)
         self.followed.setdefault(ref, hub.reach(None).follows(ref))
@@ -201,6 +203,22 @@ class Asks:
             if hub.in_force_rows([face]):   # (being revised while a version of it is in use)
                 self.apart = "whose draft its readers are not shown yet"
         return given_as(hub, rt, ref, face, fields)
+
+    def _left_out(self, face: dict, ref: str, fields: list[str]) -> bool:
+        """Whether it is left without this record, as its ask says (``leaves_out``): one whose words could not be written on the record it
+        works on, so that being given it would have every write there refused (``Engine._own_writes_kept``). It is as if there were none:
+        nothing of it is remembered, counted or said."""
+        hub = self.hub
+        if not self.ref or not any(hub.is_a(face["resourceType"], t) for t in self.a.leaves_out):
+            return False
+        if hub.restrictions.restricted(face) or hub.in_force_rows([face]):
+            return True
+        holding, follows = limits.holding(hub, ref), hub.reach(None).follows(ref)
+        types = [face["resourceType"], self.ref.partition("/")[0]]
+        if not limits.missing(hub, holding, on=self.ref) and permission_lines.alike(hub, follows, self.block.follows, types):
+            return False
+        then = {**({self.ref: self.block.follows} if self.block.follows else {}), ref: follows}
+        return not flows.lets(hub, {ref: set(fields)}, self.ref, held=holding, then=then)
 
     def _not_named(self, ref: str, rt) -> None:
         """As the workflow, after an agent's answer reached the action: only the record it works on, those it belongs to and those belonging to
@@ -404,9 +422,17 @@ class Asks:
             own = self._own_space()
             there = {"$in": ["$scope", self.hub.reach(None).under(own) if own else []]}
             match = {"$and": [match, there]} if match else there
-        recs = self.hub.search_records(member, rt.id, limit=limit + 1 if whole is True else limit, match=match, order=lst.order, max_ms=MAX_MS)
+        # where some may be left out, more are looked through, so that a shorter list says nothing of how many were
+        leaves = any(self.hub.is_a(rt.id, t) for t in self.a.leaves_out)
+        look = MAX_FOUND + 1 if leaves else limit + 1 if whole is True else limit
+        recs = self.hub.search_records(member, rt.id, limit=look, match=match, order=lst.order, max_ms=MAX_MS)
+        if leaves:
+            if whole is True and len(recs) > MAX_FOUND:
+                return None
+            recs = [r for r in recs if f"{rt.id}/{r['id']}" == self.ref or not self._left_out(r, f"{rt.id}/{r['id']}", fields)]
         if whole is True and len(recs) > limit:   # cut: it is told so, and given none of them
             return None
+        recs = recs[:limit]
         if self.a.within:
             recs = [r for r in recs if (full := self.hub.records.read(r["resourceType"], r["id"])) is not None and self._in_own_space(full)]
         self.hub.note_list(member, recs, how="action", what=rt.id)
@@ -645,6 +671,9 @@ class Shows(Asks):
         super().__init__(hub, block, step, ref, member, None)
         self.doer, self.steered = doer, steered
         self.strangers = False   # it was given a record that holds words from outside
+
+    def _left_out(self, face, ref, fields) -> bool:
+        return False   # it writes nothing, so whoever does the step is shown all they may read
 
     def __call__(self, what: str, given: dict):
         if what not in SHOWING:

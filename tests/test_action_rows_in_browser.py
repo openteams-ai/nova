@@ -74,3 +74,28 @@ def test_outputs_and_what_it_may_ask_for_are_rows_with_an_undo_for_each_change(h
         kept = remarks.loads(v["source"])
         assert kept["asks"] == {"Task": ["what", "priority"]}
         assert kept["output"] == [{"name": "total", "type": "number", "help": "Of what is open"}]
+
+
+def test_what_is_left_out_and_what_it_asks_of_agents_are_kept_through_rows_and_text(hub, tmp_path):
+    doc = {**DOC, "asks": {"Task": {"fields": ["what"], "leaves_out": True}}, "asks_agents": ["dossier"]}
+    (tmp_path / "add-up.json").write_text(json.dumps(doc))
+    (tmp_path / "add-up.py").write_text(CODE)
+    with opened(hub, "/actions/new", who="amara") as page:
+        choose(page, "#ac-from-file input[type=file]", [str(tmp_path / "add-up.json"), str(tmp_path / "add-up.py")])
+        asks = ROWS % "asks"
+        page.until(f"document.querySelector('{asks} select[multiple] option[value=what]')?.selected")
+        assert page.run(f"document.querySelector('{asks} input[type=checkbox]').checked")
+        assert page.run("document.querySelector('[name=asks_agents]').value") == "dossier"
+        change(page, f"{asks} select[multiple]", "[...n.options].forEach((o) => { if (o.value === 'priority') o.selected = true; })")
+        assert text(page, "asks") == {"Task": {"fields": ["what", "priority"], "leaves_out": True}}
+        click(page, "[data-rows=asks] [data-text]")
+        click(page, "[data-rows=asks] [data-text]")
+        page.until(f"document.querySelector('{asks} input[type=checkbox]')?.checked")
+        page.run("document.querySelector('#ac-form [name=note]').value = 'left out'")
+        page.press("#ac-form button:not([type])")
+        [v] = hub.action_versions("add-up")
+        kept = remarks.loads(v["source"])
+        assert kept["asks"] == {"Task": {"fields": ["what", "priority"], "leaves_out": True}} and kept["asks_agents"] == ["dossier"]
+    with opened(hub, "/actions/add-up/edit", who="amara") as page:
+        page.until(f"document.querySelector('{ROWS % 'asks'} input[type=checkbox]')?.checked")
+        assert page.run("document.querySelector('[name=asks_agents]').value") == "dossier"

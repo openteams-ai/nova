@@ -3,6 +3,8 @@ never changes who reads the record it works on. The scopes are those of ``test_r
 people (Acme and Bolt are limited to them, Cove is open), an audit under each, memos that are part of an audit."""
 import json
 
+import pytest
+
 from conftest import M, set_access
 from dmstree import link
 from nova import actions
@@ -232,3 +234,36 @@ def test_a_limit_holds_for_what_an_action_read_before_it_was_set_or_the_record_m
     assert meanwhile(late, lambda: h.set_limit(sam, late, SEE, people=["sam", "amara"]))["state"] == "failed"
     assert meanwhile(moved, lambda: h.update_record(sam, moved, {"owned_by": link(at["space"])}))["state"] == "failed"
     assert meanwhile(opened, lambda: h.lift_limit(sam, opened, SEE))["state"] == "done"   # everybody may read what it read by now
+
+
+FINDS = """def run(input, nova):
+    got = nova.records.find('Leaf', whole=True)
+    one = nova.records.one(input['params']['to'])
+    return {'comment': ', '.join(sorted(r['fields']['title'] for r in got)) + ('' if one is None else ' and ' + one['fields']['title'])}
+"""
+
+
+@pytest.mark.parametrize("leaves_out", [True, False])
+def test_a_record_it_may_not_be_given_is_left_out_where_its_ask_says_so(yard, at_a_page, leaves_out):  # noqa: F811
+    """One leaf is limited: an action that would write on an open one is given the others and nothing of it, however it asks. Without
+    ``leaves_out`` it is given it, and what it would write is refused."""
+    h, at = yard
+    free, open_, shut = leaf(h, "Free", at["space"]), leaf(h, "Open", at["space"]), leaf(h, "Shut", at["space"])
+    h.set_limit(M(h, "sam"), shut, SEE, people=["sam", "amara"])
+    ask = {"fields": ["title"], "leaves_out": True} if leaves_out else ["title"]
+    approved(h, copying("Leaf", params=[{"name": "by", "type": "member"}, {"name": "to", "type": "string"}], asks={"Leaf": ask},
+                        writes={"comment": True}, code=FINDS))
+    wf = json.loads(flow("finds", {"by": "amara", "to": shut}, record="Leaf"))
+    wf["start"]["do"][0]["reads"] = ["Leaf"]
+    in_force(h, json.dumps(wf))
+    set_access(h, "finds", start=M(h, "amara")["roles"])
+    run = h.engine.start(M(h, "amara"), "finds", record=free)
+    step = h.engine.run(run["id"])["steps"]["tidy"]
+    said = [c["body"] for c in h.db.live_comments.find({"ref": free})]
+    words = h.action("tidy")[0].asks_in_words(h)
+    if leaves_out:
+        assert step["state"] == "done" and said == ["Free, Open"], (step, said)
+        assert words.endswith("; records of leaves it may not be given are left out, and it isn't told"), words
+    else:
+        assert step["state"] == "failed" and "limited to some people" in step["error"] and said == [], (step, said)
+        assert "left out" not in words

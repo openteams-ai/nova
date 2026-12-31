@@ -127,6 +127,7 @@ class Action:
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
+    leaves_out: list[str] = field(default_factory=list)   # of ``asks``, the types whose records it may not be given are left out, unsaid
     asks_agents: list[str] = field(default_factory=list)   # the works it may ask about: can an agent here do them (``nova.agent_for``)
     limits_from: list[str] = field(default_factory=list)   # the spaces, ``Type/id``, whose limits a space it makes may take
     code: str = ""
@@ -154,6 +155,9 @@ class Action:
         """What it may ask for while it runs, for its approver."""
         said = "; ".join(f"{schema.mid_sentence(rt.plural)}: {', '.join(names) or 'only that they are there, and their state'}"
                          for t, names in sorted(self.asks.items()) if (rt := hub.record_type(t)) is not None)
+        left = [schema.mid_sentence(rt.plural) for t in sorted(self.leaves_out) if (rt := hub.record_type(t)) is not None]
+        if left:
+            said += f"; records of {', '.join(left)} it may not be given are left out, and it isn't told"
         return f"{said}; {ONLY_OWN_SPACE}" if self.within else said
 
     def groups_in_words(self, hub) -> str:
@@ -252,6 +256,22 @@ def _by_type(value, where: str, problems: list[str]) -> dict[str, list[str]]:
     return {str(t): list(dict.fromkeys(names)) for t, names in value.items()}
 
 
+def _asks(value, problems: list[str]) -> tuple[dict[str, list[str]], list[str]]:
+    """``asks``: ``(its types and their fields, those of them that say ``leaves_out``)``. A type's ask is the list of its fields, or
+    ``{"fields": [...], "leaves_out": true}``."""
+    if not isinstance(value, dict):
+        return _by_type(value, "asks", problems), []
+    plain, left = {}, []
+    for t, said in value.items():
+        if isinstance(said, dict):
+            if set(said) - {"fields", "leaves_out"} or not isinstance(said.get("leaves_out", False), bool):
+                problems.append(f'asks: {t}: a list of its fields, or {{"fields": [...], "leaves_out": true}}')
+            left += [str(t)] if said.get("leaves_out") is True else []
+            said = said.get("fields", [])
+        plain[t] = said
+    return _by_type(plain, "asks", problems), left
+
+
 def takes_nova(code: str) -> bool:
     """Whether the code's ``run`` is written to ask Nova for things while it runs: ``def run(input, nova):``."""
     try:
@@ -336,9 +356,10 @@ def parse(source: str) -> Action:
     if "outside" in doc and not (isinstance(outside, str) and outside.strip() and len(outside) <= 200 and outside.isprintable()):
         problems.append('outside: one line of up to 200 characters that says what its words from outside are and who wrote them')
         outside = ""
+    asks, leaves_out = _asks(doc.get("asks"), problems)
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
-               reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
+               reads=_names(doc.get("reads"), "reads", problems), asks=asks, leaves_out=leaves_out, set=_names(writes.get("set"), "writes.set", problems),
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True, creates=creates,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),

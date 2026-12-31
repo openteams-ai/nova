@@ -73,8 +73,7 @@ def again(h):
 
 
 @pytest.mark.parametrize("also", ["the submission is open", "the submission is limited too"])
-def test_with_a_document_fewer_may_see_than_the_submission_nothing_is_written_at_all(team, also):
-    """It differs: the module counts the other documents and leaves that one out. An action that was given it writes nothing."""
+def test_the_count_says_nothing_of_a_document_fewer_may_see_than_the_submission_and_counts_the_rest(team, also):
     h = team
     ref = accepted(h, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     may_limit(h, "Document", "sbir-lead")
@@ -91,4 +90,5 @@ def test_with_a_document_fewer_may_see_than_the_submission_nothing_is_written_at
     said = [c["body"] for c in closing_of(h, ref)][before:]
     steps = h.engine.run(run["id"])["steps"]
     assert not [w for w in said if key in w], (said, steps)
-    assert steps["persons"]["state"] == "failed" and "limited to some people" in steps["persons"]["error"] and not said, steps
+    assert [steps[s]["state"] for s in ("persons", "say")] == ["done", "done"], steps
+    assert said == [h._lib.fill._closing(h, ref)] and key not in said[0] and h.key_of(docs["Cover sheet"]) in said[0], said

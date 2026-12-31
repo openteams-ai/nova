@@ -11,8 +11,7 @@ def counted(n, one, many):
 
 
 def documents(ref, nova):
-    """The submission's documents. (One that fewer may see than the submission is not left out here: Nova refuses what an action that was
-    given it would write, so nothing of it is said, and nothing is.)"""
+    """The submission's documents. One that fewer may see than the submission is not among them (``leaves_out``), so nothing of it is said."""
     found = nova.records.find("Document", where={"owned_by": ref}, limit=200, whole=True)
     if found is None:
         raise ValueError("Nothing was done: more than 200 documents would have to be looked through. Ask whoever keeps these records.")

@@ -56,7 +56,9 @@ document.querySelectorAll("[data-rows]").forEach((block)=>{
   let past=[],held=ta.value,text=false,forced=false,rest={},serial=0;
   const read=()=>{let v;try{v=JSON.parse(ta.value.trim()||(kind==="output"?"[]":"{}"))}catch(x){return {why:"it is not valid JSON"}}
     if(kind==="output")return Array.isArray(v)&&v.every(isObject)?{v}:{why:"it is not a list of outputs"};
-    return isObject(v)&&Object.keys(v).every((k)=>k==="remark"||Array.isArray(v[k])&&v[k].every((f)=>typeof f==="string"))?{v}:{why:"it is not record types, each with a list of fields"}};
+    return isObject(v)&&Object.keys(v).every((k)=>k==="remark"||names(v[k]))?{v}:{why:"it is not record types, each with a list of fields"}};
+  const strings=(v)=>Array.isArray(v)&&v.every((f)=>typeof f==="string");
+  const names=(v)=>strings(v)||isObject(v)&&strings(v.fields)&&Object.keys(v).every((k)=>k==="fields"||k==="leaves_out"&&typeof v[k]==="boolean");
   const changed=()=>{past.push(held);held=ta.value;undo.disabled=false};
   const commit=(value)=>{const next=JSON.stringify(value);let now;try{now=JSON.stringify(JSON.parse(ta.value.trim()||(kind==="output"?"[]":"{}")))}catch(x){}
     if(next!==now){ta.value=next;changed()}};
@@ -87,25 +89,27 @@ document.querySelectorAll("[data-rows]").forEach((block)=>{
   const typeOptions=()=>document.getElementById("ac-types").content.querySelectorAll("option");
   function takenElsewhere(){const rows=[...list.children];rows.forEach((row)=>{const others=rows.filter((r)=>r!==row).map((r)=>r.type.value);
     [...row.type.options].forEach((o)=>{if(!o.value)return;const off=others.includes(o.value);o.disabled=off;if(off)o.dataset.off="already in";else delete o.dataset.off})})}
-  function asksRow(type,names){
+  function asksRow(type,said){
+    const names=Array.isArray(said)?said:said.fields,left=el("input",{type:"checkbox"});left.checked=!Array.isArray(said)&&said.leaves_out===true;
     const row=el("div",{class:"ac-row",role:"group","aria-label":"Records it may ask for"}),pick=el("select",{"data-picker":true}),
       fields=el("select",{multiple:true,"data-picker":true,size:"6"});
     pick.append(el("option",{value:""},"Choose a record type"));
     typeOptions().forEach((o)=>pick.append(o.cloneNode(true)));
     if(type&&![...pick.options].some((o)=>o.value===type))pick.append(el("option",{value:type},type+" (not a type you can choose)"));
     pick.value=type;row.type=pick;row.names=names;
-    row.read=()=>pick.value?[pick.value,row.names]:null;
+    row.read=()=>pick.value?[pick.value,left.checked?{fields:row.names,leaves_out:true}:row.names]:null;
     const fieldsLabel=labelled("Fields it is given",fields,"ac-fields");
     async function fill(){const t=pick.value,offered=t?await fieldsOf(t):[];if(t!==pick.value)return;
       fields.textContent="";offered.forEach(([v,w])=>fields.append(el("option",{value:v,"data-line":v},w)));
       row.names.filter((n)=>!offered.some((o)=>o[0]===n)).forEach((n)=>fields.append(el("option",{value:n},n+" (kept: not a field offered here)")));
       [...fields.options].forEach((o)=>{o.selected=row.names.includes(o.value)});
       }
-    pick.addEventListener("change",()=>{const next=asksRow(pick.value,[]);row.replaceWith(next);if(window.PH)window.PH.pickers(next);
+    pick.addEventListener("change",()=>{const next=asksRow(pick.value,left.checked?{fields:[],leaves_out:true}:[]);row.replaceWith(next);if(window.PH)window.PH.pickers(next);
       write();const to=next.querySelector("input");if(to)to.focus()});
     fields.addEventListener("change",()=>{const now=[...fields.selectedOptions].map((o)=>o.value);
       row.names=row.names.filter((n)=>now.includes(n)).concat(now.filter((n)=>!row.names.includes(n)));write()});
-    row.append(labelled("Record type",pick),fieldsLabel,remover(row,"record type"));
+    left.addEventListener("change",()=>write());
+    row.append(labelled("Record type",pick),fieldsLabel,el("label",{class:"ac-tick"},left," Leave out, unsaid, those it may not be given"),remover(row,"record type"));
     row.ready=fill();return row}
   function write(){
     if(kind==="output")commit([...list.children].map((r)=>r.read()).filter(Boolean));

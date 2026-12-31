@@ -6,12 +6,44 @@
     "asks": {
       "type": "object",
       "additionalProperties": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "leaves_out": {
+                "type": "boolean"
+              },
+              "remark": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
       },
-      "title": "What it may ask Nova for while it runs: record types, each with the fields it reads"
+      "title": "What it may ask Nova for while it runs: record types, each with the fields it reads; with leaves_out, records of it that may not be given are left out, unsaid"
     },
     "asks_agents": {
       "type": "array",

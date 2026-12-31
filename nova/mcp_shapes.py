@@ -70,6 +70,8 @@ WORKFLOW = (
 ACTION = (
     ["An action is what it may read and write, and Python in code: def run(input) returning a dict. Nothing runs it before it is approved.",
      "record: the type it works on. reads [fields]. writes: set [fields of its record], notice true (tell whoever has it), create [types], comment true.",
+     "asks {type: [fields]}: records it may ask for while it runs, as def run(input, nova); {type: {fields, leaves_out: true}} leaves out, "
+     "unsaid, those it may not be given. asks_agents [work ids]: it may ask nova.agent_for(work) whether an agent here can do that work.",
      "input has record (ref, key, type, state, finished, fields), today, now, params, settings. Return any of: set {field: value}, "
      "notice {text: [..words and {\"key\": ref}], urgent}, output {..the outputs named}."],
     {"id": "mark-seen", "title": "Mark as seen", "record": "Item", "reads": ["due"], "writes": {"notice": True},

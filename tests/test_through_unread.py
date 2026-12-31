@@ -556,3 +556,26 @@ def test_a_figure_worked_out_from_an_answer_is_drawn_with_a_real_collabora(made_
     assert xml.count("<w:drawing") == (0 if "person" in answered else 1)
     assert agent_writes.mark_of(read(h, letter))["by"] == M(h, AGENT)["name"]
     assert ("The plan" in xml) == ("person" not in answered)
+
+
+def test_leaving_who_answered_out_gets_no_agent_s_answer_into_a_field_a_person_answers(made_, monkeypatch, fake):
+    fake()
+    h, refs, letter = made_
+    a_person_answers(h, monkeypatch, "client")
+    wf = json.loads(world.drafting({"action": "record.comment", "params": {"body": "x", "by": "amara"}}, WID))
+    wf["edge"][0].pop("do")   # filled once a person has decided on the answer, so nothing else holds it back
+    wf["edge"][1]["do"] = [{"id": "keep", "title": "Fill", "action": "dms.fill-document", 
+                            "params": {"document": letter, "values": {"client": "{{write.body}}", "theme": "{{write.body}}"}, "mark": False}}]
+    try:
+        world.in_force(h, json.dumps({**wf, "record": "DocumentPackage"}))
+    except Invalid as e:
+        raise AssertionError(e.problems) from None
+    run = h.engine.start(M(h, "rana"), WID, record=refs["run"])
+    h.engine.complete(M(h, AGENT), world.item(h, run, "write")["_id"], {"body": SECRET})
+    h.engine.complete(M(h, "amara"), world.item(h, run, "check")["_id"], {})
+    run = h.engine.run(run["id"])
+    st = run["steps"]["keep"]
+    assert st["state"] == "done", st
+    held = dlib(h).package_fields.held_words(file_of(h, letter), "docx")
+    assert SECRET in str(held.get("theme")) and SECRET not in str(held.get("client")), held
+    assert run["ctx"]["keep"]["person"] == ["Client"]
