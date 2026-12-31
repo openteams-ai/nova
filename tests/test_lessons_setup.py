@@ -62,7 +62,7 @@ def seen(hub, who: str, path: str, status: int = 200) -> str:
 
 
 def links(page: str) -> list[str]:
-    return [x for x in re.findall(r'href="/learn/([\w.-]+)"', page)]
+    return [x for x in re.findall(r'href="/learn/([\w.-]+)"', page) if x not in learn.PARTS]
 
 
 # ------------------------------------------------------------------------------------------------ how one is written
@@ -118,3 +118,19 @@ def test_a_modules_lesson_stands_in_the_step_it_names(tmp_path):
 @pytest.mark.parametrize("who, theirs", [("david", True), ("sarah", True), ("emily", False), ("michael", False)])
 def test_a_policy_owners_lesson_is_theirs(centre, few, who, theirs):
     assert learn.may(centre, centre.member(who), learn.lesson(centre, "a-type")) is theirs
+
+
+# ------------------------------------------------------------------------------------------------ the picture
+@pytest.mark.parametrize("who", PEOPLE)
+def test_the_picture_has_the_five_steps_each_with_its_sentence_and_lessons(centre, few, who):
+    page = seen(centre, who, "/learn/setup")
+    over, *steps = learn.PARTS["setup"].steps
+    columns = re.findall(r'<section class="flow-col" id="setup-(\w+)".*?</section>', page, re.S)
+    assert columns == [x.id for x in steps]
+    assert all(f"<p>{x.say.replace(chr(39), '&#x27;')}</p>" in page for x in steps)
+    assert links(page) == ["over", "a-type", "a-space"]
+    assert 'href="/learn/setup"' in seen(centre, who, "/learn")
+
+
+def test_the_picture_is_there_before_any_lesson_is_recorded(centre):
+    assert links(seen(centre, "emily", "/learn/setup")) == [] and "Set up Nova" not in seen(centre, "emily", "/learn")

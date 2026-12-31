@@ -21,12 +21,35 @@ def _in_step(those: list, step: learn.Step, done: set) -> str:
     return f'<ul class="flow-lessons">{rows}</ul>' if rows else ""
 
 
+def _box(name: str, said: str, cls: str = "") -> str:
+    return f'<li{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}><b>{name}</b><span>{said}</span></li>'
+
+
+# the picture of setting Nova up, by step: the invented example of the lessons
+_PICTURE = {
+    "config": '<ul class="flow-parts">' + "".join(_box(*x) for x in (
+        ("Record types", "Repair"), ("Workflows", "how a repair moves"), ("Screens", "Report a repair"), ("Groups", "Caretakers"))) + "</ul>",
+    "specification": '<ul class="flow-parts">' + "".join(_box(*x) for x in (
+        ("Record specification", "what the space holds"), ("Workflow specification", "how each type moves", "under"),
+        ("Screen specification", "what people see", "under"), ("Permission specification", "who may do what", "under"))) + "</ul>",
+    "spaces": '<div class="flow-space"><p><b>Repairs</b><span>a name and its specifications</span></p><ul class="flow-parts">'
+              + "".join(_box(*x) for x in (("Repairs", "each one a record"), ("Dashboard", "how they stand"))) + "</ul></div>",
+    "execution": '<ol class="flow-line">' + "".join(_box(*x) for x in (
+        ("Monday, 8:00", "Nova makes the weekly safety check"), ("Reported", "a caretaker takes it"),
+        ("Being repaired", "the caretaker repairs it"), ("Checked", "the coordinator looks"))) + "</ol>",
+    "result": '<div class="flow-result"><p><b>3</b><span>open repairs</span></p><ul>'
+              + "".join(f'<li><span>{name}</span><i class="w{n}" aria-hidden="true"></i> {n}</li>'
+                        for name, n in (("Reported", 2), ("Being repaired", 1), ("Checked", 5))) + "</ul></div>",
+}
+
+
 class LearnPages:
     """The lessons (``App``)."""
 
     def learn_routes(self, R) -> None:
         R("GET", r"/learn", self.page_learn)
         R("POST", r"/learn/not-now", self.post_lesson_not_now)
+        R("GET", r"/learn/setup", self.page_learn_setup)
         R("GET", r"/learn/(?P<lid>[\w.-]+)", self.page_lesson)
         R("POST", r"/learn/(?P<lid>[\w.-]+)/finished", self.post_lesson_finished)
 
@@ -52,7 +75,7 @@ class LearnPages:
             over, *steps = part.steps
             band = "".join(f'<li><h3 class="flow-head">{e(step.name)}</h3>{_in_step(those, step, done)}</li>' for step in steps)
             drawn = (f'<section class="learn-part" aria-labelledby="part-{pid}"><h2 id="part-{pid}">{e(part.title)}</h2>'
-                     f'{_in_step(those, over, done)}'
+                     f'<p><a href="{part.page}">See how the five steps fit together</a></p>{_in_step(those, over, done)}'
                      f'<ol class="flow-band">{band}</ol></section>')
             first, later = (first + drawn, later) if theirs else (first, later + drawn)
         words = ('<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there, '
@@ -61,6 +84,20 @@ class LearnPages:
         under = (cards(more) if more else "") + later
         return self.layout(req, "Learn Nova", words + first + others
                            + ('<h2>More</h2><p class="muted">What people in other groups do here.</p>' + under if under else ""))
+
+    def page_learn_setup(self, req) -> str:
+        """Setting Nova up, as one picture of an invented example, with the lessons under each step."""
+        done = learn.finished(self.hub, req["me"])
+        part = learn.PARTS["setup"]
+        those = learn.of_part(learn.lessons(self.hub), "setup")
+        over, *steps = part.steps
+        columns = "".join(
+            f'<section class="flow-col" id="setup-{step.id}" aria-labelledby="setup-{step.id}-h"><h2 class="flow-head" id="setup-{step.id}-h">'
+            f'{e(step.name)}</h2><p>{e(step.say)}</p>{_PICTURE[step.id]}{_in_step(those, step, done)}</section>' for step in steps)
+        body = ('<p>An example: somebody reports that something is broken at a community centre, a caretaker repairs it, and the '
+                f'coordinator looks at it.</p>{_in_step(those, over, done)}<div class="flow"><div class="flow-grid">'
+                f'<p class="flow-over flow-set">You set it up</p><p class="flow-over flow-runs">It runs</p>{columns}</div></div>')
+        return self.layout(req, "How Nova fits together", body, crumbs=[("/learn", "Learn Nova")], wide=True)
 
     def lesson_offer(self, me: dict) -> str:
         """A card on Your work for a person nothing waits for: a lesson, until they finished them all or press "Not now"."""

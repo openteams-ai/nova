@@ -785,13 +785,29 @@ pre.wrap{white-space:pre-wrap}.lines{white-space:pre-wrap;overflow-wrap:anywhere
 pre.diff .add{color:var(--success-fg)}pre.diff .del{color:var(--danger-fg)}
 ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0}ul.lessons h2,#lesson-offer{margin-top:0}
 /* the parts of Learn Nova: the steps of setting Nova up, one beside another where there is room and else one under another */
-.learn-part{container-type:inline-size}.flow-lessons{list-style:none;padding:0;margin:8px 0}.flow-lessons li{padding:4px 0;overflow-wrap:anywhere}
+.learn-part,.flow{container-type:inline-size}.flow-lessons{list-style:none;padding:0;margin:8px 0}.flow-lessons li{padding:4px 0;overflow-wrap:anywhere}
 .flow-head{margin:0;padding:8px 12px;background:var(--brand);color:var(--brand-fg);border-radius:var(--radius-sm);font-size:var(--fs-3);line-height:24px}
 .flow-band{list-style:none;padding:0;margin:0 0 24px;display:grid;gap:8px 4px}
+.flow-grid{display:grid;gap:12px}.flow-over{margin:0;font-weight:600;color:var(--subtle);border-bottom:2px solid var(--border);padding-bottom:4px}
+.flow-col{min-width:0}.flow-col>p{margin:8px 0;color:var(--subtle)}
+.flow-parts,.flow-line,.flow-result ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.flow-parts li,.flow-space,.flow-result{border:1px solid var(--card-edge);border-radius:var(--radius-sm);background:var(--raised);padding:8px 12px}
+.flow-parts li b,.flow-parts li span,.flow-line b,.flow-line span,.flow-space>p b,.flow-space>p span{display:block;overflow-wrap:anywhere}
+.flow-parts span,.flow-line span,.flow-space>p span{color:var(--subtle)}
+.flow-parts .under{margin-left:16px;border-left:4px solid var(--brand)}
+.flow-space{background:var(--sunken)}.flow-space>p{margin:0 0 8px}
+.flow-line{gap:0}.flow-line li{border-left:2px solid var(--brand);padding:0 0 12px 12px;position:relative}.flow-line li:last-child{padding-bottom:0}
+.flow-line li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
+.flow-result>p{margin:0 0 8px}.flow-result>p b{font-size:var(--fs-7);margin-right:8px}.flow-result span{color:var(--subtle)}
+.flow-result li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center}.flow-result li span{grid-column:1/-1}
+.flow-result i{display:block;height:12px;border-radius:0 var(--radius-xs) var(--radius-xs) 0;background:var(--series-1)}
+.flow-result .w1{width:20%}.flow-result .w2{width:40%}.flow-result .w5{width:100%}
 @container (min-width:860px){
 .flow-band{grid-template-columns:repeat(5,minmax(0,1fr))}
+.flow-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-set{grid-column:1/4;grid-row:1}.flow-runs{grid-column:4/6;grid-row:1}
+.flow-col{grid-row:2}
 .flow-head{border-radius:0;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%);padding-left:18px}
-.flow-band li:first-child .flow-head{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:12px}}
+.flow-band li:first-child .flow-head,#setup-config-h{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:12px}}
 .ev-text{max-height:16em;overflow:auto;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:6px}.ev-text>:first-child{margin-top:0}.ev-text>:last-child{margin-bottom:0}.ev-text table{width:max-content}.ev-text :is(h1,h2,h3,h4){font-size:1em;margin:6px 0}
 details summary{cursor:pointer}details.card[open]>summary{margin-bottom:12px}
 
