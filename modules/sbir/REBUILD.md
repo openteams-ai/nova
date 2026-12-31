@@ -36,6 +36,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
 | G16 | An agent's reading step leads to a step inside the same state (`within`: Being checked, inside Being drafted). The module's install takes it; an organization's proposal of the same workflow is refused, for `web_access.states_for` counts every state of the workflow as one of the record's. | Count a `within` state as the state it is inside, and refuse only where that changes the record's state | build |
+| G17 | An action writes a file into a field that changes only through a workflow (a batch's `snapshot` and `research`). `set` takes no file, and `change` takes no `by: workflow` field. | A file in `set`, for a `by: workflow` file field of the action's own record | build |
+| G18 | An action, and an answer's check, read the sections the agent kept while it worked (its scratchpad), and an action reads which documents it was shown. | Both given to the unread action after the agent's step, and to its answer check | build |
 
 ## Definitions (no code of their own)
 
@@ -188,7 +190,12 @@ finished without them.
    - a newer profile under a limit supersedes nothing (the module supersedes and says "a newer profile");
    - more than 200 profiles in force with one number supersede nothing;
    - `solicitation.parse` is written again in the action, held together by a test.
-4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
+4. **Research and review.** `own/pick-research` stands for `sbir.pick-research` (`tests/test_sbir_research_own.py`): it cannot
+   ask whether this server lets an agent read the web or a search is set up, so with neither the research waits for the lead,
+   who goes on without it (the module goes on by itself and says why). Not written: `load-export` (G17), `write-research` and
+   `write-draft` (G1 for the Word file, G17, G18), the research guard (G18), and the researcher's provider (G4: the agent may
+   not read the batch).
+5. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
-5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
-6. **Scoring** (`scores.py`). Waits G4, G5, G6, G15.
+6. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
+7. **Scoring** (`scores.py`). Waits G4, G5, G6, G15.
