@@ -84,6 +84,7 @@ from . import decimals
 #        the policy change ``own_access``): one waiting is closed at the upgrade and its author told. A copy made before is read as it
 #        was. The chat's ``propose_access`` takes a ``workflow``, not a ``type``.
 # 1.352: ``by_hand`` on the way a state's one task takes, or on a way a run only waits for, offers that move and leaves it the run's; a move by hand asks and requires what its ``field-value`` gates say is filled.
+#        Also: a step inside a state (``within``) may say ``terminal``, where the work ends there.
 CORE_CONTRACT = "1.352"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record

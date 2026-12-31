@@ -888,6 +888,7 @@
       "phase": "Agency's answer",
       "label": "Selected for award",
       "tone": "done",
+      "terminal": true,
       "within": "released"
     },
     {
@@ -895,12 +896,14 @@
       "phase": "Agency's answer",
       "label": "Not selected",
       "tone": "done",
+      "terminal": true,
       "within": "released"
     },
     {
       "id": "withdrawn-after",
       "label": "Withdrawn after it was submitted",
       "tone": "done",
+      "terminal": true,
       "within": "released"
     },
     {

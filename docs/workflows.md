@@ -344,7 +344,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   stay the specification's. Where a type's lifecycle still says the same keys, a record passes both. A new version that changes
   either says so to whoever approves it, and the permission specification's page says it by state.
 - **A step inside a state** (`"within": "<state>"`): the record says the outer state while the work is in this one, one level
-  deep, and the marks are said on the outer state.
+  deep, and the marks are said on the outer state. A step may say `"terminal": true` itself, where the work ends there while
+  the record goes on saying the outer state (core contract 1.352).
 - **A way only Nova takes** (`"by_automation": true` on an edge): only an automation makes the move; it is offered to nobody, a
   person or an agent who asks for it is refused, and its `gates` and `when` are asked.
 - **A workflow with no work and no automation** starts no run: its records are moved by hand, or by others' automations.

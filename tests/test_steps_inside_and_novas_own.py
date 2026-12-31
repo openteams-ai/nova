@@ -97,6 +97,20 @@ def test_what_a_step_inside_a_state_may_not_say(yard, change, said):
     assert any(said in p for p in wrong.value.problems), wrong.value.problems
 
 
+def test_the_work_may_end_at_a_step_inside_a_state(yard):
+    hub, sales = yard
+    ends = json.loads(json.dumps(FLOW))
+    ends["state"][1] = {"id": "checking", "label": "Checked", "within": "open", "terminal": True}
+    ends["edge"] = [e for e in ends["edge"] if e["from"] != "checking"]
+    ends["edge"].append({"id": "close", "label": "Close it", "from": "open", "to": "done", "by_automation": True})
+    put_in(hub, ends)
+    ref = task(hub, sales, "A skiff")
+    go(hub, "bo", ref, "did")
+    assert not list(hub.db.runs.find({"record": ref, "status": "running"}))
+    assert status(hub, ref) == "open"
+    assert not hub.type_for(hub.record_type("Task"), stored(hub, ref)).is_terminal("open")
+
+
 FINAL = json.loads(json.dumps(FLOW))
 FINAL["state"][3] = {"id": "filed", "label": "Filed", "final": True}
 

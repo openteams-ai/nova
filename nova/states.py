@@ -1179,7 +1179,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             of = next((x for x in raw_states if str(x.get("id", "")) == str(outer)), None)
             if of is None or str(outer) == sid or of.get("within") is not None:
                 problems.append(f"{state_said(sid)}: within names another state of the workflow, one that is not itself a step inside one")
-            if said := [k for k in ("terminal", "uncounted", "final", "edit_by", "comment_by", "contents", "contents_go_on",
+            if said := [k for k in ("uncounted", "final", "edit_by", "comment_by", "contents", "contents_go_on",
                                     "signatures", *MARK_KEYS) if s.get(k)]:
                 problems.append(f"{state_said(sid)}: it is a step inside {state_said(str(outer))}, which says {', '.join(said)} for it")
         if not isinstance(s.get("uncounted", False), bool):
