@@ -111,7 +111,7 @@ WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", 
                              "owner", "starter", "sender"})
 # the MCP tool calls that only read (``nova/mcp.py``: ``_call``)
 READ_CALLS = frozenset({"search", "query", "read", "view", "key", "sources_search", "sources_read",
-                        "mention_search", "mention_read"})
+                        "mention_search", "mention_read", "page"})
 
 WHY = ("an agent with internet access writes nothing in Nova but the draft of a step a "
        "person then decides: what it reads from the web cannot be trusted with a change")

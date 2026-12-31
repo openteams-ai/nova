@@ -42,7 +42,7 @@ from collections import OrderedDict
 
 from . import field_lines
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from . import state_keys
@@ -868,7 +868,7 @@ def _core_tools(member: dict) -> list[dict]:
               for t in sources.MENTION_TOOLS)]
     if member.get("kind") == "person":
         record = {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"}
-        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record)]
+        out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record), mcp_reading.tool(_obj, READ)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -1211,6 +1211,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return mcp_comments.add(hub, member, a, seq)
     if what == "comments":
         return mcp_comments.read(hub, member, a["record"])
+    if what == "page":
+        return mcp_reading.run(hub, member, a, seq)
     if what in mcp_pictures.CALLS:
         return mcp_pictures.run(hub, member, what, a, seq)
     if what == "sources_search":

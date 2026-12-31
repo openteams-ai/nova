@@ -761,7 +761,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments`, `what_can_be_drawn`, `draw_picture`, `change_picture` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `query_records`, `sources_search`, `sources_read`, and for people `ask_agent_again`, `assign_record`, `add_to_space`, `take_out_of_space`, `add_comment`, `read_comments`, `what_can_be_drawn`, `draw_picture`, `change_picture`, `read_page` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`) |
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
@@ -806,6 +806,13 @@ a change of kind, and a move from which no way leads back.
 (`thread`), and notifies the people named in `tell`; `read_comments` gives the threads. Only people who may read the record
 can be told, and nobody else is named. The page shows that a chat wrote it. A chat never sets an agent to work: a person
 asks an agent, on the page. `change_several` takes a comment, `assign_record` or `add_to_space` beside the change it goes with.
+
+**Reading what a page shows.** `read_page` (on `core`, for a person's chat) gives what a page gives, as this person and as a
+model may see it. `what` says which: `version` (a record's fields, now or an earlier one), `changes` (between two versions),
+`history`, `links` (both ways), `work` (a record's, one piece of work, or all that runs, with why a step failed), `waiting`
+(open work and who has it), `notices` (when, what kind and about which record, never their words), `space` (its
+specifications, with who may do what, and its views), `view` (a view's rows), `settings` (never a password, a key or a token),
+`access` (the access report, for a policy owner) and `lessons`. A long answer comes in parts, and says how to ask for the next.
 
 **Ready-made prompts.** A module or an overlay may ship prompts (`prompts/*.json`): sentences an MCP client that shows
 prompts offers a person to start from. A prompt gives no access and runs nothing by itself, and plain sentences work
