@@ -950,7 +950,7 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .obj-row>.run-ref,.sp .with-ref>.run-ref{flex:0 0 6.5em;width:6.5em}
 .sp .obj-row>button{flex:none}
 .sp .obj-row>.with-ref{margin:0}
-.sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:999px}
+.sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:var(--radius-pill)}
 .sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */

@@ -99,7 +99,7 @@ def test_the_editor_is_given_the_gates_of_each_type_and_who_takes_a_way_out_now(
     assert len(by_id) == 12 and "Job" in by_id["named-in"]["for"] and [i for i, g in by_id.items() if g["work"]] == ["a-person", "not-earlier"]
     assert ["at-least", "is at least"] in by_id["field-value"]["settings"][1]["choices"]
     assert got["groups"]["yard-lead"] == "Only the Yard lead group" and got["own"] == {"back": "Dock office"}
-    assert got["move"]["Job"].startswith("Yard lead, Shipwright") and got["access"] == "/workflows/yard-job/access"
+    assert got["move"]["Job"] == "yard jobs" and got["access"] == "/workflows/yard-job/access"   # no group: the space says who
     fields = {f["name"]: f for f in got["fields"]["Job"]}
     assert fields["keeper"]["only"] == "Only the keeper" and fields["paint"]["choices"] == [["red", "red"], ["blue", "blue"]]
     assert "stage" not in fields and "only" not in fields["due"]   # the state is the way out's own from and to
