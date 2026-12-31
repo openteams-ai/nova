@@ -3430,7 +3430,7 @@ function editor(root, boot) {
     function draw() {
       wrap.textContent = "";
       const obj = s.params[f.name] || {};
-      for (const key of Object.keys(obj)) {
+      for (const key of Object.keys(obj).filter((k) => !(f.skip || []).includes(k))) {
         const row = el("div", { class: "obj-row" });
         const was = obj[key];
         const val = el("input", { type: "text", "aria-label": "value of " + key, value: shown(was),
@@ -3785,6 +3785,7 @@ function editor(root, boot) {
   function openAt(entries, o) {
     o = o || {};
     toast.hide();
+    starting.schedule = starting.event = false;
     const root_ = entries[0], at_ = pathOf(root_);
     held = o.held || { json: JSON.stringify(wf), was: at_, at: at_, dirty, touched: false,
       opener: root_.type === "workflow" ? settingsB : null };
@@ -3849,7 +3850,19 @@ function editor(root, boot) {
       opener: kept.added ? addB : kept.paths[0][0] === "workflow" ? settingsB : null } });
   }
   // ---- each part's settings
-  function startPanel(st) {
+  // How a workflow starts: the trigger's event and schedule (either, both or neither), the record its start makes, where a record
+  // enters and what runs on the way. A schedule of days at a time is set by pressing the days; any other is written under More.
+  const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  function daysOf(words_) {  // the days and time of a schedule that says those, else null
+    const m = /^(daily|weekdays|weekly ([a-z]{3}(?:,[a-z]{3})*)) (\d{1,2}:\d{2})$/.exec(String(words_ || "").trim().toLowerCase());
+    if (!m) return null;
+    const days = m[2] ? m[2].split(",") : m[1] === "daily" ? DAYS : DAYS.slice(0, 5);
+    return days.every((d) => DAYS.includes(d)) ? { days, time: m[3].padStart(5, "0") } : null;
+  }
+  const scheduleOf = (days, time) => { const on = DAYS.filter((d) => days.includes(d)).join(",");
+    return !on ? undefined : (on === DAYS.join(",") ? "daily" : on === DAYS.slice(0, 5).join(",") ? "weekdays" : "weekly " + on) + " " + time; };
+  const starting = { schedule: false, event: false, time: "08:00" };  // what was pressed and not yet said, while the popup is open
+  function triggerFields() {
     const trigger = (k) => (wf.trigger || {})[k];
     const setTrigger = (k, v) => { wf.trigger = Object.assign({}, wf.trigger, { [k]: v }); if (!v) delete wf.trigger[k];
       if (!Object.keys(wf.trigger).length) delete wf.trigger; };
@@ -3857,21 +3870,77 @@ function editor(root, boot) {
       get schedule() { return trigger("schedule"); }, set schedule(v) { setTrigger("schedule", v); },
       get start_check() { return trigger("start_check"); }, set start_check(v) { setTrigger("start_check", v); },
       get start_note_check() { return trigger("start_note_check"); }, set start_note_check(v) { setTrigger("start_note_check", v); } };
-    const checks = [checkPick("Check a start with", starts, "start_check", "an action of the organization that may refuse a start and say why"),
-      checkPick("Say above the start form", starts, "start_note_check", "an action whose words are shown before starting; it refuses nothing")].filter(Boolean);
+    const at = daysOf(starts.schedule), other = !!starts.schedule && !at;  // a schedule the days cannot show
+    const timed = !!starts.schedule || starting.schedule, heard = !!starts.event || starting.event;
+    const how = [timed ? "schedule" : null, heard ? "event" : null, timed || heard ? null : "hand"].filter(Boolean);
+    const press = F.press("How it starts", "schedule event", how,
+      [["hand", [setIcon("hand"), "By hand"]], ["schedule", [setIcon("clock"), "On a schedule"]], ["event", [setIcon("bolt"), "When something happens"]]],
+      (which, on) => {
+        if (which === "hand") { starting.schedule = starting.event = false; starts.schedule = starts.event = undefined; }
+        else { starting[which] = on; if (!on) starts[which] = undefined; else if (which === "schedule") starts.schedule = "weekly mon " + starting.time; }
+        changed(true);
+      });
+    const set = (days, time) => { starting.schedule = true; starting.time = time; starts.schedule = scheduleOf(days, time); changed(true); };
+    const days = at ? at.days : [], time = at ? at.time : starting.time;
+    const clock = el("input", { type: "time", value: time, onchange: (ev) => { if (ev.target.value) set(days, ev.target.value); } });
+    const written = () => {
+      const box = text("The schedule, as written", starts, "schedule", { placeholder: "e.g. monthly 1 09:00",
+        help: "Hourly, every 15m, daily 07:00, weekly mon,fri 08:00, monthly 1 09:00 or monthly last 17:00." });
+      box.querySelector("input").addEventListener("change", () => changed(true));  // the days follow it
+      return box;
+    };
+    return { main: [press, hint("Who may start it by hand is set on the workflow's Access tab."),
+      timed && !other ? [F.press("On", "schedule", days, DAYS.map((d) => [d, human(d)]),
+        (d, on) => set(on ? days.concat(d) : days.filter((x) => x !== d), time)), F.two(el("label", {}, "At", clock))] : null,
+      other ? hint("Its schedule is written under More.") : null,
+      heard ? text("When this happens", starts, "event", { placeholder: "Choose what happens", offers: recordEvents,
+        help: "The record's fields fill the start form, so nobody does." }) : null],
+    checks: [checkPick("Check a start with", starts, "start_check", "an action of the organization that may refuse a start and say why"),
+      checkPick("Say above the start form", starts, "start_note_check", "an action whose words are shown before starting; it refuses nothing")].filter(Boolean),
+    more: timed ? written() : null, open: other || !!(starts.start_check || starts.start_note_check) };
+  }
+  function makesFields(st) {  // start.makes: the automation that makes the record the run is about, when it is started with none
+    const made = st.makes ? st.do.find((a) => a.id === st.makes) : null;
+    if (made && made.action !== "record.create") {
+      return F.section("What it makes", null, hint(`The automation "${stepTitle(made)}" makes the record the run is about.`),
+        F.row(kindMark("automation"), stepTitle(made), doKind(made), () => pop.push(level({ type: "do", obj: made, owner: st }))),
+        el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => { delete st.makes; changed(true); } }, "It makes no record")));
+    }
+    const params = made ? made.params || {} : {};
+    const types = (cat.types || []).map((t) => [t.id, t.label]);
+    const about = { get type() { return params.type; }, set type(v) {
+      if (!v) { if (made) dropPart("do", made, st); return; }
+      wf.record = v;
+      if (made) { if (params.type !== v) made.params = Object.assign({}, made.params, { type: v, data: {} }); return; }
+      const a = { id: fresh("make", stepIds()), title: "Make the record", action: "record.create", params: { type: v, data: {} } };
+      st.do.unshift(a);
+      st.makes = a.id;
+    } };
+    const place = (cat.places || {})[params.type], data = params.data && typeof params.data === "object" ? params.data : {};
+    const refOf = (v) => (v && typeof v === "object" ? v.reference || "" : v || "");
+    const where = made && place ? { get at() { return refOf(data[place.field]); }, set at(v) {
+      made.params.data = Object.assign({}, made.params.data);
+      if (v) made.params.data[place.field] = { reference: v }; else delete made.params.data[place.field];
+    } } : null;
+    return F.section("What it makes", null,
+      F.two(select("A new", about, "type", kept(types, params.type), { blank: "nothing: it is started on a record", rebuild: true,
+        help: "The run is about it from then on." }),
+        where ? select("In the space", where, "at", kept(place.options, where.at), { blank: "not said here", rebuild: true }) : null),
+      made && params.type ? el("fieldset", { "data-k": "data" }, el("legend", {}, "The values of its fields"),
+        objectControl(made, { name: "data", label: "The values of its fields", skip: place && !place.more ? [place.field] : [] })) : null);
+  }
+  function startPanel(st) {
+    const starts = triggerFields();
     put(el("h2", { class: "sp-name" }, "How it starts"),
-      F.section(null, null, hint("Who may start it by hand: the workflow's Access tab."),
-        text("Or when this event happens", starts, "event", { placeholder: "e.g. order.received", offers: recordEvents,
-          help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
-        text("Or on a schedule", starts, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
-      checks.length ? F.more(!!(trigger("start_check") || trigger("start_note_check")), checks) : null,
+      starts.main,
+      makesFields(st),
       F.section("Where a new record goes", null, F.two(
-        select("Enters in", st, "to", stateOptions(), { blank: "no state: it only runs its automations", rebuild: true,
-          help: "the state a new record starts in, and one the workflow starts on again" }),
-        text("Called", st, "label", { placeholder: "Filed", help: "what the record's history calls its arrival, e.g. Received by post" }))),
-      doChips(st, "First, Nova does", "Its automations run as the record enters."),
+        select("Enters in", st, "to", stateOptions(), { blank: "no state: it only runs its automations", rebuild: true }),
+        text("Called", st, "label", { placeholder: "Filed", help: "Its arrival in the record's history." }))),
+      doChips(st, "First, Nova does"),
       startGates(st),
-      fieldsEditor(wf, "input", "What the starter gives", "", notRead));
+      fieldsEditor(wf, "input", "What the starter gives", "", notRead),
+      starts.more || starts.checks.length ? F.more(starts.open, starts.more, starts.checks) : null);
     return { title: "Start", where: el("span", {}, "Start") };
   }
   function doChips(e, label, help) {  // the automations on the way, each a chip that opens one level in

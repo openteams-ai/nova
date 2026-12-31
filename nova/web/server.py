@@ -4830,6 +4830,23 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
         return out
 
+    def _workflow_places(self, me) -> dict:
+        """Where the record a workflow's start makes may be kept, for each type the About list offers that is kept in a space or a
+        folder: ``{type: {field, options: [[reference, path]], more}}``. The places are those the person may read."""
+        out, types = {}, self.hub.record_types()
+        for t in self._workflow_types(me):
+            owner = (rt := types.get(t["id"])) is not None and rt.owner
+            if not owner or not self._is_place_field(owner):
+                continue
+            options, more = self._place_options(me, {**owner, "makes": rt.id}, [], None)
+            out[rt.id] = {"field": owner["path"], "options": options, "more": more}
+        return out
+
+    def _workflow_screens(self, me) -> dict:
+        """The screens the records of each type the About list offers have, for a way out or a piece of work that asks one."""
+        types = self.hub.record_types()
+        return {t["id"]: list(rt.screen_names) for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
+
     def _workflow_types(self, me) -> list[dict]:
         """The record types a workflow may be about, for the editor's About list: every type of the organization the
         person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
@@ -4928,7 +4945,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         visual = data is not None and not old
         starters = self._lifecycle_starters(req["me"])
         boot = json.dumps({"data": data if visual else None, "problems": problems or [],
-                           "catalog": {**self._catalog(req["me"], wid), "gates": self.gate_catalog(req["me"], wid)},
+                           "catalog": {**self._catalog(req["me"], wid), "gates": self.gate_catalog(req["me"], wid),
+                                       "places": self._workflow_places(req["me"]), "screens": self._workflow_screens(req["me"])},
                            "gate_words": self.gate_words(data) if visual else {},
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words([data if visual else {}, starters]), "old": old,
