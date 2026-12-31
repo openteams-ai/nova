@@ -76,7 +76,7 @@ from ..integrations import gateway, tapas
 from ..authz import SCHEME_RELATIONS
 from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, MoveAsks, NotFound, ProviderMissing, _and, member_ref
-from ..store import RUNS_NEWEST, Shut, Transient
+from ..store import RUNS_NEWEST, Shut, TooLong, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
 MARK_KEY = ('<span><b class="ng-tag ng-tag-new">New</b> added by this proposal: a solid ring</span>'
@@ -536,6 +536,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return got
         except Shut as exc:
             return self.being_upgraded(req, exc, is_api)
+        except TooLong as exc:   # not done in the time one transaction is given: said in words, for nobody can mend it by waiting
+            msg = str(exc)[:1].upper() + str(exc)[1:] + "."
+            if is_api:
+                return 422, {"Content-Type": "application/json"}, _json({"error": msg})
+            return 422, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(req, "Too much for one go", msg, "Nothing you did was saved.").encode()
         except Transient:  # the database stayed busy past every retry: nothing of this transaction was saved
             msg = "Nova is busy with other work; try again in a moment."
             h = {"Retry-After": "2"}

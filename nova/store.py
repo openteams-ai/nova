@@ -91,6 +91,18 @@ class Transient(Exception):
     """The transaction was lost for a reason that goes away (another writer, a failover): run the work again."""
 
 
+TOO_MUCH = ("too much for one go: it was not done within the time the database keeps one change open, so nothing was changed. "
+            "Do it in smaller parts")
+
+
+class TooLong(Transient):
+    """The transaction was lost because it outlived what the database gives one: running it again would take as long, so it is not
+    run again. Its message is :data:`TOO_MUCH`, for whoever asked for it."""
+
+    def __init__(self, message: str = TOO_MUCH):
+        super().__init__(message)
+
+
 class Shut(Exception):
     """Everyone is locked out while Nova is upgraded, or while something else is done that takes that (``nova/lockout.py``). ``doing``: what,
     as a sentence's beginning."""
@@ -607,6 +619,7 @@ class Store:
         self._veto = None  # a refusal of the whole open transaction (``veto``)
         self._token = f"{_HOST}:{os.getpid()}:{secrets.token_hex(6)}"
         self._lease_ms = None
+        self._limit, self._began = None, 0.0   # what one transaction is given, and when the open one began
         self.memoized: set[str] = set()  # collections read once in a transaction (see the module's notes)
         self.memoized_gets: set[str] = set()  # collections whose reads of one document by its id are memoized, and no others
         self.read_once: set[str] = {"roles", "data_classes", "runs", "items", "links"}  # read once a request, whatever the read (``reads_once``)
@@ -999,14 +1012,22 @@ class Store:
     def _lease_length_ms(self) -> int:
         if self._lease_ms is None:
             secs = self.LEASE_SECONDS
-            if secs is None:
-                try:
-                    limit = self.client.admin.command("getParameter", 1, transactionLifetimeLimitSeconds=1)
-                    secs = 2 * int(limit.get("transactionLifetimeLimitSeconds") or 60)
-                except PyMongoError:
-                    secs = 120
-            self._lease_ms = int(secs * 1000)
+            self._lease_ms = int((2 * self._transaction_limit() if secs is None else secs) * 1000)
         return self._lease_ms
+
+    def _transaction_limit(self) -> float:
+        """The longest the database lets one transaction be open, in seconds."""
+        if self._limit is None:
+            try:
+                limit = self.client.admin.command("getParameter", 1, transactionLifetimeLimitSeconds=1)
+                self._limit = int(limit.get("transactionLifetimeLimitSeconds") or 60)
+            except PyMongoError:
+                self._limit = 60
+        return self._limit
+
+    def _outlived(self, began: float) -> bool:
+        """Whether a transaction begun at ``began`` has had all the time one is given (a little is left for the clocks to differ)."""
+        return time.monotonic() - began >= 0.9 * self._transaction_limit()
 
     def _take_lease(self) -> None:
         locks = self.db["locks"]
@@ -1116,6 +1137,7 @@ class Store:
         try:
             if self._depth == 0:
                 self._session = self._opened()
+                self._began = time.monotonic()
                 self._owner = threading.get_ident()
                 self._undo = []
                 self._pending = {}
@@ -1179,6 +1201,7 @@ class Store:
         try:
             if self._depth == 0:
                 s, self._session = self._session, None
+                began = self._began
                 doomed, self._doomed = self._doomed, False
                 veto, self._veto = self._veto, None
                 try:
@@ -1203,7 +1226,12 @@ class Store:
                                     pass
                             flush_failed = Transient(str(e)) if isinstance(e, PyMongoError) and is_transient(e) else e
                         else:
-                            self._commit(s)
+                            try:
+                                self._commit(s)
+                            except Transient as e:
+                                if self._outlived(began):
+                                    raise TooLong() from e
+                                raise
                             self._tell_raised()
                 finally:
                     self._raised = {}
@@ -1238,6 +1266,10 @@ class Store:
                     self._undo[-1].extend(done)  # the block around it may still be undone
             for fn in replay:  # writes that must outlive a rollback (a refusal in the audit track)
                 self.atomic(fn)
+            # lost, and only now that it is over: was it for want of time, which no second run would give it
+            if self._depth == 0 and self._outlived(began) and (lost is not None or isinstance(flush_failed, Transient)
+                                                              or exc is not None and is_transient(exc)):
+                raise TooLong() from (exc or flush_failed or lost)
             if flush_failed is not None:  # the grouped inserts were refused at the commit: nothing is kept
                 raise flush_failed
         finally:
@@ -1264,6 +1296,8 @@ class Store:
             try:
                 with self:
                     return fn(*args, **kwargs)
+            except TooLong:
+                raise
             except Transient:
                 if attempt == self.ATTEMPTS - 1:
                     raise

@@ -415,7 +415,7 @@ def test_the_mcp_core_names_no_module_or_organization(hub):
 
 
 def test_a_call_the_hub_cannot_finish_is_an_error_to_the_agent_and_a_failure_on_the_track(hub, monkeypatch):
-    from nova.store import Transient
+    from nova.store import TOO_MUCH, TooLong, Transient
     pat = hub.records.search("Customer", limit=1)[0]
 
     def broken(*a, **k):
@@ -434,6 +434,12 @@ def test_a_call_the_hub_cannot_finish_is_an_error_to_the_agent_and_a_failure_on_
     monkeypatch.setattr(mcp, "_run", busy)
     out = call(hub, "organization", "jo", "read_customer", {"id": pat["id"]})
     assert out["isError"] and out["structuredContent"]["error"] == "busy"
+
+    def long(*a, **k):
+        raise TooLong()
+    monkeypatch.setattr(mcp, "_run", long)
+    out = call(hub, "organization", "jo", "read_customer", {"id": pat["id"]})
+    assert out["structuredContent"]["error"] == "failed" and out["content"][0]["text"] == "T" + TOO_MUCH[1:] + "."   # not busy: waiting mends nothing
     assert hub.track.verify()["ok"]
 
 

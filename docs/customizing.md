@@ -1425,6 +1425,10 @@ when the person who answered can put it right (a name missing from a table). The
 whoever may read what the action read. Answering this without saying `refuses` is an error. On a way out of somebody's work the work is
 open again ([workflows](workflows.md)); elsewhere it is a failed step with those words.
 
+All an answer writes is written in one transaction, which the database ends after its time (a minute, as MongoDB comes). One that is not done
+by then keeps nothing and is not run again, and whoever asked for it reads that it was too much for one go. Where the action ran in a job
+on a way out of somebody's work, that work is open again as after a refusal.
+
 #### Going on later
 
 An action with `"goes_on": true` need not finish at once. It calls `nova.later(5, "40 of 300 read")` and returns: its step stays open, the words and the

@@ -53,7 +53,7 @@ from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound
 from .move_space import LOCKS_OUT
 from .people import kind_of_type, names_all
 from .places import moves_by_place
-from .store import Shut, Transient
+from .store import Shut, TooLong, Transient
 from .view_records import is_view_type
 from . import decimals
 
@@ -1063,14 +1063,15 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
         # told the call failed, and the track keeps that it was tried; the detail goes to the server's log, not out
         import traceback
         traceback.print_exc()
-        busy = isinstance(exc, Transient)
+        busy = isinstance(exc, Transient) and not isinstance(exc, TooLong)
         try:
             hub.track.append(member, "mcp.failed", f"mcp:{sid}", cause=seq,
                              data={"how": how, "server": sid, "tool": name, "error": type(exc).__name__,
                                    "reason": str(exc)[:300]})
         except Exception:  # noqa: BLE001 - the database is what failed: the call still gets an answer
             traceback.print_exc()
-        text = ("Nova was busy with other work and could not finish this call: look at the item or record "
+        text = (str(exc)[:1].upper() + str(exc)[1:] + "." if isinstance(exc, TooLong) else
+                "Nova was busy with other work and could not finish this call: look at the item or record "
                 "before trying again" if busy else
                 "Nova could not finish this call (an internal error, logged): look at the item or record "
                 "before trying again")

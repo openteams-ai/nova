@@ -65,7 +65,7 @@ from .visibility import kept_by_reach
 from . import workflows as wfmod
 from .states import ARRIVE, FAILED, TAKEN, state_of
 from .db import utcnow
-from .store import DESC, DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
+from .store import DESC, RUNS_NEWEST, RUNS_OLDEST, DuplicateKey, TooLong
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import ONCE, FieldError, coerce, from_run, json_schema
 from .fields import asked as field_asked
@@ -3470,7 +3470,26 @@ class Engine:
                                                                                    "attempt": st.get("attempt")},
                                       job["cause"], times)
             self.advance(run_id, seq)
-        hub.db.atomic(write)
+        try:
+            hub.db.atomic(write)
+        except TooLong as exc:   # nothing of the answer was kept: said as a refusal of it is, in a transaction of its own
+            hub.db.atomic(self._job_too_long, job, str(exc), ms)
+
+    def _job_too_long(self, job: dict, words: str, ms: int) -> None:
+        """What a job answered could not be written in the time one transaction is given: the step is refused with these words, as if the
+        action had answered ``refuse`` (``_open_again``), and where it cannot be, it fails with them."""
+        hub = self.hub
+        run_id, sid = job["run"], job["step"]
+        run = self.run(run_id)
+        st = (run.get("steps") or {}).get(sid) or {}
+        if run["status"] != "running" or st.get("state") != "running" or st.get("job") != job["token"]:
+            return
+        wf, _ = hub.workflow_of(run)
+        refusal = actionsmod.Refusal(words, {"action_version": getattr(job["block"], "version", None),
+                                             "code_sha256": getattr(job["block"], "code_sha256", None)})
+        times = {**{k: st[k] for k in ("queued_at", "started_at", "engine", "attempt") if k in st}, "done_at": utcnow(), "ms": ms}
+        with acting.caused_by(st.get("model")):
+            self.advance(run_id, self._step_failed(run, wf, wf.step(sid), self.automation_actor(run), refusal, job["cause"], times))
 
     def run_jobs(self, lane: str | None = None, limit: int | None = None) -> int:
         """Run what is in the queue (of ``lane``), one job after another, until it is empty: a worker's round, and
