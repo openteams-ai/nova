@@ -4132,7 +4132,8 @@ function editor(root, boot) {
   function edgeGates(e, auto) {  // the access list, what the type says of the move, and the gates: all of them have to hold
     const own = lib.own[e.id], move = lib.move[wf.record], record = ((cat.types || []).find((t) => t.id === wf.record) || {}).label;
     const listed = auto ? "Nova takes it by itself, so its gates are about the record, never about a person."
-      : own ? `By the access list of this way out: ${own}.` : move ? `By the Move list of ${record}: ${move}.` : "No group is on its access list yet.";
+      : own ? `Who may take it: ${own} (from the access list of this way out).` : move ? `Who may take it: ${move} (from the Move list of ${record}).`
+      : "No group is on its access list yet.";
     const type = (lib.also[wf.record] || []).filter((t) => t.to === e.to && (t.from.includes(e.from) || t.from.includes("*"))).flatMap((t) => t.says);
     const L = list(e.gates);
     return gateBox("Only if", L, (g) => !auto || g.about === "record", () => { if (L.length) e.gates = L; else delete e.gates; },
