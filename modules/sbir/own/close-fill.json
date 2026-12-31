@@ -1,0 +1,27 @@
+{
+  "remark": [
+    "The second half of sbir.close-fill as an action of an organization's own (#770): one comment on the submission that counts, for each",
+    "document, what is left for a person and why, read from the files. It is written once in a run, by the submission's lead. The module does not run it yet."
+  ],
+  "id": "sbir.close-fill",
+  "title": "Say what is left of the filling",
+  "record": "SbirPackage",
+  "asks": {
+    "Document": ["file", "left_blank", "blank_because", "owned_by"]
+  },
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    }
+  ],
+  "writes": {
+    "comment": true
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

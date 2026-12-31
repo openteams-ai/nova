@@ -98,6 +98,12 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
   form must declare (`research_areas`; a form made in the web has only text for it, so it is written there as JSON); the
   line on the submission is a comment by its lead, and none is made where it has no lead.
 
+- close-fill is written as two actions with document control's fill between them (`own/person-fields`, `dms.fill-document`,
+  `own/close-fill`), held to the module's words (`tests/test_sbir_close_own.py`); the module does not run them yet. They
+  differ: the count is a comment by the submission's lead (none where it has none), written once a run; a document kept
+  closer than its submission makes the first action fail (Nova refuses what an action that was given it would write) where
+  the module leaves it out and counts the rest.
+
 With G5 and G8 built, and G1 to G3 and G6, what the table above still waits for on write-draft, write-research, write-profile,
 write-dossier, save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an
 agent's answer and asks for records outside the run's own tree is refused. fill-document also waits for G15.

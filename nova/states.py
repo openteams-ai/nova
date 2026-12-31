@@ -375,7 +375,7 @@ KEYS = {
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "from_their_chat", "gates", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
-             "fields_from", "warn", "subtasks", "save", "screen"},
+             "fields_from", "warn", "subtasks", "save", "screen", "reads"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
                    "after", "to", "on_fail", "unread", "run_anyway", "refuses", "reads", "writes", "as", "tells_agent", "through"},
     "save": {"id", "title", "action", "params", "on_fail", "unread", "through"},

@@ -1,0 +1,35 @@
+{
+  "remark": [
+    "The first half of sbir.close-fill as an action of an organization's own (#770): once nothing is left for the analyst, the documents that",
+    "have a field only a person answers and are not yet marked. The workflow's own dms.fill-document (documents, mark) then marks them, for an",
+    "action changes no file. The module does not run it yet."
+  ],
+  "id": "person-fields",
+  "title": "See which documents have fields for a person left to mark",
+  "record": "SbirPackage",
+  "asks": {
+    "Document": ["file", "left_blank", "owned_by"]
+  },
+  "output": [
+    {
+      "name": "documents",
+      "type": "list"
+    },
+    {
+      "name": "count",
+      "type": "number"
+    },
+    {
+      "name": "notes",
+      "type": "list"
+    },
+    {
+      "name": "left",
+      "type": "number"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}
