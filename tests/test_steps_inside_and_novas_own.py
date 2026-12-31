@@ -5,6 +5,7 @@ import json
 import pytest
 
 from conftest import M
+from nova import importer
 from nova.hub import Denied, Invalid
 from nova.workflows import DefinitionError
 from tasks_yard import a_yard, go, reviewed, status, stored, task
@@ -94,3 +95,80 @@ def test_what_a_step_inside_a_state_may_not_say(yard, change, said):
     with pytest.raises(DefinitionError) as wrong:
         hub.check_workflow(json.dumps(doc))
     assert any(said in p for p in wrong.value.problems), wrong.value.problems
+
+
+FINAL = json.loads(json.dumps(FLOW))
+FINAL["state"][3] = {"id": "filed", "label": "Filed", "final": True}
+
+
+def filed(yard):
+    hub, sales = yard
+    put_in(hub, FINAL)
+    ref = done_task(hub, sales, due="2026-12-20")
+    file_by_nova(hub, ref)
+    assert status(hub, ref) == "filed"
+    return hub, ref
+
+
+@pytest.mark.parametrize("writer", ["a-person", "an-automation", "an-upgrade", "an-import"])
+def test_nothing_changes_a_record_in_a_final_state(yard, writer):
+    hub, ref = filed(yard)
+    before = stored(hub, ref)
+    changed = {**before, "due": "2027-01-01"}
+    if writer == "an-import":
+        spec = {"type": "Task", "format": "csv", "match": ["id"], "on_match": "update", "columns": {"id": "Id", "due": "Due"}}
+        try:
+            importer.parse_mapping(hub, spec)
+        except Invalid as e:
+            raise AssertionError(e.problems)
+        got = importer.run(hub, M(hub, "una"), spec, f"Id,Due\n{ref.split('/')[1]},2027-01-01\n".encode())
+        assert not got["written"] and got["problems"], got
+    else:
+        with pytest.raises((Denied, Invalid)):
+            if writer == "an-upgrade":
+                hub.rewrite_record(NOVA, changed, why="made over", changed=["due"])
+            else:
+                hub.update_record(NOVA if writer == "an-automation" else M(hub, "una"), ref, changed)
+    assert stored(hub, ref) == before
+    assert "filed" in hub.type_for(hub.record_type("Task"), before).lifecycle["final"]
+
+
+def test_a_final_state_has_no_way_out(yard):
+    hub, _ = yard
+    doc = json.loads(json.dumps(FINAL))
+    doc["edge"].append({"id": "again", "label": "Again", "from": "filed", "to": "done"})
+    with pytest.raises(DefinitionError) as wrong:
+        hub.check_workflow(json.dumps(doc))
+    assert any("leads out of a final state" in p for p in wrong.value.problems), wrong.value.problems
+
+
+@pytest.mark.parametrize("change", [lambda s: s.update(final=False, terminal=True), lambda s: s.update(id="shelved", label="Shelved")],
+                         ids=["the-mark-off", "the-state-gone"])
+def test_a_state_that_records_are_in_stays_final(yard, change):
+    hub, ref = filed(yard)
+    doc = json.loads(json.dumps(FINAL))
+    change(doc["state"][3])
+    doc["edge"][2]["to"] = doc["state"][3]["id"]
+    with pytest.raises(Invalid) as no:
+        put_in(hub, doc)
+    assert any("final" in p for p in no.value.problems), no.value.problems
+
+
+SIGNED = {"id": "yard-read", "title": "Read it", "record": "Task", "summary": "Read and signed.", "start": {"to": "open"},
+          "state": [{"id": "open", "label": "Open", "work": [{"id": "read", "title": "Read it", "kind": "task",
+                                                              "assign_to": "{{record.meta.assignee}}", "gates": [{"gate": "a-person"}]}]},
+                    {"id": "done", "label": "Done", "terminal": True}],
+          "edge": [{"id": "read", "label": "Read", "from": "open", "to": "done", "sign": "I read it"}]}
+
+
+def test_a_task_s_one_way_out_is_signed_as_it_is_taken(yard):
+    hub, _ = yard
+    hub.check_workflow(json.dumps(SIGNED))
+    for change, said in [(lambda d: d["edge"].append({"id": "no", "label": "No", "from": "open", "to": "done"}), "one way out"),
+                         (lambda d: d["state"][0]["work"][0].update(skill="triage"), "only a person signs"),
+                         (lambda d: d["state"][0]["work"][0].update(kind="gate"), "for one task")]:
+        doc = json.loads(json.dumps(SIGNED))
+        change(doc)
+        with pytest.raises(DefinitionError) as wrong:
+            hub.check_workflow(json.dumps(doc))
+        assert any(said in p for p in wrong.value.problems), (said, wrong.value.problems)

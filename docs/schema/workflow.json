@@ -229,6 +229,9 @@
       "items": {
         "type": "object",
         "properties": {
+          "final": {
+            "type": "boolean"
+          },
           "help": {},
           "id": {
             "type": "string"

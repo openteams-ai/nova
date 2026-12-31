@@ -691,6 +691,7 @@ class RecordType:
     #   workflow has it (``Hub.type_for``): the type itself, with the workflow it names
     lent: "RecordType | None" = None  # the type as written, which names no states, where ``lifecycle`` is the one an earlier
     # version of it said, for a workflow written beside that one (``CatalogMixin._as_before``)
+    walks: bool = True  # whether the workflow whose moves it has holds any work or automation: a run of one that holds none would do nothing
     states_by: str | None = None  # the workflow whose states it has, all and only, in place of its own (``catalog.takes_states``);
     #   then nothing it says of a state is in it, and ``written`` is the type as it was before
     written: RecordType | None = field(default=None, repr=False, compare=False)
@@ -1964,7 +1965,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         p = doc.get(key)
         if p and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.([A-Za-z0-9_]+))*", str(p)):
             problems.append(f"{key}: {p!r} is a dotted path into the record")
-        elif p and not _resolves(p, fields):
+        elif p and not _resolves(p, fields) and not (p == STATE_KEY and key == "flag" and doc.get("workflow") and not doc.get("lifecycle")):
             problems.append(f"{key}: {p!r} is not the path of any of its fields")
     vf = next((f for f in fields if f["path"] == doc.get("version")), None) if doc.get("version") else None
     if doc.get("version") and _resolves(doc["version"], fields) and (
@@ -3081,7 +3082,7 @@ def starts_workflow(rt: RecordType, rec: dict) -> str | None:
     condition reads the record as stored and by its type's field names (``record.category_text`` for a field at
     ``category.0.text``). A record in a final state starts nothing: no work changes it."""
     w = rt.workflow
-    if not w or (w.get("when") and not expr.holds(w["when"], {"record": {**_named_values(rt, rec), **rec}})):
+    if not w or not rt.walks or (w.get("when") and not expr.holds(w["when"], {"record": {**_named_values(rt, rec), **rec}})):
         return None
     if rt.lifecycle and sealed(rt, first(rec, rt.lifecycle["path"])):
         return None

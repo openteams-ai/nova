@@ -112,6 +112,7 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
 def _as_written(rt: schema.RecordType) -> schema.RecordType:
     """A copy of ``rt`` as it was before any workflow's moves (or states) were read into it."""
     base = copy.copy(rt)
+    base.walks = True
     if rt.states_by:
         was = rt.written
         base.lifecycle, base.signatures, base.states_by, base.written = was.lifecycle, was.signatures, None, None
@@ -1170,7 +1171,8 @@ class CatalogMixin:
         a run under way goes on with (``rt.on_version``). Those records move as they did. Else ``rt``."""
         if rt.lifecycle or not (getattr(wf, "shape", None) or {}).get("states"):
             return rt
-        former = self._former_states(rt.id)
+        first = rt.chain and rt.chain[0][1] == 1   # (the first version of a type had no version before it to list any)
+        former = None if first else self._former_states(rt.id)
         if former is None:
             return rt
         was, since, note = former
@@ -1267,6 +1269,13 @@ class CatalogMixin:
         def edge_moves(e):
             if e["from"] and outer(e["from"]) != e["from"]:
                 e = {**e, "from": outer(e["from"])}
+            signed = e.get("sign") and any(x.get("sign") == e["sign"] and x["to"] == e["to"] and not x.get("hand") for x in wf.shape["edges"])
+            if signed:   # a person's signature does it, from wherever it is made: the work it finishes is done by it, not set aside
+                if e["from"] in states and e["to"] in states and (frm := uncovered([e["from"]], e["to"])):
+                    row = schema.move_row(frm, e["to"], by="anyone", label=e["label"], edge=e["id"])
+                    row.update(said_of(e))
+                    moves.append(row)
+                return
             if e.get("hand"):   # taken by hand: a move anyone on the list makes, unless the type writes that move itself
                 if e["from"] in states and e["to"] in states:
                     if frm := uncovered([e["from"]], e["to"]):
@@ -1337,7 +1346,9 @@ class CatalogMixin:
         if marks["in_force"]:
             lc["in_use"] = marks["in_force"][0]
         lc["gone"] = list(dict.fromkeys([*lc.get("gone", []), *marks["put_aside"]]))
-        lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *marks["locked"], *marks["put_aside"]]))
+        final = [s for s in marked_states(wf.shape, "final") if s in states]
+        lc["final"] = list(dict.fromkeys([*lc.get("final", []), *final]))
+        lc["locked"] = list(dict.fromkeys([*lc.get("locked", []), *marks["locked"], *marks["put_aside"], *final]))
         # where the work is finished: its workflow says it of its own states, the type of the values the workflow has no
         # state for. What the type lists counts beside a workflow from before the mark (else ``lifecycle_fit`` has them agree).
         walked = {st["id"]: st for st in wf.shape["states"]}
@@ -1355,6 +1366,10 @@ class CatalogMixin:
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
         merged.making = gates.Making(self, merged, wf)
+        merged.walks = not wf.shape.get("states") or any(x.get("work") for x in wf.shape["states"]) \
+            or any(e.get("do") for e in [wf.shape.get("start") or {}, *(wf.shape.get("edges") or [])])
+        if own_states and merged.only_aside:   # there, or put aside: where it is says that, so no page or form says it
+            merged.fields = [{**f, "show": False} if f.get("of_workflow") else f for f in merged.fields]
         defs[key] = merged
         return merged
 

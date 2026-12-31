@@ -1214,7 +1214,7 @@ def _asked_for(s: dict) -> str:
 def editable(rt, state: str, shape: dict | None = None) -> bool:
     """Whether people change a record of the type that is in ``state``. ``shape``: the workflow's, whose marks say it too: a state
     marked locked, in force or put aside is edited by nobody."""
-    marked = {s for key in ("locked", "in_force", "put_aside") for s in marked_states(shape or {}, key)}
+    marked = {s for key in ("locked", "in_force", "put_aside", "final") for s in marked_states(shape or {}, key)}
     return not schema.sealed(rt, state) and state not in ((rt.lifecycle or {}).get("locked") or []) and state not in marked
 
 

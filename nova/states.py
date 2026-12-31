@@ -52,7 +52,8 @@ terminal, **pulls the record back** (``shape["pull_backs"]``): no work takes it 
 hand, says why and whom its work goes to, and the workflow takes the record up again in the state the edge leads to
 (``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. Three more marks say what a
 state means (``MARK_KEYS``): ``in_force`` (the one people work from; one state of a workflow), ``locked`` (people change nothing but
-the state) and ``put_aside`` (left out of what lists the work; locked, and no way leads out of it). A state may name
+the state) and ``put_aside`` (left out of what lists the work; locked, and no way leads out of it). ``final`` says that nothing changes
+a record there any more, not a person, an automation or an upgrade: it is finished and locked, and no way leads out. A state may name
 several pieces of work, each with its own ``when`` (a critical result's review is urgent): the one that holds is
 done. With ``in_order`` they are done one after the other, people's work and scripts mixed; a task's ``save`` is the script that keeps its
 answer in the state, and with ``subtasks`` the task is done piece by piece there. So a state says where the record is, and never stands for
@@ -196,6 +197,22 @@ def no_edge_leaves(shape: dict) -> list[str]:
     the work is finished in a state is ``terminal_states``."""
     out_of = {e.get("from") for e in shape.get("edges") or []}
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
+
+
+def _not_one_task(e: dict, raw_states: list, edges: list) -> str | None:
+    """Why the edge ``e``, taken by a state's work, may not be signed: it is signed where it is the one plain way out of a
+    state whose work is one task that no agent takes, so that the move is made on the record's page with a signature."""
+    state = next((s for s in raw_states if str(s.get("id", "")) == e["from"]), {})
+    work = state.get("work") if isinstance(state.get("work"), list) else [state.get("work")]
+    work = [w for w in work if isinstance(w, dict)]
+    others = [x for x in edges if x["from"] == e["from"] and x is not e and not x.get("by_hand")]
+    if len(work) != 1 or work[0].get("kind", "task") != "task" or state.get("in_order") or work[0].get("for_each"):
+        return "a signed way out of a state with work is for one task; a choice between ways is a decision (kind gate)"
+    if others or e.get("when"):
+        return "it is signed only as the one way out of its state, with no condition: a choice between ways is a decision (kind gate)"
+    if (work[0].get("skill") or work[0].get("block")) and not work[0].get("persons_only"):
+        return "an agent may take this task, and only a person signs: say persons_only on it"
+    return None
 
 
 def _by_hand_keys(e: dict, where: str, problems: list) -> dict:
@@ -820,6 +837,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     state_at = [i for i, x in enumerate(raw_states) if "state" not in x]  # positions as written
     edge_at = [i for i, x in enumerate(raw_edges) if "edge" not in x]
     raw_states, raw_edges = _additions(raw_states, raw_edges, problems)
+    raw_states = [{**s, "terminal": True} if s.get("final") is True else s for s in raw_states]   # (final is finished too)
     acts_only = isinstance(start, dict) and not start.get("to") and bool(start.get("do")) \
         and not raw_states and not raw_edges  # a workflow that only acts (a sweep): it ends once [start] has run
     problems += unknown("start", start, "start")
@@ -899,6 +917,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             problems.append("start: makes is for a workflow about a record (\"record\"), in place of new_record")
         else:
             entry["makes"] = start["makes"]
+    sealed = {str(s.get("id", "")) for s in raw_states if s.get("final") is True}
+    for i, e in enumerate(edges):
+        if e["from"] in sealed and e["to"] != e["from"]:
+            problems.append(Problem(f"edge {e['id']}: it leads out of a final state, and nothing changes a record there", ("edge", edge_at[i])))
     # an edge only an automation takes (``by_automation``) is no outcome of work and nobody's move: it says where Nova may take the record
     by_nova = []
     for i, e in enumerate(edges):
@@ -939,9 +961,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             e["hand"] = True
             if e.get("screen"):
                 problems.append(Problem(f"edge {e['id']}: screen: it is taken by hand, which asks no screen", ("edge", edge_at[i])))
-        elif e.get("sign"):
-            problems.append(Problem(f"edge {e['id']}: sign is for an edge taken by hand: a state's work signs as a decision (kind gate)",
-                                    ("edge", edge_at[i])))
+        elif e.get("sign") and (why := _not_one_task(e, raw_states, edges)):
+            problems.append(Problem(f"edge {e['id']}: sign: {why}", ("edge", edge_at[i])))
     out_of: dict = {sid: [e for e in edges if e["from"] == sid and not e.get("hand")] for sid in state_ids}
     all_out: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
@@ -970,7 +991,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", "within", *MARK_KEYS}:
+        if set(s) - {"id", "label", "tone", "phase", "work", "help", "in_order", "terminal", "uncounted", "within", "final", *MARK_KEYS}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help, work (what is done there), in_order (its work "
                             f"is done one piece after the other), terminal (the work on its record is finished there), uncounted (that work was never "
                             f"done), in_force (it is the "
@@ -982,12 +1003,14 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             of = next((x for x in raw_states if str(x.get("id", "")) == str(outer)), None)
             if of is None or str(outer) == sid or of.get("within") is not None:
                 problems.append(f"{state_said(sid)}: within names another state of the workflow, one that is not itself a step inside one")
-            if said := [k for k in ("terminal", "uncounted", *MARK_KEYS) if s.get(k)]:
+            if said := [k for k in ("terminal", "uncounted", "final", *MARK_KEYS) if s.get(k)]:
                 problems.append(f"{state_said(sid)}: it is a step inside {state_said(str(outer))}, which says {', '.join(said)} for it")
         if not isinstance(s.get("uncounted", False), bool):
             problems.append(f"{state_said(sid)}: uncounted is true or false")
         elif s.get("uncounted") and s.get("terminal") is not True:
             problems.append(f"{state_said(sid)}: uncounted says the work ended there without being done: mark the state terminal too")
+        if not isinstance(s.get("final", False), bool):
+            problems.append(f"{state_said(sid)}: final is true or false")
         problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]
         if s.get("in_force") is True:
             if s.get("put_aside") is True:
@@ -1105,6 +1128,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                              **({"in_order": True} if turns else {}),
                              **({"terminal": s["terminal"]} if isinstance(s.get("terminal"), bool) else {}),
                              **({"uncounted": True} if s.get("uncounted") is True else {}),
+                             **({"final": True} if s.get("final") is True else {}),
                              **({"within": str(s["within"])} if s.get("within") is not None else {}),
                              **{k: True for k in MARK_KEYS if s.get(k) is True},
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}

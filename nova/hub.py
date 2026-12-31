@@ -126,7 +126,7 @@ from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
 from .anchors import choose as anchors_for
-from .states import leads_back, terminal_states
+from .states import leads_back, marked_states, terminal_states
 from .track import Track, hub_secret, with_older
 from . import settings_forms
 from . import decimals
@@ -1979,6 +1979,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         and on the track. Nothing is asked of it here: the step says what it changes (``changed``)."""
         ref = f"{rec['resourceType']}/{rec['id']}"
         with self.db:
+            now = self.records.read(rec["resourceType"], rec["id"]) or {}
+            rt = self.type_for(self.record_type(rec["resourceType"]), now)
+            if rt.lifecycle and schema.sealed(rt, st := schema.first(now, rt.lifecycle["path"])):
+                raise Denied(f"{ref} is {schema.mid_sentence(rt.state_label(st))}: nothing changes it, an upgrade included")
             new = self.records.update(rec["resourceType"], rec["id"], rec)
             self._write_version(self.type_for(self.record_type(rec["resourceType"]), new), new, actor, None, comment=why)
             self.track.append(actor, "record.updated", ref, data={"changed": changed, "comment": why})
@@ -14343,6 +14347,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *self.checked_by_words("workflow", wf)])
         self._check_hand_over(wf, self._workflow_in_force(wid))
+        self._check_final_kept(wf, self._workflow_in_force(wid))
         with self._definitions_change():
             unread = agent_writes.told(self, wf)
             going, said = state_moves.before_version(self, actor, wid, row, wf, records_seen)
@@ -14354,6 +14359,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 state_moves.move(self, actor, going, said["map"], lambda g: g.state, {"workflow": wid, "version": version})
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}
+
+    def _check_final_kept(self, wf, cur) -> None:
+        """A state a record is in does not stop being final: not by the mark being taken off it, nor by the state being taken away."""
+        lost = set(marked_states(cur.shape, "final")) - set(marked_states(wf.shape, "final")) if cur is not None else set()
+        if not lost:
+            return
+        for g in state_moves.of_version(self, cur.id, wf):
+            if g.state in lost:
+                label = g.was.state_label(g.state)
+                raise Invalid("the workflow cannot come into force", [
+                    f"records are {schema.mid_sentence(label)}, which is final: nothing changes them, so the state stays and stays final"])
 
     def _workflow_in_force(self, wid: str) -> wfmod.Workflow | None:
         """The workflow's version in force, or None: there is none, or it does not pass today's rules."""
