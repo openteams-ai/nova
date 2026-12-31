@@ -1875,7 +1875,7 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
     form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">'
                 f'<p class="muted">Who may read or change one field is said in a <a href="/records/PermissionSpecification">permission '
                 f'specification</a>.</p>')
-    ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())
+    ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: (o[1].casefold(), o[0]))
     movable = _movable(fields, parent)
     parent_state = ((parent.lifecycle or {}).get("field") if parent is not None else None)
 

@@ -66,7 +66,9 @@ def test_a_lesson_is_finished_with_the_keyboard_alone(place, lid):
         at = None
         while (at := person.step(at)) != "over":
             person.do_by_keyboard(it.steps[int(at)])
-        assert person.run("document.activeElement.textContent") == "More lessons"   # and the focus is on where to go next
+        then = learn.after(hub, it)
+        want = f"Next: {then.title}" if then else "Do it for real" if it.real else "More lessons"
+        assert person.run("document.activeElement.textContent") == want
 
 
 def test_a_screen_reader_is_told_the_step_and_where_it_is(hub):
@@ -266,3 +268,13 @@ def test_a_press_while_a_step_is_shown_goes_nowhere(hub):
         person.press_in_frame(".rec-tabs a, [href*='tab=details']")
         person.step(at)
         assert person.run("went") == []
+
+
+def test_the_menu_step_of_a_small_window_is_no_step_on_a_wide_one(hub):
+    it = learn.lesson(hub, "make-a-space")
+    assert it.steps[0]["if_shown"]
+    with taking(hub, "make-a-space", "amara") as person:
+        assert person.step() == "1"
+        assert f"Step 1 of {len(it.steps) - 1}" in person.words()
+    with taking(hub, "make-a-space", "amara", PHONE) as person:
+        assert person.step() == "0"

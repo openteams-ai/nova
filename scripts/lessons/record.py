@@ -33,7 +33,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts" / "lessons")]
 from nova import clock, ids, learn, remarks  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.pack import MODULES_DIR  # noqa: E402
-from nova.web import records_pages  # noqa: E402
+from nova.web import records_pages, view_live  # noqa: E402
 from nova.web.lesson_player import HANDS_JS  # noqa: E402
 from nova.web.server import App, make_handler  # noqa: E402
 
@@ -61,6 +61,7 @@ def standing_still():
     """The clock at ``NOW``, and ids that are the same each time: of what is made, and of the fields of a form."""
     count = itertools.count(1)
     with mock.patch.object(clock, "real", lambda: NOW), mock.patch.object(records_pages, "_IDS", itertools.count(1)), \
+            mock.patch.object(view_live, "_KEY", b"lessons"), \
             mock.patch.object(ids, "new", lambda prefix="": f"{prefix}{next(count):020x}"):
         yield
 
@@ -99,8 +100,10 @@ class Names:
 
 # ------------------------------------------------------------------------------------------------ what is kept of an answer
 def without_scripts(page: str) -> str:
-    """The page without what would run or load: its scripts (but data), its styles' and its icon's links. The frame has Nova's own."""
+    """The page without what would run or load: its scripts (but data), its handlers, its styles' and its icon's links. The frame has
+    Nova's own."""
     page = re.sub(r'<script(?![^>]*type="application/json")[^>]*>.*?</script>', "", page, flags=re.S | re.I)
+    page = re.sub(r"<[a-zA-Z][^<>]*>", lambda tag: re.sub(r'\son[a-z]+="[^"]*"', "", tag[0]), page)
     return re.sub(r"<(?:link|meta)\b[^>]*>", "", page, flags=re.I)
 
 

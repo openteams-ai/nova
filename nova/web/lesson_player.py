@@ -173,6 +173,10 @@ FRAME_JS = r"""
     removeItem: function (k) { delete given.kept[k]; say("keep", { kept: given.kept }); }
   };
 
+  // a form sent by a script tells nobody (no "submit"), and the frame may send none: it goes where the form says, like any other
+  var sends = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { if (this.target) sends.call(this); else go(this.action); };  // (a target: the page stays)
+
   // ---- the page
   function draw(m) {
     given = m;
@@ -210,7 +214,11 @@ FRAME_JS = r"""
     if (by) lit.setAttribute("aria-describedby", by); else lit.removeAttribute("aria-describedby");
     lit = null;
   }
-  function inSight(el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); }  // (with room around it: ``FRAME_CSS``)
+  function inSight(el) {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });   // (with room around it: ``FRAME_CSS``)
+    var r = el.getBoundingClientRect(), over = r.width && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (over && !el.contains(over)) el.scrollIntoView({ block: "center", inline: "nearest" });   // under a bar that stays put
+  }
   function wait(at, until) {  // what ``at`` names, once it is there; null when it never is
     var el = hands.find(at);
     return el || Date.now() > until ? Promise.resolve(el) : soon(50).then(function () { return wait(at, until); });
@@ -301,9 +309,20 @@ FRAME_JS = r"""
     if (ev.key === "Escape") { elsewhere(ev); return; }
     var on = ev.target, list = !!lit && lit.getAttribute("role") === "option", key = ev.key;
     var chosen = list && on.getAttribute("aria-activedescendant") === lit.id;   // picked from a list, the focus stays in the field
+    // two presses that make no "click": Enter in a field that opens a list (the page takes the key, and sends no form), and Enter or
+    // the space bar on what is already picked (the key is the press, and does nothing on the page)
+    var opens = key === "Enter" && on.getAttribute("role") === "combobox";
+    var taken = (key === "Enter" || key === " ") && on.matches("input[type=radio]:checked");
+    if ((opens || taken) && step && step["do"] === "press" && within(on) && !open && !acting) {
+      if (taken) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      setTimeout(did, 0);
+      return;
+    }
     if (key === "Enter" && (chosen || step && step["do"] === "send" && within(on)) && !open && !acting) { setTimeout(did, 0); open = !chosen; return; }
     if (list && key === "Enter" || (acting || open || !lit) && key !== "Tab") { elsewhere(ev); return; }
     if (list || key === "Tab") return;
+    // a box of a graph takes these keys itself and makes no "click"
+    if ((key === "Enter" || key === " ") && step["do"] === "press" && within(on) && on.matches("[data-node], [data-pick]")) setTimeout(did, 0);
     // no shortcut of Nova's, and nothing written beside the field
     if (on.matches("input, textarea, select, [contenteditable=true]") ? !within(on) : key.length === 1 && key !== " " || !within(on)) {
       ev.stopImmediatePropagation();
@@ -503,12 +522,13 @@ border-bottom:3px solid var(--warning)}
 @functools.cache
 def _frame() -> tuple[str, str]:
     """The frame's document and its policy. It is the same for every lesson and everyone, and holds all it needs: the fonts are in
-    the styles, and the page script is a function that is given its ``location`` and ``fetch``."""
+    the styles, the node graph (which draws a workflow) is in the script, and the page script is a function that is given its
+    ``location`` and ``fetch``."""
     css = re.sub(r"url\(fonts/([\w.-]+)\)", lambda m: "url(data:font/woff2;base64,"
                  + base64.b64encode((assets.FONT_DIR / m[1]).read_bytes()).decode() + ")", assets.CSS) + FRAME_CSS
     columns = assets.COLS_BOOT.replace("@HASNAV@", '!!document.querySelector(".shell.has-subnav")')
-    script = (HANDS_JS + "function novaPage(location, fetch, localStorage, sessionStorage) {\n" + assets.JS + "\n}\n" + FRAME_JS.replace("@COLUMNS@", columns))
-    script = re.sub(r"<(?=/script|!--)", r"\\x3c", script, flags=re.I)   # nothing in it ends the element it is in
+    script = (assets.vendor_scripts()["nodegraph.js"].decode() + "\n;\n" + HANDS_JS + "function novaPage(location, fetch, localStorage, sessionStorage) {\n" + assets.JS + "\n}\n" + FRAME_JS.replace("@COLUMNS@", columns))
+    script = re.sub(r"<(?=/?script|!--)", r"\\x3c", script, flags=re.I)   # nothing in it ends the element it is in
     page = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, '
             f'initial-scale=1"><title>Lesson</title><style>{css}</style></head><body><script>{script}</script></body></html>')
     # 'unsafe-inline': the kept pages carry style attributes. A style can load nothing here

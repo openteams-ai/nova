@@ -50,7 +50,7 @@ class Person:
         return {k: (got.get(k) or {}).get("value", "") for k in ("name", "role", "description")}
 
     def key(self, key: str) -> None:
-        code, text = KEYS.get(key) or (ord(key.upper()), key)
+        code, text = KEYS.get(key) or (ord(key.upper()) if key.isalnum() else 0, key)   # (a full stop's number is Delete's)
         for kind in ("keyDown", "keyUp"):
             self.chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "windowsVirtualKeyCode": code,
                                                         **({"text": text} if text and kind == "keyDown" else {})}, self.tab)
@@ -61,8 +61,9 @@ class Person:
 
     def press_in_frame(self, selector: str, let_go: bool = True) -> tuple[float, float]:
         """The middle of ``selector`` pressed, and let go; else ``press`` does that, at the point returned."""
-        x, y = self.inside(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getClientRects()[0];"
-                           " return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        x, y = self.inside(f"new Promise((go) => {{ let was = ''; const look = () => {{"   # once it has stopped moving (a graph is laid out)
+                           f" const r = document.querySelector({json.dumps(selector)}).getClientRects()[0], at = [r.x + r.width / 2, r.y + r.height / 2];"
+                           " if (String(at) === was) go(at); else { was = String(at); setTimeout(look, 100); } }; look(); })")
         top = self.run("document.querySelector('#lesson-stage iframe.on').getBoundingClientRect().top")
         self.press(x, top + y, ("mousePressed", "mouseReleased") if let_go else ("mousePressed",))
         return x, top + y
@@ -104,14 +105,16 @@ class Person:
                 for letter in step["text"]:
                     self.key(letter)
         elif self.inside("document.querySelector('[data-lesson-here]').getAttribute('role') === 'option'"):   # a list, from its field
-            for _ in range(20):
-                if self.inside("document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('[data-lesson-here]').id"):
+            # its name, read once: a list that draws itself again as it is walked has no light for a moment
+            wanted = self.inside("document.querySelector('[data-lesson-here]').id")
+            for _ in range(40):
+                if self.inside("document.activeElement.getAttribute('aria-activedescendant')") == wanted:
                     break
                 self.key("ArrowDown")
             self.key("Enter")
         else:
             assert self.inside(ON_IT), f"the focus is not on it: {step}"
-            self.key(" " if self.inside("document.activeElement.type === 'checkbox'") else "Enter")
+            self.key(" " if self.inside("['checkbox', 'radio'].includes(document.activeElement.type)") else "Enter")
 
 
 @contextmanager
