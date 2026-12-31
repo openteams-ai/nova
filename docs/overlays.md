@@ -244,7 +244,8 @@ What an overlay says:
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
   `number` with `min` and `max`, `yes_no`, `words` (typed, or ticked from its `choices`), `person`, `url` (an https address, checked when it is proposed) or
-  `choice` with its `choices`), a `help` and `required`. Settings
+  `choice` with its `choices`), a `help` and `required`; `"secret": true` marks a field that holds a key, a password or a token, which
+  [no action is given](customizing.md#the-organizations-settings) (the page still shows it). Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.

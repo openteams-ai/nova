@@ -2180,7 +2180,7 @@ def _internet(doc, where: str, in_force: bool = False) -> dict:
 
 
 SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice", "url")
-SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required"}
+SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required", "secret"}
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "search_seconds", "ask_to_join", "sign_in_groups", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
@@ -2191,7 +2191,8 @@ def settings_schema(doc, where: str) -> list[dict]:
     """``settings``: the groups of an overlay's own organization settings. Each group is a table the overlay keeps in its
     ``organization`` (``organization.<group>``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
     a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person, choice or url: an https address) and its ``help``; a choice names its
-    ``choices``, and so may words that are ticked from a list, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
+    ``choices``, and so may words that are ticked from a list, a number its ``min`` and ``max``. A field that holds a key, a password or a token
+    says ``"secret": true``: no action is given it (``actions.unnameable``); the page still shows it as any field. Settings shows the group and proposes a change to its fields (a second policy
     owner approves, as for a record type); a key of the table that no field names stays as the overlay wrote it. Checked here,
     with words saying what is wrong."""
     if doc is None:
@@ -2228,7 +2229,9 @@ def settings_schema(doc, where: str) -> list[dict]:
             if not str(f.get("label") or "").strip():
                 raise ValueError(f"{fat}: say in words what the field is (label)")
             row = {"name": name, "label": str(f["label"]).strip(), "kind": kind, "help": str(f.get("help") or "").strip(),
-                   "required": f.get("required") is True}
+                   "required": f.get("required") is True, **({"secret": True} if f.get("secret") else {})}
+            if not isinstance(f.get("secret", False), bool):
+                raise ValueError(f"{fat}: secret is true or false")
             if kind == "choice" or kind == "words" and f.get("choices") is not None:   # one of them, or any number of them
                 ch = f.get("choices")
                 if not isinstance(ch, list) or not ch or not all(isinstance(c, str) and c.strip() for c in ch):

@@ -175,6 +175,7 @@ class ActionPages:
         doc.update({"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
                     "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
                     "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
+                    **({"organization": named} if (named := self._name_list(f.get("organization"))) or "organization" in doc else {}),
                     "writes": {**writes, "set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
                                "comment": f.get("comment") in (True, "on", "true", "1"),
                                **({"notice": told} if (told := f.get("notice") in (True, "on", "true", "1")) or "notice" in writes else {})},
@@ -251,7 +252,7 @@ class ActionPages:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
         return {**{k: str(doc.get(k) or "") for k in ("id", "title", "record", "summary", "code")}, "base": version,
                 **{k: json.dumps(doc.get(k) or []) for k in ("params", "output", "settings")}, "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(writes.get("change") or {}), "reads": names(doc.get("reads")),
-                "fetches": json.dumps(doc.get("fetches") or []),
+                "fetches": json.dumps(doc.get("fetches") or []), "organization": names(doc.get("organization")),
                 "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice"))}
 
     @staticmethod
@@ -260,7 +261,7 @@ class ActionPages:
         a, doc = actionsmod.parse(row["source"]), remarks.raw(row["source"])
         return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
                 "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []), "settings": json.dumps(doc.get("settings") or []),
-                "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "fetches": json.dumps(doc.get("fetches") or []), "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "fetches": json.dumps(doc.get("fetches") or []), "reads": ", ".join(a.reads), "organization": ", ".join(a.organization), "set": ", ".join(a.set), "create": ", ".join(a.create),
                 "comment": a.comment, "notice": a.notice, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
@@ -284,6 +285,7 @@ class ActionPages:
                 f'{text("title", "Title")}{text("summary", "What it does")}'
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
                 f'{text("set", "Fields it may set", "separated by commas")}'
+                f'{text("organization", "Settings of the organization it is given", "each as group.field of a settings form, separated by commas")}'
                 f'{text("create", "Records it may create", "record types, separated by commas")}'
                 f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
                 f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
@@ -340,6 +342,8 @@ class ActionPages:
                   + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data to other readers.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
         asks = f"<p>While it runs it may ask Nova for {e(a.asks_in_words(self.hub))}. It is given what whoever set it going may read, and nothing the step that calls it does not name.</p>" if a.asks else ""
+        given = (f"<p>It is given these of the organization's settings, as they are when it runs: {e(a.organization_in_words(self.hub))}.</p>"
+                 if a.organization else "")
         settings = ('<div class="section"><h2>Settings</h2><p class="muted">What it is set to. To change one, edit the action and propose it.</p><table>'
                     + "".join(f'<tr><th>{e(s["label"])}</th><td>{e(", ".join(map(str, v)) if isinstance(v := s.get("default"), list) else str(v))}</td></tr>' for s in a.settings)
                     + "</table></div>") if a.settings else ""
@@ -347,7 +351,7 @@ class ActionPages:
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
-                f'{asks}{places}'
+                f'{asks}{given}{places}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
                 f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>{settings}'

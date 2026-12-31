@@ -881,6 +881,8 @@ class GatesMixin:
         given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}),
                  "gate": {k: v for k, v in x.items() if k != "gate"}, "today": self.engine.now().date().isoformat(), "now": utcnow(),
                  "record": record(q.after), "before": None if q.start else record(q.before), "left_out": left}
+        if a.organization:
+            given["organization"] = actionsmod.organization_values(self, a)
         if g.about == "person":
             given["me"] = {"id": q.who["id"], "groups": sorted(self.roles_of(q.who["id"]))}
         return given

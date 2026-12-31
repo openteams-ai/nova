@@ -52,6 +52,8 @@ BROUGHT = re.compile(r"[a-z][a-z0-9-]*\.[a-z][a-z0-9-]{0,47}")   # the id of one
 PREFIX = "own."
 WRITE_KEYS = ("set", "create", "comment", "notice", "change")  # what ``writes`` may say
 MAX_CREATES = 20
+MAX_ORGANIZATION = 30   # the organization's settings one action may name
+ORGANIZATION_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")   # ``<group>.<field>`` of a settings form
 TEXT_KINDS = {"csv": "text/csv", "md": "text/markdown", "html": "text/html", "json": "application/json"}   # the kind of a file it writes, by its ending
 MAX_COMMENT = 4000
 MAX_PIECES, NAMED_BY = 20, {"key", "title"}   # of a notice's words, and how one of them names a record
@@ -87,6 +89,7 @@ class Action:
     notice: bool = False   # it may tell whoever has the record
     output: list[dict] = field(default_factory=list)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
+    organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     code: str = ""
     source: str = ""
 
@@ -113,6 +116,16 @@ class Action:
         """Each place it may fetch from, and why, for its approver."""
         set_to = coerce(self.settings, {}) if self.fetches else {}
         return [f"{p['id']}: {fetches.words(p, set_to)}" for p in self.fetches]
+
+    def organization_in_words(self, hub) -> str:
+        """The organization's settings it is given, for its approver."""
+        groups = hub.declared_groups()
+        said = []
+        for name in self.organization:
+            group, _, at = name.partition(".")
+            f = next((f for f in (groups.get(group) or {}).get("fields", ()) if f["name"] == at), None)
+            said.append(f"{f['label']} of {groups[group]['label']} ({name})" if f else name)
+        return ", ".join(said)
 
     def writes_in_words(self) -> str:
         said = []
@@ -215,7 +228,11 @@ def parse(source: str) -> Action:
                reads=_names(doc.get("reads"), "reads", problems), asks=_by_type(doc.get("asks"), "asks", problems), set=_names(writes.get("set"), "writes.set", problems),
                fetches=fetches.parse(doc.get("fetches"), io["settings"], problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True,
-               change=_by_type(writes.get("change"), "writes.change", problems), code=code, source=source)
+               change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
+               code=code, source=source)
+    if len(a.organization) > MAX_ORGANIZATION:
+        problems.append(f"organization: at most {MAX_ORGANIZATION} settings")
+    problems += [f'organization: {name!r} is not a setting written as "group.field"' for name in a.organization if not ORGANIZATION_NAME.fullmatch(name)]
     if len(a.code) > MAX_CODE:
         problems.append(f"code: the code is at most {MAX_CODE // 1024} KiB")
     else:
@@ -471,11 +488,38 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     for key, specs in (("params", a.params), ("settings", a.settings)):
         names = [p["name"] for p in specs]
         problems += [f"{key}: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
+    problems += [f"organization: {why}" for name in a.organization if (why := unnameable(hub, name))]
     flows = class_flows(hub, a, rt)
     problems += flows["refused"]
     if problems:
         raise DefinitionError(problems)
     return a
+
+
+def unnameable(hub, name: str) -> str | None:
+    """Why no action is given the organization's setting ``name`` (``group.field``), or None. Only a field a settings form declares is given, the
+    ones everybody here reads under Settings, and not one its form marks ``secret``."""
+    group, _, at = name.partition(".")
+    g = hub.declared_groups().get(group)
+    f = next((f for f in g["fields"] if f["name"] == at), None) if g else None
+    if f is None:
+        return f"{name} is no field of a settings form here: an action is given only what a settings form declares"
+    if f.get("secret"):
+        return f"{name} holds a key, a password or a token (its settings form marks it secret): no action is given it"
+    return None
+
+
+def organization_values(hub, a: Action) -> dict:
+    """``input["organization"]``: the settings the definition names and no other, as ``{group: {field: value}}``. Asked again at each run, so a form
+    that came to mark one secret, or dropped it, stops the next run."""
+    out: dict = {}
+    for name in a.organization:
+        if why := unnameable(hub, name):
+            raise ActionRefused(f"{a.title} is not run: {why}")
+        group, _, at = name.partition(".")
+        table = hub.organization.get(group)
+        out.setdefault(group, {})[at] = table.get(at) if isinstance(table, dict) else None
+    return out
 
 
 def class_flows(hub, a: Action, rt=None) -> dict:
@@ -657,7 +701,8 @@ class OwnEngine:
 def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
     """All the code is given, as data: its parameters, what it is set to, the declared fields of the run's record, and the day and time."""
     rt = hub.record_type(ref.split("/", 1)[0])
-    return {"params": params, "settings": coerce(a.settings, {}), "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads)}
+    return {"params": params, "settings": coerce(a.settings, {}), "today": today, "now": now, "record": given_as(hub, rt, ref, rec, a.reads),
+            **({"organization": organization_values(hub, a)} if a.organization else {})}
 
 
 def given_as(hub, rt, ref: str, rec: dict, fields: list[str]) -> dict:

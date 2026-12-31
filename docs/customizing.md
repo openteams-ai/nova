@@ -1253,8 +1253,9 @@ def run(input, nova):
 | `writes` | what it may write: `set` (fields of its record), `create` (types of record), `comment` (it needs a parameter `by`, the person who says it), `notice` (it tells whoever has the record), `change` (fields of other records, by type) |
 | `output` | what it gives back to the steps after it |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
+| `organization` | the [organization's settings](#the-organizations-settings) it is given, each as `group.field` |
 
-**What the code is given.** `input` has `params`, `settings`, `today`, `now` and `record` (`ref`, `key`, `type`, `state`, `finished`: whether the work on it is finished, and `fields`). It
+**What the code is given.** `input` has `params`, `settings`, `organization` (when the definition names any), `today`, `now` and `record` (`ref`, `key`, `type`, `state`, `finished`: whether the work on it is finished, and `fields`). It
 returns a table with any of `set`, `create`, `comment`, `notice` and `output`. When it is written `run(input, nova)` it can ask Nova
 while it runs:
 
@@ -1296,6 +1297,20 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - What it was given is kept from people who may not read it. If it read a record that only some people see, it can't write where others
   read, and what it printed is not shown.
 - It never signs, approves, decides, moves a record or takes a way out. A workflow's edges do that.
+
+#### The organization's settings
+
+```json
+"organization": ["visitors.desk", "visitors.days_kept"]
+```
+
+The code reads `input["organization"]["visitors"]["desk"]`: the value as it is when the action runs, `None` when nothing is filled in. It is given those named and no other.
+
+- Only a field that a settings form declares ([settings of its own](overlays.md)) can be named: those are what everybody here reads under Settings. A key of the
+  organization's table that no form names is not given, and a connector's secret is not a setting of the organization at all.
+- A field its form marks `"secret": true` (a key, a password, a token) can't be named: refused when the definition is saved, and at a run if the form came to mark it since.
+- The approver reads each setting's name and signs the list. The values are not written in the run's history; what the code writes or prints of them is its own.
+- At most 30.
 
 #### Fetching from the internet
 

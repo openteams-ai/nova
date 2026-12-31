@@ -64,6 +64,15 @@
       "type": "string",
       "pattern": "^(?!own\\.)([a-z][a-z0-9-]{0,47}|[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]{0,47})$"
     },
+    "organization": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      },
+      "maxItems": 30,
+      "title": "The organization's settings it is given, each group.field of a settings form"
+    },
     "output": {
       "type": "array",
       "items": {

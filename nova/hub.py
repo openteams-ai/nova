@@ -13605,11 +13605,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             flows = actionsmod.class_flows(self, d)["listed"]
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
                     + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
+                    + (f"; and the organization's settings it is given: {d.organization_in_words(self)}" if d.organization else "")
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
-                     **({"fetches": d.fetches} if d.fetches else {})})
+                     **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {})})
         unread = web_access.unread_in(d, self.pack) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
         return meaning or f"{name}{''.join(f'; {x}' for x in checked)}{whole}", {"unread": unread} if unread else {}
@@ -14464,6 +14465,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"What it writes changes. Until now: {old.writes_in_words()}.")
         if old is not None and old.asks != new.asks:
             notes.append(f"What it may ask Nova for while it runs changes. Until now: {old.asks_in_words(self) or 'nothing'}.")
+        if old is not None and set(old.organization) != set(new.organization):
+            notes.append(f"Which of the organization's settings it is given changes. Until now: {old.organization_in_words(self) or 'none'}.")
         if old is not None and old.fetches != new.fetches:
             notes.append(f"Where it may fetch from changes. Until now: {'; '.join(old.fetches_in_words()) or 'nowhere'}. A new address must also "
                          f"be approved on Settings, Where data goes.")
