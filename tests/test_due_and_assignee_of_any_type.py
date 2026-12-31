@@ -10,6 +10,8 @@ from nova import clock
 from nova import views as viewmod
 from yardspace import _kind, basins, html, make, names, shown, view_of
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 TIDE = _kind("Tide", "Tide check", key="TDE", due="by", fields=[{"name": "by", "type": "datetime"}])
 # when a sounding is due is read on another scheme than the sounding: Kit, at the online desk, reads the one and not the other
 SOUNDING = _kind("Sounding", "Sounding", key="SND", due="by", fields=[{"name": "by", "type": "date", "scheme": "berths"}])

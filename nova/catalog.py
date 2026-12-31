@@ -3345,7 +3345,17 @@ class CatalogMixin:
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
         if kind == "type":
             self._not_renamed_away([d.id])
+            if new := self._new_field_lists(d):
+                raise Invalid("the record type has problems", [f"field {f['name']}: who may read or change one field is said in a "
+                                                              f"permission specification, so a field is given no list of its own "
+                                                              f"({f['data_class']!r} here)" for f in new])
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
+
+    def _new_field_lists(self, rt) -> list[dict]:
+        """The fields of ``rt`` that would get an access list of their own with it (#782). One that the type in force, or one it is under,
+        keeps in that list already is read as before (``nova/field_schemes.py``), as is one that a shipped or installed package says."""
+        had = {(f["name"], f.get("data_class")) for t in (rt.id, *rt.ancestors) if (old := self.record_type(t)) is not None for f in old.fields}
+        return [f for f in rt.classed_fields if (f["name"], f["data_class"]) not in had]
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         from .hub import Invalid

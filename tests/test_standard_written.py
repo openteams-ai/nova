@@ -23,6 +23,8 @@ from test_seed_export import cookie, exported, restore, target  # noqa: F401 - t
 from test_shipped_records import modules, write  # noqa: F401 - modules is a fixture
 from test_type_hand_over import fill, mods, now, organization, to_two, upgrade  # noqa: F401 - mods is a fixture
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 ACTS = (*ACTIONS,)
 
 

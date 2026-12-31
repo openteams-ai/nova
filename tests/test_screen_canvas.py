@@ -19,6 +19,8 @@ from test_screens import put, refused
 from test_setup_flow import MANAGERS, ask, follow
 from test_specifications import yard  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 BERTH = {"id": "Berth", "label": "Berth", "plural": "Berths", "key": "BRTH", "scheme": "workshop-service", "title": "{name}",
          "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
                    {"name": "depth", "label": "Depth", "type": "number"},

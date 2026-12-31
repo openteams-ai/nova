@@ -1717,3 +1717,11 @@ def kit(hub, code, *rows, by="rana"):
     """A kit, made of (Kit record, quantity) rows."""
     return hub.create_record(M(hub, by), "Kit", {"code": code,
                                                  "bom": [{"part": f"Kit/{k['id']}", "quantity": q} for k, q in rows]})
+
+
+@pytest.fixture
+def field_lists_of_old(monkeypatch):
+    """As an organization from before #782 could make them: a proposed type may give a field an access list of its own. For what Nova
+    goes on doing with such a field, which it keeps reading (``nova/field_schemes.py``); that none is made now has its own test."""
+    from nova.hub import Hub
+    monkeypatch.setattr(Hub, "_new_field_lists", lambda self, rt: [])

@@ -17,6 +17,8 @@ from nova.person_paths import People
 from nova.web.server import App, cond_words
 from nova.workflows import DefinitionError
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 OWN = [{"name": "location", "label": "Location", "type": "choice", "choices": ["pier", "town"]},
        {"name": "buddies", "label": "Buddies", "type": "member", "list": True},
        {"name": "salary", "label": "Salary", "type": "number", "scheme": "books"}]

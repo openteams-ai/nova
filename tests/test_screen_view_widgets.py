@@ -17,6 +17,8 @@ from test_screen_canvas import checked, in_force, opened, saved_unchanged
 from test_screens import put
 from test_store_batch import Trips
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 ORCHARD = {"id": "Orchard", "label": "Orchard", "plural": "Orchards", "key": "ORCH", "scheme": "drawings", "title": "{name}",
             "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
                       {"name": "site", "label": "Site", "type": "string"},

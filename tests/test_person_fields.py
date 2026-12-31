@@ -16,6 +16,8 @@ from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard: una and finn manage members and own policy; bo and mel do not)
 from test_person_page import FORM, get, main
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 BO = f"{MEMBER_TYPE}/bo"
 
 

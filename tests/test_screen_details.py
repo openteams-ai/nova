@@ -17,6 +17,8 @@ from test_screen_canvas import BERTH, checked, in_force, mine, opened, saved_unc
 from test_screen_layout import a_screen, at, refused
 from test_screens import put
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 
 def details(*fields, **over) -> dict:
     return {"widget": "details", "title": "At a glance", "fields": list(fields), **over}

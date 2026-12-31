@@ -18,6 +18,8 @@ from nova import views as viewmod
 from nova.web.server import App
 from test_core_is_neutral import NEUTRAL
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 CREW = {"id": "Crew", "label": "Crew", "scheme": "yardwork", "title": "{name}",
         "members": {"field": "members", "override": ["yard-lead"], "restricted": "private"},
         "field": [{"name": "name", "required": True}, {"name": "members", "type": "member", "list": True},

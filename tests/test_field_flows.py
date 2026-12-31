@@ -17,6 +17,8 @@ from test_by_space import NOVA, DESK, space, two  # noqa: F401 - two is a fixtur
 from test_field_lines import narrowed
 from test_kept_in_a_place import QUOTE, places  # noqa: F401 - places is a fixture
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 PRICE = "field:Quote.price"
 TEXT = {**QUOTE, "field": [*QUOTE["field"], {"name": "price", "label": "Price", "type": "string"},
                            {"name": "cost", "label": "Cost", "type": "string", "scheme": "workshop-service"}]}

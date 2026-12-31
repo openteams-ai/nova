@@ -237,7 +237,7 @@ def test_the_new_keys_are_checked_where_the_pack_is_read(tmp_path, monkeypatch):
     bad(lambda d: d["access"]["schemes"]["logbooks"].update(erase=["can-all"]), "lists for view, create, edit, delete, move")
     bad(lambda d: d["access"].update(organization={"policy_owner": ["everyone"]}), "'everyone' may not hold a power")
     bad(lambda d: d["groups"].append({"id": "everyone"}), "'everyone' is every person")
-    bad(lambda d: d["access"].update(extra={}), "access holds schemes, workflows, organization")
+    bad(lambda d: d["access"].update(extra={}), "access holds lines, schemes, workflows, organization")
     bad(lambda d: d["access"].update(workflows={"yard-job": {"exits": {"drop": "can-all"}}}), "a list of group ids")
 
 

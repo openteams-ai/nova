@@ -17,6 +17,8 @@ from test_reach_core import _world
 from test_web import call, token
 from test_workflow_editor_in_browser import READY, card, editing, go, pick
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 SLIP = {"id": "Slip", "scheme": "workshop-service", "label": "Slip", "plural": "Slips",
         "field": [{"name": "title", "type": "string"}, {"name": "note", "type": "string"},
                   {"name": "wage", "type": "string", "scheme": "workshop-visits"}]}

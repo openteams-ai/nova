@@ -13,6 +13,8 @@ from nova import agent_screens, visibility
 from nova.hub import Denied, NotFound
 from nova.screens import ANSWER
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
+
 WHO = ("rana", "sam", "jo")
 
 

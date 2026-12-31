@@ -9,10 +9,12 @@ from conftest import M, set_access
 from dmstree import in_force, link, ref
 from nova import approved, export, field_lines, field_schemes, flows, mcp, mcp_setup, specifications
 from nova import permission_lines as lines
-from nova.hub import Hub
+from nova.hub import Hub, Invalid
 from test_by_space import NOVA, quote, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import QUOTE, places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _get
+
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")
 
 BILLING = "group:workshop-billing#member"   # Sam's and Rana's
 WHO = ("sam", "rana", "jo", "amara", "billing-agent")
@@ -332,3 +334,15 @@ def test_one_that_leaves_a_limit_out_is_told_to_its_writer_and_its_approver(old)
     assert words in _get(h, "amara", f"/records/{at}")
     begun = lines.copy_of(h, lines.STANDARD)   # what the form and "copy" start with
     assert field_lines.left_open(h, at, begun) == []
+
+
+def test_no_field_is_given_a_list_of_its_own_any_more(old, monkeypatch):
+    h = old[0]
+    monkeypatch.undo()   # (this file's others are about lists made before)
+    priced(h)   # the list the type has in force already is said again as it was
+    again = {**QUOTE, "field": [*QUOTE["field"], {"name": "price", "label": "Price", "type": "string", "scheme": "pay"},
+                                {"name": "cost", "label": "Cost", "type": "string", "scheme": "pay"}]}
+    with pytest.raises(Invalid) as refused:
+        h.propose("type", M(h, "rana"), json.dumps(again), "")
+    assert [p for p in refused.value.problems if p.startswith("field cost: who may read or change one field is said in a permission")]
+    assert len(refused.value.problems) == 1
