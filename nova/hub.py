@@ -522,6 +522,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.groups_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
+            permission_lines.name_record_specifications(self)   # one from before they named one (#785); it says why it could not
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
             # an upgrade whose definitions were approved before this pack.py was running, or one a restart stopped
             # part way: the hub still opens if it fails, and the track says what did not happen

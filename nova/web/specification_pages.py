@@ -67,7 +67,7 @@ class SpecificationPages:
         links = "".join(f"<li>{self.record_link(s)}</li>" for s in seen)
         if rt.id == specifications.PERMISSIONS:
             return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")
-                    + self.gains_and_losses(ref, rec, level=3) + self._closed_types(rec.get("lines") or [], ref) + "</div>")
+                    + self.gains_and_losses(ref, rec, level=3) + self._closed_types(rec.get("lines") or [], ref, rec) + "</div>")
         held = self.hub.reach_of([(rt.id, rec["id"])]).records
         words += f" {schema.counted(held, 'record')} {'follows' if held == 1 else 'follow'} it."
         return (f'<div class="signs-over"><h3>Spaces it changes</h3><p>{e(words)}</p>' + (f'<ul class="plain">{links}</ul>' if links else "")

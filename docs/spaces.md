@@ -79,6 +79,23 @@ share one, and two spaces can share one and differ in another:
 
 Every space has one of each: the form asks for them, and a space is not saved without them.
 
+**A permission specification is written for one record specification** (core contract 1.304), which its form asks for and its page names:
+
+- **The link says which types need a line, and nothing else.** Nobody may do more, or less, by naming one, by another one or by none.
+- **Its page lists the types of that record specification in its order,** each with its line; where it offers every type, the lines are shown
+  as they are. A type with no line says *No line yet: nobody may open these*, and on a draft **Add a line** writes it.
+- **A line for a type the record specification no longer lists stays** and is marked *Not used: the record specification doesn't list this
+  type*. A new line for such a type isn't taken. What only comes along with other records, as a part of one does, has its line without being
+  listed.
+- **Copy the lines of another**, on a new one and on a draft, fills in the lines of a permission specification the writer may open, for the
+  types both have. It is saved and approved as any change.
+- **Who approves one** is told which record specification it names, and that it names another one than before. Who approves a record
+  specification that adds a type is told which permission specifications have no line for it: nobody may open such records until a line is
+  approved.
+- **A record specification that a permission specification in force names is not retired.**
+- **One from before** is given its record specification when Nova opens, also from an export: Standard the standard one, any other the one that
+  every space using it names. Where they name none or several it names none yet, says so, and goes on working as before.
+
 What follows from them:
 
 - **Only the types the space offers can be made there**, at any depth: the "+" in its tree and the buttons on a page offer no others, in
@@ -152,7 +169,7 @@ What follows from them:
   space is set up by. Nothing else of it is taken over: its records, its people and what it lists stay its own. The two then share the
   specifications, so a change of one reaches both; give either another one to part them.
 - **To say otherwise who may do what in some spaces**, a policy owner opens **Permission specifications** in Setup, chooses **New** and gives it a
-  name. It starts as a copy of one in force: a line for the types that share their lists, and in it one for each thing somebody may do (view, create, edit,
+  name. It names its record specification and starts as a copy of one in force, for the types both have: a line for the types that share their lists, and in it one for each thing somebody may do (view, create, edit,
   move, comment, delete and limit) with the groups that may. **Change** on a line opens those lists: a cross takes a group off, and **Add a group** searches the
   others. Types taken from a line get one of their own. A group that the reader may not open is counted, not named, and stays when the line is saved. A type no line names is closed to
   everybody, and the page says which those are. Who comments is whoever may view, unless a line gives other groups. Who limits a space is whoever may edit it, unless its line says otherwise; of anything else, the groups

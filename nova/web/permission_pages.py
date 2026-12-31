@@ -33,6 +33,7 @@ class PermissionPages:
         R("GET", rf"{HOME}/(?P<rid>[\w-]+)/field", self.page_permission_field)
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/field", self.post_permission_field)
         R("POST", rf"{HOME}/(?P<rid>[\w-]+)/earlier", self.post_permission_earlier)
+        R("POST", rf"{HOME}/(?P<rid>[\w-]+)/copy", self.post_permission_copy)
         R("GET", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.page_space_permissions)
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
 
@@ -42,23 +43,121 @@ class PermissionPages:
         hub, lines, standard = self.hub, rec.get("lines") or [], ref == permission_lines.STANDARD
         writes = rec.get(approved.STATUS) == approved.DRAFT and bool(hub.may(me, "edit", ref)) and (not standard or permission_lines.written(hub))
         at, unlike = f"{HOME}/{urllib.parse.quote(rec['id'])}/line", self._unlike(me, permission_lines.TYPE, rec) or ()
-        rows = ""
-        for n, line in enumerate(lines):
-            last, of = "", {rt.id for rt in permission_lines.scope(hub, ref) if {rt.id, *rt.ancestors} & set(line["types"])}
+        records, said_of = permission_lines.linked(rec), self._written_for(me, rec)
+        left = permission_lines.unlisted(hub, said_of) if said_of and not standard else lambda t: False
+        ordered = permission_lines.types_of(hub, said_of) if said_of and not standard and said_of.get("offers") == specifications.LISTED else []
+        seen: set[int] = set()
+
+        def entry(n: int | None, shown: list[str], mark: str = "") -> str:
+            """One line, under the types ``shown``; ``n`` None: no line is about them."""
+            head = f'<h3>{e(self._types_words(shown))}</h3>'
+            if n is None:
+                add = (f'<a class="btn subtle" href="{e(at)}?types={e(urllib.parse.quote(",".join(shown)))}" data-modal '
+                       f'aria-label="Add a line for {e(self._types_words(shown))}">Add a line</a>') if writes else ""
+                return (f'<li class="spec-may spec-no-line"><div class="spec-may-of">{head}{add}</div>'
+                        '<p class="spec-no">No line yet: nobody may open these.</p></li>')
+            line, last, first = lines[n], "", n not in seen
+            seen.add(n)
+            of = {rt.id for rt in permission_lines.scope(hub, ref) if {rt.id, *rt.ancestors} & set(line["types"])}
             if writes and line.get("lists") != permission_lines.SCHEME:
                 last = (f'<a class="btn subtle" href="{e(at)}?n={n}" data-modal '
                         f'aria-label="Change {e(self._types_words(line["types"]))}">Change</a>')
-            rows += (f'<li class="spec-may" id="line-{n}"><div class="spec-may-of"><h3>{e(self._types_words(line["types"]))}</h3>{last}</div><dl>'
-                     + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
-                     + "</dl>" + self._line_fields(me, rec, lines, n, at if writes and line.get("lists") != permission_lines.SCHEME else "") + "</li>")   # (the line's own lists, then its fields)
+            also = sorted(set(line["types"]) - set(shown))
+            shared = f'<p class="muted">Its line is the one for {e(self._types_words(line["types"]))}.</p>' if also else ""
+            fields = self._line_fields(me, rec, lines, n, at if writes and line.get("lists") != permission_lines.SCHEME else "") if first else ""
+            anchor = f' id="line-{n}"' if first else ""
+            return (f'<li class="spec-may"{anchor}><div class="spec-may-of">{head}{last}</div>{mark}{shared}<dl>'
+                    + "".join(f'<div><dt>{e(LABELS[a])}</dt><dd>{self._line_cell(line, a, me)}{self._unlike_mark(any((t, a) in unlike for t in of), may=False)}</dd></div>' for a in ACTS)
+                    + "</dl>" + fields + "</li>")   # (the line's own lists, then its fields)
+
+        def not_used(types: list[str]) -> str:
+            gone = [t for t in types if left(t)]
+            return (f'<p class="spec-not-used">Not used: the record specification doesn\'t list this type{"" if gone == types else f" ({e(self._types_words(gone))})"}.</p>'
+                    if gone else "")
+        rows, closed = "", permission_lines.unnamed(hub, lines, ref)
+        if ordered:   # each type the record specification lists, in its order; those that follow each other and share a line stand together
+            of_type, holds_ = permission_lines.by_type_of(lines), []
+            for t in ordered:
+                line = of_type(hub.record_type(t))
+                n = None if line is None else next(i for i, x in enumerate(lines) if x is line)
+                if holds_ and holds_[-1][0] == n:
+                    holds_[-1][1].append(t)
+                else:
+                    holds_.append((n, [t]))
+            rows = "".join(entry(n, shown) for n, shown in holds_)
+            rest = ""
+            for n, line in enumerate(lines):
+                gone = [t for t in line["types"] if left(t)]
+                if gone:
+                    rest += entry(n, gone, not_used(gone))
+                elif n not in seen:
+                    rest += entry(n, line["types"])
+            rows += rest
+        else:
+            rows = "".join(entry(n, line["types"], not_used(line["types"])) for n, line in enumerate(lines))
+        closed = [rt.id for rt in closed if rt.id not in ordered and not left(rt.id)]   # (with those the order has: a part of a record, say)
+        if closed:
+            rows += entry(None, closed)
         table = f'<ul class="spec-lines permission-lines">{rows}</ul>' if rows else "<p>It names no type yet.</p>"
         said = f'<p class="muted">It holds {self._where_standard_holds()}.</p>' if standard else ""
+        written = ""
+        if records:
+            written = f'<p>Written for the record specification {self.record_link(records)}.</p>'
+        elif permission_lines.linkable(hub):
+            written = "<p>Names no record specification yet.</p>"
         made = ('<p class="muted">Who may make a record in a space is what Create says there, and no other list is asked. Whoever is on Limit may limit one '
                 'record to some people and groups, if they may edit it too.</p>') if rows else ""
         add = f'<p><a class="btn secondary" href="{e(at)}" data-modal>Add types</a></p>' if writes else ""
-        return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{table}{made}'
-                f'{self._closed_types(lines, ref)}{add}{self._earlier(ref, lines) if writes else ""}</section>' + self._what_it_changes(ref, rec)
+        ways = (self._copy_lines(me, ref, records) + self._earlier(ref, lines)) if writes else ""
+        return (f'<section class="children who-may" aria-labelledby="who-may-h"><h2 id="who-may-h">Who may do what</h2>{said}{written}{table}{made}'
+                f'{add}{ways}</section>' + self._what_it_changes(ref, rec)
                 + self._permissions_waiting(me, lambda r: r["payload"]["to"] == ref))
+
+    def _written_for(self, me: dict, rec: dict) -> dict | None:
+        """What the record specification that ``rec`` names says, for a reader who may open it."""
+        records = permission_lines.linked(rec)
+        return None if not records or self._record_closed(me, records) else specifications.says(self.hub, records)
+
+    def _link_said(self, me: dict, ref: str, rec: dict) -> str:
+        """For whoever approves one, or reads what it would change: the record specification it is written for, and the one in force before."""
+        now, was = permission_lines.linked(rec), specifications.says(self.hub, ref)
+        then = permission_lines.linked(was) if was else None
+        if not now:
+            return "<p>Names no record specification yet.</p>" if permission_lines.linkable(self.hub) else ""
+        said = f"It is written for the record specification {self.record_link(now)}."
+        if was is not None and then != now:
+            said += f" Until now it {f'was written for {self.record_link(then)}' if then else 'named none'}."
+        return f"<p>{said}</p>"
+
+    # ------------------------------------------------------------------------------------------ the lines of another
+    def _copy_choices(self, me: dict, but: str = "") -> dict[str, dict]:
+        """The permission specifications in force whose lines this reader may copy: those they may open."""
+        return {r: specifications.says(self.hub, r) for r in specifications.in_force_of(self.hub, permission_lines.TYPE)
+                if r != but and not self._record_closed(me, r)}
+
+    def _copy_lines(self, me: dict, ref: str, records: str | None) -> str:
+        said = self._copy_choices(me, ref)
+        if ref == permission_lines.STANDARD or not said or (not records and permission_lines.linkable(self.hub)):
+            return ""
+        which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()],
+                       permission_lines.STANDARD if permission_lines.STANDARD in said else next(iter(said)), blank=None)
+        return (f'<details class="earlier"><summary>Copy the lines of another</summary><form method="post" action="{HOME}/{e(urllib.parse.quote(ref.partition("/")[2]))}/copy" '
+                f'class="stack"><label>Copy the lines of{which}</label><p class="muted">For the types both have. They are put into this draft, in place of its own for them.</p>'
+                f'<div class="filters"><button class="secondary">Copy the lines</button></div></form></details>')
+
+    def post_permission_copy(self, req, rid):
+        hub, me, f = self.hub, req["me"], self.form(req)
+        ref, rec = self._draft_of(me, rid)
+        like = str(f.get("like") or "")
+        if ref == permission_lines.STANDARD or like not in self._copy_choices(me, ref):
+            raise Invalid("choose one that is in force to copy from")
+        lines = rec.get("lines") or []
+        for line in permission_lines.copy_of(hub, like, permission_lines.linked(rec)):
+            lines = permission_lines.with_line(lines, None, line)
+        if lines != rec.get("lines"):
+            hub.update_record(me, ref, {**rec, "lines": lines}, expected_version=(rec.get("meta") or {}).get("versionId"))
+        from .server import Redirect
+        raise Redirect(f"{self.record_href(ref)}#who-may-h")
 
     # ------------------------------------------------------------------------------------------ fields fewer people read or change
     def _fields_of_line(self, line: dict) -> list:
@@ -241,8 +340,11 @@ class PermissionPages:
             return f'<span class="muted">whoever may edit it{"" if said or self._by_editors(line["types"]) else ", of a space"}</span>'
         return self._group_tags(me, said or [])
 
-    def _closed_types(self, lines: list[dict], ref: str) -> str:
+    def _closed_types(self, lines: list[dict], ref: str, rec: dict | None = None) -> str:
         closed = permission_lines.unnamed(self.hub, lines, ref)
+        if rec is not None and (said := self._written_for(self.reader(), rec)) and ref != permission_lines.STANDARD:
+            left = permission_lines.unlisted(self.hub, said)
+            closed = [rt for rt in closed if not left(rt.id)]
         if not closed:
             return ""
         return (f'<div class="flash warning closed-types" role="status"><p>Closed to everybody, because no line is about them: '
@@ -300,7 +402,7 @@ class PermissionPages:
         rows = "".join(f"<li>{line}</li>" for line in self._compared(base.get("lines") or [], rec.get("lines") or [], ref))
         against = "" if now is not None else ", compared with Standard"
         goes = self._work_that_goes(Reach(hub, None).going_by(ref), permission_lines.in_force(hub, ref), rec.get("lines") or [])
-        return (f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
+        return (self._link_said(self.reader(), ref, rec) + f'<h{level}{f" id={hid}" if hid else ""}>Who gains and who loses{against}</h{level}>'
                 + (f'<ul class="plain">{rows}</ul>' if rows else "<p>Nobody may do more, or less.</p>") + goes)
 
     def _work_that_goes(self, covers: dict, was: list[dict], now: list[dict], exits: dict[str, list[str]] | None = None) -> str:
@@ -410,15 +512,23 @@ class PermissionPages:
 
     # ------------------------------------------------------------------------------------------ a new one
     def page_permissions_new(self, req, error: str = "", kept: dict | None = None):
-        """The form for a new one: its name, and which one it starts as a copy of. Then its own page, a draft."""
+        """The form for a new one: its name, the record specification it is written for, and whose lines it starts with. Then its own page,
+        a draft."""
         hub, kept = self.hub, kept or {}
+        said = self._copy_choices(req["me"])
         like = kept.get("like") or req["query"].get("like") or permission_lines.STANDARD
-        said = {r: specifications.says(hub, r) for r in specifications.in_force_of(hub, permission_lines.TYPE)}
         which = picker("like", [Choice(r, str(x.get("name")), str(x.get("about") or "")) for r, x in said.items()], like, blank=None)
+        records = ""
+        if permission_lines.linkable(hub):
+            choices = [Choice(r, str(specifications.says(hub, r).get("name")), str(specifications.says(hub, r).get("about") or ""))
+                       for r in self._record_choices(req["me"])]
+            chosen = kept.get(permission_lines.LINK) or permission_lines.STANDARD_RECORDS
+            records = (f'<label>Record specification{picker(permission_lines.LINK, choices, chosen, blank=None)}</label>'
+                       '<p class="muted">The types it has a line for.</p>')
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="{HOME}" class="card stack" id="new">'
                 f'<label>Name<input name="name" required maxlength="100" value="{e(str(kept.get("name", "")))}"></label>'
                 f'<label>What it is for<textarea name="about" maxlength="1000" rows="3">{e(str(kept.get("about", "")))}</textarea></label>'
-                f'<label>Start with a copy of{which}</label>'
+                f'{records}<label>Copy the lines of{which}</label><p class="muted">For the types both have.</p>'
                 f'<p class="muted">It is a draft. It counts once {another(self.hub.ask_rule(RULES)[0])} has approved it'
                 f'{f", or you alone, {e(hub.alone_as(req["me"]))}, with a reason" if hub.may_approve_alone(req["me"], "you wrote it") else ""}, and for the spaces that follow it.</p>'
                 f'<div class="filters"><button class="primary">Create</button>'
@@ -426,14 +536,24 @@ class PermissionPages:
         rt = hub.record_type(permission_lines.TYPE)
         return self.layout(req, f"New {self._lower(rt.label)}", body, crumbs=[("/settings", "Settings"), (f"/records/{rt.id}", rt.plural), (None, "New")])
 
+    def _record_choices(self, me: dict) -> list[str]:
+        """The record specifications in force that this person may name: those they may open."""
+        return [r for r in specifications.in_force_of(self.hub, specifications.RECORDS) if not self._record_closed(me, r)]
+
     def post_permissions_new(self, req):
         f, hub = self.form(req), self.hub
         kept = {k: str(f.get(k, "")).strip() for k in ("name", "about", "like")}
+        kept[permission_lines.LINK] = str(f.get(permission_lines.LINK, permission_lines.STANDARD_RECORDS)).strip()
         try:
-            if kept["like"] not in specifications.in_force_of(hub, permission_lines.TYPE):
+            if kept["like"] not in self._copy_choices(req["me"]):
                 raise Invalid("choose one that is in force to start with")
+            records = kept[permission_lines.LINK] if permission_lines.linkable(hub) else ""
+            if records and records not in self._record_choices(req["me"]):
+                raise Invalid("choose a record specification that is in force")
             made = hub.create_record(req["me"], permission_lines.TYPE, {
-                "name": kept["name"], **({"about": kept["about"]} if kept["about"] else {}), "lines": permission_lines.copy_of(hub, kept["like"])})
+                "name": kept["name"], **({"about": kept["about"]} if kept["about"] else {}),
+                **({permission_lines.LINK: {"reference": records}} if records else {}),
+                "lines": permission_lines.copy_of(hub, kept["like"], records or None)})
         except Invalid as exc:
             self._render(req, self.page_permissions_new, error=self._why(exc), kept=kept)
         from .server import Redirect
@@ -469,6 +589,13 @@ class PermissionPages:
         n, line = self._line_asked(rec, (kept or {}).get("n", req["query"].get("n")))
         line = {**line, **((kept or {}).get("line") or {})}
         lines, may = rec.get("lines") or [], permission_lines.nameable(hub, ref)
+        if n is None and not kept and (asked := str(req["query"].get("types") or "")):   # "Add a line" beside a type that has none
+            line = {**line, "types": [t for t in asked.split(",") if t in may]}
+        said = None if ref == permission_lines.STANDARD else self._written_for(req["me"], rec)
+        left = permission_lines.unlisted(hub, said) if said else lambda t: False
+        order = permission_lines.types_of(hub, said) if said and said.get("offers") == specifications.LISTED else []
+        offered = sorted((t for t in may if t in line["types"] or not left(t)),
+                         key=lambda t: (order.index(t) if t in order else len(order), self._types_words([t]).casefold()))
         other = {t: self._types_words(x["types"]) for i, x in enumerate(lines) if i != n for t in x["types"]}
         many = lambda t: any(t in rt.ancestors for rt in may.values())   # noqa: E731
         about = lambda t: f"{'and every kind of it' if many(t) else ''}{', ' if many(t) and t in other else ''}{'in another line now' if t in other else ''}"   # noqa: E731
@@ -476,8 +603,9 @@ class PermissionPages:
             f'<label class="radio multi" data-pick-row="{e(self._types_words([t]))}" data-pick-about="{e(about(t))}">'
             f'<input type="checkbox" class="opt-input" name="types" value="{e(t)}"{" checked" if t in line["types"] else ""}> '
             f'{e(self._types_words([t]))}{" <span class=muted>and every kind of it</span>" if many(t) else ""}'
-            f'{f" <span class=muted>(in another line now)</span>" if t in other else ""}</label>'
-            for t in sorted(may, key=lambda t: self._types_words([t]).casefold()))
+            f'{f" <span class=muted>(in another line now)</span>" if t in other else ""}'
+            f'{" <span class=muted>(not used: the record specification doesn&#x27;t list this type)</span>" if left(t) else ""}</label>'
+            for t in offered)
         lists = "".join(self._line_list(req["me"], line, a) for a in ACTS)
         drop = '<button name="remove" value="1" class="danger" formnovalidate>Remove this line</button>' if n is not None else ""
         ver = str(((kept or {}).get("_version")) or (rec.get("meta") or {}).get("versionId", ""))

@@ -370,13 +370,13 @@ def names_what_is_to_come(hub, rt, data: dict) -> dict:
     return data
 
 
-def spaces_using(hub, ref: str) -> list[str]:
-    """The spaces that name the specification ``ref``, by reference: for a count, whoever may open them."""
+def spaces_using(hub, ref: str, gone_too: bool = False) -> list[str]:
+    """The spaces that name the specification ``ref``, by reference: for a count, whoever may open them. ``gone_too``: the deleted ones."""
     kind = ref.partition("/")[0]
     rels = {t: f["rel"] for t in hub.space_types() if (f := fields_of(hub.record_type(t)).get(kind))}
     rows = [r["from_ref"] for r in hub.db.links.find({"to_ref": ref, "hand": {"$ne": True}}, fields=["from_ref", "rel"])
             if rels.get(r["from_ref"].partition("/")[0]) == r["rel"]]
-    gone = hub.gone_among(rows) if rows else set()
+    gone = hub.gone_among(rows) if rows and not gone_too else set()
     return sorted(set(rows) - gone)
 
 
@@ -441,7 +441,11 @@ def in_use_words(hub, ref: str) -> str:
     if ref == default(hub, ref.partition("/")[0]):
         return "records in no space follow it: choose another one for them first"
     n = len(spaces_using(hub, ref))
-    return f"{schema.counted(n, 'space')} {'uses' if n == 1 else 'use'} it: give {'it' if n == 1 else 'them'} another one first" if n else ""
+    if n:
+        return f"{schema.counted(n, 'space')} {'uses' if n == 1 else 'use'} it: give {'it' if n == 1 else 'them'} another one first"
+    n = len(permission_lines.written_against(hub, ref)) if ref.partition("/")[0] == RECORDS else 0
+    return (f"{schema.counted(n, 'permission specification')} {'names' if n == 1 else 'name'} it: give {'it' if n == 1 else 'them'} "
+            "another one first") if n else ""
 
 
 def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None = None) -> list[str]:

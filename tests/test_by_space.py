@@ -26,7 +26,8 @@ def specification(h, name: str, **types) -> str:
     """A permission specification beside Standard, in force: it says what Standard says, but for the types given."""
     rest = [{**x, "types": [t for t in x["types"] if t not in types]} for x in specifications.says(h, lines.STANDARD)["lines"]]
     own = [{"types": [t], "comment": "view", "limit": [], **said} for t, said in types.items() if said]
-    r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, "lines": [{k: v for k, v in x.items() if k != "lists"} for x in rest if x["types"]] + own})])
+    r, = approved.put(h, [(lines.TYPE, name.lower().replace(" ", "-"), {"name": name, **lines.standard_link(h),
+                                                               "lines": [{k: v for k, v in x.items() if k != "lists"} for x in rest if x["types"]] + own})])
     with h._definitions_change():   # (as an approval of one ends)
         pass
     return r
@@ -362,7 +363,7 @@ def test_whoever_makes_a_space_chooses_one_in_force_and_no_edit_changes_it(place
     with pytest.raises(Invalid) as no:
         space(h, "The shed", f"{lines.TYPE}/not-there")
     assert no.value.problems
-    draft = ref(h.create_record(rana, lines.TYPE, {"name": "Not approved", "lines": lines.copy_of(h, by)}))
+    draft = ref(h.create_record(rana, lines.TYPE, {"name": "Not approved", **lines.standard_link(h), "lines": lines.copy_of(h, by)}))
     for other in (draft, f"{lines.TYPE}/not-there"):
         with pytest.raises(Invalid) as no:
             specs.space(h, "The shed", permission_specification=other)

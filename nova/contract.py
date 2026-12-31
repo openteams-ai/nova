@@ -33,6 +33,9 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
+# 1.304: a permission specification names the record specification it is written for (#785): the required field ``record_specification`` of
+#        ``PermissionSpecification``, a reference to a ``RecordSpecification`` in force. It says which types need a line and changes nobody's
+#        access. One from before is given it when Nova opens (``permission_lines.name_record_specifications``).
 CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record

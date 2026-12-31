@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 
-from .. import approved, listing, schema, space_panel, specifications
+from .. import approved, listing, permission_lines, schema, space_panel, specifications
 from .. import specification_effects as effects
 from .specification_screens import SLOTS
 
@@ -36,11 +36,36 @@ class SpecificationChanges:
         seen, hidden = self.spaces_told(me, specifications.spaces_using(self.hub, ref))
         said = "".join(f"<li>{self._step_said(me, step, seen, bool(seen or hidden))}</li>" for step in effects.steps(self.hub, kind, was, rec))
         lead = "" if itself or was is None else '<p class="muted">Compared with Standard, which a space goes by until it is given another.</p>'
+        closed = self._without_lines(me, ref, rec) if kind == specifications.RECORDS else ""
         if said:
-            return f'{lead}<ul class="plain spec-steps">{said}</ul>'
+            return f'{lead}<ul class="plain spec-steps">{said}</ul>{closed}'
         if was is None or itself and not any(specifications.changes(self.hub, kind, was, rec)):
-            return f"<p>{SAME}</p>"
-        return f"<p>{AS_BEFORE if itself else AS_STANDARD}</p>"
+            return f"<p>{SAME}</p>{closed}"
+        return f"<p>{AS_BEFORE if itself else AS_STANDARD}</p>{closed}"
+
+    def _without_lines(self, me: dict, ref: str, rec: dict) -> str:
+        """For a type that the record specification ``ref`` adds by ``rec``: the permission specifications written for it that have no line
+        for it, so that nobody may open such records until a line is approved. Only those the reader may open are named."""
+        hub = self.hub
+        was = specifications.says(hub, ref)
+        if was is None:   # a new one: nothing names it yet
+            return ""
+        added = sorted((t for t in specifications.offers_of(hub, rec) - specifications.offers_of(hub, was) if hub.record_type(t)),
+                       key=lambda t: hub.record_type(t).label.casefold())
+        rows, hidden = "", 0
+        for spec in permission_lines.written_against(hub, ref) if added else []:
+            of = permission_lines.by_type_of(permission_lines.in_force(hub, spec))
+            missing = [t for t in added if of(hub.record_type(t)) is None]
+            if not missing:
+                continue
+            if self._record_closed(me, spec):
+                hidden += 1
+            else:
+                rows += f"<li>{self.record_link(spec)} has no line for {e(self._named_types(missing, many=True))}.</li>"
+        if hidden:
+            rows += f"<li>{e(schema.counted(hidden, 'permission specification'))} you may not open {'has' if hidden == 1 else 'have'} no line for one of them.</li>"
+        return (f'<div class="flash warning spec-no-lines" role="status"><p>Nobody may open such records until a line is approved.</p><ul class="plain">{rows}</ul></div>'
+                if rows else "")
 
     def _step_said(self, me: dict, step: tuple, seen: list[str], used: bool) -> str:
         what, *more = step
