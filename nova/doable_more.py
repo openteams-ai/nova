@@ -11,8 +11,8 @@ import json
 import urllib.parse
 from dataclasses import dataclass
 
-from . import acting, hooks, keep, learn, mcp_names, naming
-from .hub import Denied, Invalid, NotFound
+from . import acting, chat_asks, hooks, keep, learn, mcp_names, naming, permission_lines
+from .hub import Denied, HubError, Invalid, NotFound
 from .live import live_of
 from .outbox import HELD, OPEN
 from .panel import PIN
@@ -498,3 +498,238 @@ def fill(hub, member, ref, given):
     out = hooks.fill_file_fields(hub, member, ref, values, True)
     left = f"; still to fill: {', '.join(out['left'])}" if out.get("left") else ""
     return {"ref": ref, "changes": changes, "said": f"{len(out['changes'])} field(s) are written{left}"}
+
+
+# ------------------------------------------------------------------------------------------- what waits for one yes on a page
+SEEING = {"see": "who sees it", "change": "who changes it"}
+
+
+def _person(hub, member, fn) -> bool:
+    """Whether the person could, at a page of their own, what ``fn`` asks; their chat is offered it only then."""
+    try:
+        with acting.asking_for_themselves(hub, member) as who:
+            return bool(fn(who))
+    except HubError:
+        return False
+
+
+def _waits(hub, member, kind: str, args: dict) -> dict:
+    return on_the_page(chat_asks.make(hub, member, kind, args), chat_asks.WAITS)
+
+
+def _many(value) -> list[str]:
+    said = value if isinstance(value, list) else str(value or "").split(",")
+    return list(dict.fromkeys(str(x).strip() for x in said if str(x).strip()))
+
+
+def _one(value, name: str, choices) -> str:
+    said = str(value).strip()
+    if said not in choices:
+        raise Invalid("the arguments have problems", [f"with.{name}: one of {', '.join(choices)}"])
+    return said
+
+
+def _people(hub, member, said, kind: str | None = "person") -> list[str]:
+    if not said:
+        return []
+    names = mcp_names.Names(hub, member)
+    rows = [m for m in hub.members(kind) if m["status"] in ("active", "disabled")]
+    got = [names.one_of("with.people", x, rows) for x in said]
+    names.done()
+    return got
+
+
+def _groups(hub, said) -> list[str]:
+    known = {str(n).casefold(): g for g, n in hub.group_names().items()} | {g.casefold(): g for g in hub.group_names()}
+    if bad := [x for x in said if x.casefold() not in known]:
+        raise Invalid(f"there is no group {', '.join(bad)}")
+    return [known[x.casefold()] for x in said]
+
+
+def may_limit(hub, member, ref):
+    return {"kind": SEEING} if _person(hub, member, lambda who: hub.limits_told(who, ref).may) else None
+
+
+def may_lift(hub, member, ref):
+    def now(who):
+        told = hub.limits_told(who, ref)
+        return {k: v for k, v in SEEING.items() if told.may and getattr(told, k)}
+    with acting.asking_for_themselves(hub, member) as who:
+        got = now(who)
+    return {"kind": got} if got else None
+
+
+def limit(hub, member, ref, given):
+    people, groups = _people(hub, member, _many(given.get("people"))), _groups(hub, _many(given.get("groups")))
+    return _waits(hub, member, "limit", {"ref": ref, "kind": _one(given["kind"], "kind", SEEING), "lift": False, "people": sorted(people),
+                                         "groups": sorted(groups), "why": str(given.get("why") or "")[:300]})
+
+
+def lift(hub, member, ref, given):
+    return _waits(hub, member, "limit", {"ref": ref, "kind": _one(given["kind"], "kind", SEEING), "lift": True, "people": [], "groups": [],
+                                         "why": str(given.get("why") or "")[:300]})
+
+
+def may_member(hub, member, thing):
+    return {} if member.get("kind") == "person" and _person(hub, member, lambda who: chat_asks._manages(hub, who) or hub.is_policy_owner(who)) else None
+
+
+def may_member_status(hub, member, thing):
+    return {"status": {"active": "on", "disabled": "off"}} if may_member(hub, member, thing) is not None else None
+
+
+def _who_is(hub, member, said, kind=None) -> str:
+    return _people(hub, member, [str(said).strip()], kind)[0]
+
+
+def member_groups(hub, member, thing, given):
+    return _waits(hub, member, "groups", {"member": _who_is(hub, member, given["member"]), "roles": sorted(_groups(hub, _many(given["groups"]))),
+                                          "why": str(given.get("why") or "")[:300]})
+
+
+def member_status(hub, member, thing, given):
+    return _waits(hub, member, "status", {"member": _who_is(hub, member, given["member"]), "status": _one(given["status"], "status", ("active", "disabled")),
+                                          "reason": str(given.get("why") or "")[:300]})
+
+
+def member_sponsor(hub, member, thing, given):
+    return _waits(hub, member, "sponsor", {"member": _who_is(hub, member, given["member"]), "sponsor": _who_is(hub, member, given["sponsor"], "person"),
+                                           "why": str(given.get("why") or "")[:300]})
+
+
+def member_page(hub, member, thing, given):
+    return on_the_page(f"/team/{_who_is(hub, member, given['member'])}", "That is done on their page:")
+
+
+def may_add(hub, member, thing):
+    ok = member.get("kind") == "person" and _person(hub, member, lambda who: chat_asks._manages(hub, who))
+    return {} if ok else None
+
+
+def add(hub, member, thing, given):
+    mid = str(given["id"]).strip()
+    args = {"id": mid, "name": " ".join(str(given["name"]).split()), "kind": _one(given["kind"], "kind", ("person", "agent", "service")),
+            "roles": sorted(_groups(hub, _many(given.get("groups"))))}
+    if given.get("sponsor"):
+        args["sponsor"] = _who_is(hub, member, given["sponsor"], "person")
+    return _waits(hub, member, "add", args)
+
+
+def invite_page(hub, member, thing, given):
+    return on_the_page("/team", "That is done on the team's page:")
+
+
+def may_stuck(hub, member, thing):
+    try:
+        with acting.asking_for_themselves(hub, member) as who:
+            got = {f"{x.limit.on}|{x.limit.kind}": f"{x.label} {x.key}, {SEEING[x.limit.kind]}" for x in hub.stuck_limits(who)} \
+                if hub.is_organization_owner(who) else {}
+    except HubError:
+        return None
+    return {"limit": got} if got else None
+
+
+def stuck(hub, member, thing, given):
+    ref, _, kind = str(given["limit"]).partition("|")
+    return _waits(hub, member, "stuck", {"ref": ref, "kind": kind, "person": _who_is(hub, member, given["person"], "person"),
+                                         "why": str(given["why"])[:300]})
+
+
+def _owns_policy(hub, member) -> bool:
+    return member.get("kind") == "person" and _person(hub, member, hub.is_policy_owner)
+
+
+def may_settings_of(hub, member, thing):
+    return {} if _owns_policy(hub, member) else None
+
+
+def organization_setting(hub, member, thing, given):
+    key, value = str(given["setting"]).strip(), given["value"]
+    if key in hub.ORGANIZATION_PROPOSED or key in hub.declared_groups():   # a proposal on the page, so one here
+        hub.propose_setting(member, key, value if isinstance(value, dict) else {"value": value}, str(given.get("note") or ""))
+        return {"said": "it is proposed; it holds once it is approved in Nova"}
+    return _waits(hub, member, "settings", {"changes": {key: value}, "why": str(given.get("note") or "")[:300]})
+
+
+PAGES_OF_SETTINGS = {"logo": "/settings/organization", "sign-in-groups": "/settings/sign-in-groups", "frames": "/settings/frames"}
+
+
+def may_settings_pages(hub, member, thing):
+    return {"page": {k: k for k in PAGES_OF_SETTINGS}} if _owns_policy(hub, member) else None
+
+
+def settings_page(hub, member, thing, given):
+    return on_the_page(PAGES_OF_SETTINGS[_one(given["page"], "page", PAGES_OF_SETTINGS)], "That is set on its page:")
+
+
+def may_export(hub, member, thing):
+    return may_settings_of(hub, member, thing)
+
+
+def export_page(hub, member, thing, given):
+    return on_the_page("/settings/organization", "An export is made on this page:")
+
+
+def may_space_permissions(hub, member, ref):
+    ok = ref.partition("/")[0] in hub.space_types() and permission_lines.holds(hub, member, "editor")
+    return {} if ok else None
+
+
+def space_permissions(hub, member, ref, given):
+    names = mcp_names.Names(hub, member)
+    to = names.record("with.to", str(given["to"]), ["*"])
+    names.done()
+    hub.propose_space_permissions(member, ref, to, str(given.get("note") or ""))
+    return {"ref": ref, "said": "it is proposed; it holds once it is approved in Nova"}
+
+
+def may_newer_version(hub, member, run):
+    return {} if hub.is_policy_owner(member) else None
+
+
+def newer_version(hub, member, run, given):
+    hub.move_run_to_version_in_force(member, run["id"], str(given["why"]))
+    return {"said": "the work is on the version in force"}
+
+
+def may_access(hub, member, thing):
+    return {} if _owns_policy(hub, member) else None
+
+
+def access(hub, member, thing, given):
+    said = str(given["type"]).strip()
+    if not hub.record_type(said) or not hub.may_read(member, said):
+        raise NotFound(f"there is no record type {said}")
+    return on_the_page(f"/define/types/{said}/access", "Who may is proposed on this page:")
+
+
+def may_connections(hub, member, thing):
+    return may_settings_of(hub, member, thing)
+
+
+def connections_page(hub, member, thing, given):
+    return on_the_page("/settings/connections", "That is done on this page:")
+
+
+def may_withdraw_policy(hub, member, thing):
+    got = {r["_id"]: f"{r['kind']} {r['key']}" for r in hub.policy_waiting()
+           if r["author"] == member["id"] or hub.is_policy_owner(member)}
+    return {"change": got} if got else None
+
+
+def withdraw_policy(hub, member, thing, given):
+    row = next((r for r in hub.policy_waiting() if r["_id"] == str(given["change"])), None)
+    if row is None:
+        raise NotFound("there is no such change waiting")
+    hub.withdraw_policy(member, row["kind"], row["key"], row["version"], str(given.get("why") or ""))
+    return {"said": "the change is withdrawn"}
+
+
+def may_group(hub, member, thing):
+    return may_settings_of(hub, member, thing)
+
+
+def new_group(hub, member, thing, given):
+    people = _people(hub, member, _many(given.get("people")), None)
+    hub.propose_group(member, str(given["name"]), str(given.get("description") or ""), people, note=str(given.get("note") or ""))
+    return {"said": "the group is proposed; it holds once it is approved in Nova"}

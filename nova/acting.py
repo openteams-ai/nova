@@ -157,6 +157,21 @@ def acting_for(hub, member: dict, client: str):
         hub._reader_back(before)
 
 
+@contextmanager
+def asking_for_themselves(hub, member: dict):
+    """Run a QUESTION about what the person could do at a page of their own, also while their chat is what asks (``nova/chat_asks.py``).
+    It yields the person with their own groups; nothing is to be written inside it."""
+    before = hub._reader_kept()
+    token = _ACTING.set(())
+    try:
+        mine = hub.member(member["id"])
+        hub.read_as(mine)
+        yield mine
+    finally:
+        _ACTING.reset(token)
+        hub._reader_back(before)
+
+
 # ---------------------------------------------------------------------------------------- what a model may see
 def may_see_ref(hub, member: dict, ref: str | None) -> bool:
     """Whether the model may be told of the record ``ref``: its type is one they read and it is not kept from them.

@@ -210,6 +210,8 @@ SHAPES = {
     "lessons_done": ('"member|lesson"', "member lesson at"),
     # what each person has open in the left panel and pinned to its top (nova/panel.py), theirs alone
     "panels": ("the member's id", "open shut pins"),
+    # what a person's chat asked that waits for one yes on a page (nova/chat_asks.py); no seed or export carries it
+    "chat_asks": ("ask-<hex>", "kind target by client args about ref at mark"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at saved_at opened_at open_edit open_read in_force past saves save_result conflict words coedit left writers spent"),
     # a comment written inside an office file that Nova has sent on (by what edits files here, ``EDITING``): one

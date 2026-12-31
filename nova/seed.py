@@ -201,8 +201,9 @@ CREDENTIAL_COLLECTIONS = frozenset({"tokens", "passphrases", "setup_codes", "ses
                                     "portal_codes", "portal_sessions", "portal_counts", "portal_submits"})
 
 
-# What no seed carries, for it is this server's and not the organization's: when each agent's worker was last seen here.
-SERVER_COLLECTIONS = frozenset({"agent_workers"})
+# What no seed carries, for it is this server's and not the organization's: when each agent's worker was last seen here, and
+# what chats asked that still waits for a yes (nova/chat_asks.py).
+SERVER_COLLECTIONS = frozenset({"agent_workers", "chat_asks"})
 
 
 def without_credentials(name: str, doc: dict) -> dict | None:

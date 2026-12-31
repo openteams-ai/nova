@@ -65,6 +65,8 @@ MODULES = {
 FUNCTIONS = {
     ("nova/web/permission_pages.py", "_record_choices"): "the ids of the record specifications, to find those never in force; only those the reader may open "
                                                          "come back (``_record_closed``)",
+    ("nova/chat_asks.py", "_limit_state"): "the limits as they stand, for the mark of what a request was worked out from: only a hash of it is kept, and nothing "
+                                          "of it is said to anybody",
     ("nova/written_for.py", "unborn"): "whether a specification was never in force: yes or no, to judge a draft that names it; nothing it says comes back",
     ("nova/written_for.py", "said"): "what a specification says, for writing and judging one that names it: asked by the checks of a write, and by pages that "
                                      "have asked whether the reader may open it",

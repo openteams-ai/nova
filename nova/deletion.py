@@ -303,6 +303,7 @@ class DeletionMixin:
                                f"open it again, then delete it.")
             self._check_deletable(member, rt, ref, rec)
             self.records.set_deleted(rtype, rid, {"at": utcnow(), "by": member["id"], "why": why})
+            self.db.chat_asks.delete({"ref": ref})   # what a chat asked about it goes with it (nova/chat_asks.py)
             self._out_of_indexes(ref)
             ev = self.track.append(member, "record.deleted", ref, data={"why": why, "version": now})
             self.given.close(ref, member, ev, "the record was deleted")

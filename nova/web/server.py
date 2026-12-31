@@ -162,6 +162,7 @@ from .why_pages import WhyPages
 from .in_place import InPlace
 from .learn_pages import LearnPages
 from .limit_pages import LimitPages
+from .ask_pages import AskPages
 from .live_pages import LivePages
 from .action_pages import ActionPages
 from .module_actions import ModuleActionPages
@@ -244,7 +245,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, UnreadPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ListPages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, SpecificationSetPages, SpecificationNewPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
-          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
+          SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages, AskPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Whether a gateway in front of Nova signs people in, by the name people know it by ("" when Nova does): Tapas's
@@ -398,6 +399,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.assignee_routes(R)
         self.reporter_routes(R)
         self.limit_routes(R)
+        self.ask_routes(R)
         self.why_routes(R)
         self.org_key_routes(R)
         self.space_list_routes(R)
@@ -1336,7 +1338,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
                 f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
-        body = self._kept_note(req) + body
+        body = self._kept_note(req) + self.asks_box(req) + body
         page = body if bleed else frame + body if frame else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')
         mark = self._mark()
@@ -2561,6 +2563,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                          f'<p class="muted">High-risk work by agents you own. Nothing happens until you decide.</p>'
                          + self._item_rows(holds, me=me))
         parts.append(self._approvals_section(me, waiting))
+        parts.append(self.asks_of_mine(me))
         parts.append(f'<h2>In progress with you ({len(doing) + len(given_doing)})</h2>'
                      f'{self._item_rows(doing, me=me, given=given_doing)}')
         parts.append(f'<h2>Ready for you ({len(ready) + len(given_ready)})</h2>'

@@ -816,6 +816,12 @@ A module may let a chat read and fill the fields of a record's file (document co
 PowerPoint): `read_page` `fields` lists each field with what it asks and what it holds, and `do_it` `record.fill_fields`
 writes the values given into a draft, after showing each with what stood there.
 
+**What waits for one yes.** What decides who may see or do something (a limit on a record, somebody's groups, a new member, a
+switch, a sponsor, a limit nobody can open) and a setting that its page changes at once are not changed by a chat. `do_it` keeps
+the request and gives the page it is about; a box there says who gains and who loses, and it holds only once a person signed in
+on that page says yes. It dies when what it was worked out from changes, when whoever's chat asked may no longer do it, or after
+14 days. What is a proposal on the page is proposed from the chat; keys, codes, invitations and exports are a link to the page.
+
 **Reading what a page shows.** `read_page` (on `core`, for a person's chat) gives what a page gives, as this person and as a
 model may see it. `what` says which: `version` (a record's fields, now or an earlier one), `changes` (between two versions),
 `history`, `links` (both ways), `work` (a record's, one piece of work, or all that runs, with why a step failed), `waiting`
