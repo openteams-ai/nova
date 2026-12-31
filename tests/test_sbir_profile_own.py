@@ -83,13 +83,23 @@ def with_gaps(h, gaps="the page limits (invented)"):
 def test_what_could_not_be_established_is_the_workflows_comment(sol):
     h = sol
     ref = with_gaps(h)
-    # (the module's also says on the page that it was written after reading words from outside, which no own action can)
-    assert said(h, ref) == [("what the analyst agent could not establish. the page limits (invented)", "workflow", False)]
+    assert said(h, ref) == [("what the analyst agent could not establish. the page limits (invented)", "workflow", True)]
 
 
-def test_the_mark_that_nobody_has_read_it_stays_after_the_approval(sol):
-    """It differs: the module puts none. The approval is signed, but the record is moved by the workflow, so only "I have read it" takes
-    the mark off, and while a comment is under it, a newer profile cannot supersede an older one."""
+def test_signed_on_a_page_the_approval_says_it_was_read(sol):
+    h = sol
+    old = with_gaps(h)
+    with acting.at_a_page(h.member("priya")):
+        approve(h, old)
+    assert not read(h, old)["meta"].get("unread")
+    new = with_gaps(h)
+    with acting.at_a_page(h.member("priya")):
+        approve(h, new)
+    assert read(h, old)["status"] == "superseded" and read(h, new)["status"] == "in-force"
+
+
+def test_approved_from_no_page_the_mark_stays(sol):
+    """It differs: the module puts no mark. While it is there with a comment under it, a newer profile cannot supersede an older one."""
     h = sol
     old = with_gaps(h)
     approve(h, old)

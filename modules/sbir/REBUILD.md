@@ -25,8 +25,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G3 | An action reads the organization's settings (`organization.sbir`). It has only the `settings` written in its own definition. | Settings named in the definition (#770 lists this) | build |
 | G4 | An agent's step is shown something worked out (`context: ["provider:..."]`), in sections and parts, marked as strangers' words. | **Built** (core 1.315): a step names an organization's own action, `context: ["action:own.<id>"]`, which says `outside` when its words are strangers' (`nova/context_actions.py`). It reads as whoever does the step, so what a provider read as the workflow has to be readable by them. An earlier agent's answer, and what an automation made of it, is marked for a later agent's step. | built |
 | G5 | An agent's answer is written before a person reads it (`"unread": true`). | **Built** for an organization's own action: only into a draft, and the record says so until a person has read it. An action's own `save` script is not built. | decided |
-| G6 | An agent's answer is checked and refused with words (skill guards), against what it read and searched. No action can be that check. | An action as answer check (a gate's `{"ok","message"}` form, given the answer and the sources) | build |
-| G7 | A workflow refuses a start and says why (`start_guard`, `start_note`). Only a `GUARDS` name is taken. | The same as G6, at the start | build |
+| G6 | An agent's answer is checked and refused with words (skill guards), against what it read and searched. | **Built** (core 1.299): a skill's `check: own.<id>`, an action that only answers `{"ok", "message"}` (`nova/gates.py`). | built |
+| G7 | A workflow refuses a start and says why (`start_guard`, `start_note`). | **Built** (core 1.299): `trigger.start_check` and `trigger.start_note_check` name such an action. | built |
 | G8 | A step after an agent's work runs an action, which got only what the **agent** may read. | **Built**: the step says `"as": "workflow"` and names with `tells_agent` what flows to where an agent may read. Where an agent's answer is passed to the action, it is given only the run's record, what that belongs to and what belongs to it. | decided |
 | G9 | An action moves another record's state (supersede a profile). No action moves a record. | The workflow's `record.update`, for each of a list an action gave | build (no new power) |
 | G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
@@ -179,10 +179,9 @@ finished without them.
    workflow's steps change with them: the write says `as: workflow` and `writes: SbirSolicitation` and passes no `outside`; after the
    supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. `sbir-solicitation` itself is still not in
    (its provider and guard are code). It differs in this:
-   - the profile is marked **Written by an agent, not read yet**, and the signed approval does not take the mark off (the workflow
-     moves the record, not the approver): until somebody presses "I have read it", a newer profile with a comment on it cannot
-     supersede an older one (the step fails in words);
-   - the comment on what could not be established is not marked as written after reading words from outside;
+   - the profile is marked **Written by an agent, not read yet** until the lead signs the approval on a page (or presses "I have
+     read it"); an approval not signed on a page leaves it, and a newer profile with a comment on it then cannot supersede an
+     older one (the step fails in words);
    - "Superseded by ..." is the workflow's comment, not the lead's;
    - a newer profile under a limit supersedes nothing (the module supersedes and says "a newer profile");
    - more than 200 profiles in force with one number supersede nothing;

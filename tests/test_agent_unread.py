@@ -9,7 +9,7 @@ import pytest
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, drafted, rec, step
 from conftest import M, off_the_list, set_access
-from nova import acting, agent_writes, state_moves, web_access
+from nova import acting, agent_writes, mcp_comments, state_moves, web_access
 from nova.hub import Conflict, Denied, Invalid
 from nova.web.server import App
 from test_internet_isolation import internet_on  # noqa: F401 (a fixture)
@@ -397,3 +397,22 @@ def test_each_decision_speaks_for_what_was_there_when_its_work_began(made):
     assert mark(hub, refs)["n"] == 2
     decide(hub, run)
     assert mark(hub, refs) is None
+
+
+@pytest.mark.parametrize("where", ["its own record", "another by name"])
+def test_a_comment_written_unread_says_it_was_written_after_reading_outside_words(made, where):
+    hub, refs = made
+    if where == "its own record":
+        code = "def run(input):\n    return {'comment': input['params']['body']}\n"
+        approved(hub, world.keep(writes={"comment": True}, params=[{"name": "body", "type": "string"}, {"name": "by", "type": "member"}], code=code))
+        over = {"params": {"body": "{{write.body}}", "by": "amara"}}
+    else:
+        code = "def run(input):\n    return {'comments': [{'ref': input['record']['ref'], 'body': input['params']['body']}]}\n"
+        approved(hub, world.keep(writes={"comments": ["Sheet"]}, params=[{"name": "body", "type": "string"}], code=code))
+        over = {"writes": ["Sheet"]}
+    run, st = kept(hub, refs, **over)
+    assert st["state"] == "done", st
+    (said,) = [c for c in hub.db.live_comments.find({"ref": refs["sheet"]}) if c["body"] == "Order the brooms"]
+    assert said["outside"] and not said.get("fetched")
+    with acting.acting_for(hub, M(hub, "amara"), "assistant") as mine:
+        assert mcp_comments.read(hub, mine, refs["sheet"])["comments"][-1]["words"] != "Order the brooms"

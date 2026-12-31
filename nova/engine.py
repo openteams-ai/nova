@@ -512,7 +512,7 @@ def act_record_comment(engine, run, step, params, actor):
     if not body:
         return {"commented": False}
     from .live import live_of
-    made = live_of(engine.hub).comment(member, ref, body, run=str(run.get("id") or ""),
+    made = live_of(engine.hub).comment(member, ref, body, run=str(run.get("id") or ""), outside=bool(params.get("outside")),
                                        fetched=bool(params.get("fetched")) or engine._reads_outside(run, step))
     return {"commented": True, "comment": made["id"]}
 
@@ -4823,6 +4823,7 @@ class Engine:
                 if found := agent_writes.carried(self.hub, taken):
                     unread, by = True, by or found["by"]
             says = {"by": by, "step": step.title or a.title, "run": run["id"]}
+            wrote = bool(step.unread and by)   # its comments are words written after reading words from outside, and say so
             if writes["moves"] and unread:
                 raise actionsmod.KeptApart("an action moves no record when what it writes holds an agent's words nobody has read")
 
@@ -4833,7 +4834,7 @@ class Engine:
                 if by:
                     agent_writes.mark(self.hub, ref, **says, fields=[n for n in names if n != "comment"], words=words)
 
-            said_of_others = actionsays.Says(self, run, step, block, note=note, mark=mark, outside=outside, cause=cause)
+            said_of_others = actionsays.Says(self, run, step, block, note=note, mark=mark, outside=outside, wrote=wrote, cause=cause)
             for ref, rt, new in block.asks.changes_to_make() if block.asks is not None else ():
                 if unread:
                     agent_writes.draft_only(self.hub, ref)
@@ -4901,7 +4902,7 @@ class Engine:
                     writes["set"][path] = actionsmod.held_value(spec, actionsmod.with_made(writes["set"][path], made_refs))
                 set_fields()
             if writes["comment"]:
-                as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"], **({"fetched": True} if outside else {})})
+                as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"], "outside": wrote, **({"fetched": True} if outside else {})})
             if writes["notice"]:
                 if other := [r for p in writes["notice"]["text"] if isinstance(p, dict) for r in p.values() if r not in (str(run["record"]), *block.given)]:
                     raise ValueError(f"its notice names {', '.join(other)}, which it was not given")

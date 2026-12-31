@@ -20,9 +20,9 @@ class Says:
     """The writes about other records of one answer. ``note(ref, names)`` puts the unread mark on a record before it is written, ``mark(ref)``
     says it holds words from outside."""
 
-    def __init__(self, engine, run: dict, step, block, *, note, mark, outside: bool, cause):
+    def __init__(self, engine, run: dict, step, block, *, note, mark, outside: bool, cause, wrote: bool = False):
         self.engine, self.hub, self.run, self.step, self.block = engine, engine.hub, run, step, block
-        self.note, self.mark, self.outside, self.cause = note, mark, outside, cause
+        self.note, self.mark, self.outside, self.cause, self.wrote = note, mark, outside, cause, wrote
         self.mine = str(run["record"])
 
     def _record(self, ref: str, doing: str, doing_on: str, may: str) -> str:
@@ -61,7 +61,7 @@ class Says:
             self.note(ref, ["comment"], words=True)
             # written as the workflow, in nobody's name: it mentions nobody
             live_of(self.hub).comment(self.engine.automation_actor(self.run), ref, c["body"], run=self.run["id"], elsewhere=True,
-                                      fetched=self.outside, cause=self.cause)
+                                      outside=self.wrote, fetched=self.outside, cause=self.cause)
 
     def moves(self, asked: list[dict], act) -> list[str]:
         """Each record moved, by the way out its own workflow has, as a workflow's write of its state does. Returns the types moved."""
