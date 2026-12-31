@@ -21,6 +21,8 @@ NEWER = (
          # #768: the ways out of a folder's and a training record's workflows, where their types said the moves (the tables of
          # test_dms_states_let_go.py compare who may take them)
          "exit:dms-folder/", "exit:dms-training/read-late:",
+         # and of a package's and a template's (test_dms_packages_let_go.py compares those, before and after, for each person)
+         "exit:dms-package/withdraw-", "exit:dms-template/propose-withdrawal-draft:",
          "type:PermissionSpecification:",   # #682: who may do what, as records: ``specified`` says who has a part in them
          # #627: the members' records, which every person may view; since #753 a person's, an agent's and a service's each of a type of its own
          "type:UserGroup:", "type:Member:", *(f"type:{t}:" for t in KIND_TYPES.values()),
