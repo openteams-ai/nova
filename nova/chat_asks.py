@@ -132,9 +132,20 @@ def _settings_refusal(hub, who, a):
     return None
 
 
+def _space_refusal(hub, who, a):
+    hub.space_permissions_asked(who, a["ref"], a["to"], None, a["move"], {})
+    return None
+
+
 def _versions(hub, refs) -> list:
     return [[r, ((hub.records.read(*r.split("/", 1)) or {}).get("meta") or {}).get("versionId"),
              (hub.records.read(*r.split("/", 1)) or {}).get(approved.STATUS)] for r in refs]
+
+
+def _space_state(hub, a):
+    specs = [x for x in (hub.followed_choice(a["ref"]), a["to"]) if "/" in x]
+    return _versions(hub, [a["ref"], *specs, *(p for x in specs if x.startswith(f"{specifications.SPACE}/")
+                                               for p in specification_set.named(hub, x).values())])
 
 
 class Undone(Exception):
@@ -207,6 +218,8 @@ KINDS = {
     "settings": Kind("Organization settings", lambda a: ",".join(sorted(a["changes"])), lambda a: "/settings/organization",
                      _settings_refusal, lambda hub, a: {k: hub.organization.get(k) for k in a["changes"]},
                      lambda hub, who, a: hub.set_organization(who, a["changes"])),
+    "space": Kind("What holds in a space", lambda a: a["ref"], lambda a: f"/records/{a['ref']}", _space_refusal, _space_state,
+                  lambda hub, who, a: hub.propose_space_permissions(who, a["ref"], a["to"], a["note"], None, a["move"], {})),
     "specset": Kind("A space specification and what it names", lambda a: ",".join(sorted(p["id"] + "=" + str(p["data"].get("name")) for p in a["parts"])),
                     lambda a: "/asks/{ask}", _set_refusal, _set_state, _set_apply),
 }

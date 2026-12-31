@@ -612,6 +612,8 @@ def add(hub, member, thing, given):
             "roles": sorted(_groups(hub, _many(given.get("groups"))))}
     if given.get("sponsor"):
         args["sponsor"] = _who_is(hub, member, given["sponsor"], "person")
+    if given.get("why"):
+        args["why"] = str(given["why"])[:300]
     return _waits(hub, member, "add", args)
 
 
@@ -664,16 +666,21 @@ def export_page(hub, member, thing, given):
 
 
 def may_space_permissions(hub, member, ref):
-    ok = ref.partition("/")[0] in hub.space_types() and permission_lines.holds(hub, member, "editor")
-    return {} if ok else None
+    ok = member.get("kind") == "person" and ref.partition("/")[0] in hub.space_types() \
+        and _person(hub, member, lambda who: permission_lines.holds(hub, who, "editor"))
+    return {"records": {"move": "the records there move to the workflows of the new one", "leave": "they stay as they are"}} if ok else None
 
 
 def space_permissions(hub, member, ref, given):
     names = mcp_names.Names(hub, member)
     to = names.record("with.to", str(given["to"]), ["*"])
     names.done()
-    hub.propose_space_permissions(member, ref, to, str(given.get("note") or ""))
-    return {"ref": ref, "said": "it is proposed; it holds once it is approved in Nova"}
+    for named in (ref, to):   # the chat opens both itself, before anything is asked with the person's standing
+        hub.read_record(member, named)
+    why = str(given.get("why") or given.get("note") or "")[:300]
+    move = None if not given.get("records") else _one(given["records"], "records", ("move", "leave")) == "move"
+    return _waits(hub, member, "space", {"ref": ref, "to": to, "move": move, "why": why,
+                                         "note": f"The chat’s words (a model wrote them): {why}" if why else ""})
 
 
 def may_newer_version(hub, member, run):

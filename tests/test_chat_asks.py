@@ -159,10 +159,11 @@ def test_groups_and_a_new_member_wait_too(yard):  # noqa: F811
     boss, other = manager(hub), plain(hub)
     before = hub.member(other)["roles"]
     ok(chat.do(hub, boss, "member.groups", member=other, groups=[]))
-    ok(chat.do(hub, boss, "member.add", name="Ned Roy", kind="person", id="ned"))
+    ok(chat.do(hub, boss, "member.add", name="Ned Roy", kind="person", id="ned", why="Starts Monday"))
     assert hub.member(other)["roles"] == before and hub.db.members.get("ned") is None
     app = App(hub, dev=True)
-    assert "Adds <b>Ned Roy</b>" in get(app, "/team", boss)[2]
+    team = get(app, "/team", boss)[2]
+    assert "Adds <b>Ned Roy</b>" in team and "(a model wrote them):</p><blockquote class=\"chat-words\">Starts Monday</blockquote>" in team
     if before:
         assert "loses:" in get(app, f"/team/{other}", boss)[2]
     for aid in waiting(hub, boss):

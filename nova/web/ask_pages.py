@@ -65,6 +65,9 @@ class AskPages:
                 f"{'Seeing' if a['kind'] == SEE else 'Changing'} it is limited to {self._limit_names([name(p) for p in a['people']])}"
                 f"{' and the groups ' + groups(a['groups']) if a['groups'] else ''}.")
             return f'<p>{on}</p>{parts["follows"]}{parts[a["kind"]]}'
+        if kind == "space":   # the words of the page that approves it
+            payload = hub.space_permissions_asked(me, a["ref"], a["to"], None, a["move"], {})
+            return self._space_changed(me, {"key": a["ref"], "payload": payload})
         if kind == "specset":
             return self._set_asked(me, a)
         who = chat_asks._member(hub, a.get("member"))

@@ -3,7 +3,7 @@ approves it, and Nova writes it on the space. Rana and Amara are policy owners; 
 import pytest
 
 from conftest import M, private
-from nova import acting, approved, specifications
+from nova import acting, approved, chat_asks, specifications
 from nova import permission_lines as lines
 from nova.hub import Denied, HubError, Invalid
 from nova.space_choice import KIND, ORGANIZATION
@@ -12,6 +12,7 @@ from specs import retire, space_specification
 from test_by_space import DESK, all_of, link, no_space, quote, ref, space, specification, two  # noqa: F401 - two is a fixture
 from test_kept_in_a_place import places  # noqa: F401 - places is a fixture
 from test_module_added_pages import _at, _get
+from test_doable import ok
 from test_permission_pages import draft, may_now, post, section
 
 SHED = f"{lines.TYPE}/shed"
@@ -206,10 +207,36 @@ def test_the_choice_for_records_in_no_space_on_the_pages(two):  # noqa: F811
     assert "of a type that no space holds" in said and "A new space starts with it." in _get(h, "rana", f"/records/{lines.STANDARD}")
 
 
-def test_a_chat_proposes_nothing_with_a_group_that_is_only_for_people(two):  # noqa: F811
+def test_a_chat_asks_for_it_and_a_yes_on_the_page_makes_the_proposal(two):  # noqa: F811
     import test_doable_everyday as chat
     h, yard, shed = two
     before, to = follows(h, yard), of(h, SHED)
-    for who in ("rana", "sam", "jo"):
+    for who in ("sam", "jo"):   # nor is it offered to who may not do it at a page
         assert "space.permissions" not in chat.offered(h, who, yard) and chat.do(h, who, "space.permissions", yard, to=to)["isError"]
+    out = ok(chat.do(h, "rana", "space.permissions", yard, to=to, why="The desk takes it over <em>hence</em>"))
+    assert out["done"] is False and out["link"] == f"/records/{yard}"
     assert follows(h, yard) == before and not h.policy_pending(KIND, yard)
+    page = _get(h, "rana", f"/records/{yard}")
+    assert "asked in" in page and "The chat’s words, not Nova’s (a model wrote them):" in page
+    raw = App(h, dev=True).handle("GET", f"/records/{yard}", {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+    assert "<em>hence</em>" not in raw and "&lt;em&gt;hence&lt;/em&gt;" in raw and "no longer may" in page   # who gains and who loses
+    with acting.at_a_page(M(h, "rana")):
+        aid, = [r["_id"] for r in chat_asks.waiting(h, M(h, "rana"), f"/records/{yard}")]
+        chat_asks.answer(h, M(h, "rana"), aid, True)
+    assert h.policy_pending(KIND, yard)["author"] == "rana" and follows(h, yard) == before
+    with pytest.raises(Denied):
+        approve(h, yard, "rana")   # the yes is no approval
+    approve(h, yard)
+    assert follows(h, yard) == SHED
+
+
+def test_a_chat_asks_nothing_of_a_specification_it_cannot_open(two, monkeypatch):  # noqa: F811
+    import test_doable_everyday as chat
+    h, yard, shed = two
+    to, real = of(h, SHED), h.read_record
+    def read(member, ref, *a, **k):
+        if ref == to and acting.is_model(member):
+            raise Denied("you may not open it")
+        return real(member, ref, *a, **k)
+    monkeypatch.setattr(h, "read_record", read)
+    assert chat.do(h, "rana", "space.permissions", yard, to=to)["isError"] and not list(h.db.chat_asks.find({}))

@@ -101,6 +101,19 @@ class SpaceChoiceMixin:
         on; a space, with the workflow and screen specifications of ``also`` (:meth:`space_setup`), all in one change. ``move`` and
         ``picked``: what becomes of the records that would follow another workflow (``state_moves.rows_of_choice``). Another policy owner
         approves it."""
+        payload = self.space_permissions_asked(actor, ref, to, also, move, picked)
+        was, others, what = payload["was"], payload.get("also") or {}, _what(ref)
+        one = self.names_one(ref)
+        about = ("who may do what " if to != was else "how things work ") + what[0].removeprefix("who may do what ")
+        sort = "space " if one else "permission " if to != was else ""
+        return self._policy_propose(actor, KIND, ref, payload, note, f"A change to {about} waits for your approval",
+                                    f"{actor.get('name') or actor['id']} proposed that {what[1]} another "
+                                    f"{sort}specification. "
+                                    f"{self.approver_of(RULES, True)} approves it, on that specification's page.", f"/records/{to}")
+
+    def space_permissions_asked(self, actor: dict, ref: str, to: str, also: dict | None = None, move: bool | None = None,
+                                picked: dict | None = None) -> dict:
+        """What :meth:`propose_space_permissions` would propose, checked as it checks, with nothing written."""
         from .hub import Denied, Invalid
         self._may_propose(actor, KIND)
         if not permission_lines.holds(self, actor, "editor"):   # (a chat that acts for one too)
@@ -129,12 +142,7 @@ class SpaceChoiceMixin:
             if move:
                 state_moves.refuse_unmapped(self, actor, groups, picked or {}, _key)
             payload["records"] = state_moves.rows_of_choice(groups, move, picked or {})
-        about = ("who may do what " if to != was else "how things work ") + what[0].removeprefix("who may do what ")
-        sort = "space " if one else "permission " if to != was else ""
-        return self._policy_propose(actor, KIND, ref, payload, note, f"A change to {about} waits for your approval",
-                                    f"{actor.get('name') or actor['id']} proposed that {what[1]} another "
-                                    f"{sort}specification. "
-                                    f"{self.approver_of(RULES, True)} approves it, on that specification's page.", f"/records/{to}")
+        return payload
 
     def _may_follow(self, ref: str, to: str) -> None:
         from .hub import Invalid
