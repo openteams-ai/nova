@@ -305,3 +305,12 @@ def test_what_is_kept_by_a_text_is_kept_by_its_order_too():
     now, before = parsed(flow()), parsed(flow(), after=False)
     assert now.moves_order() != before.moves_order()
     assert parsed(flow(sign=True)).moves_order() != parsed(flow(sign=True), after=False).moves_order()
+
+
+@pytest.mark.parametrize("sent_back", [None, {"error": Invalid("say more")}])
+def test_the_strip_of_a_record_with_waiting_work_opens_also_after_a_form_was_sent_back(hub, sent_back):
+    in_force(hub, flow())
+    ref = looking(hub)
+    req = {"me": M(hub, "finn"), "query": {}, "path": "/" + ref, **({"_work": sent_back} if sent_back else {})}
+    page = App(hub, dev=True).page_record(req, *ref.split("/"))
+    assert "Look at it" in str(page)

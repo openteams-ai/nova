@@ -374,8 +374,8 @@ class RecordWork:
             if old_version:
                 stuck.append(old_version.replace("{back}", e(back)))
             for sid, sst in (run.get("steps") or {}).items():
-                if (again := (sst or {}).get("again")) and sst.get("state") != "done" and viewer.step_state(wf, run, sid) is not None:
-                    stuck.append(f'<div class="flash error" role="alert"><p>{e(again)}.</p></div>')   # (``Engine._sign_again``)
+                if (sign_again := (sst or {}).get("again")) and sst.get("state") != "done" and viewer.step_state(wf, run, sid) is not None:
+                    stuck.append(f'<div class="flash error" role="alert"><p>{e(sign_again)}.</p></div>')   # (``Engine._sign_again``)
                 if (sst or {}).get("state") != "failed" or sst.get("failed_over"):
                     continue  # failed with the record sent on without it (on_fail): not stuck, and not retried
                 shown = viewer.step_state(wf, run, sid) is not None
