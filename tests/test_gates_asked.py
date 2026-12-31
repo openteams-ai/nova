@@ -449,6 +449,7 @@ def test_what_nova_does_by_itself_never_passes_a_gate_about_a_person(hub, way):
 WRITES = {
     ("nova/hub.py", "Hub.update_record"): "the one write that moves a record: it asks (require_gates)",
     ("nova/hub.py", "Hub.convert_record"): "an upgrade's, and change_kind's, which refuses another state",
+    ("nova/permission_lines.py", "_write"): "Nova keeps the lines of Standard's next version in step: never its state",
     ("nova/hub.py", "Hub._place_at"): "where a record is kept, not its state",
     ("nova/hub.py", "Hub._give_code"): "the code of the record above, which had none: never its state",
     ("nova/hub.py", "Hub._parts_follow_scope"): "who may read it",

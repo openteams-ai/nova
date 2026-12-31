@@ -124,7 +124,7 @@ class ActionPages:
         a file, and none kept in a scheme the person may not view."""
         banned = actionsmod.unsettable(rt)
         hidden = {f["name"] for f in visibility.hidden_fields(self.hub, me, rt)}
-        return [f["name"] for f in rt.fields if f["name"] not in banned | hidden] if self.hub.may_read(me, rt.id) else []
+        return [f["name"] for f in rt.fields if f["name"] not in banned and f["name"] not in hidden] if self.hub.may_read(me, rt.id) else []
 
     def _type_for(self, me, name: str):
         rt = self.hub.record_type(name) if name else None

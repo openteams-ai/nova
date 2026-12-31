@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from chrome_helper import chrome_tab
-from conftest import M, off_the_list
+from conftest import scheme_delete, M, off_the_list
 from nova import query, remarks
 from nova.groups import GROUP_TYPE, HUB
 from nova.hub import Denied, Invalid
@@ -91,7 +91,7 @@ def test_an_agent_and_somebody_off_the_list_find_nobody_there(team):
     assert team.who_works_here(agent) == []
     with pytest.raises(query.QueryError):
         query.run(team, agent, f'type = {MEMBER_TYPE} AND under "Setup"')
-    team.authz.delete([MEMBERS_SEEN])   # everyone no longer reads the members: the organization took that away
+    scheme_delete(team, [MEMBERS_SEEN])   # everyone no longer reads the members: the organization took that away
     assert [x.words for x in team.who_works_here(emily)] == ["Groups"]
     code, text = page(team, "emily", HOME)
     assert code == 200 and not any(n in text for n in ("Bo Zwicker", "Tide feed", ">People</a>", ">Agents<", ">Services<", *(f'/records/{t}"' for t in (MEMBER_TYPE, *KINDS))))

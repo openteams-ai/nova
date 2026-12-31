@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, notices_told
+from conftest import scheme_write, M, notices_told
 from nova import defaults, importer, mcp, query, remarks, schema, setup_flow, views_access
 from nova.definition_records import BASE, DefinitionRecordsMixin, called, keys, standing, type_of, type_source
 from nova.groups import HUB
@@ -214,7 +214,7 @@ def test_nobody_proposes_a_change_to_the_types_of_the_records(yard):  # noqa: F8
 
 def test_a_group_on_the_edit_list_still_writes_none_of_it(yard):  # noqa: F811
     hub, _ = yard
-    hub.authz.write([(SETUP_SEEN[0], r, "group:dock-office#member") for r in ("editor", "creator", "mover", "deleter")])
+    scheme_write(hub, [(SETUP_SEEN[0], r, "group:dock-office#member") for r in ("editor", "creator", "mover", "deleter")])
     mel = M(hub, "mel")
     assert hub.allowed(mel, "edit", ("type", "WorkflowDefinition"))
     assert not (hub.may_write(mel, "WorkflowDefinition") or hub.may_create(mel, "WorkflowDefinition")
