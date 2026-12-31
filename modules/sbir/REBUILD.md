@@ -174,6 +174,19 @@ finished without them.
    also differs in this: more than 200 submissions of one batch or solicitation, templates of one phase, solicitation profiles of one
    number, folders of one title, agencies or spaces of one name refuse the step where the module goes on; and past 200, a
    solicitation number is found as written, in capitals or in small letters, not in any other mix of the two.
+   A solicitation's profile is written and superseded as an organization's own too (`own/write-profile`, `own/supersede-profile`,
+   `tests/test_sbir_profile_own.py`, which runs the module's tests of the profile with them). The module does not run them yet. The
+   workflow's steps change with them: the write says `as: workflow` and `writes: SbirSolicitation` and passes no `outside`; after the
+   supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. `sbir-solicitation` itself is still not in
+   (its provider and guard are code). It differs in this:
+   - the profile is marked **Written by an agent, not read yet**, and the signed approval does not take the mark off (the workflow
+     moves the record, not the approver): until somebody presses "I have read it", a newer profile with a comment on it cannot
+     supersede an older one (the step fails in words);
+   - the comment on what could not be established is not marked as written after reading words from outside;
+   - "Superseded by ..." is the workflow's comment, not the lead's;
+   - a newer profile under a limit supersedes nothing (the module supersedes and says "a newer profile");
+   - more than 200 profiles in force with one number supersede nothing;
+   - `solicitation.parse` is written again in the action, held together by a test.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.

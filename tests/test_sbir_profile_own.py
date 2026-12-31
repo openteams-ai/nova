@@ -1,0 +1,136 @@
+"""A solicitation's profile written and superseded by an organization's own actions (#770): the module's tests of the profile, run with its
+two automations replaced by ``modules/sbir/own/write-profile`` and ``supersede-profile``, and what differs, said."""
+import json
+
+import pytest
+
+import test_sbir_solicitation as theirs
+from builders.sbir_own import APPROVER
+from conftest import item_for, quiet
+from nova import acting, agent_writes
+from nova.agents.runner import run_all_local
+from test_sbir import AGENT, firm, run_of  # noqa: F401
+from test_sbir_limits import Firm
+from test_sbir_setup_own import ALONE, OWN, own_action
+from test_sbir_submission import comments_on
+from test_sbir_solicitation import (  # noqa: F401
+    approve,
+    drafted,
+    lib,
+    make,
+    read,
+    test_made_drafted_approved_in_force,
+    test_newer_profile_supersedes_older,
+    test_send_back_is_a_comment_and_drafts_again,
+    test_the_criteria_are_drafted_with_the_profile_and_kept_by_phase,
+)
+
+
+def own_workflow():
+    """The module's workflow of a profile with its two actions replaced by the organization's own, and the step that writes the older ones."""
+    wf = json.loads((OWN.parent / "workflows" / "sbir-solicitation.json").read_text(encoding="utf-8"))
+    for edge in wf["edge"]:
+        for step in edge.get("do", []):
+            if step["action"] == "sbir.write-profile":
+                step["params"].pop("outside")
+                step.update(action="own.write-profile", writes=["SbirSolicitation"], **{"as": "workflow"})
+            if step["action"] == "sbir.supersede-profile":
+                step.update(action="own.supersede-profile", reads=["SbirSolicitation"], writes=["SbirSolicitation"])
+                edge["do"].append({"id": "older", "title": "Supersede each", "action": "record.update", "after": ["supersede"],
+                                   "for_each": "{{supersede.older}}",
+                                   "params": {"ref": "{{each}}", "set": {"status": "superseded", "superseded_by": {"reference": "{{run.record}}"}}}})
+                break
+    return wf
+
+
+@pytest.fixture
+def sol(firm):
+    h = theirs.sol.__wrapped__(firm)
+    boss = h.member(APPROVER)
+    own_action(h, "write-profile")
+    own_action(h, "supersede-profile")
+    try:
+        got = h.propose_workflow(boss, json.dumps(own_workflow()))
+    except Exception as exc:
+        raise AssertionError(getattr(exc, "problems", exc)) from None
+    h.approve_workflow(boss, theirs.WF, got["version"], alone=ALONE)
+    return h
+
+
+def said(h, ref):
+    return sorted((c["body"], c["by"].split(":")[0], bool(c.get("outside"))) for c in comments_on(h, ref))
+
+
+def test_the_older_one_is_told_and_names_the_newer(sol):
+    h = sol
+    old = drafted(h)
+    approve(h, old)
+    new = drafted(h)
+    approve(h, new)
+    assert read(h, old)["superseded_by"]["reference"] == new
+    assert [b for b, _, _ in said(h, old)] == [f"Superseded by {h.key_of(new)}."]
+
+
+def with_gaps(h, gaps="the page limits (invented)"):
+    """A profile drafted with something the analyst could not establish, which the action writes as a comment."""
+    ref = make(h)
+    run = run_of(h, ref, theirs.WF, status="running")
+    h.engine.complete(h.member(AGENT), item_for(h, run, "draft"), {"profile": json.dumps(theirs.GOOD), "gaps": gaps})
+    run_all_local(h, log=quiet)
+    return ref
+
+
+def test_what_could_not_be_established_is_the_workflows_comment(sol):
+    h = sol
+    ref = with_gaps(h)
+    # (the module's also says on the page that it was written after reading words from outside, which no own action can)
+    assert said(h, ref) == [("what the analyst agent could not establish. the page limits (invented)", "workflow", False)]
+
+
+def test_the_mark_that_nobody_has_read_it_stays_after_the_approval(sol):
+    """It differs: the module puts none. The approval is signed, but the record is moved by the workflow, so only "I have read it" takes
+    the mark off, and while a comment is under it, a newer profile cannot supersede an older one."""
+    h = sol
+    old = with_gaps(h)
+    approve(h, old)
+    assert read(h, old)["meta"]["unread"]["words"]
+    new = with_gaps(h)
+    approve(h, new)
+    run = run_of(h, new, theirs.WF)
+    assert run["steps"]["supersede"]["state"] == "failed" and "nobody has read" in run["steps"]["supersede"]["error"]
+    assert read(h, old)["status"] == read(h, new)["status"] == "in-force"
+
+
+def test_read_first_it_supersedes(sol):
+    h = sol
+    old = with_gaps(h)
+    agent_writes.read(h, h.member("priya"), old)
+    approve(h, old)
+    new = with_gaps(h)
+    agent_writes.read(h, h.member("priya"), new)
+    approve(h, new)
+    assert read(h, old)["status"] == "superseded" and read(h, old)["superseded_by"]["reference"] == new
+
+
+def test_a_limited_newer_profile_does_not_supersede(sol):
+    """It differs: the module supersedes and says "a newer profile". An action writes nothing of a limited record where more may read."""
+    h = sol
+    old = drafted(h)
+    approve(h, old)
+    new = drafted(h)
+    with acting.at_a_page(h.member("priya")):
+        Firm(h).keep("new", new)
+    approve(h, new)
+    step = run_of(h, new, theirs.WF)["steps"]["supersede"]
+    assert step["state"] == "failed" and "limited" in step["error"]
+    assert read(h, old)["status"] == "in-force" and not said(h, old)
+
+
+def test_the_parser_is_the_modules(sol):
+    h = sol
+    code = {}
+    exec(compile((OWN / "write-profile.py").read_text(encoding="utf-8"), "write-profile", "exec"), code)  # noqa: S102 - this repository's file
+    cases = [bad for bad, _ in theirs.test_guard_refuses_in_words.pytestmark[0].args[1]] + [theirs.GOOD, theirs.PROFILE, "", "[1]", "x" * 70000]
+    for case in cases:
+        raw = case if isinstance(case, str) else json.dumps(case)
+        assert code["parse"](raw) == lib(h).parse(raw), raw[:80]

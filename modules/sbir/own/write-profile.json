@@ -1,0 +1,53 @@
+{
+  "remark": [
+    "sbir.write-profile as an action of an organization's own (#770): the analyst agent's profile of a solicitation into the draft's fields and tables, and what",
+    "it could not establish as a comment. The step says as: workflow and writes: SbirSolicitation, and unread: true as the module's does. The module does not run it yet."
+  ],
+  "id": "sbir.write-profile",
+  "title": "Write the solicitation's profile",
+  "summary": "Writes the agent's profile of a solicitation into the draft's fields and tables, and what it could not establish as a comment.",
+  "record": "SbirSolicitation",
+  "params": [
+    {
+      "name": "profile",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "gaps",
+      "type": "text"
+    },
+    {
+      "name": "agent",
+      "type": "string"
+    },
+    {
+      "name": "by_kind",
+      "type": "string"
+    }
+  ],
+  "writes": {
+    "set": [
+      "agency",
+      "title",
+      "max_proposals",
+      "font",
+      "font_size",
+      "font_size_max",
+      "margins_in",
+      "header",
+      "sections",
+      "page_limits",
+      "portal_parts",
+      "options",
+      "criteria"
+    ],
+    "comments": ["SbirSolicitation"]
+  },
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}

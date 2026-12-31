@@ -1,0 +1,33 @@
+{
+  "remark": [
+    "sbir.supersede-profile as an action of an organization's own (#770): finds the older profiles in force with the same number and says so on each.",
+    "The workflow's own record.update then supersedes each (for_each over `older`), which alone writes superseded_by. The module does not run it yet."
+  ],
+  "id": "sbir.supersede-profile",
+  "title": "Find the profiles this one supersedes",
+  "summary": "Finds the older profiles in force with the same solicitation number and says on each that it is superseded.",
+  "record": "SbirSolicitation",
+  "reads": ["solicitation_number"],
+  "params": [
+    {
+      "name": "by",
+      "type": "member"
+    }
+  ],
+  "asks": {
+    "SbirSolicitation": ["solicitation_number"]
+  },
+  "writes": {
+    "comments": ["SbirSolicitation"]
+  },
+  "output": [
+    {
+      "name": "older",
+      "type": "list"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}
