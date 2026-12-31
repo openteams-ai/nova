@@ -650,6 +650,9 @@ bytes that are hashed, without running them, so a review says what they are befo
 only an action the scripts give themselves.
 `ACTION_PARAMS = {"<overlay>.<verb>": [field specs]}` is read the same way (a literal, never run) and declares the parameters of the
 scripts' own actions (`[]` for one that takes none), so the workflow editor draws a typed form for each and a step is checked against it.
+A `boolean` with `"tick": true` is drawn as a tick box; a parameter with `states_of` (the name of a `record` sibling) is picked from
+that record's type's states; a `member` is picked by name (core 1.317).
+
 Besides a field's types, a parameter may be `object` (a table of name = value), `ref`, `json`, and (core 1.313):
 
 - **`record`**: one record, which the editor finds by its key or title and never asks to have typed. `of` is its type or a list
@@ -661,7 +664,8 @@ Besides a field's types, a parameter may be `object` (a table of name = value), 
   `key` names the column whose value is the row's name in the stored object; `value`, where there is one other column, stores
   that column alone as the entry. `one` is what the button adds ("a figure"). `fields_of` names a sibling `record` parameter: where it holds a fixed record, the key column
   offers that record's fields by their labels (from its `offer`'s `fields`), and a column with `"takes": "figure"` only those
-  that take one. An object the rows cannot show is kept as it is, and changed under "Edit as JSON".
+  that take one. `made_from` names the parameter of the action that makes the run's record (the start's `makes`) which holds the
+  template it is made from: its fields are offered where the sibling names the run's own record. An object the rows cannot show is kept as it is, and changed under "Edit as JSON".
 
 - **`scripts/upgrades.py`** defines `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`: what a new version of the overlay does
   to the records an older one left (below).
@@ -3659,6 +3663,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `facts(rec) -> dict` | the headline facts on a subject's page; a value `"member:<id>"` shows that member's name. A module's `facts` is asked as well (each module's, then the organization's): return `None` for a subject that is not yours, and the first answer that is not `None` is the one shown |
 | `ACTIONS = {"name": fn(engine, run, step, params, actor)}` | deterministic actions for automation steps. What one returns is its output: `summary`, a sentence saying what it did ("Asked 2 people to read it."), is what the record's page and a task reading it say of it (a record in it written as its reference, so each reader sees it named as far as they may read it); it is never data the action carries, which goes under its own key (`call_summary`, say), and each record it made and names there (as a reference or a list of them, under any key) is listed under it, linked |
 | `PROVIDERS = {"name": fn(engine, run, step, member)}` | computed context (`provider:<name>`). A module's are loaded with its code, however the hub is made (an overlay that lists the module, `module install`, `serve`, `agents`, the command line). A module that does not run ("A module that stops running", above) has no providers loaded: a step that reads one is refused in words ("data provider 'x' is not loaded: the m module is not running (...)"), its record page still opens and says so, and every command that opens the hub prints a warning naming the module (`nova module review`, then `module upgrade`) |
+| `ACTION_CHECKS = {"<module>.<action>": fn(hub, member, params) -> [(parameter, words)]}` | what a proposed step would be refused for when it runs, where that can be told now (core 1.317); asked when a workflow is proposed or checked as it is written, never of the text in force or at approval. Words name only what `member` may open |
 | `PROVIDER_WORDS = {"name": "what it shows"}` | a few plain words for each provider, shown where one is chosen for a piece of work (core 1.313); one with none is listed by its name |
 | `OFFERS = {"<module>.<name>": {"offered": fn(hub, member, ref) -> bool, "fields": fn(hub, member, record) -> [{name, label, figure, type, choices}]}}` | for an action's `record` parameter that says `offer` (core 1.313), each part optional. `offered` is asked only of records the member may read and should make the test the action makes; `fields` is given the record as the member sees it, and names its fill-in fields for a `rows` parameter's `fields_of`. A name nothing gives (the module's code is not running) offers nothing |
 | `GUARDS = {"skill-id": fn(values, ctxview) -> [problems]}` | extra checks on any answer for that skill, from a person or an agent. `ctxview` is what the answerer was shown (`context`, `run`, `step`, `item`), and `by`: who answers (`id`, and `kind`, `person` or `agent`), for a rule that holds an agent only. A guard that takes `hub` is given the `Hub`, to check against what the organization has on file (its rates, its settings); it reads, never writes. A problem may be marked for a person, or to be refused only once (below). A prompt block is guarded by `"block:<id>"`, or by its `extends` skill's guard |
