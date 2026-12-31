@@ -8713,6 +8713,11 @@ from .add_here_assets import ADD_HERE_CSS, ADD_HERE_JS  # noqa: E402
 CSS = CSS + ADD_HERE_CSS
 JS = JS + ADD_HERE_JS
 
+# a view that follows the records (``view_live.py``)
+from .view_live_assets import VIEW_LIVE_CSS, VIEW_LIVE_JS  # noqa: E402
+CSS = CSS + VIEW_LIVE_CSS
+JS = JS + VIEW_LIVE_JS
+
 from .state_menu_assets import STATE_MENU_CSS, STATE_MENU_JS  # noqa: E402
 CSS = CSS + STATE_MENU_CSS
 JS = JS + STATE_MENU_JS

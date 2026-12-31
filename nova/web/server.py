@@ -132,6 +132,7 @@ from .reporter_pages import ReporterPages
 from .space_list_pages import SpaceListPages
 from .deletion_pages import DeletionPages
 from .shipped_pages import ShippedPages
+from .view_live import ViewLive
 from .view_pages import ViewPages
 from .pull_back_pages import PullBackPages
 from .under_pages import UnderPages
@@ -232,7 +233,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
             'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
 
 
-class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
+class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):

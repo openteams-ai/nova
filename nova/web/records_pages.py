@@ -37,6 +37,7 @@ from .under_pages import Beneath
 from .sidebar_types import SidebarTypes
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 from .picker import Choice, picker
+from .view_live import cell
 
 e = html.escape
 log = logging.getLogger(__name__)
@@ -5716,6 +5717,7 @@ class RecordPages:
         ``ctx``: a view of one record over a period (``views.context``)."""
         from .. import views as viewmod
         from .. import views_calendar
+        mark = self.view_mark(me, v.id) if live else ""   # before the widgets are worked out (``view_live.py``)
         computed = viewmod.compute(self.hub, me, v, ctx, viewmod.quick_chosen(req["query"], v) if live else None,
                                    views_calendar.chosen(req["query"], v) if live else None)
         # with values changed or records added in place, all of it is drawn again after: its counts, order and sums follow
@@ -5724,17 +5726,21 @@ class RecordPages:
         self.widget_locks(me, computed, (ctx or {}).get("ref") or "")
         if live and any(w["kind"] == "picture" for w in computed):
             req["_pictured"] = True   # the page needs what draws them (``pictured``)
+        followed = (lambda drawn: self.view_followed(me, v.id, area.format(drawn), mark)) if live else area.format
+        if not computed:
+            return ""   # nothing to show: its page says so
         if not any(w.get("grid") for w in computed):
-            return area.format("".join(self.view_widget(req, me, w, v.title, live=live) for w in computed))
+            drawn = (self.view_widget(req, me, w, v.title, live=live) for w in computed)
+            return followed("".join(cell("vw", one) if live else one for one in drawn))
         cells, spots = [], viewmod.placed(computed)
         # a widget's rows only place it: the grid has a row between each two edges (a widget's top or bottom), none
         # that nothing starts or ends at, so a view that asks for more rows than its widgets fill leaves no gap
         edges = {n: i for i, n in enumerate(sorted({g["y"] for g in spots} | {g["y"] + g["h"] for g in spots}))}
         for w, g in sorted(zip(computed, spots), key=lambda p: (p[1]["y"], p[1]["x"])):
             top, bottom = edges[g["y"]], edges[g["y"] + g["h"]]
-            cells.append(f'<div class="dash-cell k-{e(w["kind"])}" style="grid-column:{g["x"] + 1}/span {g["w"]};'
-                         f'grid-row:{top + 1}/span {bottom - top}">{self.view_widget(req, me, w, v.title, live=live)}</div>')
-        return area.format(f'<div class="dash-grid">{"".join(cells)}</div>')
+            cells.append(cell(f'dash-cell k-{e(w["kind"])}', self.view_widget(req, me, w, v.title, live=live),
+                              f'grid-column:{g["x"] + 1}/span {g["w"]};grid-row:{top + 1}/span {bottom - top}'))
+        return followed(f'<div class="dash-grid">{"".join(cells)}</div>')
 
     def view_widget(self, req, me, w, fallback: str = "", *, live: bool = True) -> str:
         """One computed widget (``views.compute``) as HTML."""

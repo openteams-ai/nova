@@ -26,6 +26,7 @@ class ViewPages:
 
     def view_routes(self, R):   # before the definitions' own
         R("POST", r"/define/views/(?P<vid>[\w-]+)/(?P<ver>\d{1,9})/(?P<verb>back|take|drop)", self.post_view_version)
+        R("GET", r"/views/(?P<vid>[\w.-]+)/changed", self.get_view_changed)   # ``view_live.py``
         R("POST", r"/views/from-search", self.post_view_from_search)
         R("POST", r"/views/(?P<vid>[\w-]+)/(?P<verb>earlier|later|copy)", self.post_space_view)
         R("GET", r"/define/views/(?P<vid>[\w-]+)/file", self.page_view_file)

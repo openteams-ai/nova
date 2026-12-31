@@ -1385,6 +1385,11 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
   type View name (Setup, Who may do what), and nobody else, a policy owner included. The policy owners' groups are on them at first. A list
   that names nobody leaves it to the policy owners, as in an organization that names those by person. Anyone else who
   asks for a new view is offered the spaces they may edit. Never an agent.
+- **It follows the records.** A view open on a screen (its page, a space's tab, a tab of a record) asks about every five seconds,
+  while the browser's tab is shown, whether anything has been written, and only then draws the widgets that differ; a number
+  that changed is marked for a moment. The question works out no widget, and its answer is only *changed* or not. While a
+  reader is typing, has a menu or a dialog open, has a card in hand or text selected, the view is left as it is and drawn
+  afterwards. Signed out, or no longer theirs to see, the page is loaded again and says so. There is nothing to set up.
 - **Saving is all there is to it.** Every save is checked, and each problem is said in words. When somebody saved the view since you
   opened it, nothing is saved over theirs. A view of a new record type is made once the type is in force.
 - **Where it is found.** On the Views page, on its space's page, and by a search for the words of its title or its summary; never by what

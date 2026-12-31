@@ -8274,6 +8274,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         self.track.append(member, "record.viewed", ref, data={"how": how})
 
+    # what the track says of somebody reading or signing in: nothing that a view shows moved with it
+    NO_CHANGE = ("record.viewed", "records.listed", "records.exported", "access.reported", "access.denied", "signin.succeeded",
+                 "signin.failed", "signin.refused", "portal.signed_in", "portal.signin_failed", "mcp.called", "mcp.refused")
+    _change_seen = (0, 0)   # (the track's head when last asked, the last write up to it)
+
+    def last_change(self) -> int:
+        """The number of the latest event that may have changed something somebody is shown (``nova/web/view_live.py``).
+        Only the events since the last asking are looked at: one read while nothing happens, two after something did."""
+        head = self.track.head()
+        seq = head["seq"] if head else 0
+        at, was = self._change_seen
+        if seq != at:
+            since, was = (at, was) if at < seq else (0, 0)
+            found = self.db.events.find_one({"_id": {"$gt": since}, "action": {"$nin": list(self.NO_CHANGE)}},
+                                            sort=[("_id", DESC)], fields=["seq"])
+            was = found["seq"] if found else was
+            self._change_seen = (seq, was)
+        return was
+
     def note_list(self, member: dict | None, recs, *, how: str = "list", what: str = "",
                   text: str | None = None) -> int | None:
         """Write down that a member was shown a list of records (a list page, a search, a dashboard widget, an MCP

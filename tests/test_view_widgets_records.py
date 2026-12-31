@@ -188,7 +188,9 @@ def test_a_view_that_leads_a_record_is_above_the_tabs_and_asking_for_its_tab_ope
     tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
     assert "view-client-work" not in tabs  # it is the page's content: not a tab as well
     # the details are the tab shown, as when no tab was asked for
-    assert page == _page(server, hub, "amara", f"/records/{ours}")
+    other = _page(server, hub, "amara", f"/records/{ours}")
+    unmarked = lambda text: re.sub(r'data-view-tag="[^>]*>', ">", text)  # noqa: E731 (the mark of what was written by then)
+    assert unmarked(page) == unmarked(other)
 
 
 # ------------------------------------------------------------------------------------------------ the timeline
