@@ -174,7 +174,12 @@ class DashboardPages:
                         continue
                     hops.append({"name": f"{c['path']}.{g['name']}", "label": f"{t['label']} › {c['label']} › "
                                  f"{g['label']}", "type": g["type"], "choices": list(g.get("choices") or [])})
-            out.append({"name": t["name"], "label": t["label"], "columns": cols, "hops": hops})
+            # what a list of the rows names them by (``row.<column>``): a column of the list, its order, a condition. A
+            # reference column is not compared with here (a condition on one names a record's address, in the text)
+            fields = [{"name": f"row.{c['name']}", "path": f"row.{c['name']}", "label": f"{t['label']} › {c['label']}",
+                       "type": c["type"], "choices": list(c.get("choices") or []), "filter": c["type"] != "reference",
+                       "labels": {x: schema.choice_words(c, x) for x in c.get("choices") or []}} for c in t["columns"]]
+            out.append({"name": t["name"], "label": t["label"], "columns": cols, "hops": hops, "fields": fields})
         return out
 
     # ------------------------------------------------------------------------------------------ the editor

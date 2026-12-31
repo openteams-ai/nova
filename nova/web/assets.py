@@ -7064,7 +7064,12 @@ function viewKind(c) {
   // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
   const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
   const src = (w) => (["links", "picture"].includes(w.kind) ? null : w.source || "records");
-  const fieldsOf = (w) => (src(w) === "records" ? (typeOf(w) || { fields: [] }).fields : spec.row_fields[src(w)] || []);
+  const lists = (w) => ["table", "list"].includes(w.kind);
+  // a table's or list's lines may be the rows of a table: then its picks have that table's columns (row.<column>) too
+  const rowFields = (w) => (rowsOf(w) ? rowsOf(w).fields : []);
+  const fieldsOf = (w) => (src(w) === "records" ? (lists(w) ? rowFields(w) : []).concat((typeOf(w) || { fields: [] }).fields
+      .filter((f) => !(rowsOf(w) && f.name === w.rows)))
+    : spec.row_fields[src(w)] || []);
   // columns, group_by and sort name a record type's field by its name; a filter reads the stored path
   const colKey = (w, f) => (src(w) === "records" ? f.name : f.path);
   const fieldBy = (w, key) => fieldsOf(w).find((f) => f.name === key || f.path === key);
@@ -7146,6 +7151,7 @@ function viewKind(c) {
       if (v === "links" || v === "picture") for (const k of ["source", "type", "workflow", "role", "status", "where", "filter", "query", "columns", "group_by", "lanes", "sort", "descending", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) delete w[k];
       for (const k of ["group_by", "lanes", "columns", "edit", "add", "sort", "limit", "rows", "measure", "x", "series", "start", "end", "date"]) if (!has(w, k)) delete w[k];
       if (!has(w, "sort")) delete w.descending;
+      if (!lists(w)) dropRows(w);
       if (w.kind !== "board") delete w.column;  // a board's own columns (written in the text) go with it
       if (w.kind === "board" && w.group_by && (bucketOf(w.group_by) || !fieldBy(w, w.group_by))) delete w.group_by;
       defaults(w);
@@ -7168,13 +7174,15 @@ function viewKind(c) {
       }, w.type ? undefined : "Choose a type")));
       const tables = (typeOf(w) || {}).tables || [];
       if (has(w, "rows") && tables.length) {
-        panel.append(field("Count each", select_(tables.map((t) => [t.name, `Row of ${t.label}`]), w.rows, (v) => {
-          // what read the record, or the rows it no longer counts, goes with the choice
+        panel.append(field("The rows of", select_(tables.map((t) => [t.name, t.label]), w.rows, (v) => {
+          // what read the record, or the rows it no longer shows, goes with the choice
           for (const k of ["measure", "series", "where", "filter"]) delete w[k];
           if (w.group_by && String(w.group_by).includes(".*.")) delete w.group_by;
+          dropRows(w);
           if (v) w.rows = v; else delete w.rows;
+          if (v && lists(w)) for (const k of ["edit", "add"]) delete w[k];
           defaults(w); changed(); drawCanvas(); drawPanel();
-        }, "Record"), "Each row once, with its record's fields; a row's column is read from the row."));
+        }, "No table: the records"), "A line, or a count of one, for each row, with its record's own fields."));
       }
     } else if (s === "signatures") {
       panel.append(field("Signed on", select_(cat.types.filter((t) => !t.kinds).map((t) => [t.id, t.label]), w.type,
@@ -7273,6 +7281,14 @@ function viewKind(c) {
     if (has(w, "limit")) panel.append(field("At most", input(w.limit, (v) => set(w, "limit", v === "" ? undefined : Math.max(1, parseInt(v, 10) || 1)),
       { type: "number", min: "1", max: "1000", placeholder: w.kind === "tree" ? "500" : "25", id: "dz-limit" }), "rows shown"));
   }
+  // what names a row's column: nothing of it stays once the widget's lines are no longer those rows
+  function dropRows(w) {
+    const row = (p) => /^row\./.test(p || "");
+    if (w.columns) w.columns = w.columns.filter((c) => !row(c.path) && !row(c.days_until));
+    if (w.columns && !w.columns.length) delete w.columns;
+    if (row(w.sort)) { delete w.sort; delete w.descending; }
+    if (/\brow\./.test(w.where || "") || ((w.filter || {}).rules || []).some((r) => row(r.path))) { delete w.where; delete w.filter; }
+  }
   function measurePanel(panel, w) {  // how many, or a total, an average, the least or the most of a number
     const t = typeOf(w) || { fields: [], hops: [], cells: [] }, rt = rowsOf(w);
     const m = /^(sum|avg|min|max)\((.+)\)$/.exec(w.measure || "");
@@ -7329,7 +7345,8 @@ function viewKind(c) {
     }
     const f = w.filter || { match: "all", rules: [] };
     // (whether the work on a record is finished is asked of one, and is no field of it: ``work``)
-    const work = src(w) === "records" && (typeOf(w) || {}).work, fs = [...fieldsOf(w).filter((x) => x.filter !== false), ...(work ? [work] : [])];
+    const work = src(w) === "records" && (typeOf(w) || {}).work, fs = [...(lists(w) ? [] : rowFields(w)), ...fieldsOf(w)]
+      .filter((x) => x.filter !== false).concat(work ? [work] : []);
     const commit = (redraw) => { w.filter = f; delete w.where; if (!f.rules.length) { delete w.filter; } changed(); if (redraw) drawPanel(); };
     if (f.rules.length > 1) box.append(field("Match", select_([["all", "all of these"], ["any", "any of these"]], f.match,
       (v) => { f.match = v; commit(); })));
@@ -7478,15 +7495,16 @@ function viewKind(c) {
     const cols = w.columns || [];
     const box = el("fieldset", { class: "dz-cols" }, el("legend", {}, w.kind === "board" ? "On each card" : "Columns"));
     const commit = () => { if (cols.length) w.columns = cols; else delete w.columns; changed(); drawPanel(); };
+    const nameOf = (c) => (c.days_until ? `Days until ${labelOf(w, c.days_until)}` : labelOf(w, c.path));
     cols.forEach((c, i) => {
       const lab = input(c.label || "", (v) => { if (v) c.label = v; else delete c.label; changed(); },
-        { placeholder: labelOf(w, c.path), "aria-label": `Heading of the column ${labelOf(w, c.path)}` });
-      box.append(el("div", { class: "dz-col" }, el("span", { class: "dz-cn" }, labelOf(w, c.path)), lab,
-        el("button", { type: "button", class: "subtle", "aria-label": `Move ${labelOf(w, c.path)} up`, disabled: i === 0,
+        { placeholder: nameOf(c), "aria-label": `Heading of the column ${nameOf(c)}` });
+      box.append(el("div", { class: "dz-col" }, el("span", { class: "dz-cn" }, nameOf(c)), lab,
+        el("button", { type: "button", class: "subtle", "aria-label": `Move ${nameOf(c)} up`, disabled: i === 0,
           onclick: () => { cols.splice(i - 1, 0, cols.splice(i, 1)[0]); commit(); } }, "↑"),
-        el("button", { type: "button", class: "subtle", "aria-label": `Move ${labelOf(w, c.path)} down`, disabled: i === cols.length - 1,
+        el("button", { type: "button", class: "subtle", "aria-label": `Move ${nameOf(c)} down`, disabled: i === cols.length - 1,
           onclick: () => { cols.splice(i + 1, 0, cols.splice(i, 1)[0]); commit(); } }, "↓"),
-        el("button", { type: "button", class: "subtle", "aria-label": `Remove the column ${labelOf(w, c.path)}`,
+        el("button", { type: "button", class: "subtle", "aria-label": `Remove the column ${nameOf(c)}`,
           onclick: () => { cols.splice(i, 1); commit(); } }, "×")));
     });
     const used = new Set(cols.map((c) => c.path));
@@ -7494,6 +7512,13 @@ function viewKind(c) {
       (v) => { if (v) { cols.push({ path: v }); commit(); } }, "+ Add a column");
     addSel.setAttribute("aria-label", "Add a column");
     box.append(addSel);
+    const dates = src(w) === "records" && !(typeOf(w) || {}).kinds && ["table", "list", "board", "tree"].includes(w.kind)
+      ? fieldsOf(w).filter((f) => isDate(f) && !f.far && !f.kept).map((f) => [colKey(w, f), f.label]) : [];
+    if (dates.length) {
+      const days = select_(dates, "", (v) => { if (v) { cols.push({ days_until: v }); commit(); } }, "+ Days until…");
+      days.setAttribute("aria-label", "Add a column of days until a date");
+      box.append(days);
+    }
     if (!cols.length) box.append(el("p", { class: "muted small" }, (typeOf(w) || {}).kinds ? "None chosen: the name, the type and the status." : "None chosen: the title."));
     panel.append(box);
   }

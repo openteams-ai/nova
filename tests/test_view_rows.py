@@ -220,3 +220,56 @@ def test_no_read_is_made_for_each_row(shop, monkeypatch):
             {"item": f"Nail {n}", "needed_by": "2026-12-20", "amount": Decimal("1.00"), "buyer": "amara"} for n in range(30)]})
     reads()
     assert reads() == (60, few[1])
+
+
+BROWSER = """
+  const pick = (box, value) => { box.value = value; box.dispatchEvent(new Event("change", { bubbles: true })); };
+  const panel = (label) => document.querySelector(`#dz-panel [aria-label="${label}"]`);
+  const having = (value) => [...document.querySelectorAll("#dz-panel select")].find((s) => [...s.options].some((o) => o.value === value));
+  const said = (box) => [...box.options].map((o) => o.textContent);
+  document.querySelector('#dz-palette [data-kind="table"]').click();
+  pick(having("Purchase"), "Purchase");
+  const tables = said(having("lines"));
+  pick(having("lines"), "lines");
+  pick(panel("Add a column"), "title");
+  const offered = said(panel("Add a column")).filter((x) => x.startsWith("Lines"));
+  pick(panel("Add a column"), "row.item");
+  pick(panel("Add a column of days until a date"), "row.needed_by");
+  [...document.querySelectorAll("#dz-panel button")].find((b) => b.textContent === "+ Add a condition").click();
+  pick(panel("Condition 1: field"), "row.amount");
+  pick(panel("Condition 1: how"), ">");
+  const value = panel("Condition 1: value");
+  value.value = "10"; value.dispatchEvent(new Event("input", { bubbles: true })); value.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => document.querySelector("#dz-canvas td")?.textContent, "the preview");
+  await until(() => document.querySelectorAll("#dz-canvas tbody tr").length === 2, "two lines");
+  const lines = [...document.querySelectorAll("#dz-canvas tbody tr")].map((r) => [...r.cells].slice(-3).map((c) => c.textContent.trim()));
+  document.querySelector('.dz-mode [data-mode="code"]').click();
+  await until(() => !document.getElementById("dz-code").hidden, "the text");
+  const text = JSON.parse(document.getElementById("dz-toml").value).widget[0];
+  return JSON.stringify({ tables, offered, lines, text });
+"""
+
+
+@pytest.mark.integration
+def test_a_view_over_a_table_s_rows_is_made_in_the_form(shop):
+    import contextlib
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from chrome_helper import chrome_tab
+    from conftest import UNTIL_JS
+    from nova.web.server import App, make_handler
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(shop, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    with contextlib.ExitStack() as stack:
+        stack.callback(httpd.server_close)
+        stack.callback(httpd.shutdown)
+        _, _, script = stack.enter_context(chrome_tab(f"http://127.0.0.1:{httpd.server_port}/define/views/new",
+                                                      cookie=("nova_as", "amara"), window=(1440, 900)))
+        got = json.loads(script("(async () => {" + UNTIL_JS + BROWSER + "})()"))
+    assert got["tables"][1:] == ["Lines"]
+    assert got["offered"] == ["Lines › Item", "Lines › Account", "Lines › Needed by", "Lines › Buyer", "Lines › Amount"]
+    assert sorted(got["lines"]) == [["Bench order", "Vise", "3"], ["Paint order", "Primer", "-7"]]
+    assert got["text"]["rows"] == "lines" and got["text"]["where"] == "row.amount > 10"
+    assert got["text"]["columns"] == ["title", "row.item", {"days_until": "row.needed_by"}]
