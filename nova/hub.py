@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes
+from . import acting, agent_writes, brought_in
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -11101,13 +11101,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # where the workflow it will follow has states of its own, the record is made by the type as it has them (``takes_states``)
         rt = self.as_held(rt, {"resourceType": rtype, **data, "meta": {"workflow": self._chosen_workflow(rt, {"resourceType": rtype, **data})}})
         lc, made = rt.lifecycle, None   # ``made``: the move that leads to the state it is made in, which is asked of whoever makes it
+        walked = None   # the workflow whose ways are asked, one by one, of a record brought in several moves from its first state
         if lc and lc.get("initial"):
             st = schema.first(data, lc["path"])
             if st is None:
                 data = schema.put(data, lc["path"], lc["initial"])
             elif st != lc["initial"] and st not in (lc.get("starts") or ()) and not as_it_was and not getattr(self, "_upgrading", False):
                 follows = self._chosen_workflow(rt, {"resourceType": rtype, **data})   # its moves are those of the workflow it will follow
-                made = self._made_by_move(member, self.type_for(rt, {"resourceType": rtype, **data, "meta": {"workflow": follows}}), st, run_id)
+                its = self.type_for(rt, {"resourceType": rtype, **data, "meta": {"workflow": follows}})
+                if imported and member.get("kind") != "automation" and its.transition(None, st) is None:
+                    walked = brought_in.workflow_of(self, its, data)
+                if walked is None:
+                    made = self._made_by_move(member, its, st, run_id)
         self._check_number_kept(rt, None, data)
         if member.get("kind") != "automation":  # an import brings a record in as it was; nobody else stamps one
             self._check_stamps_kept(rt, {}, data)
@@ -11169,9 +11174,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 its = self.type_for(rt, rec)
                 self._ask_move(member, its, f"{rtype}/{rec['id']}", made, schema.put(dict(rec), lc["path"], lc["initial"]), rec, dict, run_id=run_id)
                 self._check_said_why(its, (lc["initial"], born), rec, None, member, run_id)
+            if walked is not None:   # as above: of the record as it is kept, refused before anything follows from it
+                its = self.type_for(rt, rec)
+                if why := brought_in.refusal(self, member, its, walked, f"{rtype}/{rec['id']}", rec):
+                    raise Invalid(why)
+                self._check_said_why(its, (lc["initial"], born), rec, None, member, run_id)
             self.engine.on_record("created", rt, rec, None, member, ev)
             if start_workflow and not getattr(self, "_upgrading", False):
-                self._start_record_workflow(member, rt, rec, ev, inputs, parent=run_id, origin=origin)
+                its = self.type_for(rt, rec)
+                if imported and lc and born != its.lifecycle.get("initial"):
+                    # brought in where it had got to: taken up there with that state's work, none where it is finished
+                    if its.workflow and not its.is_terminal(born):
+                        self._pick_up(its, f"{rtype}/{rec['id']}", rec, member, ev)
+                else:
+                    self._start_record_workflow(member, rt, rec, ev, inputs, parent=run_id, origin=origin)
             if rt.assignee and self.named_assignee(rec, rt) and not imported and not getattr(self, "_upgrading", False):
                 self.given.changed(member, f"{rtype}/{rec['id']}", None, ev)   # (who has it otherwise was not given it by anyone)
         if rt.is_a("Restriction"):

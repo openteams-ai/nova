@@ -60,7 +60,9 @@ from . import decimals
 # 1.339: a space specification (``SpaceSpecification``, #791) names a record, a workflow, a screen and a permission specification, and a
 #        type of spaces may point a field at it: its spaces then follow what the one they name says in force, and nothing where it says
 #        nothing. Only a policy owner writes one.
-CORE_CONTRACT = "1.339"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.340: an import's column may say ``words`` (what a word in the file means, for a choice, a member or the state), and may
+#        fill the state where a workflow gives the type its states.
+CORE_CONTRACT = "1.340"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

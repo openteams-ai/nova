@@ -19,6 +19,12 @@ A mapping is TOML or JSON (or the same as a dict)::
     "lines.*.item" = { column = "Item", by = "code", scope = "owner" }
                               # a reference found by a field of the records it may name (their code is the cell),
                               # among those whose owner is this record's owner
+    status = { column = "Stage", words = { "Closed won" = "Won" } }
+                              # what a cell says, for a choice, a member or the state: the word in the file = what it means
+
+The state (the lifecycle's field; ``status`` where the states are a workflow's) is said by its label or id, upper and lower case
+alike, in the workflow the record will follow where it is kept; a blank cell is the first. A record brought in further on is asked all
+the way there asks (``brought_in``), and is taken up in that state with its work; nothing on the way runs.
 
 A reference cell without ``by`` names its record as ``Type/id``, as an export words it (``Title (Type/id)``), or by
 the record's key (ENG-12). A member cell is a member's id or their name; a list field's cell is its values with
@@ -68,7 +74,7 @@ MAX_ROWS = 2000
 FORMATS = ("csv", "ndjson")
 ON_MATCH = ("skip", "update", "refuse")
 KEYS = {"type", "format", "match", "on_match", "group", "set", "columns"}
-COLUMN_KEYS = {"column", "by", "scope"}
+COLUMN_KEYS = {"column", "by", "scope", "words"}
 _FORMULA = ("=", "+", "-", "@", "\t", "\r")
 _IN_WORDS = re.compile(r"\(([A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.-]+)\)\s*$")  # "Title (Type/id)", as an export has it
 _YES = {"yes": True, "y": True, "true": True, "1": True, "no": False, "n": False, "false": False, "0": False}
@@ -82,7 +88,8 @@ class Mapping:
                  columns: list[dict]):
         self.rt, self.format, self.match, self.on_match, self.group = rt, fmt, match, on_match, group
         self.fixed = fixed        # {path: (field, value)}: [set]
-        self.columns = columns    # [{path, field, column, by, scope, cell}]
+        self.columns = columns    # [{path, field, column, by, scope, cell, words, state}]
+        self.state: str | None = None   # where the record's state is kept, when the mapping says it (by a column, or set)
 
     @property
     def header(self) -> list[str]:
@@ -115,6 +122,22 @@ def _unmappable(rt, f: dict) -> str | None:
     if "*" in f["path"] and not f.get("table"):
         return f"{f['label']} is one of a list's values; map a field of its own"
     return None
+
+
+def state_path(hub, rt) -> str | None:
+    """Where a record of ``rt`` keeps the state an import may say: its lifecycle's field, else the one a workflow written as
+    states gives its records in some space; None for a type whose records have no states."""
+    if rt.lifecycle:
+        return rt.lifecycle["path"]
+    if any(f["path"].split(".")[0] == schema.STATE_KEY for f in rt.fields):
+        return None
+    given = any(w["workflow"].record and rt.is_a(w["workflow"].record) and (w["workflow"].shape or {}).get("states")
+                for w in hub.workflows())
+    return schema.STATE_KEY if given else None
+
+
+def _state_field(rt, path: str) -> dict:
+    return _field(rt, path) or {"name": path, "path": path, "type": "choice", "label": "Status", "choices": []}
 
 
 def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
@@ -158,8 +181,9 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
     if not isinstance(raw, dict) or not raw:
         problems.append("columns: each field and the column it comes from ([columns] name = \"Name\")")
         raw = {}
+    spath = state_path(hub, rt)
     for key, v in raw.items():
-        f = _field(rt, key)
+        f = _state_field(rt, spath) if spath and key == spath else _field(rt, key)
         if f is None:
             problems.append(f"columns: {key!r} is not a field of {rt.label}")
             continue
@@ -174,9 +198,16 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
             continue
         extra = sorted(set(v) - COLUMN_KEYS)
         if extra:
-            problems.append(f"columns: {key}: {', '.join(extra)} is not column, by or scope")
+            problems.append(f"columns: {key}: {', '.join(extra)} is not column, by, scope or words")
         col = {"path": f["path"], "field": f, "column": v["column"].strip(), "by": None, "scope": None,
-               "cell": bool(f.get("table"))}
+               "cell": bool(f.get("table")), "state": bool(spath) and f["path"] == spath, "words": {}}
+        words = v.get("words")
+        if words is not None:
+            if not (col["state"] or f["type"] in ("choice", "member")) or not isinstance(words, dict) \
+                    or not all(isinstance(x, str) for x in words.values()):
+                problems.append(f"columns: {key}: words = what a word in the file means, for a choice, a member or the state")
+            else:
+                col["words"] = {fold(str(k)).strip(): x for k, x in words.items()}
         if v.get("by") is not None or v.get("scope") is not None:
             problems += _check_lookup(hub, rt, f, v, col)
         columns.append(col)
@@ -187,7 +218,7 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
         problems.append("set: a table of field = value")
         sets = {}
     for key, v in sets.items():
-        f = _field(rt, key)
+        f = _state_field(rt, spath) if spath and key == spath else _field(rt, key)
         if f is None or key == "id" or f.get("table"):
             problems.append(f"set: {key!r} is not a field of {rt.label} (a table's column comes from a column)")
             continue
@@ -231,10 +262,12 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
         problems.append("columns: one table's columns come from the rows of a group; map the columns of one table")
     if problems:
         raise Invalid("the mapping is not sound", problems)
-    return Mapping(rt, fmt, match, on_match, group, fixed, columns)
+    m = Mapping(rt, fmt, match, on_match, group, fixed, columns)
+    m.state = spath if spath in fixed or any(c["state"] for c in columns) else None
+    return m
 
 
-def template(rt) -> str:
+def template(rt, hub=None) -> str:
     """A mapping to start from: each field a person fills, from a column named as a list's export names it (its
     label); its tables' columns, and how a row finds a record already there, as lines to keep or take out."""
     def q(s):
@@ -252,6 +285,8 @@ def template(rt) -> str:
     for f in schema.form_fields(rt, moves=True):  # an import brings a record in as it was, decisions and all
         if _unmappable(rt, f) is None:
             out.append(f"{f['name'] if f['path'] == f['name'] else q(f['path'])} = {q(f['label'])}")
+    if not rt.lifecycle and hub is not None and (path := state_path(hub, rt)):
+        out.append(f'{path} = "Status"  # the state, by its name; a blank cell is the first')
     cells = [c for c in rt.cells() if _unmappable(rt, c) is None]
     if cells:
         out.append("# a table's rows: one a row, the rows of one record sharing a column named by group")
@@ -365,6 +400,8 @@ class _Cells:
         self._members: tuple[dict, dict] | None = None
 
     def value(self, f: dict, raw, rec: dict | None = None, col: dict | None = None):
+        if col and col.get("words") and isinstance(raw, str):
+            raw = col["words"].get(fold(raw).strip(), raw)
         if f.get("list") and not f.get("table"):
             items = raw if isinstance(raw, list) else [x for x in str(raw).split(";") if x.strip()]
             return [self.one(f, x, rec, col) for x in items if not _blank(x)]
@@ -515,11 +552,13 @@ def _build(m: Mapping, cells: _Cells, nos: list[str], rows: list[dict]) -> dict:
     rt = m.rt
     data: dict = {}
     for path, (f, v) in m.fixed.items():
+        if path == m.state:   # (read once the rest says which workflow it follows: ``_state``)
+            continue
         v = cells.value(f, v)
         data = schema.set_in(data, schema.locate(data, path, f.get("with")).split("."), v, f.get("with"))
     late = [c for c in m.columns if c["scope"] and not c["cell"]]  # found within a field the others fill
     table: list[dict] = []
-    for c in [c for c in m.columns if not c["cell"] and not c["scope"]] + late:
+    for c in [c for c in m.columns if not c["cell"] and not c["scope"] and not c["state"]] + late:
         f, got = c["field"], None
         for n, r in zip(nos, rows):
             raw = r.get(c["column"])
@@ -552,6 +591,37 @@ def _build(m: Mapping, cells: _Cells, nos: list[str], rows: list[dict]) -> dict:
         if table:
             data = schema.set_in(data, tpath.split("."), table)
     return schema.exact(rt, data)
+
+
+def _state(hub, member: dict, m: Mapping, data: dict, there: dict | None, rows: list[dict]) -> tuple[dict, str | None]:
+    """``data`` with the state its rows say, and its words; unchanged and None where they say none. It is read by the states of
+    the workflow the record follows, or will follow where ``data`` keeps it."""
+    col = next((c for c in m.columns if c["state"]), None)
+    if col is None:
+        said = [str(m.fixed[m.state][1]).strip()]
+    else:
+        said = [str(x).strip() for x in (r.get(col["column"]) for r in rows) if not _blank(x)]
+        said = [col["words"].get(fold(x).strip(), x) for x in said]
+    if not said or not said[0]:
+        return data, None
+    if len({fold(x) for x in said}) > 1:
+        raise Invalid(f"status: the rows of the same {m.group} say {said[0][:40]!r} and {next(x for x in said if x != said[0])[:40]!r}")
+    if there is not None:
+        rt = hub.type_for(m.rt, there)
+    else:   # (only what its importer may open says which workflow, and so which states, a refusal may name)
+        data = hub.references_held(m.rt, data)
+        rec = {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, data)}
+        hub._check_refs_readable(member, m.rt, rec, None)
+        rt = hub.type_for(m.rt, {**rec, "meta": {"workflow": hub._chosen_workflow(m.rt, rec)}})
+    if not rt.lifecycle:
+        raise Invalid(f"status: {schema.a_an(schema.mid_sentence(rt.label))} has no states here")
+    want = fold(said[0])
+    states = rt.states()
+    got = next((s for s in states if fold(s) == want), None) or next((s for s in states if fold(rt.state_label(s)) == want), None)
+    if got is None:
+        raise Invalid(f"status: {said[0][:40]!r} is no state of {schema.a_an(schema.mid_sentence(rt.label))} here; the states are "
+                      f"{', '.join(rt.state_label(s) for s in states)}")
+    return schema.put(data, rt.lifecycle["path"], got), rt.state_label(got)
 
 
 def _existing(hub, m: Mapping, data: dict) -> dict | None:
@@ -651,9 +721,13 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                     if there is not None and reach.keeps_from(f"{there.get('resourceType') or m.rt.id}/{there['id']}"):
                         there = None  # not theirs to see, so not a match: the row is a new record, and the write's
                         # checks say what they say to anyone who types it ("already taken"), not that it exists
+                    word = None
+                    if m.state:
+                        rec, word = _state(hub, member, m, rec, there, grp)
                     if there is None:
                         ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, rec)})   # (where the write keeps it)
-                        made = hub.create_record(member, m.rt.id, rec, imported=prov)
+                        made = hub.create_record(member, m.rt.id, rec, imported=prov,
+                                                 comment=f"Brought in as {word} from {name or 'a file'}" if word else None)
                         report["created"].append(_marked(hub, f"{made.get('resourceType') or m.rt.id}/{made['id']}", marks))
                         continue
                     ref = f"{there.get('resourceType') or m.rt.id}/{there['id']}"
