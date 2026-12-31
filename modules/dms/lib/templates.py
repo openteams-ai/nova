@@ -500,14 +500,15 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool | 
     for c in wc.scan(xml):
         by_tag.setdefault(c.tag, []).append(c)
     counted = {t: sum(1 for c in controls if c["tag"] == t) for t in {c["tag"] for c in controls}}
+    lists = wc.list_styles(flat.xml_text(zf, "word/styles.xml") or "")
     seen: dict[str, int] = {}   # the nth control Collabora lists with a tag is the nth the part holds with it
-    lines = []                  # (tag, nth, text): a rich-text field on a line of its own is given its paragraphs afterwards
+    lines = []                  # (tag, nth, text): a field on a line of its own that takes paragraphs is given them afterwards
     for c in controls:
         k = seen.get(c["tag"], 0)
         seen[c["tag"]] = k + 1
         mine = by_tag.get(c["tag"], [])
         if (c["index"] in todo and k < len(mine) and len(mine) == counted[c["tag"]]
-                and (mine[k].block or wc.several_lines(mine[k], todo[c["index"]]))):
+                and (mine[k].block or wc.several_lines(mine[k], todo[c["index"]], xml, lists))):
             lines.append((c["tag"], k, todo[c["index"]]))
     # Collabora writes every field (a new line becomes a line break): a rich-text field on a line of its own comes back
     # as a plain-text one, and loses its paragraphs. So Nova gives it one paragraph for each line after Collabora has
@@ -529,10 +530,11 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool | 
 
 def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool | set = False) -> bytes:
     """``doc`` with each field of ``values`` (``{tag: text}``) written by Nova, keeping the comment marks it holds;
-    ``blocks``: the tags of the block-level rich-text fields; they, and a rich-text field alone in its paragraph that is given
-    several lines, get a paragraph for each line."""
+    ``blocks``: the tags of the block-level rich-text fields; they, and a field alone in its paragraph that several lines ask paragraphs of
+    (``word_controls.several_lines``), get a paragraph for each line."""
     wc, flat = lib.word_controls, lib.office_flip   # noqa: F821
     zf = flat.open_zip(doc)
+    lists = wc.list_styles(flat.xml_text(zf, "word/styles.xml") or "")
     changed = {}
     for part in lib.package_fields._word_parts(zf):   # noqa: F821
         was = xml = flat.xml_text(zf, part) or ""
@@ -544,7 +546,7 @@ def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool | set = False)
             said = wc.plain_words(text) if strong else text
             choice = (next((v for w, v in wc.list_items(c) if said in (w, v)), None) if c.kind == "drop-down-list" else None)
             got = (wc.choose(xml, c, choice) if choice is not None else
-                   wc.fill_one(xml, c, text, strong) if c.tag in blocks or wc.several_lines(c, said) else None)
+                   wc.fill_one(xml, c, text, strong) if c.tag in blocks or wc.several_lines(c, said, xml, lists) else None)
             xml = got or wc.set_text(xml, c, text, bold=strong) or xml
         if xml != was:
             changed[part] = xml.encode("utf-8")

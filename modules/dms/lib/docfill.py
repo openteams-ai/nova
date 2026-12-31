@@ -142,7 +142,48 @@ def fill(data: bytes, ext: str, values_by_index: dict, timeout: float | None = N
         if not written(out):
             raise CollaboraError("Collabora took the template but did not write the fields: it may not be a Word "
                                  "file with fill-in fields it can fill.")
-    return clear_placeholders(out, tags) if ext == "docx" else out
+    return _drop_added(data, clear_placeholders(out, tags)) if ext == "docx" else out
+
+
+# a paragraph with nothing in it (one that ends a section is not: its sectPr is in its properties)
+_NOTHING = (r"<w:p(?=[\s/>])[^<>]*?(?:/>|>\s*(?:<w:pPr\s*/>|<w:pPr>(?:(?!<w:p[\s>]|</w:p>|<w:sectPr)[\s\S])*?</w:pPr>)?"
+            r"(?:\s*(?:<w:proofErr[^<>]*/>|<w:r(?=[\s>])[^<>]*?(?:/>|>\s*(?:<w:rPr\s*/>|<w:rPr>(?:(?!</w:r>)[\s\S])*?</w:rPr>)?\s*</w:r>)))*"
+            r"\s*</w:p>)")
+_FIRST = re.compile(r"\s*" + _NOTHING)
+_LAST = re.compile(_NOTHING + r"\s*\Z")
+_BODY_END = re.compile(r"(?:<w:sectPr(?:(?!</w:p>|<w:sectPr)[\s\S])*?(?:</w:sectPr>)?\s*)?</w:body>")
+
+
+def _end_paragraphs(xml: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Where the empty paragraphs that open and that close the body of ``xml`` are, each list from the edge inwards."""
+    start, end = re.search(r"<w:body[^<>]*>", xml), _BODY_END.search(xml)
+    first, last = [], []
+    if start and end:
+        at = start.end()
+        while m := _FIRST.match(xml, at, end.start()):
+            first.append(m.span())
+            at = m.end()
+        stop = end.start()
+        while m := _LAST.search(xml, at, stop):
+            last.append(m.span())
+            stop = m.start()
+    return first, last
+
+
+def _drop_added(before: bytes, after: bytes) -> bytes:
+    """``after`` (what Collabora wrote from ``before``) without the empty paragraphs it added: its fill puts one at the
+    start and one at the end of the body (an empty bullet, after a list). As many as ``before`` had stay."""
+    flat = lib.office_flip   # noqa: F821
+    was, zf = flat.open_zip(before), flat.open_zip(after)
+    main = flat.main_part(zf, "word/document.xml")
+    xml = flat.xml_text(zf, main) or ""
+    had = _end_paragraphs(flat.xml_text(was, flat.main_part(was, "word/document.xml")) or "")
+    extra = [span for now, then in zip(_end_paragraphs(xml), had) for span in now[:max(0, len(now) - len(then))]]
+    if not extra:
+        return after
+    for start, end in sorted(extra, reverse=True):
+        xml = xml[:start] + xml[end:]
+    return flat.rewrite(after, {main: xml.encode("utf-8")})
 
 
 _SDT = re.compile(r"<(/?)w:sdt(?=[\s>/])[^>]*?(/?)>")

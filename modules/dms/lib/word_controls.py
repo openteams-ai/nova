@@ -202,11 +202,55 @@ def lines_of(value: str) -> list[str]:
     return [l for l in re.split(r"\r\n|\r|\n", str(value)) if l.strip()]
 
 
-def several_lines(c: Control, text) -> bool:
-    """Whether ``text`` asks the field ``c`` for paragraphs where it has none of its own: a rich-text field given more than one
-    line (once an editor has saved a file, such a field sits inside its paragraph). :func:`fill_one` gives them when the field
-    stands alone there."""
-    return c.kind == "rich-text" and len(lines_of(text)) > 1
+_STYLE = re.compile(r"<w:style\s([^<>]*)(?<!/)>(.*?)</w:style>", re.S)
+_ATTR = re.compile(r'w:(\w+)="([^"]*)"')
+_NUM_ID = re.compile(r'<w:numId\s+w:val="(\d+)"')
+
+
+def list_styles(styles_xml: str) -> set[str]:
+    """The ids of the paragraph styles of ``word/styles.xml`` whose paragraphs are bulleted or numbered, by their own
+    numbering or that of a style they are based on; ``""`` too when the default style's are."""
+    styles, default = {}, None
+    for attrs, body in _STYLE.findall(styles_xml or ""):
+        said = dict(_ATTR.findall(attrs))
+        if said.get("type") != "paragraph":
+            continue
+        num = _NUM_ID.search(body.partition("<w:pPrChange")[0])
+        base = re.search(r'<w:basedOn\s+w:val="([^"]*)"', body)
+        styles[said.get("styleId", "")] = (num.group(1) if num else None, base.group(1) if base else None)
+        if said.get("default") in ("1", "true", "on"):
+            default = said.get("styleId", "")
+
+    def listed(sid, seen=()) -> bool:
+        num, base = styles.get(sid, (None, None))
+        if num is not None:
+            return num != "0"
+        return base not in (None, *seen) and listed(base, (*seen, sid))
+
+    found = {sid for sid in styles if listed(sid)}
+    return found | {""} if default in found else found
+
+
+def _in_list(xml: str, c: Control, lists: set[str]) -> bool:
+    """Whether the paragraph that holds ``c`` is bulleted or numbered; ``lists`` as :func:`list_styles` answers."""
+    opens = list(re.finditer(r"<w:p[\s>]", xml[:c.start]))
+    if not opens:
+        return False
+    ppr = re.search(r"<w:pPr>(.*?)</w:pPr>", xml[opens[-1].start():c.start], re.S)
+    own = ppr.group(1).partition("<w:pPrChange")[0] if ppr else ""
+    if num := _NUM_ID.search(own):
+        return num.group(1) != "0"
+    style = re.search(r'<w:pStyle\s+w:val="([^"]*)"', own)
+    return (style.group(1) if style else "") in lists
+
+
+def several_lines(c: Control, text, xml: str, lists: set[str]) -> bool:
+    """Whether ``text`` asks the field ``c`` of ``xml`` for paragraphs where it has none of its own: more than one line for a
+    rich-text field (once an editor has saved a file, such a field sits inside its paragraph), or for a plain-text field in
+    a bulleted or numbered paragraph (an editor hands a block-level field back as one). :func:`fill_one` gives them when the
+    field stands alone there."""
+    return (len(lines_of(text)) > 1
+            and (c.kind == "rich-text" or c.kind == "plain-text" and _in_list(xml, c, lists)))
 
 
 # ------------------------------------------------------------------------------------------------------------ bold words
@@ -484,11 +528,13 @@ def _chosen(mark, tag: str) -> bool:
     return bool(mark)
 
 
-def write_fields(xml: str, values: dict, mark=False, over=(), bold: bool = False) -> tuple[str, list[str], list[str]]:
+def write_fields(xml: str, values: dict, mark=False, over=(), bold: bool = False,
+                 lists: set[str] = frozenset()) -> tuple[str, list[str], list[str]]:
     """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
     (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
     :data:`MARK` in red. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
-    person or an earlier fill wrote is left as it is, but for the tags in ``over``: those are written again. ``filled`` and ``marked`` are the tags, each once, in document order. ``bold`` is as :func:`set_text` takes it."""
+    person or an earlier fill wrote is left as it is, but for the tags in ``over``: those are written again. ``filled`` and ``marked`` are the tags, each once, in document order. ``bold`` is as :func:`set_text` takes it, ``lists`` as :func:`several_lines`.
+    ``lists`` is :func:`list_styles` of the file, for :func:`several_lines`."""
     by_tag = {str(k): v for k, v in (values or {}).items()}
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     filled, marked = [], []
@@ -498,7 +544,7 @@ def write_fields(xml: str, values: dict, mark=False, over=(), bold: bool = False
         v = by_tag.get(c.tag, folded.get(c.tag.casefold()))
         v = "" if v is None else (v if isinstance(v, str) else str(v)).strip()
         if v and (plain_words(v) if bold else v) != MARK:
-            new = (fill_one(xml, c, v, bold) if several_lines(c, v) else None) or set_text(xml, c, v, bold=bold)
+            new = (fill_one(xml, c, v, bold) if several_lines(c, v, xml, lists) else None) or set_text(xml, c, v, bold=bold)
             if new is not None:
                 xml = new
                 filled.append(c.tag)

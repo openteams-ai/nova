@@ -728,9 +728,10 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False, over=(), bold: bo
         wc = lib.word_controls   # noqa: F821
         zf = flat.open_zip(data)
         replace, filled, marked = {}, [], []
+        lists = wc.list_styles(flat.xml_text(zf, "word/styles.xml") or "")
         for part in _word_parts(zf):
             xml = flat.xml_text(zf, part) or ""
-            new, f, m = wc.write_fields(xml, values, mark=mark, over=over, bold=bold)
+            new, f, m = wc.write_fields(xml, values, mark=mark, over=over, bold=bold, lists=lists)
             if new != xml:
                 replace[part] = new.encode("utf-8")
             filled += f
