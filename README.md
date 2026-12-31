@@ -17,7 +17,7 @@ The core knows nothing about any one line of work. Nova is built in layers, each
 
 There are no packs: a kind of business is a module, and an organization is an overlay.
 
-New here? Start with **[Getting started](docs/getting-started.md)**, then **[Customizing](docs/customizing.md)**.
+New here? Start with **[Getting started](docs/getting-started.md)**, then **[Customizing](docs/customizing.md)**. To build from a chat: **[Set up Nova from the chat](docs/chat-setup.md)**.
 
 How it is built:
 
