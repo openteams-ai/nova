@@ -11,7 +11,7 @@ CLIENT, PROGRAMME = re.compile(r"openteams", re.I), re.compile(r"sbir", re.I)
 LEAVE_WITH_IT = ("test_openteams*.py", "openteams_*")
 
 # the sbir module's own tests, helpers and test organization: they stay, and name the programme but no client
-OF_THE_MODULE = ("test_sbir*.py", "sbir_people.py", "builders/sbir*.py", "packs/dunmarrow/**/*")
+OF_THE_MODULE = ("test_sbir*.py", "sbir_people.py", "builders/sbir*.py", "packs/dunmarrow/**/*", "data/sbir_before/**/*")
 
 # Allowed text, taken out of a line before it is looked at: the repository's address on GitHub, and a folder of the
 # marketing material that a test of the video pipeline loads (marketing/videos/fixtures/).

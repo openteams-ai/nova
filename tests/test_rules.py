@@ -14150,7 +14150,10 @@ def test_a_record_keeps_the_workflow_it_was_given(hub):
     row = hub.db.records.get(ref)
     assert row["workflow"] == "engagement-review" and row["data"]["meta"]["workflow"] == "engagement-review"
     assert hub.type_for(rt, row["data"]).workflow["id"] == "engagement-review"
-    assert hub.type_for(hub.type_for(rt, row["data"]), {"meta": {}}).workflow["id"] == "engagement-simple"
+    given_none = hub.type_for(hub.type_for(rt, row["data"]), {"id": "made-before", "meta": {}})
+    assert given_none.workflow["id"] == "engagement-simple"
+    being_made = hub.type_for(hub.type_for(rt, row["data"]), {"meta": {}})   # (no id yet: read as whoever makes it already chose)
+    assert being_made.workflow["id"] == "engagement-review"
     assert hub.type_for(rt, hub.records.read(*_audit(hub, "Plain", _client(hub, "Acme")).split("/"))) is rt  # the default
     old = hub.records.create("Audit", {"title": "Old", "status": "todo"})  # as an older hub left it
     assert "workflow" not in hub.db.records.get(f"Audit/{old['id']}") and hub.type_for(rt, old) is rt
