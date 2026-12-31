@@ -5,7 +5,7 @@ never approves alone."""
 import pytest
 
 from conftest import kept_by_schemes, M
-from test_owner_alone_every_approval import CONTROLS
+from test_owner_alone_every_approval import CONTROLS, drawing
 from test_web import browser, call, passphrase, server, token  # noqa: F401 - server is a fixture
 
 
@@ -39,6 +39,20 @@ def test_the_button_is_not_there_where_the_owner_may_approve_plainly(hub, server
     owner, _ = sign_in(hub, server, "rana")
     page = owner("GET", "/team/liam")[1]
     assert "Approve these groups" in page and not has_button(page)
+
+
+def test_the_owners_dialog_of_a_move_is_headed_as_the_approval_it_is_and_says_calmly_how(hub, server):
+    drawing(hub, "rana")   # a record a power signs into force, sent by the owner
+    owner, _ = sign_in(hub, server, "rana")
+    (waits,) = hub.waiting_approvals(M(hub, "rana"), alone=True)
+    ref = waits["href"].split("/records/", 1)[1].split("#")[0].split("?")[0].removesuffix("/move")
+    code, page = owner("GET", f"/records/{ref}/move?to=in-force")
+    assert code == 200 and "<h1>Approve Bars</h1>" in page and "Can&#x27;t" not in page
+    dialog = page.split("data-modal-body", 1)[1]
+    assert "A second person normally approves this. You may do it alone, as the organization&#x27;s owner, with a reason." in dialog
+    assert 'role="alert"' not in dialog and '<button class="primary">Approve alone, as the organization' in dialog
+    other, _ = sign_in(hub, server, "liam")   # anybody who may not approve is still refused
+    assert "<h1>Can&#x27;t " in other("GET", f"/records/{ref}/move?to=in-force")[1]
 
 
 def test_the_owner_approves_alone_from_the_page_with_a_reason_and_the_passphrase(hub, server):

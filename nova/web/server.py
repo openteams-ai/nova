@@ -6047,14 +6047,19 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self._confirm_signer(req, f)
         return reason
 
-    def _alone_form(self, me, action: str, hidden: str = "", label: str = "") -> str:
+    def alone_said(self, me) -> str:
+        """What the organization's owner reads where they may approve alone: that it is not a refusal."""
+        return f"A second person normally approves this. You may do it alone, {self.hub.alone_as(me)}, with a reason."
+
+    def _alone_form(self, me, action: str, hidden: str = "", label: str = "", said: bool = True) -> str:
         """The form offering "approve alone, as the organization's owner" (or with its key): a reason, and the signer's confirmation. It
         stands only where the page has asked ``Hub.may_approve_alone``."""
         label = label or f"Approve alone, {self.hub.alone_as(me)}"
         return (f'<form method="post" action="{action}" class="card alone-form">{hidden}'
+                + (f'<p class="muted">{e(self.alone_said(me))}</p>' if said else "") +
                 f'<label>Reason for approving alone *<textarea name="alone" rows="2" maxlength="{self.hub.ALONE_REASON_MAX}" '
                 f'required></textarea></label>{self._sign_prompt(me)}'
-                f'<button class="danger">{e(label)}</button></form>')
+                f'<button class="primary">{e(label)}</button></form>')
 
     def _page_shown(self, req, item: dict, run: dict, kept: dict, error, back: str | None):
         """A screen an automation showed (``nova/shown.py``), as the dialog of whoever is to fill it in: what it is for, the record, the

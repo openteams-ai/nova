@@ -5411,10 +5411,14 @@ class RecordPages:
             lead = no["label"][:1].lower() + no["label"][1:]
             heading = f"Can't {lead}" + (f" {hub.short_title(rec)}" if " " not in no["label"].strip() else "")
             why = no["why"][:1].upper() + no["why"][1:]
+            told = f'<div class="flash error" role="alert"><p>{e(why)}{"" if why[-1:] in ".!?" else "."}</p></div>'
+            if no.get("alone"):   # the organization's owner may make it, alone: nothing here refuses them
+                name = hub.short_title(rec)
+                heading = f"{no['label']}{' ' if ' ' not in no['label'].strip() else ': '}{name}"
+                told = f'<p>{e(self.alone_said(me))}</p>'
             body = (f'<div data-modal-body>' + (f'<div class="flash error" role="alert">{self.refusal_html(problem)}'
                                                  f'</div>' if problem and not said else "")
-                    + f'<div class="flash error" role="alert"><p>{e(why)}{"" if why[-1:] in ".!?" else "."}</p></div>'
-                    f'<p>{e(hub.short_title(rec))} is {here}.</p>'
+                    + told + f'<p>{e(hub.short_title(rec))} is {here}.</p>'
                     + (self._sign_alone(me, rt, ref, rec, no, url, back) if no.get("alone") else "") +
                     f'<div class="filters"><a class="btn secondary" '
                     f'href="{e(back or url)}" data-modal-close>Back</a></div></div>')
@@ -5480,7 +5484,7 @@ class RecordPages:
         hidden = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (
             ("to", no["to"]), ("_version", str((rec.get("meta") or {}).get("versionId", ""))), ("_screen", "1"), ("_sign_ok", "1"),
             ("_seen", self.hub._record_digest(raw)), ("_back", back)) if v)
-        return self.signs_over(me, rt, ref, raw) + self._alone_form(me, f"{url}/move", hidden)
+        return self.signs_over(me, rt, ref, raw) + self._alone_form(me, f"{url}/move", hidden, said=False)
 
     def _move_answer_fields(self, me, ref: str, rt, m: dict, form: dict | None) -> str:
         """The fields of the step a move does (``Hub.move_answers``) that the move itself does not ask, as the step's
