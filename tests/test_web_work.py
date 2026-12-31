@@ -1171,6 +1171,17 @@ def test_outside_work_may_not_sit_on_an_edge_that_moves_the_record():
         wf_of(edge_do=UNREAD), READER, PACK, frozenset({"review"})))
 
 
+def test_outside_work_may_lead_to_a_step_inside_the_state_the_record_is_in_and_to_none_inside_another():
+    """A state ``within`` another is that state to its record: ``review`` inside ``draft``, where the agent's work is, moves
+    nothing; inside ``done`` it moves the record there, whether or not ``review`` itself is counted among its states."""
+    def inside(outer):
+        return parsed(source().replace('label = "Review"', f'label = "Review"\nwithin = "{outer}"'))
+    for states in ({"draft", "done"}, {"draft", "review", "done"}):   # the type's own, and with a workflow's every state
+        assert web_access.work_problems(inside("draft"), READER, PACK, frozenset(states)) == [], states
+        (got,) = web_access.work_problems(inside("done"), READER, PACK, frozenset(states))
+        assert "would move the record from draft to review" in got, states
+
+
 def test_the_states_of_the_record_s_type_are_those_of_its_family_and_none_without_a_type():
     def kind(tid, states, *under):
         return SimpleNamespace(id=tid, states=lambda: list(states), is_a=lambda b: b in under)

@@ -858,6 +858,16 @@ def _picked_by(w, work, at: str) -> list[str]:
             if _holds(json.dumps(getattr(x, k), default=str), w.id)]
 
 
+def _record_state(wf, sid):
+    """The state a record is in while its workflow is at ``sid``: the outermost state ``sid`` is inside, or ``sid`` itself."""
+    from .states import inside_of
+    shape, seen = getattr(wf, "shape", None) or {}, set()
+    while (outer := inside_of(shape, sid)) and outer not in seen:
+        seen.add(sid)
+        sid = outer
+    return sid
+
+
 def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     """Why this workflow may not stand while an agent reads outside words in it (the web, or text a stranger wrote),
     in words; none when it may. The rule: an agent's answer to such a step is only that step's output, a draft, and the
@@ -875,7 +885,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
       id in its ``context``, so the person is shown the draft (what a decision's signature covers is what they were
       shown);
     * E does not move the record: T is not a value of the state field of the workflow's record type (``lifecycle``:
-      :func:`record_states`), which is when ``Engine._move_record`` writes the record as the agent's work is done (the
+      :func:`record_states`; a step inside a state counts as that state, so one inside the state S is in moves nothing), which is when ``Engine._move_record`` writes the record as the agent's work is done (the
       move's ``asks`` copy the agent's answer into it, its stamps name the agent, and it starts other workflows);
     * nothing else reads W's output but T's work, T's edges and what they carry: not another state's work, another
       edge, a ``when``, ``[start]``, or ``on_cancel`` (the cancel renders the live run, so it is a path).
@@ -973,7 +983,10 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             problems.append(f"{at}: {', '.join(later)} come{'s' if len(later) == 1 else ''} after it in the same state, before a person has "
                             f"decided on what the agent wrote: only once its save, which says unread = true, has kept it may other work follow")
         by_script = bool(later) and kept and wf.step(later[-1]).kind == "automation"   # E follows on from a script of the state, not from W
-        if e["to"] in lifecycle and not by_script:
+        # a step inside a state (``within``) is that state to its record: going into one of the state the record is in moves nothing
+        lands, stands = _record_state(wf, e["to"]), _record_state(wf, w.at_state)
+        stays = lands == stands and (lands != e["to"] or stands != w.at_state)
+        if lands in lifecycle and not stays and not by_script:
             problems.append(f"{at}: {w.title} is done by an agent that reads outside words, and finishing it would move "
                             f"the record {f'from {w.at_state} ' if w.at_state in lifecycle else ''}to {e['to']}. Its "
                             f"draft must reach a person before the record changes: put the person's decision in a state "

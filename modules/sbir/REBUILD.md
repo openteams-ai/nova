@@ -35,7 +35,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | not needed for sbir-stays-released: final states, the workflow's moves and a required reason on the way out cover it | not needed |
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
-| G16 | An agent's reading step leads to a step inside the same state (`within`: Being checked, inside Being drafted). The module's install takes it; an organization's proposal of the same workflow is refused, for `web_access.states_for` counts every state of the workflow as one of the record's. | Count a `within` state as the state it is inside, and refuse only where that changes the record's state | build |
+| G16 | An agent's reading step leads to a step inside the same state (`within`: Being checked, inside Being drafted). The module's install takes it; an organization's proposal of the same workflow was refused. | **Built**: a `within` state counts as the state it is inside, and is refused only where that changes the record's state (`web_access.work_problems`). | built |
 | G17 | An action writes a file into a field that changes only through a workflow (a batch's `snapshot` and `research`). `set` takes no file, and `change` takes no `by: workflow` field. | A file in `set`, for a `by: workflow` file field of the action's own record | build |
 | G18 | An action, and an answer's check, read the sections the agent kept while it worked (its scratchpad), and an action reads which documents it was shown. | Both given to the unread action after the agent's step, and to its answer check | build |
 
@@ -47,7 +47,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `made_by`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
 | Space field `holds_templates` | 10 | yes | |
 | workflows sbir-page-changed, sbir-solicitation-page | 200 | yes | |
-| workflow sbir-solicitation | 156 | no | G4 (the agent may not read the profile's record), G16 |
+| workflow sbir-solicitation | 156 | no | G4 (the agent may not read the profile's record) |
 | workflow sbir-batch | 1101 | no | G1 to G8, G11 |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
 | view sbir-batches | 50 | no | workflow sbir-batch |
@@ -182,7 +182,7 @@ finished without them.
    workflow's steps change with them: the write says `as: workflow` and `writes: SbirSolicitation` and passes no `outside`; after the
    supersede, a `record.update` `for_each` over `older` writes `status` and `superseded_by`. The guard is `own/check-profile`, a skill's `check: check-profile`, held to the module's by a test. There
    is no own provider: the analyst agent may not read the profile's record, which the module's provider reads for it, and a
-   context action reads as whoever does the step (G4). `sbir-solicitation` itself is still not in (G4, G16). It differs in this:
+   context action reads as whoever does the step (G4). `sbir-solicitation` itself is still not in (G4). It differs in this:
    - the profile is marked **Written by an agent, not read yet** until the lead signs the approval on a page (or presses "I have
      read it"); an approval not signed on a page leaves it, and a newer profile with a comment on it then cannot supersede an
      older one (the step fails in words);
