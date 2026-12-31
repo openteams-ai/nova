@@ -76,7 +76,7 @@ Addresses from before (`/workflows`, `/define/types`, `/modules`, `/settings#set
 | An agent's page | `/team/<id>` | whether its worker runs and, when it does not, why and who can put that right; then its work queue, kept current: what it is working on, what waits in the order it is taken, and, of the last two weeks, what it could not do (its model gave no answer) and what it passed to people, each with the reason. Work you may not see is only counted |
 | Modules | `/records/NovaModule` | which modules are installed, why each is here, which version runs and which waits; under them, for a policy owner, those not installed yet and the way to add one. A module is reviewed, installed, upgraded and removed on its own page |
 | Workflows | `/records/WorkflowDefinition` | how work moves: draw it in the diagram editor, or edit its JSON |
-| Record types | `/records/TypeDefinition` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it. A version that removes a field also names the [views](#a-view) that read it, for each reader those that they may open |
+| Record types | `/records/TypeDefinition` | what you keep records of: their fields. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it. A version that removes a field also names the [views](#a-view) that read it, for each reader those that they may open |
 | Record structure | `/define/structure` | the second tab of Record types: what is part of what, and the links between records. A type with several owners is drawn once, under the first, and names the others; dragging it onto one more adds that one, and its panel is where one is taken away |
 | Screens | `/records/ScreenDefinition` | what the forms and pages of several record types show, in what tabs and order. A screen is changed once, for every type that uses it, and its page says which do |
 | Views | `/records/View` | boards, tables and dashboards |
@@ -85,13 +85,13 @@ Addresses from before (`/workflows`, `/define/types`, `/modules`, `/settings#set
 | Setup's workflow | `/define/setup/setup` | *How it works* on Setup's page: the one way a definition goes from a draft into force: its states, its moves, who makes each and what it asks ([Spaces](spaces.md#setups-workflow)) |
 | Skills | `/records/SkillDefinition` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records/UserGroup` | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
-| Who may do what | `/settings/access` | in Setup, under Audit: who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
+| Who may do what | `/settings/access` | in Setup, under Audit: who may do what, by person and by group, read only. Change what may be done with records in a permission specification, and a workflow's Start and exit lists on the workflow's **Access** tab |
 | Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), the outside servers and the search the modules ask for (approve, end), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
 | Your overlay's and its modules' own settings | `/settings/declared/<key>` | the groups of settings they declare (the `sbir` module: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
-A scheme's lists, a workflow's lists, the organization's lists (policy owner, member admin, break glass), the law, the overlay's own
+A permission specification's lines, a workflow's lists, the organization's lists (policy owner, member admin, break glass), the law, the overlay's own
 settings, listed models and internet addresses are **proposed by one policy owner and approved, signed, by another**, as a record
 type is: the page says in words what approving does, and a second policy owner approves it there or in Your work (or the
 organization's owner alone, with a reason, as above). Who is in a
@@ -329,7 +329,7 @@ place to customize:
 
 | Setting | Where | What it decides |
 |---|---|---|
-| **Groups** | the Team page, or `members` in the overlay | which work it is offered (the groups that may take the exits out of a state), and through the lists of the schemes, which records it views and edits |
+| **Groups** | the Team page, or `members` in the overlay | which work it is offered (the groups that may take the exits out of a state), and through the lines of the permission specifications, which records it views and edits |
 | **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs. The agent page, the workflow editor and a step's details list every skill the organization runs now (a module's, or one made in the browser, at its active version) and every approved prompt block, by title. Saving the profile keeps what its form did not list. An agent never proposes a change to a skill or prompt block on its own profile: a person does, and a second policy owner approves it (the second owner is one who could not have written it: not the owner of whoever proposed it, nor anyone who issued them a credential, a passphrase or an unused setup code, nor anyone who wrote a waiting change it was built on) |
 | **Risk limit** (`max_risk`) | its profile | the riskiest step it may take: `low`, `medium` or `high` |
 | **Model** | its profile | what answers: `ollama/<model>` (a new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`), `litellm/<model>`, `anthropic/<model>`, or `standin` for the fixed answers a module or overlay ships |
@@ -381,9 +381,9 @@ Nova holds you to these while you do it:
   the organization's owner may approve alone, with `--alone "<reason>"`).
 - Taking a group, a skill or risk away applies at once.
 
-**Design the schemes first.** Permissions are per scheme, never per record type, so the schemes decide what
-each agent can ever see. Put an agent only in the groups whose lists let it do its job. In a space, its permission
-specification says who may do what with what is kept there ([spaces.md](spaces.md#how-a-space-works-its-specifications)).
+**Design who may do what first.** A permission specification's lines say, type by type, which groups may do what where a
+space follows it ([spaces.md](spaces.md#how-a-space-works-its-specifications)), so they decide what each agent can ever see. Put an
+agent only in the groups whose lines let it do its job.
 
 ### Teach an agent something: a skill
 
@@ -779,16 +779,18 @@ what lists the work). There are no others. Nova and its modules go by the marks,
 ### A record type
 
 A record type says what a record is made of: its name, its fields and what each may hold, and the letters its keys begin
-with. What happens to a record is said by the workflow applied to it; who may do what, and how it looks, by the space
-it is in. A type still holds keys for those today (the states in the example below are some): `nova/type_keys.py` lists
-every key and where it goes, and a new one that is not about what a record is made of is refused.
+with. A record type is its fields only: its states come from the workflow it follows, who may see and do what from the
+permission specification, how it looks from the screen specification. Which of each holds is the space's to say: a space
+names one **space specification**, which names a record, a permission, a workflow and a screen specification, the last
+three each written for that record specification ([spaces.md](spaces.md#how-a-space-works-its-specifications)). Older type
+texts, and some of Nova's own modules', still hold keys for states and access; they are read as before.
+`nova/type_keys.py` lists every key and where it goes, and a new one that is not about what a record is made of is refused.
 
 ```json
 {
   "id": "Visitor",
   "label": "Visitor",
   "plural": "Visitors",
-  "scheme": "visitors",
   "title": "{name}",
   "field": [
     {
@@ -807,28 +809,9 @@ every key and where it goes, and a new one that is not about what a record is ma
       "type": "choice",
       "choices": ["expected", "in", "out"]
     }
-  ],
-  "lifecycle": {
-    "field": "status",
-    "initial": "expected",
-    "locked": ["out"],
-    "transition": [
-      {
-        "from": ["expected"],
-        "to": "in",
-        "label": "Sign in"
-      },
-      {
-        "from": ["in"],
-        "to": "out",
-        "label": "Sign out"
-      }
-    ]
-  }
+  ]
 }
 ```
-
-The type's `scheme` says who may view, create, edit, delete and move its records: the lists the overlay gives that scheme. In a `locked` state (here `out`), people change nothing but the state.
 
 Field types are `string`, `text`, `markdown`, `number`, `boolean`, `date`, `datetime`, `choice`, `member`,
 `reference`, `attachment`, `list`, `object` and `json`. A `markdown` field is formatted text: in it, `[[Its title]]`
@@ -1163,8 +1146,8 @@ kinds too, which cannot take it off, and without regard to case, accents or surr
 Everything else about a type's records is said elsewhere: their states and moves, checks and who has one by the workflow applied to
 them; who may see and do what by a permission specification; which fields are asked by a screen. A new type therefore has no states
 until a workflow is applied to it, and **nobody may see or make its records until a permission specification says who**: its page
-says both, with where to do each, and so does its approver's. A type that names no `scheme` has one of its own, `type-<id>`, with
-nobody on any list; name its groups on the type's **Access** tab, which writes them into the permission specification Standard.
+says both, with where to do each, and so does its approver's. Name its groups in the permission specification the spaces
+follow (Standard, or their own).
 
 A type that already says one of those things keeps it, to the letter. Under the fields, **Also written in this type** lists each:
 what it says, where that is said from now on, and **Change it as text**. Saving the form never drops or changes any of it.
@@ -2042,45 +2025,39 @@ modules/visitors/
     "summary": "Who came to the office, and whom they came to see.",
     "requires": [],
     "shortcuts": ["Visitor"]
-  },
-  "schemes": [
-    {
-      "id": "visitors",
-      "name": "Visitor log",
-      "description": "Names of visitors and whom they came to see."
-    }
-  ]
+  }
 }
 ```
 
-A module names no groups and no lists: who may use the `visitors` scheme is the organization's choice. The overlay that
-requires the module names its groups and lists them:
+A module names no groups: who may do what with its records is the organization's choice. The overlay that requires the
+module names its groups, and in its `lines` what each may do:
 
 ```json
 {
   "groups": [{"id": "visitors-desk", "name": "Visitor desk", "description": "Signs visitors in and out."}],
   "access": {
-    "schemes": {
-      "visitors": {
+    "lines": [
+      {
+        "types": ["Visitor"],
         "view": ["visitors-desk"],
         "create": ["visitors-desk"],
         "edit": ["visitors-desk"],
-        "delete": [],
         "move": ["visitors-desk"]
       }
-    }
+    ]
   }
 }
 ```
 
-Until the overlay lists a group, nobody may do what that list is for, and Nova says so in plain words.
+Until a group is named for something, nobody may do it, and Nova says so in plain words.
 
 Here `requires` lists the modules this one builds on (`"dms>=24"` also names the least version; its types may extend only
 the core's, its own and those of the modules it requires), and `shortcuts` are what **Start work** offers first. A later version that
 drops a workflow lists it in `"replaces"` (for example `"replaces": ["visitors-old-flow"]`), so an upgrade stops the runs of the
 workflow it no longer has.
 
-With the `Visitor` type and the board from section 4 beside it, that is a whole module. A module's workflow, block
+With the `Visitor` type and the board from section 4 beside it (the board without its `roles`, which names the
+organization's group), that is a whole module. A module's workflow, block
 and view ids start with its own id (`visitors-board`).
 
 Install it the way any module is installed. One policy owner reviews what is on disk, and another installs it:
@@ -2526,7 +2503,7 @@ the "Not" column that cannot mean anything else (it lists the words it leaves ou
 
 1. Set up the example overlay closest to your work (`nova init --overlay openteams --owner "Your Name"`) and look around.
 2. Write an overlay on the base organization with your name, time zone, groups and the modules you require.
-3. Design the schemes, then give each group the narrowest lists that work.
+3. Decide in the permission specifications who may do what, giving each group the narrowest lines that work.
 4. Change the workflows in the browser until they match how you work. Set `risk` and `signer` on each step.
 5. Add agents one at a time: an owner, a group, a skill and a low risk limit. Try each one's work with the
    `standin` model and the stand-in answers first.

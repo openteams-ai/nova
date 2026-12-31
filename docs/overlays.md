@@ -1186,7 +1186,9 @@ rely on is this, and no more:
 
 ## Record types
 
-`types/*.json` holds the first version of each record type: its fields, lifecycle, screens and signatures. The whole
+`types/*.json` holds the first version of each record type: its fields (a record type is its fields only; a text may still hold keys for states, screens and signatures, listed in `nova/type_keys.py`). A space names one space
+specification, which names a record, a permission, a workflow and a screen specification, the last three written for that
+record specification ([spaces.md](spaces.md#how-a-space-works-its-specifications)). The whole
 language is in the docstring of `nova/schema.py`. A type's records are keyed in it:
 
 ```json

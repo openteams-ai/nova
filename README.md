@@ -25,7 +25,8 @@ How it is built:
 |---|---|
 | Procedures are configuration | **Workflows**: JSON a manager can read; modules and overlays ship the first versions |
 | Agents are in groups like people | **Members**: `person`, `agent` or `service`; access is lists of **groups**, and workflows name no people |
-| Who may do what is written down | **Groups, schemes and access**: the overlay names its groups and who is in them; each record type names a scheme with five lists (View, Create, Edit, Delete, Move); each workflow lists who starts it and who takes each way out; `Hub.allowed` is the one checker |
+| A space says how its work is done | **Specifications**: a space names one space specification, which names a record, a permission, a workflow and a screen specification, the last three written for that record specification; a record type is its fields only |
+| Who may do what is written down | **Groups and permission specifications**: the overlay names its groups and who is in them; a permission specification says, type by type, which groups may view, create, edit, move, delete and limit; each workflow lists who starts it and who takes each way out; `Hub.allowed` is the one checker |
 | Checks are deterministic | **Eligibility** (one function, `Engine.eligibility`), field validation, module guards. No model in any guard |
 | Decisions are e-signatures | **Gate steps**: every decision is signed with the step's meaning ("I approve this request") |
 | The audit trail is hash-chained | **The track**: a hash-chained, HMAC-signed event log; every event names the event that caused it |
@@ -202,9 +203,9 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   the message marks it delivered by hand, saying how.
 - **Separation of duties.** `not_by` stops whoever did an earlier step from also doing this one. An agent that
   prepares something is not the one who submits it.
-- **Data minimisation.** Records belong to schemes, and each scheme lists the groups that may view, create, edit, delete and move
-  its records. An agent in groups that view two schemes reads those and nothing else, and its work-item context holds no data of any
-  other scheme.
+- **Data minimisation.** A permission specification says, for each type of record, the groups that may view, create, edit, move and
+  delete it where it is followed; a type it does not name is closed there. An agent reads what its groups' lines let it view and
+  nothing else, and its work-item context holds no other record's data.
 - **Workflows carry the data they read.**
   - Data copied into a run keeps its scheme, so a member whose groups may not view that scheme sees the run's audit
     trail but not its content.

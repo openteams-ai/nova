@@ -9,7 +9,7 @@ where it stands ([What the left panel lists](#what-the-left-panel-lists-inside-a
 
 The module names no groups. It declares one **scheme**, `spaces`; the organization's lists (`access`,
 [Overlays and modules](overlays.md#groups-schemes-and-access)) say who may view, create, edit, delete and move a space and its pictures.
-What else is kept in a space has schemes of its own.
+Who may do what with anything kept in a space is said by the permission specification the space follows.
 
 ## How a space is put together
 
