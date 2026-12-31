@@ -1,0 +1,207 @@
+"""The SBIR work as an organization's own (#770, phase 5): an organization with document control and NOT the sbir module, given
+the module's own files through the doors a person or a chat has. ``NOVA_SBIR_OWN=1`` (``-p builders.sbir_own_on``) makes the
+module's tests run on it: ``builders.sbir.ORG`` is then this organization, and ``install_with_people`` puts the definitions in.
+
+Nothing is written twice. Every definition is read from modules/sbir; the only change made to a text is an action's name
+(``sbir.<x>`` becomes ``own.<x>``). What a door refuses is kept in ``REFUSED`` with what the door said, never worked around.
+
+The doors: record types, workflows and views by the chat's tool (nova/mcp_setup.py: ``setup_check``, ``setup_propose``);
+skills, actions and the agents' profiles as a person on Nova's pages. Groups, schemes, their lists and the settings' form
+are the organization's overlay file, for no page declares a scheme or a form."""
+
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from nova import acting, mcp_setup, remarks
+
+ON = bool(os.environ.get("NOVA_SBIR_OWN"))
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = ROOT / "modules" / "sbir"
+BASE = ROOT / "tests" / "packs" / "dunmarrow"
+AUTHOR, APPROVER = "ethan", "sophie"   # two people: whoever proposes is not who approves
+REFUSED: dict[str, list[str]] = {}     # "<kind> <id>" -> what the door said
+PARTIAL: dict[str, list[str]] = {}     # "<kind> <id>" -> what was left out of a definition that did go in
+
+
+def overlay_dir() -> Path:
+    """The organization's overlay, written from the test organization's: the same groups, lists, agents and settings, with
+    the module's schemes and settings form in place of the module."""
+    d = Path(tempfile.gettempdir()) / f"nova-sbir-own-{os.getpid()}" / BASE.name
+    pack = json.loads((BASE / "pack.json").read_text(encoding="utf-8"))
+    module = json.loads((MODULE / "module.json").read_text(encoding="utf-8"))
+    pack["requires"] = [r for r in pack["requires"] if not r.startswith("sbir")]
+    pack["schemes"] = module["schemes"]
+    pack["settings"] = module["settings"]
+    for m in pack.get("members", []):
+        m["profile"]["skills"] = []   # theirs once the skills are in
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "pack.json").write_text(json.dumps(pack, indent=2) + "\n", encoding="utf-8")
+    return d
+
+
+def _actions() -> dict[str, str]:
+    """The module's actions as an organization writes them: ``sbir.<x>`` is ``<x>`` here, ``own.<x>`` in a step."""
+    out = {}
+    for p in sorted((MODULE / "actions").glob("*.json")):
+        doc = remarks.raw(p.read_text(encoding="utf-8"))
+        doc["id"] = doc["id"].removeprefix("sbir.")
+        out[doc["id"]] = remarks.dumps({**doc, "code": p.with_suffix(".py").read_text(encoding="utf-8")})
+    return out
+
+
+def _renamed(text: str) -> str:
+    for aid in _actions():
+        text = text.replace(f'"sbir.{aid}"', f'"own.{aid}"')
+    return text
+
+
+def _files(folder: str) -> dict[str, str]:
+    return {p.stem: _renamed(p.read_text(encoding="utf-8")) for p in sorted((MODULE / folder).glob("*.json"))}
+
+
+def _without_code_checks(doc: dict) -> tuple[dict, list[str]]:
+    """A type without the checks that name code, which only a module may give."""
+    out, left = dict(doc), [c["code"] for c in doc.get("check") or [] if "code" in c]
+    if left:
+        out["check"] = [c for c in out["check"] if "code" not in c]
+        if not out["check"]:
+            del out["check"]
+    return out, [f"check {c}" for c in left]
+
+
+def _chat(hub, what: str, args: dict, author: str = AUTHOR) -> dict:
+    with acting.at_a_page(None):   # a chat is not a page, whatever a test makes of its own calls
+        return mcp_setup.run(hub, hub.member(author), what, args)
+
+
+def _why(exc: Exception) -> list[str]:
+    return [str(p) for p in getattr(exc, "problems", None) or [exc]]
+
+
+def _through_chat(hub, items: list[tuple[str, str, str]], author: str = AUTHOR) -> None:
+    """``(kind, id, text)`` proposed by the chat's tool and approved by a second person; a view is saved. Several at once go
+    together, as a chat gives definitions that need each other."""
+    first, *more = [{"kind": k, "id": i, "text": t} for k, i, t in items]
+    args = {**first, **({"together_with": more} if more else {})}
+    checked = _chat(hub, "setup_check", args, author)
+    if not checked["ok"]:
+        said = [p for d in checked.get("definitions", [checked]) for p in [*d["problems"], *d["refused_at_approval"]]]
+        raise Refused(said)
+    got = _chat(hub, "setup_propose", args, author)
+    if got["status"] == "active":
+        return
+    boss = hub.member(APPROVER)
+    if more:
+        hub.approve_together(boss, got["together"])
+    elif first["kind"] == "workflow":
+        hub.approve_workflow(boss, first["id"], got["version"])
+    else:
+        hub.approve(boss, first["kind"], first["id"], got["version"])
+
+
+class Refused(Exception):
+    def __init__(self, problems: list[str]):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def _until_stuck(waiting: dict[str, object], put) -> None:
+    """``put`` each one, again for as long as one more goes in: what one needs may come after it. The rest is ``REFUSED``."""
+    while waiting:
+        done = []
+        for key, item in list(waiting.items()):
+            try:
+                put(item)
+            except Exception as exc:  # noqa: BLE001 - any door's refusal is what is recorded
+                REFUSED[key] = _why(exc)
+            else:
+                REFUSED.pop(key, None)
+                done.append(key)
+                del waiting[key]
+        if not done:
+            return
+
+
+def _space_field(hub) -> None:
+    for field in json.loads((MODULE / "extends" / "types" / "Space.json").read_text(encoding="utf-8"))["field"]:
+        args = {"kind": "type", "id": "Space", "ops": [{"op": "add_field", **field}]}
+        try:
+            got = _chat(hub, "setup_propose", args)
+            hub.approve(hub.member(APPROVER), "type", "Space", got["version"])
+        except Exception as exc:  # noqa: BLE001
+            REFUSED[f"type Space +{field['name']}"] = _why(exc)
+
+
+def _skill(hub, item) -> None:
+    got = hub.propose("skill", hub.member(AUTHOR), item[1])
+    hub.approve(hub.member(APPROVER), "skill", item[0], got["version"])
+
+
+def _action(hub, item) -> None:
+    got = hub.propose_action(hub.member(APPROVER), item[1])
+    hub.approve_action(hub.member(APPROVER), item[0], got["version"], alone="the only policy owner of this organization")
+
+
+def _view(hub, item) -> None:
+    """By the chat's tool; one that is for named groups alone is saved on its page, which is where such a limit is set."""
+    try:
+        _through_chat(hub, [item], APPROVER)
+    except Exception:  # noqa: BLE001
+        if not remarks.raw(item[2]).get("roles"):
+            raise
+        with acting.at_a_page(hub.member(APPROVER)):
+            hub.save_view(hub.member(APPROVER), item[2], "from the module's file")
+        PARTIAL[f"view {item[1]}"] = ["who it is for: saved on its page, not from a chat"]
+
+
+def make_own(hub) -> None:
+    """Put the module's definitions into ``hub``, an installed organization with its people."""
+    REFUSED.clear()
+    PARTIAL.clear()
+    skills = {p.stem: p.read_text(encoding="utf-8") for p in sorted((MODULE / "skills").glob("*.md"))}
+    _until_stuck({f"skill {i}": (i, t) for i, t in skills.items()}, lambda x: _skill(hub, x))
+    _space_field(hub)
+    types = {}
+    for tid, text in _files("types").items():
+        doc, left = _without_code_checks(remarks.raw(text))
+        if left:
+            PARTIAL[f"type {tid}"] = left
+        types[f"type {tid}"] = (tid, remarks.dumps(doc), doc)
+    _until_stuck(types, lambda x: _through_chat(hub, [("type", x[0], x[1])]))
+    # a type whose workflow is not in yet goes in without naming it, so that the rest can be made; said in PARTIAL
+    for key, (tid, _, doc) in list(types.items()):
+        bare = {k: v for k, v in doc.items() if k not in ("workflow", "made_by", "instead_of")}
+        if "workflow" in doc and "abandoned" in bare.get("lifecycle", {}):
+            # without its own workflow it keeps its parent's, which alone moves a record out of ``released``
+            life = bare["lifecycle"]
+            bare["lifecycle"] = {**life, "abandoned": {**life["abandoned"], "released": "released"}}
+            PARTIAL.setdefault(key, []).append("lifecycle.abandoned (released added)")
+        types[key] = (tid, remarks.dumps(bare), bare)
+        PARTIAL.setdefault(key, []).extend(sorted(set(doc) - set(bare)))
+    _until_stuck(types, lambda x: _through_chat(hub, [("type", x[0], x[1])]))
+    if types:   # types that point at each other go in as one change
+        try:
+            _through_chat(hub, [("type", tid, text) for tid, text, _ in types.values()])
+        except Exception as exc:  # noqa: BLE001
+            REFUSED.update(dict.fromkeys(types, _why(exc)))
+        else:
+            for key in types:
+                REFUSED.pop(key, None)
+    for key, text in _actions().items():
+        _until_stuck({f"action {key}": (key, text)}, lambda x: _action(hub, x))
+    _until_stuck({f"workflow {i}": ("workflow", i, t) for i, t in _files("workflows").items()},
+                 lambda x: _through_chat(hub, [x]))
+    _until_stuck({f"view {i}": ("view", i, t) for i, t in _files("views").items()}, lambda x: _view(hub, x))
+    have = [s for s in skills if f"skill {s}" not in REFUSED]
+    for m in json.loads((BASE / "pack.json").read_text(encoding="utf-8"))["members"]:
+        wanted = [s for s in m["profile"]["skills"] if s in have]
+        if not hub.db.members.get(m["id"]):
+            continue   # an agent the install makes only once the organization has its owner
+        try:
+            got = hub.propose_agent_profile(hub.member(APPROVER), m["id"], {"skills": wanted})
+            if got.get("status") != "active":
+                hub.approve_agent_profile(hub.member(APPROVER), m["id"], got["version"], alone="the only policy owner of this organization")
+        except Exception as exc:  # noqa: BLE001
+            REFUSED[f"profile {m['id']}"] = _why(exc)

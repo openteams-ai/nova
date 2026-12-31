@@ -1,0 +1,123 @@
+# The SBIR work as an organization's own: the map (#770, phase 5). Removed when done.
+
+Goal: an organization with document control and **not** this module has the same record types, workflows, views, skills,
+settings, schemes and agents, behaving the same. The measure: `tests/test_sbir*.py` pass there.
+
+One source: each piece of code becomes a file in `modules/sbir` that the module itself uses; the organization puts the same
+file in as its own (`sbir.<x>` becomes `own.<x>`).
+
+Harness: `tests/builders/sbir_own.py` puts the files through the doors. `pytest -p builders.sbir_own_on` (or
+`NOVA_SBIR_OWN=1`) runs the module's tests on that organization. `tests/test_sbir_own.py` holds what is taken and refused.
+
+## Gaps of Nova (what "needs" means below)
+
+| | Gap: what a person would try, what happens | What it takes | Who decides |
+|---|---|---|---|
+| G1 | An action writes a Word or Excel file, or a new version of one. It may write only csv, md, html or json text. | A call that makes a file from bytes, or document-writing calls (fill fields, put a table) | build |
+| G2 | An action reads a file field as bytes (the export a person attached, a template). It gets the words only (`nova.text`), and `reads` refuses a file field. | The same call as G1, reading | build |
+| G3 | An action reads the organization's settings (`organization.sbir`). It has only the `settings` written in its own definition. | Settings named in the definition (#770 lists this) | build |
+| G4 | An agent's step is shown something worked out (`context: ["provider:..."]`), in sections and parts, marked as strangers' words. No action can be a provider, and an earlier step's output is not marked as outside words. | An action as provider, with `OUTSIDE` said in its definition and held by `web_access` | build; marking is a safety rule |
+| G5 | An agent's answer is written before a person reads it (`"unread": true`, `save`). Refused for an organization's own action. | Its approver approves what is written unread | **owner** |
+| G6 | An agent's answer is checked and refused with words (skill guards), against what it read and searched. No action can be that check. | An action as answer check (a gate's `{"ok","message"}` form, given the answer and the sources) | build |
+| G7 | A workflow refuses a start and says why (`start_guard`, `start_note`). Only a `GUARDS` name is taken. | The same as G6, at the start | build |
+| G8 | A step after an agent's work runs an action. The action gets only what the **agent** may read; the module writes as the automation, and these agents have no grant on batches or submissions. | A rule for what an approved step may do after an agent's work | **owner** |
+| G9 | An action moves another record's state (supersede a profile). No action moves a record. | The workflow's `record.update`, for each of a list an action gave | build (no new power) |
+| G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
+| G11 | Work on a clock every minute, going on by itself (collection). A workflow's schedule is monthly or daily per record; fetching is branch 770-fetch. | A schedule by the minute, fetch | build |
+| G12 | A view shows the rows of a table field (a topic is a row of its batch), computed columns (days left, who has it) and sits on a record's page. | Views over table rows; a view as a record's panel; or viewports (phase 7) | build |
+| G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | `before` in a check's condition, or an action as check | build |
+| G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both | **owner** (schemes) |
+| G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Calls for these, held to what the step's reader may see | build |
+
+## Definitions (no code of their own)
+
+| What | Lines | In today? | Waits for |
+|---|---|---|---|
+| types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage without `instead_of` until its workflow is in) | |
+| types SbirBatch, SbirPackage | 764 | partly: together, without `workflow`, `made_by`, `lifecycle.abandoned`, `check` | their workflows; G13 |
+| Space field `holds_templates` | 10 | see `test_sbir_own.py` | |
+| workflow sbir-page-changed | 160 | see `test_sbir_own.py` | SolicitationPage |
+| workflow sbir-solicitation | 156 | no | G4, G5, actions write-profile, supersede-profile |
+| workflow sbir-batch | 1101 | no | G1 to G8, G11 |
+| workflow sbir-submission | 1530 | no | G1 to G10, G15 |
+| views sbir-batches, sbir-submissions | 133 | no | their types and workflows |
+| view sbir-solicitations | 21 | yes | |
+| skills (8) | 512 | yes | their answers are checked only with G6 |
+| scheme `sbir`, settings form `sbir` | module.json | by the overlay file | G14 |
+| agents and their skills | overlay | yes, as a page does | |
+| `internet.mcp` public-data, `starts_with` (groups' lists) | module.json | by the overlay file | |
+| `replaces`, `requires_core` | module.json | a module's only | nothing |
+
+## Actions (27). Lines: the function, then with all it calls.
+
+| Action | Lines | Becomes | Needs |
+|---|---|---|---|
+| stop-collecting | 15/25 | **action (moved)** | works |
+| open-batch | 31/188 | action | G3; creates spaces and folders |
+| load-export | 10/328 | action | G2, G3 |
+| write-draft | 22/464 | action | G1, G5, G8 |
+| keep-review | 22/370 | action | G1, G3 |
+| pick-research | 19/62 | action + condition | G3, whether web reading is set up (G15), G10 |
+| write-research | 39/300 | action | G1, G5, G8 |
+| write-table | 79/285 | action (or a document step of dms) | G1, G15 |
+| read-assignees | 14/183 | action | G2, G15 |
+| write-summary | 44/201 | action | G1 |
+| accept-batch | 66/309 | action | G1, G3, creates more than 20 records (`MAX_CREATES`) |
+| use-template | 64/228 | action + `dms.use-template` | G1, G2 |
+| new-template | 62/209 | action + `dms.use-template` | G1; creates spaces |
+| tell | 26/104 | action or `notice.send` steps | G10 |
+| write-profile | 22/134 | action | G5, G8; sets table fields |
+| supersede-profile | 17/17 | action + workflow `record.update` | G9, G10 |
+| fill-document | 113/660 | action + `dms.fill-document` | G1, G5, G8, G15 |
+| close-fill | 8/83 | action | reads the live comments of files |
+| check-dossier | 15/60 | action | G3, G15 |
+| write-dossier | 44/636 | action | G1, G5, G8, what the agent opened on the web (G6) |
+| without-dossier | 8/16 | action | the history's own comment (`update_record(comment=)`) |
+| pick-changes | 15/54 | action | G15 |
+| save-changes | 53/414 | action | G1, G5, G8 |
+| start-scoring | 45/131 | action | G3, G15 |
+| save-score | 27/340 | action | G5, G8; document control keeps scores (`dmslib.scores`) |
+| scoring-next | 11/53 | action | only old runs need it |
+| leave-suggestions | 12/38 | action | G1 (comments in files) |
+
+## The other tables of pack.py
+
+| Entry | Lines (with all it calls) | Becomes | Needs |
+|---|---|---|---|
+| providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | actions that give context | G4, G2 |
+| providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
+| providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
+| providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | actions that give context | G4, G15, `dms-*` providers called from inside |
+| `AGENT_READS` sbir.bid-workbook | 16/47 | said on the facts workbook (dms) | agent-read rule as JSON |
+| `OUTSIDE` (11) | | in each provider action's definition | G4 |
+| `UNREAD` (7) | | in each action's definition | G5 |
+| guards sbir-review, -fill, -dossier | 440 to 733 | answer-check actions; simple rules as conditions | G6 |
+| guards sbir-research, -improve, -reviewer, -solicitation | 29 to 180 | answer-check actions | G6 |
+| guard sbir-template | 13/17 | a `gates` condition or action | likely works today with an action as a gate |
+| guards sbir.start, sbir.start-note | 14, 76 | condition or action at the start | G7 |
+| check sbir.final-once-released | 20 | a `check` condition | G13 |
+| panel sbir.still-open, page sbir.still-open | screen.py 559 | a view and a record's panel | G12 |
+| page sbir.month | month.py 304 | a view | G12 |
+| clock sbir.collect | collect.py `collect` | a workflow on a schedule | G11, G3, G1 |
+| upgrades (6) | 68 | not needed by an organization's own | nothing |
+| stand-ins (16) | about 500 | stay in the module or move to tests | the harness must give them to the own organization |
+
+The gates the workflows name (`a-person`, `field-value`, `not-earlier`, `dms-agent-changes-settled`) are Nova's and document control's: they work.
+
+## Order, in groups that touch different files
+
+An action keeps its id when it moves, so no workflow file changes; groups share only the two tables in `pack.py`
+(each removes its own lines).
+
+First, in `nova/`, one builder each, in this order: **G3** (settings), **G1+G2** (files), **G6+G7** (answer and start checks),
+**G4** (context from an action). Ask the owner now for **G5** and **G8**; nothing that writes an agent's words can be
+finished without them.
+
+1. **Collection** (`collect.py`, `source.py`, `config.py`): open-batch, load-export, the tick. Waits G3, G2, G11 and 770-fetch.
+2. **Views** (`month.py`, `screen.py`, views): the two pages and the panel. Waits G12; can start now.
+3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
+   supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
+4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
+   write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
+5. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
+6. **Scoring** (`scores.py`). Waits G4, G5, G6, G15.

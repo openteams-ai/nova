@@ -4,6 +4,7 @@ with ``add_people(hub)``. Invented data, never an overlay's."""
 
 import json
 
+from builders import sbir_own
 from builders.sbir import ORG
 
 PEOPLE = json.loads(r'''[
@@ -117,3 +118,5 @@ def install_with_people(hub, name=ORG):
     """``hub.install`` of an organization (the test one, unless another is named), then the people, in the order an install once did them."""
     hub.install(str(name))
     add_people(hub)
+    if sbir_own.ON and str(name) == str(ORG):
+        sbir_own.make_own(hub)

@@ -8,15 +8,18 @@ SBIR.gov's website by ``use_standin``.
 Call ``build`` through ``snapshot_hub`` (``sbir_org``). The tests of an overlay that requires the module build that overlay the
 same way (``pack``)."""
 
+import functools
 import json
 import re
 from pathlib import Path
 
+from nova import pack as packmod
 from nova.hub import member_ref
 
-from . import sbir_standin
+from . import sbir_own, sbir_standin
 
-ORG = Path(__file__).resolve().parents[1] / "packs" / "dunmarrow"   # the invented organization the module's tests run on
+# the invented organization the module's tests run on; with NOVA_SBIR_OWN, the same one without the module (builders/sbir_own.py)
+ORG = sbir_own.overlay_dir() if sbir_own.ON else Path(__file__).resolve().parents[1] / "packs" / "dunmarrow"
 lib = None  # the module's code in the hub being built (``build`` and ``use_standin`` set it)
 
 # (tag, name Word shows, what to write in it, kind)
@@ -73,7 +76,14 @@ _RUN = re.compile(r'<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: xml:space="
 
 def sbir_code(hub):
     """The sbir module's own code in ``hub``, each file by its name (``config``, ``collect``...)."""
-    return next(m.module for m in hub.pack.modules if m.id == "sbir").lib
+    mine = next((m.module for m in hub.pack.modules if m.id == "sbir"), None)
+    # an organization that made the work its own runs none of the module; the tests' own set-up still uses its code
+    return (mine or _files_of_the_module()).lib
+
+
+@functools.cache
+def _files_of_the_module():
+    return packmod.load_module(str(sbir_own.MODULE)).module
 
 
 def _lib(hub):
