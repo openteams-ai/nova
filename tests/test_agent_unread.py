@@ -339,8 +339,17 @@ def decide(hub, run, outcome="finish", who=None, page=True):
 def test_a_signed_decision_on_a_page_takes_it_off(made):
     hub, refs = made
     run = deciding(hub, refs)
+    ref, version = refs["sheet"], hub.record_version(refs["sheet"])
+    changes = hub.db.events.count({"action": "record.updated", "subject": ref})
     decide(hub, run)
     assert mark(hub, refs) is None
+    # the signature of that same decision covers the record as it now stands, and the mark's going is no version and no change
+    signed, now = hub.db.events.find_one({"action": "gate.decided", "run_id": run["id"]})["data"]["signed"], rec(hub, ref)
+    extra = hub._signed_extra(now)
+    assert signed["version"] == version == hub.record_version(ref) and signed["record_sha256"] == hub._record_digest(now)
+    assert all(signed[k] == v for k, v in extra.items())
+    assert [(g["current"], g["valid"], g["version"]) for g in hub.signatures(M(hub, "amara"), ref)] == [(True, True, version)]
+    assert hub.db.events.count({"action": "record.updated", "subject": ref}) == changes
     assert [e["data"]["how"] for e in hub.db.events.find({"action": "record.read", "subject": refs["sheet"]})] == ["signed the decision"]
 
 
