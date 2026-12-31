@@ -870,10 +870,15 @@ itself (core 1.243):
 
 ```json
 "module": {"id": "matters", "starts_with": {
-  "schemes": {"matters": {"view": ["everyone"], "create": ["everyone"], "edit": ["everyone"], "move": ["reviewers"]}},
+  "lines": [{"types": ["Matter"], "view": ["everyone"], "create": ["everyone"], "edit": ["everyone"], "move": ["reviewers"]}],
   "workflows": {"matters-close": {"start": ["reviewers"]}}}}
 ```
 
+- **`lines` are suggestions** (core 1.335), in the words of a permission specification's line: `types`, and groups for `view`, `create`,
+  `edit`, `move`, `delete` and `limit` (who comments is whoever may view). The install page shows each new type with its line, and whoever
+  installs takes it, changes it or leaves it out, with the one signature of the install: a type left out is closed until Standard gives it a
+  line. An upgrade that brings new types does the same. Types that name one scheme share their lists, so two lines that say otherwise of them
+  are refused. An organization's `access` says `lines` too, and Nova takes them as they are. `schemes`, the older way, is still read.
 - It counts only when the module is installed by itself. The module's page lists the groups and the lists before the install, and what is
   installed is the organization's own: record types' access changes in Standard and workflows' on their Access tabs, and no later version of
   the module changes it.

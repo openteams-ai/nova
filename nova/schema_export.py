@@ -241,6 +241,8 @@ def _access(keys=packmod.ACCESS_KEYS) -> dict:
     organization's powers (``pack.check_access`` says which groups and schemes exist)."""
     groups = _list({"type": "string"})
     return _table(keys, {k: v for k, v in {
+        "lines": _list(_table(("types", "remark", *packmod.ACCESS_ACTIONS), {"types": groups, **dict.fromkeys(packmod.ACCESS_ACTIONS, groups)},
+                              closed=True)),
         "schemes": {"type": "object", "additionalProperties": _table(packmod.ACCESS_ACTIONS, dict.fromkeys(packmod.ACCESS_ACTIONS, groups), closed=True)},
         "workflows": {"type": "object", "additionalProperties": _table(
             {"start", "exits"}, {"start": groups, "exits": {"type": "object", "additionalProperties": groups}}, closed=True)},
@@ -271,7 +273,7 @@ def _module() -> dict:
             "transport": {"enum": list(web_access.TRANSPORTS)}, **{k: _list({"type": "string"}) for k in ("command", "tools", "env")}}, closed=True))}, closed=True),
         "hand_over": _list(_table({"to", "types", "schemes", "remark"}, {"to": {"type": "string"}, **{
             k: {"type": "object", "additionalProperties": {"type": "string"}} for k in ("types", "schemes")}}, closed=True)),
-        "starts_with": _access(("schemes", "workflows")), "libraries": _list({"type": "string"}), "connectors": _list({"type": "string"}), "needs_groups": _list(_table(
+        "starts_with": _access(("lines", "schemes", "workflows")), "libraries": _list({"type": "string"}), "connectors": _list({"type": "string"}), "needs_groups": _list(_table(
              {"id", "name", "description", "people_only", "agents_only"},
              {**_prose("description"), "id": {"type": "string"}, "name": {"type": "string"}, "people_only": {"type": "boolean"},
               "agents_only": {"type": "boolean"}}, closed=True))}, closed=False),

@@ -144,7 +144,8 @@ Edit, Delete, Move) that the organization writes in its overlay (`"access": {"sc
 Start list and each exit's list are the overlay's too (`"access": {"workflows": {...}}`). Say in the scheme's description who
 should be able to do what, so the overlay's author lists the right groups, and keep the scheme narrow. A group an agent is in
 should view what its work needs and usually edit nothing (a drafting agent views what it drafts from and is on no Edit list).
-Nova warns, in plain words, when an overlay leaves a list empty that nobody could then use.
+Nova warns, in plain words, when an overlay leaves a list empty that nobody could then use. What a new organization starts with is said as
+suggested lines, by type: `"starts_with": {"lines": [{"types": [...], "view": [...], ...}]}` in the module (docs/overlays.md).
 
 ## 4. Types
 

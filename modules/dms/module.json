@@ -129,11 +129,11 @@
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes.",
       "131: an action reads a document's fields to fill in (nova.fields), by the same reading the fill-in form uses. No stored data changes. Needs core 1.328."
     ],
-    "requires_core": "1.328",
+    "requires_core": "1.335",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "132",
+    "version": "133",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -160,15 +160,16 @@
       }
     ],
     "starts_with": {
-      "schemes": {
-        "documents": {
+      "lines": [
+        {
+          "types": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage"],
           "view": ["everyone"],
           "create": ["document-author", "document-controller"],
           "edit": ["document-author", "document-controller"],
           "move": ["document-author", "document-controller"],
           "delete": ["document-author", "document-controller"]
         }
-      },
+      ],
       "workflows": {
         "dms-document-fill": {
           "start": ["document-author"]
@@ -236,6 +237,7 @@
       }
     },
     "changes": [
+      "133: what its groups start with is said as suggested lines, in the words of a permission specification, which whoever installs it takes, changes or leaves out (#782). No stored data changes. Needs core 1.335.",
       "132: dms.use-template with into makes a released template's documents in the package its run is about: only where everybody who may open the package may open the template and what it holds, and once. Without into nothing changes. No stored data changes.",
       "130: a template is filled into the space a run of the clock was set in (a workflow that starts in each space that uses it), not beside the template, and only where everybody who may read what is made may read the template (by the specifications and limits of both), which is also asked where it is proposed. A dms.fill-template step that names a template by a record's key, or one that is not released, is told so where it is proposed and where it is approved. No stored data changes.",
       "128: in Fill a document template and Fill in a document's fields, **words** are bold in a Values row too where the row is one quote of what a person's or an agent's task answered, or words typed in the workflow itself with no quote in them; a row that quotes a record or an action's result, or mixes typed words with a quote, keeps its asterisks. Documents already made are as they were. No stored data changes. Needs core 1.318.",

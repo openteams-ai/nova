@@ -236,11 +236,14 @@ class AccessEditMixin:
             want = [*have, *(g for g in groups if g not in have and (ours or g in new))]
             if want != have and (ours or have):   # (an exit with no list goes by Move: a list of the new groups alone would shut the others out)
                 lists[(obj, relation)] = want
-        for sid, by in (m.starts_with.get("schemes") or {}).items():
+        from . import pack as packmod
+        known = {k: v for k, v in packmod.shipped_types().items() if self.record_type(k) is None}   # (of a module it builds on, not in yet)
+        starts = packmod.schemes_of_lines(m.starts_with, f"the {m.id} module: starts_with", {**known, **m.type_sources}, self.record_type)
+        for sid, by in (starts.get("schemes") or {}).items():
             ours = not any((said.get("schemes") or {}).get(sid, {}).values())
             for action, groups in by.items():
                 take(f"scheme:{sid}", LIST_RELATIONS[action], groups, ours)
-        for wid, spec in (m.starts_with.get("workflows") or {}).items():
+        for wid, spec in (starts.get("workflows") or {}).items():
             ours = wid not in (said.get("workflows") or {})
             take(f"workflow:{wid}", "starter", spec.get("start") or [], ours)
             for edge, groups in (spec.get("exits") or {}).items():

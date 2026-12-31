@@ -77,7 +77,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.146",
+    "requires_core": "1.335",
     "changes": [
       "60: spaces are plain spaces, of the module spaces, and no longer document spaces (#555; needs core 1.146, dms 100 and sbir 16). Install spaces, upgrade dms (sbir goes with it), then this. The lists that were document-spaces' are spaces' now, and they say the same. Nothing else changes.",
       "55: the SBIR work is a module of its own now, sbir, which this overlay requires (#489; needs core 1.95, dms 89 and sbir 1). Its record types, workflows, skills, views and code go to the module as they are, under ids that begin with sbir (openteams-sbir-batch is sbir-batch, openteams.sbir-tell is sbir.tell). The records, their keys, their history and their signatures stay as they are, and so do the groups and what each may do. Submissions under way go on at the step and the version of the workflow they are at. Private document spaces are document control's now, and the task for a solicitation's page that changed is a workflow of the module's own; a watched page of any other kind gets document control's. A private space says who may see it: one that would list nobody is refused. This overlay keeps its groups, its access lists, its agents and their models, the internet access and what the SBIR work looks for. The upgrade installs the module and says the new names in the work under way, the access lists, the agents' skills and the settings: stop Nova before it and start it again after (docs/overlays.md, Handing definitions over to a module).",
@@ -434,35 +434,32 @@
       "sbir-analyst: documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources). It also reads where they are kept (the spaces here, the folders with the documents), so it can list a space's or a folder's documents and search within one, never more than the person its step is for may read; it creates, edits and moves nothing there",
       "sbir-reviewer: documents, read only and for the same reason as sbir-analyst: it checks what a submission says of the company against the company's own documents"
     ],
-    "schemes": {
-      "spaces": {
+    "lines": [
+      {
+        "types": ["Space", "SpacePicture"],
         "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
         "delete": ["document-controller", "director"],
         "move": ["document-controller"]
       },
-      "documents": {
-        "view": [
-          "everyone",
-          "sbir-analyst",
-          "sbir-reviewer",
-          "document-controller",
-          "document-author"
-        ],
+      {
+        "types": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage"],
+        "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller", "document-author"],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
         "delete": ["document-controller", "document-author", "director"],
         "move": ["document-controller", "document-author"]
       },
-      "sbir": {
+      {
+        "types": ["Agency", "SbirSolicitation", "SolicitationPage"],
         "view": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
         "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
         "delete": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
       }
-    },
+    ],
     "workflows": {
       "dms-document-fill": {
         "start": ["document-author"],

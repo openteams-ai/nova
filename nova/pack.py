@@ -986,7 +986,7 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
 # row and a scheme as a ``data_classes`` row (``Pack.roles``, ``Pack.data_classes``), as the database holds them.
 ACCESS_ACTIONS = ("view", "create", "edit", "delete", "move", "limit")
 ORGANIZATION_POWERS = ("policy_owner", "member_admin", "break_glass")
-ACCESS_KEYS = ("schemes", "workflows", "organization")
+ACCESS_KEYS = ("lines", "schemes", "workflows", "organization")
 
 REMOVED = {
     "roles": "groups are written as `groups`, a table for each (an id, a name, a description); a module names none, the "
@@ -1067,6 +1067,17 @@ def access_keys(doc: dict, kind: str, at: str) -> list[str]:
         return [*problems, f"{at}: access is the organization's: it lists groups, which a module or connector names none of"]
     if not isinstance(access, dict) or set(access) - set(ACCESS_KEYS) - {"remark"}:
         return [*problems, f"{at}: access holds {', '.join(ACCESS_KEYS)}, and nothing else"]
+    lines = access.get("lines", [])
+    if not isinstance(lines, list):
+        problems.append(f"{at}: access.lines: a list, each line with its types and lists of groups")
+    else:
+        for n, line in enumerate(lines, 1):
+            if not isinstance(line, dict) or set(line) - {"types", "remark", *ACCESS_ACTIONS} or not line.get("types"):
+                problems.append(f"{at}: access.lines {n}: types, and lists for {', '.join(ACCESS_ACTIONS)}, and nothing else")
+                continue
+            for key, groups in line.items():
+                if key != "remark":
+                    _id_list(groups, f"{at}: access.lines {n}.{key}", problems)
     schemes = access.get("schemes", {})
     if not isinstance(schemes, dict):
         problems.append(f"{at}: access.schemes: one entry for each scheme, with its lists")
@@ -1102,10 +1113,56 @@ def access_keys(doc: dict, kind: str, at: str) -> list[str]:
     return problems
 
 
+def scheme_of(tid: str, sources: dict, read=lambda t: None) -> str | None:
+    """The access scheme of the type ``tid``, named by it or by a type it is under. ``sources``: types as their files say them, by id;
+    ``read(id)``: one that is read already. None: no such type."""
+    from . import schema
+    seen = set()
+    at = tid
+    while at not in seen:
+        seen.add(at)
+        if at in sources:
+            raw = remarks.raw(sources[at])
+            if raw.get("scheme"):
+                return str(raw["scheme"])
+            at = str(raw.get("extends") or "")
+        elif (rt := read(at)) is not None:
+            return rt.data_class or schema.unsaid_scheme(tid)
+        else:
+            break
+    return None if tid not in sources else schema.unsaid_scheme(tid)
+
+
+def schemes_of_lines(access: dict, where: str, sources: dict, read=lambda t: None) -> dict:
+    """``access`` with its suggested ``lines`` (``{"types": [...], "view": [...], ...}``, the words of a permission specification's
+    line) said as the lists of the schemes those types name, which is what Standard takes a new type's line from. Types that share a
+    scheme share its lists, so two lines that say otherwise of one are refused."""
+    if "lines" not in access:
+        return access
+    out = copy.deepcopy({k: v for k, v in access.items() if k != "lines"})
+    said: dict[str, dict] = {}
+    for line in access["lines"]:
+        lists = {a: line[a] for a in ACCESS_ACTIONS if a in line}
+        for tid in line["types"]:
+            sid = scheme_of(tid, sources, read)
+            if sid is None:
+                raise ValueError(f"{where}: lines: there is no record type {tid!r}")
+            if said.setdefault(sid, lists) != lists:
+                raise ValueError(f"{where}: lines: {tid} shares its lists (the scheme {sid}) with a type of another line: say the same "
+                                 f"of both")
+    for sid, lists in said.items():
+        here = out.setdefault("schemes", {}).setdefault(sid, {})
+        for action, groups in lists.items():
+            here[action] = list(dict.fromkeys([*here.get(action, []), *groups]))
+    return out
+
+
 def access_groups(access: dict | None) -> set[str]:
     """Every group an ``access`` section names."""
     access = access or {}
     out: set[str] = set()
+    for line in access.get("lines") or []:
+        out |= {g for a in ACCESS_ACTIONS for g in line.get(a) or []}
     for lists in (access.get("schemes") or {}).values():
         for groups in lists.values():
             out |= set(groups)
@@ -1134,6 +1191,13 @@ def shipped_schemes(modules_at: dict[str, Path] | None = None) -> set[str]:
             continue
         out |= {d["id"] for d in doc.get("schemes") or [] if isinstance(d, dict) and isinstance(d.get("id"), str)}
     return out
+
+
+def shipped_types() -> dict[str, str]:
+    """The types of the modules Nova ships and of those in the modules directory in use, installed or not: an organization's lines may
+    name one of a module it installs later."""
+    return {k: v for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"} if root.is_dir()
+            for d in sorted(root.glob("*/types")) for k, v in _sources(d).items()}
 
 
 def check_access(pack: Pack, modules_at: dict[str, Path] | None = None, in_force: bool = False) -> list[str]:
@@ -1632,6 +1696,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                                  f"name is defined by the organization or by any module it requires or names"
                                  + (f" (did you mean {near[0]!r}?)" if near else ""))
     if kind == "organization":
+        if "lines" in pack.access:
+            sources = {**shipped_types(), **{k: v for part in pack.all_parts() for k, v in part.type_sources.items()}}
+            pack.access = schemes_of_lines(pack.access, f"the organization {pack_dir.name}: access", sources)
         problems = check_access(pack, {**(waiting_at or {}), **(modules_at or {})}, in_force)
         if problems:
             raise ValueError(f"the organization {pack_dir.name}: access: " + "; ".join(problems))
@@ -1761,8 +1828,8 @@ def _starts_with(table, where: str) -> dict:
     from then on. The groups they name are the module's ``needs_groups``, those of a module it builds on, and ``everyone``."""
     if table is None:
         return {}
-    if not isinstance(table, dict) or set(table) - {"schemes", "workflows", "remark"}:
-        raise ValueError(f"{where}: starts_with holds schemes and workflows, with their lists of groups, and nothing else")
+    if not isinstance(table, dict) or set(table) - {"lines", "schemes", "workflows", "remark"}:
+        raise ValueError(f"{where}: starts_with holds lines and workflows, with their lists of groups, and nothing else")
     if problems := access_keys({"access": table}, "organization", f"{where}: starts_with"):
         raise ValueError("; ".join(problems))
     return {k: copy.deepcopy(v) for k, v in table.items() if k != "remark"}

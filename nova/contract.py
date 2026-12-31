@@ -53,7 +53,11 @@ from . import decimals
 #        there, or the standard ones are named beside it and the space is refused.
 # 1.334: a list widget that names an action (#770) may say ``empty``: words for when there is no row, or ``"hide"``, and then the card is not
 #        there. One that failed, was slow or left rows out is never hidden. A module that writes it says ``requires_core`` "1.334".
-CORE_CONTRACT = "1.334"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.335: an organization's ``access`` and a module's ``starts_with`` say suggested ``lines`` for record types (``{"types", "view", "create",
+#        "edit", "move", "delete", "limit"}``), in place of ``schemes`` (#782), which is still read. ``Hub.install_module`` and ``upgrade_module``
+#        take ``lines``: what is chosen for a new type instead of the line suggested (``module_plan(...)["lines"]``). A record type proposed
+#        with lines has them written in Standard when it is approved. A module that says ``lines`` says ``requires_core`` "1.335".
+CORE_CONTRACT = "1.335"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

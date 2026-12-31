@@ -27,7 +27,8 @@ def test_the_openteams_analyst_group_is_agents_only_and_the_sbir_groups_people_o
 
 def test_a_director_is_on_the_view_and_delete_lists_of_the_scheme_sbir_and_no_other_of_it():
     """Undo: put the director on another list of the scheme, or take it off one of the two (#126)."""
-    lists = json.loads((OVERLAY / "pack.json").read_text())["access"]["schemes"]["sbir"]
+    said = json.loads((OVERLAY / "pack.json").read_text())["access"]["lines"]
+    [lists] = [{a: g for a, g in line.items() if a != "types"} for line in said if "Agency" in line["types"]]   # the scheme sbir
     ours = ["sbir-lead", "sbir-manager", "sbir-sme"]
     assert {a: sorted(g) for a, g in lists.items()} == {**dict.fromkeys(("create", "edit", "move"), ours),
                                                         **dict.fromkeys(("view", "delete"), ["director", *ours])}
