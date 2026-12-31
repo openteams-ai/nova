@@ -113,7 +113,7 @@ def test_a_group_that_is_not_on_the_list_is_said_with_who_can_change_it(two, ser
     assert "and a second one approves it" in ways and "there is more" not in ways
     # and why somebody may: the group of theirs that is on the list
     may = asked(h, server, "rana", there, "sam")
-    assert "Sam Comeau may open this quote" in may 
+    assert "Sam Comeau may open this quote" in may
     assert row(may, "view") == "yes Sam Comeau is in the Billing group, which may open quotes in The yard."
     joins(h, "jo", ["workshop-billing"])
     assert row(asked(h, server, "rana", there, "jo"), "view") == "yes Jo Tremblay is in the Billing group, which may open quotes in The yard."

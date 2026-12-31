@@ -364,4 +364,3 @@ def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | No
         if a.outside or answers.strangers:
             return _framed(out, a.outside or "words from outside the organization, in the records it was made of")
     return out
-

@@ -269,4 +269,3 @@ def all_keys(hub, rt) -> list[str]:
     """Every key the records of ``rt`` may have, in order: the type's states, then each workflow's. For the order of what is already
     shown, never for what is offered."""
     return rt.states() + [f"{own.states_by}/{s}" for own in hub.states_by_workflow(rt) for s in own.states()]
-
