@@ -31,9 +31,9 @@ def flow(fid: str, title: str, *states) -> dict:
             "edge": [{"id": f"{a}-{b}", "from": a, "to": b, "label": f"To {b}"} for a, b in sorted(edges)]}
 
 
-SALES = flow("sales-flow", "Sell", ("lead", "Lead", "neutral", False), ("qualified", "Qualified", "active", False),
-             ("proposal", "Proposal", "attention", False), ("won", "Won", "done", True), ("lost", "Lost", "neutral", True))
-SERVICE = flow("service-flow", "Serve", ("asked", "Asked", "neutral", False), ("doing", "Doing", "active", False),
+SALES = flow("sales-flow", "Sell", ("lead", "Lead", "waiting", False), ("qualified", "Qualified", "active", False),
+             ("proposal", "Proposal", "attention", False), ("won", "Won", "done", True), ("lost", "Lost", "waiting", True))
+SERVICE = flow("service-flow", "Serve", ("asked", "Asked", "waiting", False), ("doing", "Doing", "active", False),
                ("won", "Won", "done", True))
 
 
@@ -202,3 +202,17 @@ def test_the_list_of_the_type_filters_and_sorts_by_its_state(shop, server):
     assert re.search(r'<option value="sales-flow/qualified"[^>]*>Qualified<', page)
     assert listed("?f.status=Qualified") == [refs[0]]
     assert listed("?sort=status") == [refs[1], refs[0], refs[2]]   # each workflow's own order
+
+
+def test_the_page_of_a_view_draws_every_kind_of_widget(shop, server, at_a_page):
+    hub, at = shop
+    hub.set_limit(M(hub, "rana"), at["Dock"], "see", ["rana"])
+    deal(hub, at["Yard"], "Roy", "qualified", "proposal", "won")
+    deal(hub, at["Yard"], "Tremblay")
+    hub.save_view(M(hub, "rana"), json.dumps({"id": "pipeline", "title": "Pipeline", "roles": ["document-author"], "widget": [
+        {**CHART, "type": "Deal"}, {**CHART, "type": "Deal", "measure": "sum(value)", "stack": True}, {**BOARD, "type": "Deal"},
+        {**BOARD, "type": "Deal", "lanes": "customer"}, {**TABLE, "type": "Deal"}, {"kind": "list", "type": "Deal", "columns": ["status"]},
+        {"kind": "count", "type": "Deal", "where": "record.status != 'won'"}]}), "")
+    for who in ("rana", "sam"):
+        code, page = call(server, "GET", "/views/pipeline", token(hub, who))
+        assert code == 200 and "Qualified" in page and "sales-flow/qualified<" not in page
