@@ -54,7 +54,7 @@ KNOWN = {
     "catalog.py:check_together": (1, WORDS), "catalog.py:retire": (1, WORDS), "hub.py:APPROVAL_SOURCE": (1, WORDS),
     "hub.py:approve_module_code": (1, WORDS), "hub.py:uninstall_module": (1, WORDS), "hub.py:member_admin_warning": (1, WORDS),
     "hub.py:_check_profile": (1, WORDS), "hub.py:propose_agent_profile": (1, WORDS), "leaveout.py:propose_leave_out": (1, WORDS),
-    "mcp_setup.py:tools": (1, WORDS), "mcp_setup.py:_propose": (2, WORDS), "mcp_setup.py:_propose_together": (2, WORDS),
+    "mcp_setup.py:tools": (1, WORDS), "mcp_setup.py:_proposed": (2, WORDS), "mcp_setup.py:_propose_together": (2, WORDS),
     "models.py:backend": (1, WORDS), "setup_flow.py:second": (1, WORDS), "setup_flow.py:another": (1, WORDS),
     "setup_flow.py:_moves": (1, WORDS), "setup_flow.py:_always_kept": (1, WORDS), "setup_flow.py:gate_words": (1, WORDS), "setup_flow.py:changes": (3, WORDS), "setup_flow.py:who_approves_words": (1, WORDS),
     "setup_space.py:RULE": (1, WORDS), "definition_records.py:definition_record_refusal": (1, WORDS), "drawings.py:type_source": (1, WORDS),

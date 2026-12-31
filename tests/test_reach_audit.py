@@ -149,8 +149,10 @@ FUNCTIONS = {
                                                             "_view_to_change found that the member may open that space",
     ("nova/live.py", "_framed"): "reads only the record's own kept mark to frame its words for an agent the "
                                  "caller already checked for reach; nothing of the record is returned",
-    ("nova/mcp_setup.py", "_prepare"): "the title of the space a new view is proposed for, which _space found by the member's own reach "
+    ("nova/mcp_setup.py", "consequences"): "the title of the space a new view is proposed for, which _space found by the member's own reach "
                                        "(Hub._may_open_space)",
+    ("nova/mcp_setup.py", "checked"): "the view's own record, asked only for whether whom it is for may stay (Hub.view_roles_refusal), "
+                                      "after Hub.view_change_refusal said the member may change views there; nothing of the record is returned",
     ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
                                         "each chain that follows is served from it; nothing is returned",
     ("nova/defaults.py", "view"): "of which type the space is whose id a tab's id ends with; who may open that tab is asked of "

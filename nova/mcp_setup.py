@@ -22,8 +22,6 @@ from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import data_of, groups_of
 
-KINDS = ("type", "workflow", "view", setup_flow.KIND)
-KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view", setup_flow.KIND: "Setup's workflow"}
 REFUSED_KIND = ("the chat reads and proposes record types, workflows and views, and Setup's workflow; blocks, skills, actions, agent "
                 "profiles, scripts and settings are changed in Nova")
 
@@ -116,6 +114,160 @@ def tools(hub, member: dict) -> list[dict]:
     ]
 
 
+class Kind:
+    """One kind of definition the chat builds, as the tools need it: how it is listed, read, checked and proposed, what
+    it is called and on which page it is approved. This one is a kind of the catalog (``Hub.KINDS``)."""
+    together = ""  # why it is not proposed with others ("" when it is)
+
+    def __init__(self, id: str, words: str, page: str) -> None:
+        self.id, self.words, self.page = id, words, page
+
+    def table(self, hub) -> tuple:
+        return hub.KINDS[self.id]
+
+    def ids(self, hub, member: dict) -> list[str]:
+        """The definitions in force, and those that wait to be."""
+        table, col = self.table(hub)
+        return sorted(hub.db[table].distinct(col, {"status": {"$in": ["active", "proposed"]}}))
+
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        """The version in force of a definition, or the one named."""
+        table, col = self.table(hub)
+        return hub._active_row(self.id, did) if version is None else hub.db[table].find_one({col: did, "version": version})
+
+    def proposed(self, hub, did: str) -> list[dict]:
+        """The versions waiting for approval, the oldest first."""
+        table, col = self.table(hub)
+        return list(hub.db[table].find({col: did, "status": "proposed"}, sort=[("version", 1)]))
+
+    def listed(self, hub, member: dict) -> list[dict]:
+        out = []
+        for did in self.ids(hub, member):
+            row = self.row(hub, member, did)
+            shown = row or self.proposed(hub, did)[0]
+            out.append({"id": did, "label": _name(hub, self.id, did, shown["source"]),
+                        "version": row["version"] if row else None, "waiting": _waiting(hub, self.id, did)})
+        return out
+
+    def apply_ops(self, source: str, ops: list, notes: list[str]) -> str:
+        return config_ops.apply_ops(self.id, source, ops, notes)
+
+    def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
+        """The text as it would be stored, and what it reads as."""
+        written = hub.with_module_additions(self.id, written)
+        return written, hub.check_definition(self.id, written)
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        """What approving it would change and break."""
+        got["impact"] = hub.impact_of(self.id, got["id"], hub._def_get(self.id, got["id"]), hub._def_parse(self.id, got["text"]))
+        got["refused_at_approval"] = hub.broken_by_text(self.id, got["id"], got["text"])
+
+    def checked(self, hub, member: dict, got: dict) -> None:
+        """What else is wrong with it, beyond its text."""
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        # never the same-meaning shortcut, even for a policy owner: whatever a chat proposes waits for a second one
+        out = hub.propose(self.id, member, got["text"], note, based_on=got["based_on"], shortcut=False, extra=extra)
+        return _proposed(hub, member, got, out["version"])
+
+    def mine(self, hub, member: dict) -> list[dict]:
+        """The versions this member wrote, the newest first."""
+        table, col = self.table(hub)
+        return [{**r, "id": r[col]} for r in hub.db[table].find({"author": member["id"]}, sort=[("created_at", -1)])]
+
+
+class WorkflowKind(Kind):
+    def parse(self, hub, member: dict, written: str, problems: list[str]) -> tuple:
+        parsed = hub.check_workflow(written, member=member)
+        # a block counts only when it is approved (the check at approval), never one that is only proposed
+        problems += [p for p in hub._block_problems(parsed, approving=True) if p not in problems]
+        return written, parsed
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        try:
+            before = hub.workflow(got["id"])[0]
+        except (NotFound, HubError):
+            before = None
+        got["impact"] = hub.agent_impact_of(before, parsed)
+        got["refused_at_approval"] = hub.broken_by_text(self.id, got["id"], got["text"])
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        out = hub.propose_workflow(member, got["text"], note, shortcut=False, extra=extra, based_on=got["based_on"])
+        return _proposed(hub, member, got, out["version"])
+
+
+class SetupKind(Kind):
+    together = "everything else goes by Setup's workflow, so a change of it is proposed by itself, not together with others"
+
+    def apply_ops(self, source: str, ops: list, notes: list[str]) -> str:
+        return _setup_ops(source, ops)
+
+
+class ViewKind(Kind):
+    """Views are records nobody approves (#554): only those the member may be told of, and a change is saved."""
+    together = ("a view is not proposed with others: it is saved by itself, once the record types it shows are in force "
+                "(leave the view {} out, and propose it when the rest is approved)")
+
+    def table(self, hub) -> tuple:
+        return "view_versions", "view_id"   # (what was proposed before views were records)
+
+    def ids(self, hub, member: dict) -> list[str]:
+        return sorted(hub.view_ids_in_sight(member, {*hub._def_ids("view"), *(w["view_id"] for w in hub.waiting_view_changes())}))
+
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        """A view only for whoever may open its space and is on its limit."""
+        if hub.view_id_out_of_sight(member, did):
+            return None
+        row = hub._view_row(did, version)
+        return row and {**row, "source": hub.view_told(member, did, row["source"])}
+
+    def proposed(self, hub, did: str) -> list[dict]:
+        return hub.waiting_view_changes(did)
+
+    def listed(self, hub, member: dict) -> list[dict]:
+        out = super().listed(hub, member)
+        for r in hub.search_records(member, hub.view_type(), limit=500) if hub.view_type() else ():   # those of the spaces they may open, each with its space
+            if (space := schema.ref_of(r.get("space"))) and self.row(hub, member, r["id"]):
+                out.append({"id": r["id"], "label": r["name"], "version": int(r["meta"]["versionId"]), "waiting": [], "space": space})
+        return out
+
+    def consequences(self, hub, member: dict, got: dict, parsed) -> None:
+        # (a view of a space the person may not open is, to them, not there)
+        now = hub._def_parse(self.id, got["active"]["source"]) if got["active"] else None
+        new = hub._def_parse(self.id, got["text"])
+        if now:   # (whom it is for doesn't change from here: ``view_roles_refusal``)
+            now = dataclasses.replace(now, roles=new.roles)
+        got["impact"] = hub.impact_of(self.id, got["id"], now, new) if now or not got.get("space") else \
+            [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
+        got["refused_at_approval"] = hub.broken_by_text(self.id, got["id"], got["text"])
+
+    def checked(self, hub, member: dict, got: dict) -> None:
+        did, written = got["id"], got["text"]
+        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create") \
+            or hub.view_roles_refusal(member, hub.records.read(hub.view_type(), did), got["space"], groups_of(data_of(written)))
+        got["problems"] += [why] if why else \
+            hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}) if got["space"] else []
+
+    def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
+        did = got["id"]
+        out = hub.save_view(member, got["text"], f"From the {extra['client']} chat, written by a model" + (f": {note}" if note else ""), cause=seq,
+                            expected_version=got["active"]["version"] if got["active"] else None, space=got["space"])
+        return {"kind": self.id, "id": did, "version": out["version"], "status": "active", "link": VIEW_PAGE.format(did), "diff": got["diff"],
+                "impact": got["impact"], "_text": f"saved the view {did}, version {out['version']}: it is in force ({VIEW_PAGE.format(did)})"}
+
+    def mine(self, hub, member: dict) -> list[dict]:
+        waits = {w["_id"] for w in hub.waiting_view_changes()}
+        # (a change taken or dropped since, on the view's page, is left out)
+        return [r for r in super().mine(hub, member) if r.get("together") or r["status"] != "proposed" or r["_id"] in waits]
+
+
+KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
+                           ViewKind("view", "view", "/define/views/{}#v{}"),
+                           SetupKind(setup_flow.KIND, "Setup's workflow", "/define/setup/{}#v{}"))}
+VIEW_PAGE = "/views/{}"
+TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
+
+
 def _name(hub, kind: str, did: str, source: str) -> str:
     try:
         return hub._definition_name(kind, did, source)
@@ -123,29 +275,9 @@ def _name(hub, kind: str, did: str, source: str) -> str:
         return did
 
 
-def _ids(hub, member: dict, kind: str) -> list[str]:
-    """The definitions of a kind in force, and those that wait to be; of the views, those the member may be told of."""
-    if kind == "view":
-        return sorted(hub.view_ids_in_sight(member, {*hub._def_ids("view"), *(w["view_id"] for w in hub.waiting_view_changes())}))
-    table, col = hub.KINDS[kind]
-    return sorted(hub.db[table].distinct(col, {"status": {"$in": ["active", "proposed"]}}))
-
-
-def _row(hub, member: dict, kind: str, did: str, version: int | None = None) -> dict | None:
-    """The version in force of a definition, or the one named; a view only for whoever may open its space and is on its limit."""
-    if kind == "view":
-        if hub.view_id_out_of_sight(member, did):
-            return None
-        row = hub._view_row(did, version)
-        return row and {**row, "source": hub.view_told(member, did, row["source"])}
-    table, col = hub.KINDS[kind]
-    return hub._active_row(kind, did) if version is None else hub.db[table].find_one({col: did, "version": version})
-
-
 def _waiting(hub, kind: str, did: str) -> list[dict]:
-    table, col = hub.KINDS.get(kind, ("", ""))
     out = []
-    for r in hub.waiting_view_changes(did) if kind == "view" else hub.db[table].find({col: did, "status": "proposed"}, sort=[("version", 1)]):
+    for r in KINDS[kind].proposed(hub, did):
         who = hub.db.members.get(r["author"]) or {}
         out.append({"version": r["version"], "by": who.get("name") or r["author"], "note": r.get("note") or "",
                     **({"based_on": r["based_on"]} if r.get("based_on") is not None else {})})
@@ -154,30 +286,22 @@ def _waiting(hub, kind: str, did: str) -> list[dict]:
 
 def _list(hub, member: dict, a: dict) -> dict:
     kind = _kind(a)
-    out = []
-    novas = hub.fixed_types() if kind == "type" else ()   # Nova's own, which nobody changes
-    for did in (d for d in _ids(hub, member, kind) if d not in novas):
-        row = _row(hub, member, kind, did)
-        shown = row or (hub.waiting_view_changes(did)[0] if kind == "view" else
-                        hub.db[hub.KINDS[kind][0]].find_one({hub.KINDS[kind][1]: did, "status": "proposed"}, sort=[("version", 1)]))
-        out.append({"id": did, "label": _name(hub, kind, did, shown["source"]),
-                    "version": row["version"] if row else None, "waiting": _waiting(hub, kind, did)})
-    if kind == "view":   # those of the spaces they may open, each with its space
-        for r in hub.search_records(member, hub.view_type(), limit=500) if hub.view_type() else ():
-            if (space := schema.ref_of(r.get("space"))) and _row(hub, member, kind, r["id"]):
-                out.append({"id": r["id"], "label": r["name"], "version": int(r["meta"]["versionId"]), "waiting": [], "space": space})
-    return {"kind": kind, "definitions": out, "_text": f"{len(out)} {KIND_WORDS[kind]}(s)"}
+    out = KINDS[kind].listed(hub, member)
+    if kind == "type":   # Nova's own, which nobody changes
+        novas = hub.fixed_types()
+        out = [d for d in out if d["id"] not in novas]
+    return {"kind": kind, "definitions": out, "_text": f"{len(out)} {KINDS[kind].words}(s)"}
 
 
 def _read(hub, member: dict, a: dict) -> dict:
     kind = _kind(a)
     did = str(a.get("id") or "")
-    row = _row(hub, member, kind, did, None if a.get("version") is None else int(a["version"]))
+    row = KINDS[kind].row(hub, member, did, None if a.get("version") is None else int(a["version"]))
     if not row:
-        raise NotFound(f"there is no {KIND_WORDS[kind]} {did!r}" + (f" version {a['version']}" if a.get("version") else
+        raise NotFound(f"there is no {KINDS[kind].words} {did!r}" + (f" version {a['version']}" if a.get("version") else
                                                                       " in force"))
     return {"kind": kind, "id": did, "version": row["version"], "status": row["status"], "text": row["source"],
-            "waiting": _waiting(hub, kind, did), "_text": f"{KIND_WORDS[kind]} {did}, version {row['version']}"}
+            "waiting": _waiting(hub, kind, did), "_text": f"{KINDS[kind].words} {did}, version {row['version']}"}
 
 
 def _normal(source: str) -> str:
@@ -190,8 +314,8 @@ def _normal(source: str) -> str:
 def _called(x: dict) -> str:
     """A definition as the chat's answers name it: ``workflow equipment-loan``."""
     if x["kind"] == setup_flow.KIND:
-        return f"the {setup_flow.title_of(x['id'])} workflow" if x.get("id") in setup_flow.ASKS else KIND_WORDS[x["kind"]]
-    return f"{KIND_WORDS[x['kind']]} {x['id']}"
+        return f"the {setup_flow.title_of(x['id'])} workflow" if x.get("id") in setup_flow.ASKS else KINDS[x["kind"]].words
+    return f"{KINDS[x['kind']].words} {x['id']}"
 
 
 def _worked_out(hub, member: dict, a: dict) -> dict:
@@ -203,12 +327,12 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
     ops, text, based_on = a.get("ops"), a.get("text"), a.get("based_on")
     if (ops is None) == (text is None):
         raise Invalid("give ops (structural operations on what is in force) or text (the whole definition), one of them")
-    active, under = _row(hub, member, kind, did), None
+    active, under = KINDS[kind].row(hub, member, did), None
     space = _space(hub, member, kind, a.get("space"), active)
     if based_on is not None:
         if kind == "view":
             raise Invalid("a view's change is in force once it is saved, and none is built on another: leave based_on out")
-        under = _row(hub, member, kind, did, int(based_on))
+        under = KINDS[kind].row(hub, member, did, int(based_on))
         if not under or under["status"] != "proposed":
             raise Invalid(f"version {based_on} is not waiting for approval, so a change cannot be built on it: leave "
                           f"based_on out to change what is in force")
@@ -218,9 +342,9 @@ def _worked_out(hub, member: dict, a: dict) -> dict:
     written = None
     if ops is not None:
         if base is None:
-            raise NotFound(f"there is no {KIND_WORDS[kind]} {did!r} in force to change: give its whole text instead")
+            raise NotFound(f"there is no {KINDS[kind].words} {did!r} in force to change: give its whole text instead")
         try:
-            written = _setup_ops(base["source"], ops) if kind == setup_flow.KIND else config_ops.apply_ops(kind, base["source"], ops, notes)
+            written = KINDS[kind].apply_ops(base["source"], ops, notes)
         except (config_ops.OpError, setup_flow.NotDone) as exc:
             problems.append(str(exc))
     else:
@@ -287,16 +411,10 @@ def _prepare(hub, member: dict, a: dict) -> dict:
     """A change as asked, worked out and checked, with nothing stored: the text it comes to, and what is wrong with
     it, what it would do, and what approving it would break."""
     got = _worked_out(hub, member, a)
-    kind, did, written, problems, parsed = got["kind"], got["id"], got["text"], got["problems"], None
+    kind, written, problems, parsed = KINDS[got["kind"]], got["text"], got["problems"], None
     if written is not None and not problems:
         try:
-            if kind == "workflow":
-                parsed = hub.check_workflow(written, member=member)
-                # a block counts only when it is approved (the check at approval), never one that is only proposed
-                problems += [p for p in hub._block_problems(parsed, approving=True) if p not in problems]
-            else:
-                written = hub.with_module_additions(kind, written)
-                parsed = hub.check_definition(kind, written)
+            written, parsed = kind.parse(hub, member, written, problems)
         except DefinitionError as exc:
             problems += list(exc.problems)
         except Invalid as exc:
@@ -305,26 +423,9 @@ def _prepare(hub, member: dict, a: dict) -> dict:
             problems.append(f"it is not shaped as expected ({type(exc).__name__}: {exc})")
         written = got["text"] = hub._written(written)
     if parsed is not None and not problems:
-        if kind == "workflow":
-            try:
-                before = hub.workflow(did)[0]
-            except (NotFound, HubError):
-                before = None
-            got["impact"] = hub.agent_impact_of(before, parsed)
-        else:
-            # (a view of a space the person may not open is, to them, not there)
-            now = hub._def_get(kind, did) if kind != "view" else hub._def_parse(kind, got["active"]["source"]) if got["active"] else None
-            new = hub._def_parse(kind, written)
-            if kind == "view" and now:   # (whom it is for doesn't change from here: ``view_roles_refusal``)
-                now = dataclasses.replace(now, roles=new.roles)
-            got["impact"] = hub.impact_of(kind, did, now, new) if now or not got.get("space") else \
-                [f"A new tab on the page of {hub.title(hub.records.read(*got['space'].split('/', 1)))}, for whoever may open it."]
-        got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
-    if kind == "view" and not problems:
-        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create") \
-            or hub.view_roles_refusal(member, hub.records.read(hub.view_type(), did), got["space"], groups_of(data_of(written)))
-        problems += [why] if why else \
-            hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}) if got["space"] else []
+        kind.consequences(hub, member, got, parsed)
+    if not problems:
+        kind.checked(hub, member, got)
     _whole_sets(hub, [got])
     return {**got, "diff": _diff(got)}
 
@@ -337,11 +438,8 @@ def _prepare_together(hub, member: dict, a: dict) -> list[dict]:
         raise Invalid(f"one change holds at most {MORE + 1} definitions, the one given and {MORE} in together_with; this "
                       f"has {len(asked)}: keep together those that need each other, and propose the rest apart")
     for x in asked:  # a kind the chat does not change is refused before any of them is read
-        if (kind := _kind(x)) == setup_flow.KIND:
-            raise Invalid("everything else goes by Setup's workflow, so a change of it is proposed by itself, not together with others")
-        if kind == "view":
-            raise Invalid(f"a view is not proposed with others: it is saved by itself, once the record types it shows are in force "
-                          f"(leave the view {x.get('id')} out, and propose it when the rest is approved)")
+        if why := KINDS[_kind(x)].together:
+            raise Invalid(why.format(x.get("id")))
     out = []
     for x in asked:
         try:
@@ -377,14 +475,9 @@ def _check(hub, member: dict, a: dict) -> dict:
     return out
 
 
-PAGE = {setup_flow.KIND: "/define/setup/{}#v{}", "type": "/define/types/{}#v{}", "view": "/define/views/{}#v{}", "workflow": "/workflows/{}#v{}"}
-VIEW_PAGE = "/views/{}"
-TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
-
-
 def link(kind: str, did: str, version: int) -> str:
     """The page in Nova where a version is read and approved."""
-    return PAGE[kind].format(did, version)
+    return KINDS[kind].page.format(did, version)
 
 
 def _client(hub, member: dict, seq: int | None) -> str:
@@ -417,19 +510,12 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
         return _propose_together(hub, member, a, seq)
     got = _prepare(hub, member, a)
     _refuse_problems(got["problems"], got["refused_at_approval"])
-    note, extra = _note(a), _extra(hub, member, got, seq)
+    return KINDS[got["kind"]].propose(hub, member, got, _note(a), _extra(hub, member, got, seq), seq)
+
+
+def _proposed(hub, member: dict, got: dict, version: int) -> dict:
+    """The answer to a change that now waits on its page."""
     kind, did = got["kind"], got["id"]
-    if kind == "view":
-        out = hub.save_view(member, got["text"], f"From the {extra['client']} chat, written by a model" + (f": {note}" if note else ""), cause=seq,
-                            expected_version=got["active"]["version"] if got["active"] else None, space=got["space"])
-        return {"kind": kind, "id": did, "version": out["version"], "status": "active", "link": VIEW_PAGE.format(did), "diff": got["diff"],
-                "impact": got["impact"], "_text": f"saved the view {did}, version {out['version']}: it is in force ({VIEW_PAGE.format(did)})"}
-    # never the same-meaning shortcut, even for a policy owner: whatever a chat proposes waits for a second one
-    if kind == "workflow":
-        out = hub.propose_workflow(member, got["text"], note, shortcut=False, extra=extra, based_on=got["based_on"])
-    else:
-        out = hub.propose(kind, member, got["text"], note, based_on=got["based_on"], shortcut=False, extra=extra)
-    version = out["version"]
     return {"kind": kind, "id": did, "version": version, "status": "proposed", "link": link(kind, did, version),
             "waits_for": "a second policy owner, not the person who proposed it, who approves it on its page",
             **_said(hub, member, got, ("diff", "impact")),
@@ -473,22 +559,18 @@ def _set_entry(hub, entry: dict) -> dict:
 
 
 def _mine(hub, member: dict, a: dict) -> dict:
-    kinds = (_kind(a),) if a.get("kind") else KINDS
+    kinds = (_kind(a),) if a.get("kind") else tuple(KINDS)
     out, sets = [], set()
     for kind in kinds:
-        table, col = hub.KINDS.get(kind, ("view_versions", "view_id"))   # (a view: what was proposed before views were records)
-        waits = {w["_id"] for w in hub.waiting_view_changes()} if kind == "view" else None
-        for r in hub.db[table].find({"author": member["id"]}, sort=[("created_at", -1)]):
+        for r in KINDS[kind].mine(hub, member):
             said = {"note": r.get("note") or "", "created_at": str(r.get("created_at") or "")}
             if tid := r.get("together"):
                 if tid not in sets:
                     sets.add(tid)
                     out.append({"together": tid, **said})
                 continue
-            if waits is not None and r["status"] == "proposed" and r["_id"] not in waits:
-                continue   # taken or dropped since, on the view's page
-            out.append({"kind": kind, "id": r[col], "version": r["version"], "status": _status(r),
-                        "note": said["note"], "link": link(kind, r[col], r["version"]), "created_at": said["created_at"]})
+            out.append({"kind": kind, "id": r["id"], "version": r["version"], "status": _status(r),
+                        "note": said["note"], "link": link(kind, r["id"], r["version"]), "created_at": said["created_at"]})
     out.sort(key=lambda x: x["created_at"], reverse=True)
     out = [_set_entry(hub, x) if "together" in x else x for x in out[:50]]
     return {"proposals": out, "_text": f"{len(out)} proposal(s)"}
