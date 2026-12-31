@@ -310,7 +310,7 @@ def _framed(shown: dict, source: str) -> dict:
     def body(s):
         return s["text"] if "text" in s else "\n".join("; ".join(f"{k}: {'' if v is None else v}" for k, v in r.items()) for r in s["rows"])
 
-    return {"sections": [{"title": f"Section {n}", "text": mark(s["title"], body(s))} for n, s in enumerate(shown["sections"], 1)],
+    return {"sections": [{"title": f"Piece {n}", "text": mark(s["title"], body(s))} for n, s in enumerate(shown["sections"], 1)],
             "parts": [{"title": f"Part {n}", "text": mark(p["section"], p["title"], p["text"]), "ref": p["ref"], "section": ""}
                       for n, p in enumerate(shown["parts"], 1)]}
 
