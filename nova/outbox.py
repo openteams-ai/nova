@@ -38,6 +38,7 @@ from . import clock
 from . import field_lines
 from . import limits
 from . import notices
+from . import permission_lines
 from . import schema
 from . import views_access
 from . import visibility
@@ -341,6 +342,16 @@ class OutboxMixin:
         held = {rt.data_class, *(f["data_class"] for f in field_lines.guarded(self, rt))} if rt else set()
         return sorted(c for c in self.message_classes_of(row)
                       if not all(self.reads_class(member, c, ref) for ref in ([about] if not work or c in held else []) + work))
+
+    def may_open_outbox(self, member: dict) -> bool:
+        """Whether the outbox is there for the member: a policy owner, or one who reads what messages are."""
+        return self.is_policy_owner(member) or self.reads_class(member, self.message_class, under=permission_lines.STANDARD)
+
+    def outbox_words(self) -> str:
+        """The refusal of one the outbox is not there for."""
+        dcs = self.pack.all_data_classes() if self.pack else []
+        name = next((d.get("name") or d["id"] for d in dcs if d["id"] == self.message_class), self.message_class)
+        return f"the outbox is read by members who read {name.lower()}"
 
     def _message(self, oid, member: dict | None = None) -> dict:
         """``member``: who asks for it; one that is not there for them (:meth:`messages_there`) is refused as one that isn't."""

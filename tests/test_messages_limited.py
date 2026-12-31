@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import pytest
 
+import test_doable_everyday as chat
 from nova import clock, outbox
 from nova.engine import NEUTRAL_WORDS_BODY, act_message_send
 from nova.hub import Denied, HubError, Invalid, NotFound, member_ref
@@ -382,3 +383,23 @@ def test_the_page_of_whoever_is_kept_out_is_as_if_there_were_none(desk, about):
         assert pressed(app, desk, "gus", n, verb, note="Phoned") == f"NotFound: there is no message {n}"
     desk.h.outbox_drop(desk.ruth, n)
     assert gus() == was
+
+
+def test_a_chat_marks_a_message_delivered_or_drops_a_held_one(desk):
+    hub = desk.h
+    first, held = desk.send(), desk.send()
+    hub.db.outbox.set(held, {"status": "held"})
+    can = chat.offered(hub, "gus")
+    assert set(can["outbox.delivered"]["needs"][0]["choices"]) == {str(first)}
+    assert set(can["outbox.drop"]["needs"][0]["choices"]) == {str(held)}
+    assert "is held" in chat.refused(chat.do(hub, "gus", "outbox.delivered", message=str(held), note="Phoned them"), "invalid")
+    assert "not held" in chat.refused(chat.do(hub, "gus", "outbox.drop", tool="remove_it", message=str(first)), "invalid")
+    hub.add_member(desk.ruth, {"id": "ned", "name": "Ned Roy", "kind": "person", "roles": []})
+    who = "ned"
+    assert "outbox.delivered" not in chat.offered(hub, who)
+    for action, tool, more in (("outbox.delivered", "do_it", {"note": "x"}), ("outbox.drop", "remove_it", {})):
+        assert "read by members who read" in chat.refused(chat.do(hub, who, action, tool=tool, message=str(first), **more), "denied")
+    chat.ok(chat.do(hub, "gus", "outbox.delivered", message=str(first), note="Phoned them"))
+    chat.ok(chat.do(hub, "gus", "outbox.drop", tool="remove_it", message=str(held)))
+    assert (desk.row(first)["status"], desk.row(held)["status"]) == ("delivered", "dropped")
+

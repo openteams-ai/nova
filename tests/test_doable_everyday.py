@@ -2,7 +2,7 @@
 #790): each done once, refused once for who asks, and refused once by the page's own rule."""
 from conftest import M, private
 from nova.live import live_of
-from tasks_yard import space, task
+from tasks_yard import space, task, work
 from test_doable import call, offered, ok, refused, yard  # noqa: F401 - the fixture
 from test_mentions import AGENT, _let_read, _page, notes  # noqa: F401 - the fixture
 from test_rules import CHIT, _packet, _type
@@ -150,3 +150,21 @@ def test_a_pin_is_moved_to_the_newest_version(hub):
     assert do(hub, "liam", "record.repin", ref, field="counted")["isError"]
     ok(do(hub, "amara", "record.repin", ref, field="counted"))
     assert hub.read_record(amara, ref)["counted"][0]["version"] == 2
+
+
+# ------------------------------------------------------------------------------------------------- work
+def test_work_is_taken_from_whoever_has_it(yard):
+    hub, _, sign = yard
+    item = work(hub, sign)
+    run = item["run_id"]
+    who = next(m for m in ("finn", "una") if "item.take_over" in offered(hub, m, sign))
+    assert offered(hub, who, sign)["item.take_over"]["needs"][0]["choices"][item["id"]]
+    assert "only overdue work" in refused(do(hub, who, "item.take_over", run, item=item["id"], note="Bo is away"), "denied")
+    assert hub.engine.item(item["id"])["assignee"] == "bo"
+    ok(do(hub, who, "item.take_over", run, item=item["id"], note="Bo is away", to="Mel"))
+    assert hub.engine.item(item["id"])["assignee"] == "mel"
+    keel = shut_task(hub)
+    theirs = work(hub, keel)
+    kept_out(do(hub, who, "item.take_over", theirs["run_id"], item=theirs["id"], note="x", to="me"))
+    res = do(hub, who, "item.take_over", run, item=theirs["id"], note="x", to="me")   # nor by naming it beside another work
+    assert refused(res, "not_found") == hub.engine.NO_ITEM and hub.engine.item(theirs["id"])["assignee"] == "mel"

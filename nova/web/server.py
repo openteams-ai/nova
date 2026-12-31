@@ -7757,7 +7757,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return next((d.get("name") or cid for d in dcs if d["id"] == cid), cid)
 
     def _may_open_outbox(self, me) -> bool:
-        return self.hub.is_policy_owner(me) or self.hub.reads_class(me, self.hub.message_class, under=permission_lines.STANDARD)
+        return self.hub.may_open_outbox(me)
 
     def _message_about(self, r) -> str | None:
         """Whose message it is (a client's record), for the record of who saw their information."""
@@ -7922,7 +7922,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def post_outbox_delivered(self, req, oid):
         me = req["me"]
         if not self._may_open_outbox(me):
-            raise Denied(f"the outbox is read by members who read {self._class_name(self.hub.message_class)}")
+            raise Denied(self.hub.outbox_words())
         try:
             self.hub.outbox_delivered_by_hand(me, oid, str(self.form(req).get("note", "")))
         except Invalid:
@@ -7937,7 +7937,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """Send a message that was held, or drop it."""
         me = req["me"]
         if not self._may_open_outbox(me):
-            raise Denied(f"the outbox is read by members who read {self._class_name(self.hub.message_class)}")
+            raise Denied(self.hub.outbox_words())
         (self.hub.outbox_send_held if verb == "send" else self.hub.outbox_drop)(me, oid)
         raise Redirect(f"/outbox#msg-{int(oid)}")
 

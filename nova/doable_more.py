@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from . import acting, mcp_names, naming
 from .hub import Denied, Invalid, NotFound
 from .live import live_of
+from .outbox import HELD, OPEN
 from .pull_back import NOTHING_TO_TAKE_BACK
 
 
@@ -264,3 +265,79 @@ def drop_revision(hub, member, ref, given):
     if why := hub.drop_refusal(member, ref, prepared=True):
         raise Denied(why)
     return on_the_page(f"/records/{ref}/drop-revision", "Nothing is dropped yet: you do that yourself, on this page.")
+
+
+# ------------------------------------------------------------------------------------------------- work
+def _movable(hub, member, item) -> bool:
+    eng = hub.engine
+    return not acting.hides_item(hub, member, item) and (eng.may_reassign(member, item) or eng.may_take_over(member, item))
+
+
+def may_take_over(hub, member, run):
+    rows = hub.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}}, fields=["_id"])
+    items = [hub.engine.item(r["_id"]) for r in rows]
+    got = {i["id"]: hub.engine.what(hub.engine.item_told(member, i)) for i in items if _movable(hub, member, i)}
+    return {"item": got} if got else None
+
+
+def take_over(hub, member, run, given):
+    from . import mcp
+    eng, iid = hub.engine, str(given["item"])
+    item = eng.item_for(member, iid, handing=True)
+    if item["run_id"] != run["id"] or acting.hides_item(hub, member, item):
+        raise NotFound(eng.NO_ITEM)
+    to = str(given.get("to") or "").strip()
+    if to.casefold() == "me":   # as the page's "Me": overdue work is claimed; else it is theirs by name
+        to = "" if eng.may_take_over(member, item) else member["id"]
+    elif to and to != "queue" and eng.may_reassign(member, item):   # (names are looked for only for who may give it on)
+        names = mcp_names.Names(hub, member)
+        to = names.one_of("with.to", to, eng.reassign_options(item))
+        names.done()
+    eng.take_over(member, iid, str(given["note"]), to=to or None)
+    mcp._mark_run(hub, member, eng.run(run["id"]))
+    return {"said": "the work is moved"}
+
+
+# ------------------------------------------------------------------------------------------------- the outbox
+MESSAGE = Need("message", "text", "the message's number")
+
+
+def _model_sees(hub, member, row) -> bool:
+    """Whether the chat may be told of the message: of every record it has to do with."""
+    return all(acting.may_see_ref(hub, member, r) for r in hub._message_records([row]).get(row["id"], []))
+
+
+def _messages(hub, member, may) -> dict | None:
+    if member.get("kind") != "person" or not hub.may_open_outbox(member):
+        return None
+    rows = hub.db.outbox.find({"status": {"$in": [*OPEN, HELD]}})
+    got = {str(r["id"]): f"{r['channel']}, {r['at']}" for r in hub.messages_there(member, list(rows)) if may(member, r) and _model_sees(hub, member, r)}
+    return {"message": got} if got else None
+
+
+def may_delivered(hub, member, thing):
+    return _messages(hub, member, hub.may_deliver_by_hand)
+
+
+def may_drop(hub, member, thing):
+    return _messages(hub, member, hub.may_decide_held)
+
+
+def _message(hub, member, given):
+    """The message's number, for who the outbox is there for. One the chat is told nothing of is one that isn't there."""
+    if not hub.may_open_outbox(member):
+        raise Denied(hub.outbox_words())
+    row = hub._message(given["message"], member)
+    if not _model_sees(hub, member, row):
+        raise NotFound(f"there is no message {given['message']}")
+    return row["id"]
+
+
+def delivered(hub, member, thing, given):
+    hub.outbox_delivered_by_hand(member, _message(hub, member, given), str(given["note"]))
+    return {"said": "it is marked delivered"}
+
+
+def drop(hub, member, thing, given):
+    hub.outbox_drop(member, _message(hub, member, given))
+    return {"said": "it is dropped: it is not sent"}
