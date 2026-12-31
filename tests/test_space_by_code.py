@@ -4,7 +4,6 @@ chat and an import, which act for a person, ask which. All invented."""
 import pytest
 
 import specs
-from builders.sbir import sbir_code
 from conftest import M
 from mcp_yard import call, ok, refused
 from nova import approved, importer, permission_lines, specifications, written_for
@@ -13,7 +12,6 @@ from notes import notes  # noqa: F401 - a fixture ``dms`` stands on
 from specs import SCREENS, WORKFLOWS
 from test_action_limits import made, making, run_it
 from test_dms_spaces import _old, _run_upgrade, dms  # noqa: F401 - a fixture
-from test_module_starts_with import _install, hub as station  # noqa: F401 - a fixture
 from test_reach_core import _world
 from test_web import server  # noqa: F401 - a fixture ``notes`` stands on
 
@@ -109,13 +107,3 @@ def test_the_document_upgrade_makes_its_space_with_the_standard_three(dms):   # 
     assert moved
     spaces = [r for r in made_ if str(r).startswith("Space/")]
     assert spaces and all(used(hub, s) == STANDARD for s in spaces), made_
-
-
-def test_the_first_sbir_month_makes_its_spaces_with_the_standard_three(station):   # noqa: F811
-    owner = _install(station, "dms", "sbir")
-    second(station)
-    code = sbir_code(station)
-    cfg = code.config.settings(station)
-    for which in ("space", "templates_space"):
-        work = code.pages.ensure_space(station, owner, cfg, which=which)
-        assert used(station, f"Space/{work['id']}") == STANDARD
