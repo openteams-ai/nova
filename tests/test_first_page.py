@@ -103,7 +103,7 @@ def _makes(markup: str) -> list[tuple[str, bool]]:
     return [(h, bool(m)) for h, m in re.findall(r'<li><a href="([^"]+)"( data-modal)?', markup)]
 
 
-OFFERED = [("/records/Space/new", True), ("/records/RecordSpecification/new", True), ("/records/WorkflowSpecification/new", True),
+OFFERED = [("/records/Space/new", True), ("/records/SpaceSpecification/new", True), ("/records/RecordSpecification/new", True), ("/records/WorkflowSpecification/new", True),
            ("/records/ScreenSpecification/new", True), ("/records/PermissionSpecification/new", True), ("/define/types/new", False),
            ("/define/screens/new", False), ("/define/skills/new", False), ("/workflows/new", False), ("/define/gates/new", False),
            ("/blocks/new", False), ("/actions/new", False), ("/define/settings/new", False), ("/team/new?kind=person", True), ("/team/new?kind=agent", True), ("/team/new?kind=service", True),
@@ -178,7 +178,8 @@ def test_the_form_that_adds_one_asks_what_its_kind_needs_and_no_more(start):
     assert '<option value="olivia-owner" selected>' in form("?kind=agent") and "Sam Second" not in form("?kind=agent")
     with hub.db:
         hub._create_member({"id": "installer", "kind": "installer"}, {"id": "kim", "kind": "person", "name": "Kim Third", "roles": ["agent-sponsor"]})
-    assert "selected" not in form("?kind=agent") and "Kim Third" in form("?kind=agent")
+    sponsor = re.search(r'<select name="sponsor".*?</select>', form("?kind=agent"), re.S)[0]   # two may answer for it: it is asked
+    assert "Kim Third" in sponsor and not re.findall(r'<option value="[^"]+" selected', sponsor)
 
 
 def test_the_plus_says_what_each_thing_is_for(start):
