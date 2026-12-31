@@ -239,6 +239,29 @@ def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool
     return out
 
 
+def shown_lines(hub, viewer, rt, rec: dict, f: dict, reads: _Reads | None = None) -> list[str]:
+    """The field ``f`` of a version of a record, in words: what the compare page puts side by side."""
+    reads = reads or _Reads(hub, viewer)
+    if f["path"] == (rt.lifecycle or {}).get("path"):
+        return [rt.state_label(v) for v in schema.get(rec, f["path"]) if v not in (None, "")]
+    return value_lines(hub, viewer, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True, reads=reads)
+
+
+def differences(hub, viewer, rt, before: dict, after: dict) -> list[tuple[dict, list[str], list[str]]]:
+    """The fields that differ between two contents of a record: each with its words before and after. What the compare page shows."""
+    out, reads = [], _Reads(hub, viewer)
+    for f in rt.fields:
+        if f.get("show", True) is False:
+            continue
+        x = schema.get(before, schema.locate(before, f["path"], f.get("with")))
+        y = schema.get(after, schema.locate(after, f["path"], f.get("with")))
+        if f.get("type") in ("table", "object"):   # (a change in a row, or in a link, that the reader is not shown is none)
+            x, y = ([visibility.without_closed(hub, viewer, f, v, reads.reach) for v in vs] for vs in (x, y))
+        if x != y:
+            out.append((f, shown_lines(hub, viewer, rt, before, f, reads), shown_lines(hub, viewer, rt, after, f, reads)))
+    return out
+
+
 def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
     """The records a field names that the viewer may read: what a row links to."""
     out = []

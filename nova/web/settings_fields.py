@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .. import hooks
 from ..policy import CORE_LABELS
 
 
@@ -97,3 +98,36 @@ def frame(name: str, description: str = "") -> Setting:
 def declared(group: dict, field: dict) -> Setting:
     """A field of a group of settings a module or the overlay declares."""
     return Setting(f"{group['key']}-{field['name']}", field["label"], field.get("help") or "")
+
+
+def organization_settings(hub, me: dict, signed_in_by: str) -> dict[str, Setting]:
+    """The organization's settings as ``me`` meets them on their page, by key (``ORGANIZATION``): the form, the facts and the search of the
+    settings hold these, and a person's chat reads them (``nova/mcp_reading.py``)."""
+    gone = set() if hub.is_policy_owner(me) else {"logo", "export"}
+    if not signed_in_by:     # asked only where a gateway signs people in: elsewhere an admin adds everyone
+        gone.add("ask_to_join")
+    if not hooks.blank_kinds(hub.pack):   # (nothing here makes one)
+        gone.add("blank_kinds")
+    if len(hooks.editors(hub.pack)) < 2:
+        gone.add("file_editor")
+    return {s.key: s for s in ORGANIZATION if s.key not in gone}
+
+
+def editor_name(hub, part: str) -> str:
+    return next((m.organization.get("name", m.id) for m in [*hub.pack.modules, *hub.pack.connectors] if m.id == part), part)
+
+
+def organization_said(hub, has: dict, p: dict) -> dict[str, str]:
+    """What the organization's settings ``has`` say now, each in words, "" for one not set."""
+    names = {r["id"]: r["name"] for r in hub.roles()}
+    ticked = hub.blank_kinds()
+    blanks = [f"{lbl} (.{k})" for k, (lbl, _) in hooks.blank_kinds(hub.pack).items() if k in ticked]
+    starts = {"start:" + w.id: f"Start {w.title or w.id}" for w in (x["workflow"] for x in hub.workflows())}
+    types = {t.id: t.plural for t in hub.record_types().values()}
+    shorts = [{**types, **starts}.get(x) for x in p.get("shortcuts") or []]
+    said = {"code": hub.organization_code(), "escalation_role": names.get(p.get("escalation_role")),
+            "ask_to_join": "yes" if p.get("ask_to_join") else "no", "office_format": hub.OFFICE_FORMATS[hub.office_format()],
+            "blank_kinds": ", ".join(blanks), "search_seconds": str(hub.search_ms() // 1000),
+            "file_editor": editor_name(hub, hooks.part_of(hooks.editors(hub.pack)[0][0])) if "file_editor" in has else "",
+            "shortcuts": ", ".join(x for x in shorts if x)}
+    return {k: str((said.get(k) if k in said else p.get(k)) or "") for k in has}

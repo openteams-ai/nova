@@ -874,23 +874,7 @@ class LivePages:
         """The fields that differ between two contents of a record, what was taken out and what was put in of each; "" when they
         say the same."""
         hub, out = self.hub, []
-        reads, state = history._Reads(hub, me), (rt.lifecycle or {}).get("path")
-
-        def lines(rec, f) -> list[str]:
-            if f["path"] == state:
-                return [rt.state_label(v) for v in schema.get(rec, state) if v not in (None, "")]
-            return history.value_lines(hub, me, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True,
-                                       reads=reads)
-        for f in rt.fields:
-            if f.get("show", True) is False:
-                continue
-            x = schema.get(before, schema.locate(before, f["path"], f.get("with")))
-            y = schema.get(after, schema.locate(after, f["path"], f.get("with")))
-            if f.get("type") in ("table", "object"):   # (a change in a row, or in a link, that the reader is not shown is none)
-                x, y = ([visibility.without_closed(hub, me, f, v, reads.reach) for v in vs] for vs in (x, y))
-            if x == y:
-                continue
-            old, new = lines(before, f), lines(after, f)
+        for f, old, new in history.differences(hub, me, rt, before, after):
             # word by word in what a person writes; any other value (a name, a choice, a date, a row of a table) is taken out and put in whole
             by_line = (f.get("type") or "string") not in ("string", "text", "markdown") or len(old) > 1 or len(new) > 1
             runs = history.row_diff({"long": True, "by_line": by_line, "full_before": "\n".join(old), "full_after": "\n".join(new)})

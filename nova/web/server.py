@@ -1436,20 +1436,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         '<span class="muted" role="status" data-download-status></span></form></section>')
 
     def _organization_settings(self, me) -> dict[str, settings_fields.Setting]:
-        """The organization's settings as ``me`` meets them on their page, by key (``settings_fields.ORGANIZATION``): the form, the
-        facts and the search of the settings hold these."""
-        gone = set() if self.hub.is_policy_owner(me) else {"logo", "export"}
-        if not self.signed_in_by:     # asked only where a gateway signs people in: elsewhere an admin adds everyone
-            gone.add("ask_to_join")
-        if not hooks.blank_kinds(self.hub.pack):   # (nothing here makes one)
-            gone.add("blank_kinds")
-        if len(hooks.editors(self.hub.pack)) < 2:
-            gone.add("file_editor")
-        return {s.key: s for s in settings_fields.ORGANIZATION if s.key not in gone}
+        return settings_fields.organization_settings(self.hub, me, self.signed_in_by)
 
     def _editor_name(self, part: str) -> str:
-        return next((m.organization.get("name", m.id) for m in [*self.hub.pack.modules, *self.hub.pack.connectors]
-                     if m.id == part), part)
+        return settings_fields.editor_name(self.hub, part)
 
     def _editor_field(self, s: "settings_fields.Setting | None") -> str:
         """The choice of who edits office files, where two of what is installed can (nothing, where only one does)."""
@@ -1489,19 +1479,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _organization_facts(self, has: dict, p: dict) -> str:
         """What the form holds, as it is read by whoever may not change it."""
-        hub = self.hub
-        names = {r["id"]: r["name"] for r in hub.roles()}
-        ticked = hub.blank_kinds()
-        blanks = [f"{lbl} (.{k})" for k, (lbl, _) in hooks.blank_kinds(hub.pack).items() if k in ticked]
-        starts = {"start:" + w.id: f"Start {w.title or w.id}" for w in (x["workflow"] for x in hub.workflows())}
-        types = {t.id: t.plural for t in hub.record_types().values()}
-        shorts = [{**types, **starts}.get(x) for x in p.get("shortcuts") or []]
-        said = {"code": self._code(), "escalation_role": names.get(p.get("escalation_role")),
-                "ask_to_join": "yes" if p.get("ask_to_join") else "no", "office_format": hub.OFFICE_FORMATS[hub.office_format()],
-                "blank_kinds": ", ".join(blanks), "search_seconds": str(hub.search_ms() // 1000),
-                "file_editor": self._editor_name(hooks.part_of(hooks.editors(hub.pack)[0][0])) if "file_editor" in has else "",
-                "shortcuts": ", ".join(x for x in shorts if x)}
-        value = lambda s: e(str((said.get(s.key) if s.key in said else p.get(s.key)) or "")) or '<span class="muted">not set</span>'
+        said = settings_fields.organization_said(self.hub, has, p)
+        value = lambda s: e(said[s.key]) or '<span class="muted">not set</span>'
         rows = "".join(f'<tr id="{s.id}"><th scope="row">{e(s.label)}</th><td>{value(s)}</td></tr>' for s in has.values())
         return ('<section class="admin-group"><h2>The organization</h2><p class="muted">A policy owner changes these: you may '
                 'read them.</p>'
