@@ -216,7 +216,7 @@ def test_the_workflows_page_carries_the_details_and_the_proposed_version_is_draw
         page = urllib.request.urlopen(req, timeout=60).read().decode()
         boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1).replace("<\\/", "</"))
         assert boot["readonly"] and set(boot["details"]) == {"start", "states", "edges"}
-        assert "data-wf-view=\"wf-boot\"" in page and "wf-detail" in page
+        assert "data-wf-view=\"wf-boot\"" in page
         # a version proposed and not yet approved is drawn by the same graph, with its own details
         source = firm.workflow("flows-trip")[1]["source"].replace("Put the drafted legs on the trip",
                                                                   "Put the drafted rows on the trip")

@@ -10,12 +10,12 @@ from conftest import M
 from gates_yard import a_task, a_yard, job_flow
 from test_gates_asked import a_job, do, stored, the_item, use
 from test_pick_box import opened, rows
-from test_workflow_editor_in_browser import FOCUS, READY, Driven, editing, model, pick
+from test_workflow_editor_in_browser import FOCUS, READY, Driven, done, editing, go, model, pick
 
 pytestmark = pytest.mark.integration   # a browser
 
 BOX = "#wf-panel [data-k~=gates]"
-ADD = BOX + " > .pick"
+ADD = BOX + " > .sp-gate-add > .pick"
 EDIT = "/workflows/yard-job/edit"
 
 
@@ -56,6 +56,7 @@ def choose(page, label, value, box=BOX):
 
 
 def propose(page, why):
+    done(page)
     page.until(READY)
     page.click("#wf-propose [name=note]")
     page.type(why)
@@ -69,18 +70,18 @@ def test_one_move_is_for_the_assignee_and_another_for_a_director_by_picking_alon
         typed = []
         page.type, keys = (lambda text, had=page.type: (typed.append(text), had(text))[1]), page.key
         page.key = lambda key, modifiers=0: (typed.append(key), keys(key, modifiers))[1]
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
-        assert "By the Move list of Yard job: Yard lead, Shipwright" in page.run(f"document.querySelector('{BOX} [data-access]').textContent")
+        assert "Who may take it: Yard lead, Shipwright" in page.run(f"document.querySelector('{BOX} [data-access]').textContent")
         take(page, "The person is named in a field", "Only the assignee")
         page.until(f"document.querySelector('{BOX} > .ed-gates')")
         assert said(page) == ["Only the assignee"] and page.run(f"{FOCUS}.textContent") == "Only the assignee"
-        page.click(pick("edge:back"))
+        go(page, pick("edge:back"))
         page.until(f"!document.querySelector('{BOX} > .ed-gates')")
         take(page, "The person is in a group", "Only the Director group")
         assert said(page) == ["Only the Director group"] and typed == []
         assert gates_of(page, "pass") == [{"gate": "named-in", "fields": ["assignee"]}] and gates_of(page, "back") == [{"gate": "in-group", "groups": ["director"]}]
-        page.click(pick("edge:finish"))
+        go(page, pick("edge:finish"))
         page.until(f"!document.querySelector('{BOX} > .ed-gates')")
         take(page, "Everything under it is finished")
         assert typed == []
@@ -105,7 +106,7 @@ def test_the_page_stays_where_it_is_while_a_change_is_checked(hub):
     with editing(hub, EDIT, who="una") as page:
         page.run("(() => { const asks = window.fetch; window.fetch = (at, how) => (String(at).endsWith('/api/workflows/check')"
                  " ? new Promise((go) => { window.answer = go; }).then(() => asks(at, how)) : asks(at, how)); })()")
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         take(page, "The person is named in a field", "Only the assignee")
         page.run("scrollTo(0, document.documentElement.scrollHeight)")   # the foot of the page, where the box and the check's words are
         stands = f"[{json.dumps(ADD)}, '#wf-propose'].map((n) => document.querySelector(n).getBoundingClientRect().top)"
@@ -119,7 +120,7 @@ def test_the_page_stays_where_it_is_while_a_change_is_checked(hub):
 # ------------------------------------------------------------------------------------------------------------- setting one
 def test_a_gate_is_set_with_controls_that_offer_only_what_goes_with_the_field(hub):
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
         take(page, "A field has a value")
         page.until(f"document.querySelector('{BOX} .ed-gates details[open] select')")   # it has still to be set: it opens
@@ -138,17 +139,19 @@ def test_a_gate_is_set_with_controls_that_offer_only_what_goes_with_the_field(hu
         choose(page, "Value", "false")
         assert gates_of(page, "pass") == [{"gate": "field-value", "field": "insured", "is": "equals", "value": False}]
         page.until(f"document.querySelector('{BOX} .ed-gates summary').textContent === 'Insured is no'")
+        go(page, pick("edge:pass"))                                        # set in one popup, taken off in another: two steps
         page.click(f"{BOX} .ed-gates > li > button")
         page.until(f"!document.querySelector('{BOX} .ed-gates')")
         assert gates_of(page, "pass") is None
-        page.click("[data-undo]")
+        go(page, "[data-undo]")
+        page.click(pick("edge:pass"))
         page.until(f"document.querySelector('{BOX} .ed-gates')")
         assert said(page) == ["Insured is no"]
 
 
 def test_a_person_reached_through_the_record_is_offered_where_a_gate_takes_one(hub):
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
         take(page, "The person is named in a field", "Only the reporter's manager")
         assert said(page) == ["Only the reporter's manager"]
@@ -163,10 +166,10 @@ def test_a_person_reached_through_the_record_is_offered_where_a_gate_takes_one(h
 
 def test_any_one_of_several_holds_gates_of_its_own(hub):
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
-        page.click(f"{BOX} > p > button")
-        inner = BOX + " .ed-gates details > .pick"
+        page.click(f"{BOX} > .sp-gate-add > button")
+        inner = BOX + " .ed-gates details > .sp-gate-add > .pick"
         take(page, "The person is named in a field", "Only the assignee", box=inner)
         take(page, "The person is in a group", "Only the Director group", box=inner)
         assert gates_of(page, "pass") == [{"any": [{"gate": "named-in", "fields": ["assignee"]}, {"gate": "in-group", "groups": ["director"]}]}]
@@ -176,15 +179,16 @@ def test_any_one_of_several_holds_gates_of_its_own(hub):
 def test_a_problem_opens_the_gate_it_is_about(hub):
     use(hub, job_flow([{"gate": "a-person"}, {"gate": "in-group", "groups": ["yard-lead"]}]))
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelectorAll('{BOX} .ed-gates > li').length === 2")
         page.click(f"{BOX} [data-gate=in-group] summary")
         page.click(f"{BOX} [data-gate=in-group] .checks input:checked")
         page.until("document.querySelector('#wf-status .ed-go')")
         page.click(f"{BOX} [data-gate=in-group] summary")   # closed again
         page.until(f"!document.querySelector('{BOX} [data-gate=in-group] details').open")
-        page.click(pick("edge:back"))
+        go(page, pick("edge:back"))
         page.until(f"!document.querySelector('{BOX} .ed-gates')")
+        done(page)
         page.click("#wf-status .ed-go")
         page.until(f"document.querySelector('{BOX} [data-gate=in-group] details').open")
         assert page.run(f"{FOCUS}.closest('[data-gate]').dataset.gate") == "in-group"
@@ -213,14 +217,14 @@ def test_the_older_words_for_who_may_take_work_are_shown_as_gates_and_written_so
     flow["state"][2]["work"] = [a_task("work", persons_only=True, not_by=["check", "run"])]
     use(hub, flow)
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("work:working:work"))
+        go(page, pick("work:working:work"))
         page.until(f"document.querySelector('{BOX} .ed-gates')")
         assert said(page) == ["Only a person, never an agent", "Nobody who did “Check it” or started this"]
         work = lambda: model(page)["state"][2]["work"][0]  # noqa: E731
         page.click(f"{ADD} input[role=combobox]")
         page.type("person")   # looking for one changes nothing
         page.key("Escape")
-        assert page.run(f"!document.querySelector('{BOX} > p > button')")   # work lists gates that all hold
+        assert page.run(f"!document.querySelector('{BOX} > .sp-gate-add > button')")   # work lists gates that all hold
         assert work()["persons_only"] is True and work()["not_by"] == ["check", "run"] and "gates" not in work()
         page.click(f"{BOX} [data-gate=a-person] > button")
         page.until(f"document.querySelectorAll('{BOX} .ed-gates > li').length === 1")
@@ -233,12 +237,12 @@ def test_the_older_words_for_who_may_take_work_are_shown_as_gates_and_written_so
 def test_a_renamed_or_removed_piece_of_work_is_followed_by_the_gates_that_name_it(hub):
     use(hub, job_flow([{"gate": "not-earlier", "work": ["check"]}, {"gate": "been-in", "states": ["checking"]}], on="finish"))
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("state:checking"))
+        go(page, pick("state:checking"))
         page.until("document.querySelector('#wf-panel [data-k=id] input')")
         page.run("(() => { const i = document.querySelector('#wf-panel [data-k=id] input'); i.value = 'looking'; i.dispatchEvent(new Event('change', { bubbles: true })); })()")
         assert gates_of(page, "finish")[1] == {"gate": "been-in", "states": ["looking"]}
-        page.click(pick("work:looking:check"))
-        page.until("document.querySelector('#wf-panel h2').textContent.startsWith('DWork in')")
+        go(page, pick("work:looking:check"))
+        page.until("document.querySelector('dialog.sp').getAttribute('aria-label').startsWith('Work ')")
         page.run("(() => { const i = document.querySelector('#wf-panel [data-k=id] input'); i.value = 'look'; i.dispatchEvent(new Event('change', { bubbles: true })); })()")
         assert gates_of(page, "finish")[0] == {"gate": "not-earlier", "work": ["look"]}
 
@@ -262,7 +266,7 @@ def test_an_own_gate_is_written_in_its_form_approved_and_picked(hub):
     assert version["status"] == "proposed" and json.loads(version["source"])["types"] == ["Job"]
     hub.approve(M(hub, "finn"), "gate", "it-is-insured", version["version"])
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("edge:pass"))
+        go(page, pick("edge:pass"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
         take(page, "It is insured")
         assert gates_of(page, "pass") == [{"gate": "it-is-insured"}] and said(page) == ["It is insured"]
@@ -279,7 +283,7 @@ def test_an_own_gate_is_written_in_its_form_approved_and_picked(hub):
 
 def test_the_start_is_given_a_gate_beside_how_a_record_enters(hub):
     with editing(hub, EDIT, who="una") as page:
-        page.click(pick("start"))
+        go(page, pick("start"))
         page.until(f"document.querySelector({json.dumps(ADD)})")
         take(page, "A field has a value")
         page.until(f"document.querySelector('{BOX} > .ed-gates')")

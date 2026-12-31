@@ -10,7 +10,7 @@ import pytest
 from nova import remarks
 from nova.web.server import App
 from test_subjectless_overlay import firm as no_subject  # noqa: F401 - an organization with no main record type
-from test_workflow_editor_in_browser import FOCUS, READY, editing, model, pick, seen, tab_to
+from test_workflow_editor_in_browser import FOCUS, READY, done, editing, model, pick, seen, tab_to
 
 pytestmark = pytest.mark.integration   # a browser
 
@@ -37,6 +37,7 @@ def says(words):
 
 def press(page, words):
     """Tab to the problem that says ``words``, and Enter: the keyboard alone."""
+    done(page)
     for _ in range(150):
         if page.run(f"{FOCUS}.matches('{BUTTON}') && {FOCUS}.textContent.includes({json.dumps(words)})"):
             page.key("Enter")
@@ -72,7 +73,7 @@ def test_a_problem_pressed_opens_the_form_at_its_field_with_the_card_marked_and_
                         "n.textContent.startsWith('! ') && n.getAttribute('aria-label').includes('has a problem'); })()")
         press(page, "when:")
         assert page.run(f"!!{FOCUS}.closest('[data-k=when]') && {FOCUS}.value === 'a ('")
-        assert page.run("document.querySelector('#wf-panel h2').textContent").startswith("Way out")
+        assert page.run("document.querySelector('dialog.sp').getAttribute('aria-label')").startswith("Way out")
         assert seen(page, pick("edge:rejected")) and on_screen(page, FOCUS)
 
         press(page, "due is a duration")
@@ -84,6 +85,7 @@ def test_a_problem_pressed_opens_the_form_at_its_field_with_the_card_marked_and_
 
         page.key("a", 2)
         page.type("2d")
+        done(page)                                                    # what is typed is the workflow's once Done
         page.until(f"!{says('due is a duration')} && !document.querySelector({json.dumps(pick('work:doing:do-it'))} "
                    "+ ' .k-problem')")
         assert marked(page, "work:doing:do-it")[:2] == [False, False]

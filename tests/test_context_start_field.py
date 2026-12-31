@@ -8,7 +8,7 @@ from conftest import M
 from test_exit_takers import a_yard
 from test_instead_of import BYLAW, BYLAW_CHANGED, problems_of, town, write  # noqa: F401
 from test_module_workflows import install
-from test_workflow_editor_in_browser import READY, editing, model, pick
+from test_workflow_editor_in_browser import READY, done, editing, model, pick
 from test_workflow_problem_places import at, check, doing, placed, start_from
 
 from nova.hub import Invalid
@@ -84,12 +84,15 @@ def test_removing_a_start_field_takes_it_from_what_every_work_reads(hub):
         before = model(page)
         kept = [c for c in doing(before)["context"] if c != "input.reason"]
         assert kept and "input.reason" in doing(before)["context"]
+        page.click(pick("start"))
         page.click("#wf-panel .ed-fields [aria-label='remove field']")
+        done(page)
         after = model(page)
         assert not after.get("input") and doing(after)["context"] == kept
         assert check(hub, "jo", model=after)["problems"] == []
         page.click(pick("work:doing:do-it"))
         assert page.run("[...document.querySelectorAll('#wf-panel input')].every((i) => !i.value.includes('input.reason'))")
+        done(page)
         page.click("[data-undo]")                                                  # one step: the field and what reads it
         back = model(page)
         assert back["input"] == before["input"] and doing(back)["context"] == doing(before)["context"]

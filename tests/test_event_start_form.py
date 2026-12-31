@@ -8,7 +8,7 @@ from conftest import M
 from test_exit_takers import a_yard
 from test_instead_of import BYLAW, BYLAW_CHANGED, NOTICE_CHANGED, POSTED, problems_of, started, town, with_bylaws, write  # noqa: F401
 from test_module_workflows import install
-from test_workflow_editor_in_browser import READY, editing, model
+from test_workflow_editor_in_browser import READY, done, editing, model, pick
 from test_workflow_problem_places import at, check, placed, start_from
 
 from nova.hub import Invalid
@@ -104,11 +104,18 @@ OFFERED = f"[...document.querySelector({json.dumps(EVENT)}).list.options].map((o
 def test_the_event_box_offers_the_events_of_the_record_it_is_about_and_takes_any_other(hub):
     with editing(hub) as page:
         page.until(READY)
+        page.click(pick("start"))
+        page.click("#wf-panel [data-key='schedule event:event'] + span")
         page.click(EVENT)
         assert page.run(OFFERED) == [f"record.{k}:Customer" for k in ("created", "updated", "transitioned", "signed")]
         assert page.run(OFFERED.replace("o.value", "o.textContent"))[0] == "a customer is made"
+        done(page)
+        page.click("[data-settings]")
         page.run("(() => { const s = document.querySelector('#wf-panel [data-k=record] select'); s.focus(); s.value = 'Visit'; "
                  "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+        done(page)
+        page.click(pick("start"))
+        page.click("#wf-panel [data-key='schedule event:event'] + span")
         page.click(EVENT)                                                          # another type: its own events
         assert page.run(OFFERED)[1] == "record.updated:Visit"
         page.call("Input.insertText", text="order.received")                       # and one from outside is typed as before

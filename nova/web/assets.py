@@ -950,7 +950,7 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .obj-row>.run-ref,.sp .with-ref>.run-ref{flex:0 0 6.5em;width:6.5em}
 .sp .obj-row>button{flex:none}
 .sp .obj-row>.with-ref{margin:0}
-.sp .run-chip{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:2px 4px 2px 10px;border:1px solid var(--line);border-radius:999px}
+.sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:999px}
 .sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
@@ -1001,7 +1001,7 @@ border:1px solid var(--border);border-radius:var(--radius);box-shadow:none;color
 .sp-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 24px);
 padding:8px 8px 8px 16px;border-radius:var(--radius);background:var(--overlay);color:var(--fg);box-shadow:var(--shadow-overlay)}
 .sp-toast[hidden]{display:none}
-@media (max-width:640px){dialog.sp{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;border-radius:0}
+@media (max-width:640px){dialog.sp{width:100%;max-width:100%;height:100vh;height:100dvh;max-height:none;margin:0;border-radius:0}
 .sp-head{padding-left:16px}.sp-body{padding:4px 16px 24px}.sp-foot{padding:12px 16px}.sp-two{grid-template-columns:minmax(0,1fr)}
 .sp-body :is(input:not([type=checkbox],[type=radio]),select,textarea){min-height:44px;font-size:16px}.sp-body input.sp-name{font-size:22px}
 .sp-foot button,.sp-pick label>span,.sp-body .sp-adds button{min-height:44px}.sp-head .sp-x{width:44px;height:44px}}
@@ -4315,7 +4315,7 @@ function editor(root, boot) {
     };
     num.addEventListener("input", write);
     unit.addEventListener("change", write);
-    return { open: !!obj[k] && !m, box: el("fieldset", { class: "sp-duration", "data-k": k }, el("legend", {}, label), el("div", {}, num, unit),
+    return { open: !!obj[k] && !m, box: el("fieldset", { class: "sp-duration", "data-k": m || !obj[k] ? k : null }, el("legend", {}, label), el("div", {}, num, unit),
       obj[k] && !m ? el("small", {}, "A date is written under More.") : null) };
   }
   function dueFields(s, roles) {

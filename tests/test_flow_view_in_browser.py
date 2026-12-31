@@ -36,6 +36,7 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const click = (n) => n.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 const key = (n, k) => n.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
 const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+const opened = (view) => !!view.querySelector("dialog.sp[open]");  // the popup the details are in
 """
 
 BREAKDOWN = SCRIPT + """
@@ -44,7 +45,7 @@ BREAKDOWN = SCRIPT + """
     await until(() => document.querySelector("[data-wf-view] .wf-canvas .ng-node"), "the graph");
     const view = document.querySelector("[data-wf-view]"), panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
-    out.start = { hidden: panel.hidden, hint: !!view.querySelector(".wf-hint"), legend: view.querySelector(".legend").textContent };
+    out.start = { hidden: !opened(view), hint: !!view.querySelector(".wf-hint"), legend: view.querySelector(".legend").textContent };
     const fold = view.querySelector(".legend-fold");
     out.key = [fold.open, getComputedStyle(fold.querySelector("summary")).display !== "none"];
     out.widths = [...view.querySelectorAll('.react-flow__node[data-id^="s:"]')].map((n) => n.offsetWidth);
@@ -60,10 +61,9 @@ BREAKDOWN = SCRIPT + """
 
     // a click on a state opens its details under the graph, and marks the state
     click(pick("state:drafting-legs"));
-    await until(() => !panel.hidden, "the panel");
+    await until(() => opened(view), "the panel");
     out.state = { title: panel.querySelector("h3").textContent, text: panel.textContent, pressed: pick("state:drafting-legs").getAttribute("aria-pressed"),
-      marked: !!pick("state:drafting-legs").closest(".ng-node.sel"), region: panel.getAttribute("role"), named: !!panel.getAttribute("aria-labelledby"),
-      says: view.querySelector("[data-wf-say]").textContent, beside: panel.getBoundingClientRect().left >= view.querySelector(".wf-canvas").getBoundingClientRect().right - 2,
+      marked: !!pick("state:drafting-legs").closest(".ng-node.sel"), region: panel.closest("dialog") ? "dialog" : "", named: !!panel.closest("dialog").getAttribute("aria-label"),
       graphStill: !!view.querySelector(".wf-canvas .ng-node"), agentTag: [...panel.querySelectorAll(".wf-tag.ai")].map((x) => x.textContent) };
 
     // a click on a way out: its automations in order, in words, with the action ids small
@@ -95,21 +95,16 @@ BREAKDOWN = SCRIPT + """
     await until(() => panel.querySelector("h3").textContent === "Reviewing legs", "Space");
     out.space = { title: panel.querySelector("h3").textContent, text: panel.textContent, focus: document.activeElement === panel.querySelector("h3") };
     key(document.activeElement, "Escape");
-    await until(() => panel.hidden, "Escape");
-    out.escape = { hidden: panel.hidden, emptied: panel.textContent === "", focusBack: document.activeElement.dataset.pick, unmarked: !view.querySelector(".ng-node.sel, .ng-label.sel, .ng-row.sel, path.ng-edge.sel"),
-      says: view.querySelector("[data-wf-say]").textContent };
+    await until(() => !opened(view), "Escape");
+    out.escape = { hidden: !opened(view), emptied: panel.textContent === "", focusBack: document.activeElement.dataset.pick, unmarked: !view.querySelector(".ng-node.sel, .ng-label.sel, .ng-row.sel, path.ng-edge.sel") };
     // the Close button does the same
-    click(pick("state:reviewing-legs")); await until(() => !panel.hidden, "reopened");
-    click(panel.querySelector("button[aria-label='Close the details']")); await until(() => panel.hidden, "Close");
-    out.close = { hidden: panel.hidden, focusBack: document.activeElement.dataset.pick };
-    // a click on the same again puts it away
-    click(pick("state:drafting-legs")); await until(() => !panel.hidden, "again"); click(pick("state:drafting-legs")); await until(() => panel.hidden, "toggled");
-    out.toggled = true;
+    click(pick("state:reviewing-legs")); await until(() => opened(view), "reopened");
+    click([...view.querySelectorAll("dialog.sp button")].find((b) => [b.textContent, b.getAttribute("aria-label")].includes("Close the details"))); await until(() => !opened(view), "Close");
+    out.close = { hidden: !opened(view), focusBack: document.activeElement.dataset.pick };
     out.page = sideways();
-    out.under = null;
-    click(pick("state:drafting-legs")); await until(() => !panel.hidden, "for the layout");
-    out.layout = { panelTop: panel.getBoundingClientRect().top, canvasBottom: view.querySelector(".wf-canvas").getBoundingClientRect().bottom,
-      panelRight: panel.getBoundingClientRect().right, viewport: document.documentElement.clientWidth, page: sideways() };
+    click(pick("state:drafting-legs")); await until(() => opened(view), "for the layout");
+    const at = panel.closest("dialog").getBoundingClientRect();
+    out.layout = { left: at.left, right: at.right, viewport: document.documentElement.clientWidth, page: sideways() };
   } catch (e) { out.error = String(e) + " | done: " + Object.keys(out) + " | " + JSON.stringify(out.edge && out.edge.links); }
   document.getElementById("out").textContent = JSON.stringify(out);
 })();
@@ -129,7 +124,7 @@ DMS = SCRIPT + """
     out.plain = [...view.querySelectorAll(".ng-label:not(.auto):not(.muted)")].map(said);
     out.legend = view.querySelector(".legend").textContent;
     click(pick("edge:revised"));
-    await until(() => !panel.hidden, "the panel");
+    await until(() => opened(view), "the panel");
     out.auto = { title: panel.querySelector("h3").textContent, chips: [...panel.querySelectorAll(".wf-chip")].map((c) => c.textContent), text: panel.textContent };
     click(pick("state:review"));
     await until(() => panel.querySelector("h3").textContent === "In review", "the decision");
@@ -148,10 +143,10 @@ PROPOSED = SCRIPT + """
     const view = views[1], panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
     click(pick("edge:drafted"));
-    await until(() => !panel.hidden, "the proposed way out");
-    out.proposed = { text: panel.textContent, activeOpen: !views[0].querySelector(".wf-detail").hidden };
+    await until(() => opened(view), "the proposed way out");
+    out.proposed = { text: panel.textContent, activeOpen: opened(views[0]) };
     key(document.activeElement.isConnected ? document.activeElement : panel, "Escape");
-    await until(() => panel.hidden, "Escape on the proposed graph");
+    await until(() => !opened(view), "Escape on the proposed graph");
     out.closed = true;
   } catch (e) { out.error = String(e) + " | done: " + Object.keys(out) + " | " + JSON.stringify(out.edge && out.edge.links); }
   document.getElementById("out").textContent = JSON.stringify(out);
@@ -191,7 +186,7 @@ def served(hub, path, script, width, height, *, who="lee", graph=True):
 
 @pytest.mark.integration   # a browser
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
-def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_graph(firm, width, height):  # noqa: F811
+def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_in_the_popup(firm, width, height):  # noqa: F811
     got = served(firm, "/workflows/flows-trip", BREAKDOWN, width, height)
     assert got.get("error") is None, got.get("error")
     assert got["start"]["hidden"] and got["start"]["hint"]
@@ -209,8 +204,8 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_gr
     assert got["marks"]["n"] == "5" and got["marks"]["a"] and "runs 5 automations" in got["marks"]["title"]
     # a state: the work, the agent by name with its skill, model, thinking and risk; marked; the graph stays
     st = got["state"]
-    assert st["title"] == "Drafting legs" and st["region"] == "region" and st["named"] and st["marked"] and st["pressed"] == "true"
-    assert st["graphStill"] and "Details of Drafting legs are open" in st["says"]
+    assert st["title"] == "Drafting legs" and st["region"] == "dialog" and st["named"] and st["marked"] and st["pressed"] == "true"
+    assert st["graphStill"]
     for words in ("Draft the legs of the trip", "Planning agent", "Skill: Break a trip into legs", "Thinking: medium",
                   "Highest risk it may take: low", "Due: in 1 day", "Ways out", "Drafted"):
         assert words in st["text"], words
@@ -228,12 +223,12 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_gr
     assert got["enter"]["focus"] == "H3" and "No one starts it by hand" in got["enter"]["text"]
     assert got["space"]["title"] == "Reviewing legs" and got["space"]["focus"] and "Keep, change or drop the drafted legs" in got["space"]["text"]
     assert got["escape"]["hidden"] and got["escape"]["emptied"] and got["escape"]["focusBack"] == "state:reviewing-legs"
-    assert got["escape"]["unmarked"] and got["escape"]["says"] == "Details closed."
-    assert got["close"] == {"hidden": True, "focusBack": "state:reviewing-legs"} and got["toggled"]
-    # the layout: the page never scrolls sideways; the page has no side column, so the details open under the graph at every width
+    assert got["escape"]["unmarked"]
+    assert got["close"] == {"hidden": True, "focusBack": "state:reviewing-legs"}
+    # the layout: the page never scrolls sideways, and the popup is within the window: on a phone it fills it
     lay = got["layout"]
-    assert got["page"] <= 0 and lay["page"] <= 0 and lay["panelRight"] <= lay["viewport"] + 1
-    assert not st["beside"] and lay["panelTop"] >= lay["canvasBottom"] - 1
+    assert got["page"] <= 0 and lay["page"] <= 0 and lay["left"] >= -1 and lay["right"] <= lay["viewport"] + 1
+    assert width >= 700 or lay["right"] - lay["left"] >= lay["viewport"] - 2
 
 
 @pytest.mark.integration   # a browser
@@ -387,7 +382,7 @@ NO_GRAPH = SCRIPT + """
   try {
     await until(() => document.querySelector("[data-wf-view] .wf-canvas").textContent, "what the page says");
     out.said = document.querySelector("[data-wf-view] .wf-canvas").textContent;
-    out.panel = document.querySelector("[data-wf-view] .wf-detail").hidden;
+    out.panel = !document.querySelector("dialog.sp[open]");
   } catch (e) { out.error = String(e); }
   document.getElementById("out").textContent = JSON.stringify(out);
 })();
@@ -417,7 +412,7 @@ MOVED = SCRIPT + """
     mouse(head, "click", r.left + 60, r.top + 100);
     await wait(100);
     out.moved = top() - was;
-    out.open = !view.querySelector(".wf-detail").hidden;
+    out.open = opened(view);
     out.kept = Object.keys(localStorage);
   } catch (e) { out.error = String(e); }
   document.getElementById("out").textContent = JSON.stringify(out);
@@ -611,8 +606,8 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
     click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
-    await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
-    click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
+    await until(() => [...panel.querySelectorAll("button")].find((b) => b.textContent === "Add an automation"), "the start panel");
+    click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Add an automation"));
     const form = () => panel.querySelector("[data-action-form]");
     await until(form, "the automation");
     out.first = { kind: form().dataset.actionForm, params: [...form().querySelectorAll("[data-param]")].map((l) => l.dataset.param) };
@@ -623,9 +618,9 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     out.update = { params: [...form().querySelectorAll("[data-param]")].map((l) => l.dataset.param), json: !!form().querySelector("textarea[aria-label='Parameters (JSON)']") };
     // fill set from the form: a name picked from the record's fields, and a value read from the run
     click([...form().querySelectorAll("[data-param=set] button")].find((b) => b.textContent === "+ Add"));
-    const names = () => form().querySelectorAll("[data-param=set] input[aria-label=name]");
+    const names = () => form().querySelectorAll("[data-param=set] select[aria-label=name]");
     await until(() => names().length === 1, "a row");
-    out.keys = [...form().querySelectorAll("[data-param=set] datalist option")].map((o) => o.value);
+    out.keys = [...names()[0].options].map((o) => o.value);
     const key = names()[0]; key.value = out.keys[0]; fire(key, "change");
     await until(() => form().querySelector("[data-param=set] input[aria-label='value of " + out.keys[0] + "']"), "the renamed row");
     const val = form().querySelector("[data-param=set] input[aria-label='value of " + out.keys[0] + "']");
@@ -680,8 +675,8 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
     click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
-    await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
-    click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
+    await until(() => [...panel.querySelectorAll("button")].find((b) => b.textContent === "Add an automation"), "the start panel");
+    click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Add an automation"));
     const form = () => panel.querySelector("[data-action-form]");
     await until(form, "the automation");
     const choose = async (id, ready) => {
@@ -781,6 +776,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
       await until(() => [...panel.querySelectorAll("input")].some((i) => i.value === title), title);
     };
     const set = (name) => [...panel.querySelectorAll("fieldset")].find((f) => f.querySelector("legend").textContent === name);
+    const shut = () => { const d = document.querySelector("dialog.sp[open]"); if (d) click(d.querySelector(".sp-foot [data-primary]")); };
     const control = (words) => [...panel.querySelectorAll("label")].find((l) => l.firstChild.textContent === words).querySelector("input, select");
     const pick = (words, v) => { const s = control(words); s.value = v; fire(s, "change"); };
     const type = (words, v) => { const i = control(words); i.value = v; fire(i, "input"); };
@@ -789,7 +785,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     const shown = () => Object.fromEntries(["Give it to", "Or offer first, in order", "Due", "Priority", "When it is overdue, tell"]
       .map((w) => [w, control(w).value]));
     await open("Draft the legs of the trip");
-    out.sets = [!!set("Who gets it"), !!set("When it is due")];
+    out.sets = [!!set("Who does it"), !!set("Done within")];
     out.first = shown();
     out.people = options(control("Give it to"));
     out.dates = options(panel.querySelector("select[aria-label='Use a date from the run']"));
@@ -806,7 +802,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     type("Or offer first, in order", "");
     out.cleared = work("draft");
     // what the form does not offer is shown as it is written, and nothing but what is touched changes
-    const tab = (t) => click(document.querySelector(`.ed-tabs [data-tab=${t}]`));
+    const tab = (t) => { shut(); click(document.querySelector(`.ed-tabs [data-tab=${t}]`)); };
     tab("toml");
     const box = document.querySelector("#wf-toml");
     await until(() => !document.querySelector("#wf-text").hidden && box.value, "the text");
@@ -821,13 +817,13 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     await open("Draft the legs of the trip");
     out.odd = shown();
     out.later = { people: options(control("Give it to")), dates: options(panel.querySelector("select[aria-label='Use a date from the run']")) };
-    type("Title", "Draft the legs");
+    const name = panel.querySelector("input.sp-name"); name.value = "Draft the legs"; fire(name, "input");
     out.kept = work("draft");
     await until(() => /priority is normal or urgent/.test(document.querySelector("#wf-status").textContent), "the check");
     // a decision has the same controls, but none for an agent's work coming back
-    pick("Kind", "gate");
+    click(panel.querySelector("[data-key='kind:gate']"));
     await until(() => set("Decision and signature"), "the decision");
-    out.gate = { sets: [!!set("Who gets it"), !!set("When it is due")], back: /comes back/.test(panel.textContent) };
+    out.gate = { sets: [!!set("Who does it"), !!set("Done within")], back: /comes back/.test(panel.textContent) };
     pick("Priority", "urgent"); type("Due", "2d"); pick("Give it to", "{{run.started_by}}");
     out.gateWork = work("draft");
   } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
@@ -910,13 +906,16 @@ def test_a_due_date_and_an_assignee_are_set_by_keyboard_and_the_workflow_is_prop
         wait("document.querySelector('#wf-visual .ng-node')")
         run("document.querySelector('#wf-visual [aria-label=\"Task: Keep, change or drop the drafted legs\"]').focus()")
         press("Enter")
-        run("document.querySelector('#wf-panel h2 button').focus()")
+        tab_to("at.matches('dialog.sp details.sp-more summary')")
+        press("Enter")
         tab_to(labelled + "'Give it to'")
         press("ArrowDown")                                      # the next in the list, after "the record: ..."
         chosen = run("document.activeElement.value")
         tab_to(labelled + "'Due'")
         run("document.activeElement.select()")
         write("{{run.today}} + 2d")
+        press("Enter")                                          # Done
+        wait("!document.querySelector('dialog.sp[open]')")
         wait("/Nova accepts this workflow/.test(document.querySelector('#wf-status').textContent)")
         tab_to("at.getAttribute('aria-label') === 'What changes, and why'")
         write("due before the trip begins")

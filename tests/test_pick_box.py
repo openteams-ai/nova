@@ -25,7 +25,7 @@ from nova.web.server import App, make_handler
 from test_agent_frames import everyone, registry, yard  # noqa: F401 - registry and yard are fixtures
 from station import AGENT, COMPANY, HANDBOOK, SECRET, firm, space  # noqa: F401 - firm is the fixture
 from test_office_mentions import _page
-from test_workflow_editor_in_browser import FOCUS, Driven, editing, model, pick
+from test_workflow_editor_in_browser import FOCUS, Driven, done, editing, model, pick
 
 TEAM = f"/team/{AGENT}"
 SKILLS, READS = '[data-pick-list="Skills it has"] + .pick', '[data-pick-list="What it may look in"] + .pick'
@@ -300,11 +300,17 @@ def test_in_the_workflow_editor_a_skill_and_what_the_work_reads_are_searched_for
         page.key("Enter")
         assert chips(page, CONTEXT)[-1] == f"Everything in {COMPANY}"
         assert work(page, "review")["sources"] == ["type:Document@in_use", f"tree:{ref}"]
+        done(page)
         page.until("document.querySelector('#wf-status .loz.success')")        # Nova accepts it
-        # one undo takes back one choice, and only that
+        # one undo takes back what one popup set, and redo brings it again
+        picked = work(page, "review")
         page.click("[data-undo]")
-        assert work(page, "review")["sources"] == ["type:Document@in_use"] and work(page, "review")["context"] == ["input", "look"]
-        assert "Controlled documents in use" in chips(page, CONTEXT) and f"Everything in {COMPANY}" not in chips(page, CONTEXT)
+        assert work(page, "review") == before
+        page.click("[data-redo]")
+        assert work(page, "review") == picked
+        page.click(pick("work:drafting:review"))
+        page.until(f"document.querySelector({json.dumps(SKILL)})")
+        page.click(f'{CONTEXT} button[aria-label="Take off Everything in {COMPANY}"]')
         # with none left to search there is nobody to search for; choosing one again searches for the same person
         page.click(f'{CONTEXT} button[aria-label="Take off Controlled documents in use"]')
         assert not {"sources", "sources_for"} & set(work(page, "review"))
@@ -328,8 +334,7 @@ def test_a_decision_is_offered_no_records_and_a_problem_in_what_it_searches_lead
         search(page, CONTEXT, "station rec")
         shows(page, CONTEXT, SECRET)
         page.key("Escape")
-        page.run("(() => { const s = [...document.querySelectorAll('#wf-panel [data-k=kind] select')][0]; s.value = 'gate';"
-                 " s.dispatchEvent(new Event('change')); })()")
+        page.click("#wf-panel [data-key='kind:gate'] + span")
         about = "[...document.querySelectorAll('#wf-status .ed-go')].find((b) => b.textContent.includes('sources is for a plain skill task'))"
         page.until(about)
         page.run(about + ".click()")

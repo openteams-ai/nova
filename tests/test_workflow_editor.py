@@ -111,7 +111,7 @@ def test_the_editor_opens_a_workflow_as_states(hub, server):  # noqa: F811
     assert code == 200
     boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
     assert boot["data"]["start"]["to"] and boot["data"]["state"] and not boot["old"]
-    assert 'class="menu-pop ed-add"' in page and "data-undo" in page and 'name="model"' in page and 'id="wf-old"' not in page
+    assert 'data-add-state' in page and "data-undo" in page and 'name="model"' in page and 'id="wf-old"' not in page
     assert "/static/vendor/nodegraph.js?v=" in page   # drawn by the node graph, as the workflow's own page is
     seen = _text(page)
     assert "input." not in seen and "==" not in seen

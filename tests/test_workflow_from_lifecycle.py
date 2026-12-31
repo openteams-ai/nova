@@ -14,7 +14,7 @@ from nova.web.workflow_editor import from_lifecycle
 from test_check_together import FLOW, LOAN, in_force
 from test_propose_both import BARE, check, propose
 from test_web import call, server, token  # noqa: F401 - server is a fixture
-from test_workflow_editor_in_browser import READY, card, editing, model
+from test_workflow_editor_in_browser import READY, card, done, editing, go, model
 
 STATES = ["to do", "in progress", "done"]
 WAYS = [{"from": ["to do"], "to": "in progress", "label": "Start"}, {"from": ["in progress"], "to": "done", "label": "Finish"}]
@@ -195,6 +195,8 @@ OWN = "[...document.querySelectorAll('#wf-panel button')].find((b) => b.textCont
 
 
 def about(page, tid):
+    if not page.run(f"!!document.querySelector('{ABOUT}')"):
+        go(page, "[data-settings]")
     page.run(f"(() => {{ const s = document.querySelector('{ABOUT}'); s.value = {json.dumps(tid)}; "
              "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
     page.settle()
@@ -212,12 +214,16 @@ def test_choosing_the_type_starts_from_its_states_until_the_diagram_is_changed(h
         plain = stages(page)
         assert plain == ["doing", "approving", "closed"]
         about(page, "Errand")
+        done(page)
         assert stages(page) == STATES and [e["label"] for e in model(page)["edge"]] == ["Start", "Finish"]
         assert "input" not in model(page)
         assert page.run("[...document.querySelectorAll('#wf-canvas .ng-node')].some((n) => n.textContent.includes('In progress'))")
+        page.click("[data-settings]")
         assert not page.run(f"!!{OWN}")   # nothing to offer: these are its states
+        done(page)
         page.until("!document.querySelector('#wf-propose [name=both]').hidden")   # checked, and the type can name it
         about(page, "Note")   # untouched still: a type with no states has the plain start back
+        done(page)
         assert stages(page) == plain and model(page)["record"] == "Note"
         page.click("[data-undo]")   # each choice is one step
         assert stages(page) == STATES and model(page)["record"] == "Errand"
@@ -233,7 +239,7 @@ def test_a_diagram_that_was_changed_is_kept_and_the_button_offers_the_types_stat
         page.click(card("s:doing"))
         page.click("#wf-panel [data-k=label] input")
         page.type("Under way")
-        page.run("[...document.querySelectorAll('#wf-panel button')].find((b) => b.textContent === 'Workflow settings').click()")
+        go(page, "[data-settings]")
         mine = model(page)["state"]
         assert "Under way" in mine[0]["label"]
         about(page, "Errand")
@@ -241,8 +247,11 @@ def test_a_diagram_that_was_changed_is_kept_and_the_button_offers_the_types_stat
         page.until("document.querySelector('#wf-status').textContent.includes(\"are not Errand's states\")")
         page.run(f"{OWN}.click()")
         assert stages(page) == STATES and not page.run(f"!!{OWN}")
+        done(page)
         assert "now the states of Errand" in page.run("document.querySelector('#wf-status').textContent")
-        page.click("[data-undo]")
+        go(page, "[data-undo]")                              # one Done, one step: the type chosen goes back with the stages
+        assert model(page)["state"] == mine and model(page)["record"] != "Errand"
+        about(page, "Errand")
         assert model(page)["state"] == mine and page.run(f"!!{OWN}")
 
 
