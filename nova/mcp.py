@@ -42,7 +42,7 @@ from collections import OrderedDict
 
 from . import field_lines
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_assign, mcp_comments, mcp_do, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
+from . import acting, export, keep, mcp_assign, mcp_comments, mcp_do, mcp_files, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from . import state_keys
@@ -872,7 +872,8 @@ def _core_tools(member: dict) -> list[dict]:
     if member.get("kind") == "person":
         record = {**mcp_names.RECORD, "description": "a record: its key, its name or Type/id"}
         out += [mcp_assign.tool(_obj, WRITE, record, mcp_names.PERSON), *mcp_lists.tools(_obj, WRITE, record), *mcp_comments.tools(_obj, READ, WRITE, record),
-                mcp_reading.tool(_obj, READ), *mcp_do.tools(_obj, READ, WRITE, CHANGE)]
+                mcp_reading.tool(_obj, READ), *mcp_files.tools(_obj, WRITE, CHANGE, record),
+                *mcp_do.tools(_obj, READ, WRITE, CHANGE)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -1215,6 +1216,10 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         return {**_summary(hub, hub.record_type(rec["resourceType"]), rec), **out}
     if what == "comment":
         return mcp_comments.add(hub, member, a, seq)
+    if what in mcp_files.CALLS:   # (nova/mcp_files.py; a person's, whatever listed the tool)
+        if member.get("kind") != "person":
+            raise Denied("a person's chat does this")
+        return mcp_files.attach(hub, member, a, seq) if what == "attach" else mcp_files.import_list(hub, member, a)
     if what == "comments":
         return mcp_comments.read(hub, member, a["record"])
     if what == "page":

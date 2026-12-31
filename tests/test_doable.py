@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from nova import acting, doable, mcp, mcp_do
+from nova import acting, doable, doable_more, mcp, mcp_do, mcp_files
 from nova.engine import Engine
 from nova.following import Following
 from nova.hub import Hub
@@ -21,7 +21,7 @@ from nova.web.server import App
 from tasks_yard import a_yard, space, status, stored, task, work
 
 # what later steps of #790 still have to bring, by step: these may only go down
-LATER = {2: 13, 3: 8, 4: 13}
+LATER = {2: 13, 3: 5, 4: 13}
 NOVA = Path(doable.__file__).parent
 
 
@@ -82,7 +82,7 @@ def test_what_is_still_to_come_only_goes_down():
 
 
 def test_nothing_of_the_list_asks_by_more_than_the_chat_holds():
-    for module in (doable, mcp_do, acting):
+    for module in (doable, doable_more, mcp_do, mcp_files, acting):
         assert "as_themselves" not in inspect.getsource(module)
 
 

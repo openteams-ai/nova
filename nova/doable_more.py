@@ -339,3 +339,16 @@ def delivered(hub, member, thing, given):
 def drop(hub, member, thing, given):
     hub.outbox_drop(member, _message(hub, member, given))
     return {"said": "it is dropped: it is not sent"}
+
+
+# ------------------------------------------------------------------------------------------------- files
+def may_read_again(hub, member, ref):
+    got = {a["blob"]: a.get("name") or a["blob"][:12] for a in hub.unread_files(member, ref)}
+    return {"file": got} if got else None
+
+
+def read_again(hub, member, ref, given):
+    said = str(given["file"])
+    blob = next((a["blob"] for a in hub.unread_files(member, ref) if said in (a["blob"], a.get("name"))), said)
+    got = hub.read_again(member, ref, blob)
+    return {"ref": ref, "said": "its words are read now" if got else "its words still could not be read"}

@@ -110,7 +110,7 @@ type = "attachment"
 def test_a_file_its_workflow_makes_is_not_asked_for_and_the_attach_form_names_the_file_it_takes(hub, server):
     """The card of the first file sent a person to an Attach form that takes the second one, and called it "File"."""
     kind = reach._in_force(hub, BINDER)
-    assert [f["name"] for f in _app(hub)._attachable(kind)] == ["source"]
+    assert [f["name"] for f in hub.attachable(kind)] == ["source"]
     rec = hub.create_record(M(hub, "liam"), "Binder", {"title": "December"})
     code, page = call(server, "GET", f"/records/Binder/{rec['id']}", token(hub, "liam"))
     box = page.split("rec-file-wait", 1)[1].split("</figure>", 1)[0]

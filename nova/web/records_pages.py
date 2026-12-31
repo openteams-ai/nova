@@ -4057,13 +4057,6 @@ class RecordPages:
         only its workflow writes, on a record that is there for what it holds. A document's own file is its content, and is framed."""
         return f["type"] == "attachment" and schema.written_by(rt, f) == "workflow" and self._holds_others(rt)
 
-    @staticmethod
-    def _attachable(rt) -> list[dict]:
-        """The files of a type that a person attaches on its page: not one only a workflow or a move writes, nor one its type says
-        its workflow makes (``attach = false``)."""
-        return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"]) and f.get("show", True) is not False
-                and f.get("attach", True) and schema.written_by(rt, f) == "anyone"]
-
     # the ways into a file, best first: what its button at the top of the page says, and what a link beside the file says
     WAYS = {"edit": ("Edit document", "Edit document"), "comment": ("Comment in the document", "Comment in the document"),
             "read": ("Read full screen", "Full screen")}
@@ -4129,7 +4122,7 @@ class RecordPages:
             who = (f'<p>{waiting}</p>' if waiting else
                    '<p class="muted">Its workflow makes it.</p>' if not field.get("attach", True) or schema.written_by(rt, field) == "workflow" else
                    f'<p class="muted">Whoever may edit it attaches the file with Attach, on the {e(attach_below)} tab below.</p>'
-                   if attach_below and field in self._attachable(rt) and self._may_write_rec(me, rt, rec)
+                   if attach_below and field in self.hub.attachable(rt) and self._may_write_rec(me, rt, rec)
                    else '<p class="muted">Nobody has attached it yet.</p>')
             out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(field["label"])}</b></p>'
                        f'<p class="muted">It is not here yet.</p>{who}</figure>')
@@ -4596,7 +4589,7 @@ class RecordPages:
         read_only = "" if may_write or locked or editing or deleted or someone or says or ref == SETUP_REF else (   # (nobody writes Setup itself: things are made in it)
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
-        files = [f for f in self._attachable(rt) if visibility.may_field(hub, me, rt, f, write=True, where=ref)   # a file they can write
+        files = [f for f in self.hub.attachable(rt) if visibility.may_field(hub, me, rt, f, write=True, where=ref)   # a file they can write
                  and not hub.change_by_refusal(me, rt, f, stored)]
         if may_write and not locked and held is None and files and not editing and not someone:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
@@ -5744,26 +5737,19 @@ class RecordPages:
                                    "title": hub.title(rec)}).decode(), headers=head)
 
     def post_attach(self, req, rtype, rid):
-        """A file from the record page: kept in the hub, then put in the record's attachment field (a list field
-        gets one more)."""
+        """A file from the record page (``Hub.attach``)."""
         me, hub = req["me"], self.hub
-        ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         form = multipart(req)
-        f = rt.field(str(form.get("field") or "")) if form.get("field") else None
-        if not f or f not in self._attachable(rt):   # said before the file is kept
+        field = str(form.get("field") or "")
+        if not field or rt.field(field) not in hub.attachable(rt):   # said before the file is asked for
             raise Invalid("pick the field to attach the file to")
         if not isinstance(form.get("file"), tuple) or not form["file"][2]:
             raise Invalid("choose a file to attach")
         name, ctype, data = form["file"]
-        att = hub.add_file(me, rtype, data, name, ctype)
-        before = hub.read_record(me, ref, stored=True)
-        path = f["path"].removesuffix(".*")
-        now = before.get(path)
-        value = ([*now, att] if isinstance(now, list) else [att]) if f["path"].endswith(".*") else att
-        hub.update_record(me, ref, {path: value}, expected_version=form.get("_version") or None)
+        hub.attach(me, f"{rtype}/{rid}", field, data, name, ctype, expected_version=form.get("_version") or None)
         raise self._redirect(f"/records/{rtype}/{rid}")
 
     def get_file(self, req, rtype, rid, blob):

@@ -8612,6 +8612,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"type": rtype, "size": len(data), "contentType": ctype})
         return {"blob": sha, "name": name or f"{sha[:12]}", "contentType": ctype, "size": len(data)}
 
+    @staticmethod
+    def attachable(rt) -> list[dict]:
+        """The files of a type that a person attaches on its page: not one only a workflow or a move writes, nor one its type says
+        its workflow makes (``attach = false``)."""
+        return [f for f in rt.fields if f["type"] == "attachment" and schema.FORM_SIMPLE.fullmatch(f["path"]) and f.get("show", True) is not False
+                and f.get("attach", True) and schema.written_by(rt, f) == "anyone"]
+
+    def attach(self, member: dict, ref: str, field: str, data: bytes, name: str = "", content_type: str = "", *,
+               expected_version: str | None = None, cause: int | None = None) -> dict:
+        """A file from the record's page: kept, then put in the record's attachment ``field`` (a list field gets one more, another
+        is replaced). Returns the record."""
+        rtype = ref.split("/", 1)[0]
+        rt = self.record_type(rtype)
+        if not rt:
+            raise Invalid(f"there is no record type {rtype}")
+        f = rt.field(field) if field else None
+        if not f or f not in self.attachable(rt):   # said before the file is kept
+            raise Invalid("pick the field to attach the file to")
+        att = self.add_file(member, rtype, data, name, content_type)
+        before = self.read_record(member, ref, stored=True)
+        path = f["path"].removesuffix(".*")
+        now = before.get(path)
+        value = ([*now, att] if isinstance(now, list) else [att]) if f["path"].endswith(".*") else att
+        return self.update_record(member, ref, {path: value}, expected_version=expected_version, cause=cause)
+
+    def unread_files(self, member: dict, ref: str) -> list[dict]:
+        """The attachments of the record, as ``member`` is given it, whose words could not be read (the page's "Try again")."""
+        return [a for a in _files_in(self.read_record(member, ref)) if self.unread(a)]
+
     def read_file(self, member: dict, ref: str, blob: str, *, within: bool = False) -> tuple[bytes, dict]:
         """A file a record names (now or in an earlier version), for a member who may read that record. Reading it
         is a view of the record, on the track like opening it. An agent answered off the premises reads no file
