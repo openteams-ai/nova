@@ -37,7 +37,7 @@
       }
     },
     {
-      "say": "It asks what you want asked. Press Approve and sign.",
+      "say": "It asks what is broken, where, how urgent, for a photo and which space. That is right. Press Approve and sign.",
       "do": "press",
       "at": {
         "button": "Approve and sign"

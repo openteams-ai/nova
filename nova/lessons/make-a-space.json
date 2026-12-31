@@ -1,6 +1,6 @@
 {
   "title": "Make a space",
-  "summary": "A name and its specifications, then the first repair.",
+  "summary": "A name and one pick, then the first repair.",
   "minutes": 3,
   "order": 10,
   "as": "david",
@@ -55,20 +55,15 @@
       "text": "Repairs"
     },
     {
-      "say": "Pick what it holds.",
-      "do": "choose",
+      "say": "Pick who may do what there. Press Repairs.",
+      "do": "press",
       "at": {
-        "field": "Record specification *"
-      },
-      "text": "RSPEC-2 Repairs"
+        "choice": "Repairs"
+      }
     },
     {
-      "say": "Pick who may do what in it.",
-      "do": "choose",
-      "at": {
-        "field": "Permission specification *"
-      },
-      "text": "PSPEC-2 Repairs"
+      "say": "That one pick brings the rest: what the space holds, how a repair moves and what people fill in.",
+      "do": "read"
     },
     {
       "say": "Press Create.",

@@ -60,13 +60,27 @@
       }
     },
     {
-      "say": "Call the screen \"Report a repair\".",
+      "say": "Give the screen a name. Press Screen settings.",
+      "do": "press",
+      "at": {
+        "button": "Screen settings"
+      }
+    },
+    {
+      "say": "Call it \"Report a repair\".",
       "do": "type",
       "at": {
         "field": "Title"
       },
       "text": "Report a repair",
       "over": true
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
     },
     {
       "say": "Add the fields in the order you want them asked. Press \"What is broken\".",

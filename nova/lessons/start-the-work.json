@@ -62,34 +62,32 @@
       }
     },
     {
-      "say": "Add the clock. Tick \"On a schedule\".",
+      "say": "Add the clock. Tick \"On a schedule\". It starts as every Monday at 8 in the morning.",
       "do": "press",
       "at": {
         "choice": "On a schedule"
       }
     },
     {
-      "say": "Tick Mon. The time already says 8 in the morning.",
+      "say": "Each time, Nova makes a record. Press A new.",
       "do": "press",
       "at": {
-        "choice": "Mon"
+        "field": "A new"
       }
     },
     {
-      "say": "Each time, Nova makes a repair. Choose Repair.",
-      "do": "choose",
+      "say": "Choose Repair.",
+      "do": "press",
       "at": {
-        "field": "A new"
-      },
-      "text": "Repair"
+        "choice": "Repair"
+      }
     },
     {
-      "say": "Say where to put it.",
-      "do": "choose",
+      "say": "Tick \"In each space that uses it\": Nova then makes one repair in every space that uses this workflow.",
+      "do": "press",
       "at": {
-        "field": "In the space"
-      },
-      "text": "Repairs (SPACE-1)"
+        "choice": "In each space that uses it"
+      }
     },
     {
       "say": "Say what it is called. Press Add.",

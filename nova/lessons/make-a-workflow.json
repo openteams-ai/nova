@@ -23,7 +23,11 @@
       "if_shown": true
     },
     {
-      "say": "Sarah Martin has approved the type Repair and, in the permission specification Standard, let everyone see repairs: Nova offers a workflow only the types you may see. Now you say what happens to a repair. Nova calls that a workflow. Open Setup.",
+      "say": "Sarah Martin has approved the type Repair.",
+      "do": "read"
+    },
+    {
+      "say": "Now you say what happens to a repair. Nova calls that a workflow. Open Setup.",
       "do": "press",
       "at": {
         "link": "Setup",
@@ -55,12 +59,18 @@
       "over": true
     },
     {
-      "say": "It is about repairs. Choose \"a repair\".",
-      "do": "choose",
+      "say": "Say which record it is about. Press What it is about.",
+      "do": "press",
       "at": {
         "field": "What it is about"
-      },
-      "text": "a repair"
+      }
+    },
+    {
+      "say": "Choose \"a repair\".",
+      "do": "press",
+      "at": {
+        "choice": "a repair"
+      }
     },
     {
       "say": "Say what it is for, so that others know: \"A caretaker repairs what is reported, and the coordinator looks.\"",

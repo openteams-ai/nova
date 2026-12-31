@@ -1,7 +1,7 @@
 {
   "title": "Say how it works there",
-  "summary": "Pick the workflow and the screen a repair uses there.",
-  "minutes": 3,
+  "summary": "Pick the workflow a repair follows there.",
+  "minutes": 2,
   "order": 20,
   "as": "david",
   "for": {
@@ -11,7 +11,7 @@
     "of": "setup",
     "step": "specification"
   },
-  "real": "/records/RecordSpecification",
+  "real": "/records/WorkflowSpecification/new",
   "draft": true,
   "step": [
     {
@@ -23,7 +23,7 @@
       "if_shown": true
     },
     {
-      "say": "The specification says a space holds repairs. Now you say how a repair moves there and what people fill in. Open Setup.",
+      "say": "The record specification says a space holds repairs. Now you say how a repair moves there. A workflow specification says that. Open Setup.",
       "do": "press",
       "at": {
         "link": "Setup",
@@ -31,81 +31,65 @@
       }
     },
     {
-      "say": "Press Record specifications.",
+      "say": "Press New workflow specification.",
       "do": "press",
       "at": {
-        "link": "Record specifications",
+        "link": "New workflow specification",
         "in": "main"
       }
     },
     {
-      "say": "Open Repairs.",
+      "say": "It is written for one record specification, and Nova starts with Standard. Press Written for another.",
       "do": "press",
       "at": {
-        "link": "Repairs",
-        "in": "main"
+        "button": "Written for another"
       }
     },
     {
-      "say": "A specification that is in use is changed as a new version. Press Change it.",
+      "say": "Choose Repairs.",
       "do": "press",
       "at": {
-        "button": "Change it"
+        "link": "Repairs"
       }
     },
     {
-      "say": "Press Edit.",
-      "do": "press",
+      "say": "Call it \"Repairs\".",
+      "do": "type",
       "at": {
-        "link": "Edit",
-        "in": "main"
-      }
+        "field": "Name *"
+      },
+      "text": "Repairs"
     },
     {
-      "say": "Open what is said about a repair.",
-      "do": "press",
-      "at": {
-        "button": "Workflow and screens of repair"
-      }
-    },
-    {
-      "say": "It moves by hand until you give it a workflow. Press that line.",
+      "say": "A repair moves by hand until you give it a workflow. Press that line.",
       "do": "press",
       "at": {
         "button": "No workflow"
       }
     },
     {
-      "say": "Choose your workflow, Repair.",
+      "say": "For a repair, choose your workflow, Repair.",
       "do": "press",
       "at": {
         "choice": "Repair"
       }
     },
     {
-      "say": "For a new repair, choose your screen.",
-      "do": "choose",
-      "at": {
-        "field": "The screen of repair: a new one"
-      },
-      "text": "Report a repair"
-    },
-    {
-      "say": "Press Save.",
+      "say": "Press Create.",
       "do": "press",
       "at": {
-        "button": "Save"
+        "button": "Create"
       }
     },
     {
-      "say": "Press Send for review.",
+      "say": "Somebody else approves it. Press Send for review.",
       "do": "press",
       "at": {
         "button": "Send for review"
       }
     },
     {
-      "say": "When somebody else approves it, every space that uses Repairs works this way.",
+      "say": "Once it is approved, every space for Repairs moves a repair this way.",
       "do": "read"
     }
   ]

@@ -110,9 +110,16 @@ class Centre:
         self.in_force(self.records)
 
     def how_it_works(self) -> None:
-        """Which workflow and screens a Repair has there. Where Nova keeps them in specifications of their own, this is what changes."""
-        self.again(self.records, workflows=[{"type": "Repair", "workflow": WORKFLOW["id"]}],
-                   screens=[{"type": "Repair", "action": "create", "screen": SCREEN["id"]}])
+        """Which workflow a Repair follows there: a workflow specification, written for the record specification."""
+        self.in_force(self.keep("workflows", "WorkflowSpecification",
+                                {"name": NAME, "record_specification": {"reference": self.records},
+                                 "workflows": [{"type": "Repair", "workflow": WORKFLOW["id"]}]}))
+
+    def what_is_filled_in(self) -> None:
+        """Which screen a new Repair is reported on there: a screen specification, written for the record specification."""
+        self.in_force(self.keep("screens", "ScreenSpecification",
+                                {"name": NAME, "record_specification": {"reference": self.records},
+                                 "screens": [{"type": "Repair", "action": "create", "screen": SCREEN["id"]}]}))
 
     def who_may(self) -> None:
         self.permissions = self.keep("permissions", "PermissionSpecification",
@@ -121,17 +128,15 @@ class Centre:
 
     def space(self) -> None:
         self.space_ref = self.keep("space", "Space", {"name": NAME, "description": "What is broken at the centre, and who has it.",
-                                                      "record_specification": {"reference": self.records},
-                                                      "permission_specification": {"reference": self.permissions}})
+                                                      "permission_specification": {"reference": self.permissions}})  # (brings the rest)
         self.keep("repair", "Repair", {"what": "The back door does not close", "where": "Back hall", "urgent": "soon",
                                        "owned_by": {"reference": self.space_ref}})
 
     def clock(self) -> None:
-        """The workflow starts a Repair by the clock. Where a workflow on the clock starts in each space that uses it, this is what
-        changes: the trigger says so and the record made names no space."""
+        """The workflow starts a Repair by the clock, in each space that uses it."""
         make = {"id": "make", "title": "Make the safety check", "action": "record.create",
-                "params": {"type": "Repair", "data": {"what": SAFETY_CHECK, "owned_by": {"reference": self.space_ref}}}}
-        self.approve("workflow", {**WORKFLOW, "trigger": {"schedule": EVERY_MONDAY},
+                "params": {"type": "Repair", "data": {"what": SAFETY_CHECK}}}
+        self.approve("workflow", {**WORKFLOW, "trigger": {"schedule": EVERY_MONDAY, "in_spaces": True},
                                   "start": {**WORKFLOW["start"], "makes": "make", "do": [make]}})
 
     def dashboard(self) -> None:
@@ -141,7 +146,8 @@ class Centre:
 # the lessons in their order, each with what it makes: a lesson starts with all that those before it made
 STAGES = (("how-nova-fits", ()), ("make-a-record-type", ("record_type",)), ("make-a-workflow", ("workflow",)),
           ("make-a-screen", ("screen",)), ("approve-a-change", ("approval",)), ("say-what-a-space-holds", ("holds",)),
-          ("say-how-it-works", ("how_it_works",)), ("say-who-may", ("who_may",)), ("make-a-space", ("space",)),
+          ("say-how-it-works", ("how_it_works",)),
+          ("say-what-people-fill-in", ("what_is_filled_in",)), ("say-who-may", ("who_may",)), ("make-a-space", ("space",)),
           ("start-the-work", ("clock",)), ("make-a-dashboard", ("dashboard",)))
 
 

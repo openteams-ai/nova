@@ -95,3 +95,12 @@ def test_each_heading_of_the_picture_stands_over_its_own_steps(hub, few, window)
         top = "((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))"
         set_up, runs, spaces, execution = (run(f"{top}({x!r})") for x in (".flow-set", ".flow-runs", "#setup-spaces", "#setup-execution"))
         assert set_up < runs < execution if window == PHONE else set_up == runs < spaces == execution
+
+
+@pytest.mark.parametrize("window", [PHONE, WIDE])
+def test_the_four_specifications_stand_side_by_side_all_one_size(hub, few, window):
+    with opened(hub, "/learn/setup", window) as (_, _, run):
+        boxes = run("[...document.querySelectorAll('.flow-four li')].map((x) => { const r = x.getBoundingClientRect();"
+                    " return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; })")
+        assert len(boxes) == 4 and len({w for _, _, w in boxes}) == 1
+        assert [y for _, y, _ in boxes] == [boxes[0][1]] * 2 + [boxes[2][1]] * 2 and boxes[0][0] == boxes[2][0] < boxes[1][0] == boxes[3][0]

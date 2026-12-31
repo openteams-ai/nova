@@ -2,7 +2,7 @@
 recorded yet (a draft) is on no page."""
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -206,20 +206,25 @@ def holds(hub) -> dict:
         table, key = hub.KINDS[kind]
         return [v["status"] for v in sorted(hub.db[table].find({key: did}), key=lambda v: v["version"])]
     return {"type": versions("type", "Repair"), "workflow": versions("workflow", "repair"), "screen": versions("screen", "report-a-repair"),
-            "holds": records("RecordSpecification"), "may": records("PermissionSpecification"), "space": records("Space"),
+            "holds": records("RecordSpecification"), "follows": records("WorkflowSpecification"), "shows": records("ScreenSpecification"),
+            "may": records("PermissionSpecification"), "space": records("Space"),
             "repairs": records("Repair"), "view": bool(hub.definition_versions("view", "repairs"))}
 
 
-NOTHING = {"type": [], "workflow": [], "screen": [], "holds": [], "may": [], "space": [], "repairs": [], "view": False}
+NOTHING = {"type": [], "workflow": [], "screen": [], "holds": [], "follows": [], "shows": [], "may": [], "space": [], "repairs": [],
+           "view": False}
 TYPED = {**NOTHING, "type": ["active"]}
 FLOWED = {**TYPED, "workflow": ["active"]}
 SCREENED = {**FLOWED, "screen": ["active"]}
 HELD = {**SCREENED, "holds": ["Repairs"]}
-SPACED = {**HELD, "may": ["Repairs"], "space": ["Repairs"], "repairs": ["The back door does not close"]}
+FOLLOWING = {**HELD, "follows": ["Repairs"]}
+SHOWN = {**FOLLOWING, "shows": ["Repairs"]}
+SPACED = {**SHOWN, "may": ["Repairs"], "space": ["Repairs"], "repairs": ["The back door does not close"]}
+CLOCKED = {**SPACED, "workflow": ["retired", "active"]}
 STARTS = {"how-nova-fits": NOTHING, "make-a-record-type": NOTHING, "make-a-workflow": TYPED, "make-a-screen": FLOWED,
           "approve-a-change": {**FLOWED, "screen": ["proposed"]}, "say-what-a-space-holds": SCREENED, "say-how-it-works": HELD,
-          "say-who-may": HELD, "make-a-space": {**HELD, "may": ["Repairs"]}, "start-the-work": SPACED,
-          "make-a-dashboard": {**SPACED, "workflow": ["retired", "active"]}, "all": {**SPACED, "workflow": ["retired", "active"], "view": True}}
+          "say-what-people-fill-in": FOLLOWING, "say-who-may": SHOWN, "make-a-space": {**SHOWN, "may": ["Repairs"]}, "start-the-work": SPACED,
+          "make-a-dashboard": CLOCKED, "all": {**CLOCKED, "view": True}}
 
 
 def test_there_is_a_start_for_each_lesson():
@@ -241,9 +246,10 @@ def test_whoever_writes_the_workflow_may_see_repairs_by_then():
 
 
 def test_the_safety_check_is_made_on_monday(centre):
-    """The clock of the workflow makes one Repair in the space, once for its slot."""
+    """The clock of the workflow makes one Repair in the space that uses it, once for its slot."""
     before = holds(centre)["repairs"]
     monday = datetime(2030, 10, 7, 12, 5, tzinfo=timezone.utc)   # 8:05 at the centre
+    centre.engine.tick(monday - timedelta(days=1))   # (the clock sees the space, and starts with the next Monday)
     centre.engine.tick(monday)
     centre.engine.tick(monday)
     assert holds(centre)["repairs"] == sorted([*before, world.SAFETY_CHECK])
@@ -258,7 +264,7 @@ def setting_up() -> list[learn.Lesson]:
 def test_there_is_a_lesson_for_each_start_in_the_steps_of_the_part():
     assert [x.id for x in setting_up()] == [name for name, _ in world.STAGES]
     assert [x.part[1] for x in setting_up()] == ["overview", "config", "config", "config", "config", "specification", "specification",
-                                                  "specification", "spaces", "execution", "result"]
+                                                  "specification", "specification", "spaces", "execution", "result"]
     assert all(x.minutes <= 4 for x in setting_up())
 
 

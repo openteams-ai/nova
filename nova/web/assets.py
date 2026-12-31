@@ -794,7 +794,8 @@ ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0
 .flow-parts li,.flow-space,.flow-result{border:1px solid var(--card-edge);border-radius:var(--radius-sm);background:var(--raised);padding:8px 12px}
 .flow-parts li b,.flow-parts li span,.flow-line b,.flow-line span,.flow-space>p b,.flow-space>p span{display:block;overflow-wrap:anywhere}
 .flow-parts span,.flow-line span,.flow-space>p span{color:var(--subtle)}
-.flow-parts .under{margin-left:16px;border-left:4px solid var(--brand)}
+.flow-parts .under{border-left:4px solid var(--brand)}
+.flow-parts.flow-four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .flow-space{background:var(--sunken)}.flow-space>p{margin:0 0 8px}
 .flow-line{gap:0}.flow-line li{border-left:2px solid var(--brand);padding:0 0 12px 12px;position:relative}.flow-line li:last-child{padding-bottom:0}
 .flow-line li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
@@ -804,7 +805,7 @@ ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0
 .flow-result .w1{width:20%}.flow-result .w2{width:40%}.flow-result .w5{width:100%}
 @container (min-width:860px){
 .flow-band{grid-template-columns:repeat(5,minmax(0,1fr))}
-.flow-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-set{grid-column:1/4;grid-row:1}.flow-runs{grid-column:4/6;grid-row:1}
+.flow-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) repeat(3,minmax(0,1fr))}.flow-set{grid-column:1/4;grid-row:1}.flow-runs{grid-column:4/6;grid-row:1}
 .flow-col{grid-row:2}
 .flow-head{border-radius:0;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%);padding-left:18px}
 .flow-band li:first-child .flow-head,#setup-config-h{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:12px}}

@@ -28,11 +28,11 @@ def _box(name: str, said: str, cls: str = "") -> str:
 # the picture of setting Nova up, by step: the invented example of the lessons
 _PICTURE = {
     "config": '<ul class="flow-parts">' + "".join(_box(*x) for x in (
-        ("Record types", "Repair"), ("Workflows", "how a repair moves"), ("Screens", "Report a repair"), ("Groups", "Caretakers"))) + "</ul>",
-    "specification": '<ul class="flow-parts">' + "".join(_box(*x) for x in (
+        ("Record types", "Repair"), ("Workflows", "how a repair moves"), ("Screens, views", "Report a repair"), ("Groups", "Caretakers"))) + "</ul>",
+    "specification": '<ul class="flow-parts flow-four">' + "".join(_box(*x) for x in (
         ("Record specification", "what the space holds"), ("Workflow specification", "how each type moves", "under"),
         ("Screen specification", "what people see", "under"), ("Permission specification", "who may do what", "under"))) + "</ul>",
-    "spaces": '<div class="flow-space"><p><b>Repairs</b><span>a name and its specifications</span></p><ul class="flow-parts">'
+    "spaces": '<div class="flow-space"><p><b>Repairs</b><span>a name and one pick</span></p><ul class="flow-parts">'
               + "".join(_box(*x) for x in (("Repairs", "each one a record"), ("Dashboard", "how they stand"))) + "</ul></div>",
     "execution": '<ol class="flow-line">' + "".join(_box(*x) for x in (
         ("Monday, 8:00", "Nova makes the weekly safety check"), ("Reported", "a caretaker takes it"),
@@ -91,7 +91,7 @@ class LearnPages:
         part = learn.PARTS["setup"]
         those = learn.of_part(learn.lessons(self.hub), "setup")
         over, *steps = part.steps
-        runs = {"execution": '<p class="flow-over flow-runs">It runs</p>'}   # (before its first step, where they stand one under another)
+        runs = {"execution": '<p class="flow-over flow-runs">It runs every Monday</p>'}   # (before its first step, where they stand one under another)
         columns = "".join(
             f'{runs.get(step.id, "")}<section class="flow-col" id="setup-{step.id}" aria-labelledby="setup-{step.id}-h"><h2 class="flow-head" id="setup-{step.id}-h">'
             f'{e(step.name)}</h2><p>{e(step.say)}</p>{_PICTURE[step.id]}{_in_step(those, step, done)}</section>' for step in steps)

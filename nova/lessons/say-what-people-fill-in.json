@@ -1,0 +1,90 @@
+{
+  "title": "Say what people fill in there",
+  "summary": "Pick the screen a repair is reported on there.",
+  "minutes": 2,
+  "order": 25,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "specification"
+  },
+  "real": "/records/ScreenSpecification/new",
+  "draft": true,
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {
+        "button": "Menu"
+      },
+      "if_shown": true
+    },
+    {
+      "say": "One more thing belongs with what a space holds: the form people fill in. A screen specification says that, and it goes the same way as the workflow. Open Setup.",
+      "do": "press",
+      "at": {
+        "link": "Setup",
+        "in": "#side"
+      }
+    },
+    {
+      "say": "Press New screen specification.",
+      "do": "press",
+      "at": {
+        "link": "New screen specification",
+        "in": "main"
+      }
+    },
+    {
+      "say": "It is written for one record specification, and Nova starts with Standard. Press Written for another.",
+      "do": "press",
+      "at": {
+        "button": "Written for another"
+      }
+    },
+    {
+      "say": "Choose Repairs.",
+      "do": "press",
+      "at": {
+        "link": "Repairs"
+      }
+    },
+    {
+      "say": "Call it \"Repairs\".",
+      "do": "type",
+      "at": {
+        "field": "Name *"
+      },
+      "text": "Repairs"
+    },
+    {
+      "say": "For a new repair, choose your screen.",
+      "do": "choose",
+      "at": {
+        "field": "The screen of repair: a new one"
+      },
+      "text": "Report a repair"
+    },
+    {
+      "say": "Press Create.",
+      "do": "press",
+      "at": {
+        "button": "Create"
+      }
+    },
+    {
+      "say": "Somebody else approves it. Press Send for review.",
+      "do": "press",
+      "at": {
+        "button": "Send for review"
+      }
+    },
+    {
+      "say": "Once it is approved, a new repair is reported on your screen in every space for Repairs.",
+      "do": "read"
+    }
+  ]
+}

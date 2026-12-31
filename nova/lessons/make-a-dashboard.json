@@ -46,12 +46,18 @@
       }
     },
     {
-      "say": "It counts repairs.",
-      "do": "choose",
+      "say": "Say what it counts. Press Record type.",
+      "do": "press",
       "at": {
         "field": "Record type"
-      },
-      "text": "Repair"
+      }
+    },
+    {
+      "say": "Choose Repair.",
+      "do": "press",
+      "at": {
+        "choice": "Repair"
+      }
     },
     {
       "say": "Name it \"Open repairs\".",
@@ -94,6 +100,13 @@
       "text": "Checked"
     },
     {
+      "say": "Press Add.",
+      "do": "press",
+      "at": {
+        "button": "Add"
+      }
+    },
+    {
       "say": "Now add a chart under it.",
       "do": "press",
       "at": {
@@ -101,12 +114,18 @@
       }
     },
     {
-      "say": "It is about repairs too.",
-      "do": "choose",
+      "say": "It is about repairs too. Press Record type.",
+      "do": "press",
       "at": {
         "field": "Record type"
-      },
-      "text": "Repair"
+      }
+    },
+    {
+      "say": "Choose Repair.",
+      "do": "press",
+      "at": {
+        "choice": "Repair"
+      }
     },
     {
       "say": "It has a bar for each state already. Name it \"Where they stand\".",
@@ -118,19 +137,34 @@
       "over": true
     },
     {
-      "say": "Press The view, to name the whole page.",
+      "say": "Press Add.",
       "do": "press",
       "at": {
-        "button": "The view"
+        "button": "Add"
+      }
+    },
+    {
+      "say": "Name the whole page. Press View settings.",
+      "do": "press",
+      "at": {
+        "button": "View settings"
       }
     },
     {
       "say": "Call it \"Repairs\".",
       "do": "type",
       "at": {
-        "field": "Title *"
+        "field": "Title"
       },
-      "text": "Repairs"
+      "text": "Repairs",
+      "over": true
+    },
+    {
+      "say": "Press Done.",
+      "do": "press",
+      "at": {
+        "button": "Done"
+      }
     },
     {
       "say": "Press Save.",
