@@ -3232,8 +3232,9 @@ class CatalogMixin:
             drawings.keep(self, actor)
             kinds, spaces = specifications.keep(self, actor)
             old = bool(kinds) and specifications.unjoined(self)   # asked here, where what is in force is read once
-        for t in spaces if kinds else ():   # each space by itself, as many as there are: one that has its specifications has them
-            specifications.give(self, t)
+            types = [self.record_type(t) for t in spaces] if kinds else []   # and the types of spaces, for the same
+        for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
+            specifications.give(self, rt, old)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
             specification_join.join(self)
 

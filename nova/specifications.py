@@ -945,14 +945,6 @@ def _say_the_panel(hub) -> None:
     hub._request_forgets()
 
 
-def give(hub, tid: str) -> None:
-    """Nova's own first specifications on every space of the type that names none: made before its type asked for one, it goes on as it
-    did. When the hub opens, and after an install, an upgrade or an approval. Idempotent."""
-    with hub.db:   # in one transaction, so each type, and each workflow and list it names, is read once
-        rt = hub.record_type(tid)
-    _give(hub, rt)
-
-
 def follow_flow(hub) -> None:
     """Setup's workflow is another one now (``nova/setup_flow.py``): the types of the specifications have its states and moves, in place of
     those they had, whatever else their text says."""
@@ -981,11 +973,12 @@ def free_key(hub, k: Kind, taken=()) -> str | None:
     return have.key if have else next((x for x in k.keys if x not in taken and not hub._key_problems(schema.parse(source_here(hub, k, x)))), None)
 
 
-def _give(hub, rt) -> None:
-    """Every space of ``rt`` that names no specification of a kind is given Nova's own first one: a version and an event, as any change
-    is, and no work begins on it: nothing it does changes. The one that changed longest ago comes first, so a list, which has the newest
-    on top, keeps its order."""
-    fields = {k: f for k, f in fields_of(rt).items() if (k not in REPLACED or unjoined(hub)) and hub.records.read(k, STANDARD) is not None}
+def give(hub, rt, old: bool) -> None:
+    """Every space of ``rt`` that names no specification of a kind is given Nova's own first one, as when it was made before its type
+    asked for one: a version and an event, as any change is, and no work begins on it: nothing it does changes. The one that changed
+    longest ago comes first, so a list, which has the newest on top, keeps its order. When the hub opens, and after an install, an upgrade
+    or an approval. Idempotent. ``old``: :func:`unjoined`, asked by the caller where what is in force is read once."""
+    fields = {k: f for k, f in fields_of(rt).items() if (k not in REPLACED or old) and hub.records.read(k, STANDARD) is not None}
     lacking = lambda r: {k: f for k, f in fields.items() if not schema.first(r, f["path"])}   # noqa: E731
     for rec in reversed(hub.records.search(rt.id, limit=None, aside=True)) if fields else ():
         if not lacking(rec):
