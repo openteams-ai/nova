@@ -15,10 +15,16 @@ from test_module_added_pages import _get
 from test_permission_pages import approve, at, draft, give, line_of, post, says, section
 
 
+def standard(h, said: list) -> dict:
+    """Standard with these lines, naming the record specification it is written for as the stored one does."""
+    stored = h.records.read(*lines.STANDARD.split("/"))
+    return {"id": "standard", "record_specification": stored["record_specification"], "lines": said}
+
+
 def lists_are(h, sid: str, lists: dict) -> None:
     """``say_access``, refused as the page of Standard refuses it."""
     said = specifications.says(h, lines.STANDARD)["lines"]
-    if lines.written(h) and (bad := lines.problems(h, {"id": "standard", "lines": [{**x, **lists} if x.get("from") == sid else x for x in said]})):
+    if lines.written(h) and (bad := lines.problems(h, standard(h, [{**x, **lists} if x.get("from") == sid else x for x in said]))):
         raise Invalid("; ".join(bad), bad)
     say_access(h, sid, lists)
 
@@ -55,7 +61,7 @@ def test_the_lists_of_setup_keep_everyone_on_view_and_may_have_more(two, monkeyp
     h, scheme = two[0], two[0].setup_type().data_class
     said = specifications.says(h, lines.STANDARD)["lines"]
     shut = [{**x, "view": DESK} if x.get("from") == scheme else x for x in said]
-    assert any(why.casefold().startswith("everyone views setup") for why in lines.problems(h, {"id": "standard", "lines": shut}))   # Standard's page
+    assert any(why.casefold().startswith("everyone views setup") for why in lines.problems(h, standard(h, shut)))   # Standard's page
     kept_by_schemes(h, monkeypatch)   # and the list of the scheme itself, where Standard is not written
     for view in ([], DESK):
         with pytest.raises(Invalid, match="everyone views Setup"):
