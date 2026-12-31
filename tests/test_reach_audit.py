@@ -130,6 +130,8 @@ FUNCTIONS = {
                                                "upgrade, for the policy owner who puts it in force; nothing of a record is returned",
     ("nova/type_handover.py", "_hand_types_over"): "an approved module upgrade gives a type to another module: it reads only the ids of the "
                                                    "records that type has already, to remember them; nothing is returned to a member",
+    ("nova/field_renames.py", "_views"): "an approved module upgrade renamed a field: every view that names it is rewritten, as written; "
+                                         "the policy owner who upgrades is given a count, and a view that could not be is named only to who may open it",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "
                                           "the old type in place; nothing is returned to a member",
     ("nova/retype.py", "_retype_type"): "moves one type's records to the new type id in batches, for the upgrade; "

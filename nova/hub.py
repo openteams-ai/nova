@@ -1988,6 +1988,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(actor, "record.updated", ref, data={"changed": changed, "comment": why})
         return new
 
+    def rename_field_in_own(self, actor: dict, rtype: str, old: str, new: str, *, why: str) -> dict:
+        """For a pack's upgrade step that renamed a field: what the organization wrote that names it (``nova/field_renames.py``)."""
+        from . import field_renames
+        return field_renames.rename(self, actor, rtype, old, new, why=why)
+
     def convert_record(self, actor: dict, ref: str, rtype: str, data: dict, *, into: str | None = None,
                        repoint: bool = True, track_extra: dict | None = None, carry: bool = False) -> dict:
         """Turn a record into one of another type (a pack upgrade that merges two types): a new record with the same

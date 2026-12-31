@@ -768,7 +768,11 @@ A workflow is about a record (`"record": "<Type>"`). The states form moves that 
   leaves them.
 - **Many records together** (a list, a board, a search, a count, an export) read each record's states from its own
   workflow. A state of a workflow's own is `<workflow>/<state>` there (`nova/state_keys.py`; see Advanced search in
-  `customizing.md`), so a filter or a column of one workflow's state holds nothing of another's.
+  `customizing.md`), so a filter or a column of one workflow's state holds nothing of another's. Where a type used to list
+  states, workflows whose states were all on that list still share them.
+- **A field that an upgrade renamed** (a solicitation page's `stage`, its state now) is renamed in the organization's own
+  views and saved filters by the upgrade step, each view with a line on its history. Its own workflows and gates that still
+  name it need an approval to change, so its policy owners get a notice saying what to write (`nova/field_renames.py`).
 - **Where the state field is a fixed standard vocabulary** (a standard's status) that cannot say every stop, the type
   gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
   set the standard status with `record.update`.

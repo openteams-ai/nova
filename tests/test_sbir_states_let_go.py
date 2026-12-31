@@ -1,12 +1,14 @@
 """SBIR record types no longer say where a record stands (#768): their workflows do. An organization from before keeps each
 record's state, what it means, and who may take which way on. In the SBIR test firm."""
 import hashlib
+import json
 import shutil
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 from builders.sbir import ORG
 from nova import pack as packmod
-from nova import permission_lines
+from nova import listing, permission_lines, views
 from nova import schema
 from nova.hub import Denied, Invalid
 from nova.agents.runner import run_all_local
@@ -167,3 +169,70 @@ def test_each_profile_keeps_its_state_and_nova_alone_moves_it_on(tmp_path, monke
     run_all_local(h, log=quiet)
     approve(h, later)
     assert stored(h, in_force)["status"] == "superseded"
+
+
+def test_the_firm_s_own_views_and_filters_follow_the_stage_to_its_new_name_and_it_is_told_of_the_rest(tmp_path, monkeypatch):
+    h, now = old_firm(tmp_path, monkeypatch)
+    for stage in (*STAGES, "rfi"):
+        page(h, stage)
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+    one, other = owners[0], owners[-1]
+    widgets = {"table": {"kind": "table", "columns": ["title", "stage"], "sort": "stage"}, "board": {"kind": "board", "group_by": "stage"},
+               "drafts": {"kind": "count", "where": "record.stage == 'draft-rfp'"},
+               "quoted": {"kind": "count", "where": "record.title != 'record.stage'"}}
+    for name, w in widgets.items():
+        h.save_view(h.member(one), json.dumps({"id": f"own-{name}", "title": name,
+                                               "widget": [{"source": "records", "type": "SolicitationPage", **w}]}))
+    listing.save(h, h.member(one), "Drafts", "SolicitationPage", {"f.stage": "draft-rfp"})
+    listing.save(h, h.member(one), "By stage", "SolicitationPage", {"sort": "-stage"})
+    version = h.propose("gate", h.member(one), json.dumps({"id": "still-a-draft", "title": "Still a draft", "about": "record",
+                                                           "types": ["SolicitationPage"], "must": "record.stage == 'draft-rfp'",
+                                                           "message": "It is no draft now."}))["version"]
+    h.approve(h.member(other), "gate", "still-a-draft", version)
+
+    def shown() -> dict:
+        out = {}
+        for name in widgets:
+            (d,) = views.compute(h, h.member(one), h.view(f"own-{name}"))
+            out[name] = (d.get("counts"), [r["title"] for r in d.get("rows") or []], d.get("total"))
+        for row in listing.saved(h, one):
+            rt = h.record_type("SolicitationPage")
+            lst = listing.parse(h, h.member(one), rt, dict(parse_qsl(row["query"])))
+            out[row["name"]] = ([r["title"] for r in h.search_records(h.member(one), rt.id, match=lst.match, order=lst.order, limit=None)],
+                                lst.problems)
+        return out
+
+    was = shown()
+    upgrade(h, tmp_path, now)
+    assert shown() == was
+    table_view = h.records.read(h.view_type(), "own-table")
+    assert "stage" not in json.dumps(table_view["widgets"])
+    assert "record.stage" in h.records.read(h.view_type(), "own-quoted")["widgets"][0]["where"]   # (in quoted words it is no name)
+    assert [r.get("comment") for r in h.db.record_versions.find({"type": h.view_type(), "id": "own-table"}, sort=[("version", 1)])][-1] \
+        == "The sbir module 45 made a solicitation page's stage its state"
+    told = [i for m in owners for i in h.db.items.find({"kind": "notice", "assignee": m, "output.where": "/define/gate/still-a-draft"})]
+    assert told and "record.status where it says record.stage" in json.dumps(told[0], default=str)
+
+
+def test_a_view_that_cannot_be_rewritten_is_left_and_named_only_to_who_may_open_it(tmp_path, monkeypatch):
+    h, _ = old_firm(tmp_path, monkeypatch)
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+    h.save_view(h.member(owners[0]), json.dumps({"id": "own-board", "title": "Where the topics are",
+                                                 "widget": [{"source": "records", "type": "SolicitationPage", "kind": "board", "group_by": "stage"}]}))
+    before = h.records.read(h.view_type(), "own-board")
+
+    def told() -> dict:
+        return {m: json.dumps(list(h.db.items.find({"kind": "notice", "assignee": m})), default=str) for m in owners}
+
+    monkeypatch.setattr(h, "view_kept_from", lambda member, ref: member["id"] != owners[0])
+    # (the page has no ``status`` yet, so the view rewritten would not read)
+    assert h.rename_field_in_own(h.member(owners[0]), "SolicitationPage", "stage", "status", why="Renamed") == \
+        {"views": 0, "filters": 0, "told": 1}
+    assert h.records.read(h.view_type(), "own-board") == before
+    said = told()
+    assert "Where the topics are" in said[owners[0]] and all("Where the topics are" not in said[m] for m in owners[1:])
+
+    monkeypatch.setattr(h, "view_kept_from", lambda member, ref: True)
+    h.rename_field_in_own(h.member(owners[0]), "SolicitationPage", "stage", "status", why="Renamed")
+    new = {m: words.replace(said[m][1:-1], "") for m, words in told().items()}
+    assert any("A view still names" in w for w in new.values()) and not any("own-board" in w or "the topics" in w for w in new.values())

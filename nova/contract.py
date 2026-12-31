@@ -469,6 +469,13 @@ CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (
 #        records follow or a space gives it (#768, ``state_keys.viewed``): to group by, show, sort and compare with. A condition's
 #        word for a state is the state it names, as a search takes it.
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
+# 1.308: an edge out of a state that holds no work and isn't finished, or one with ``by_hand``, is taken by hand (#768): whoever may move the
+#        record does it, the work open there is closed, and its automations run. An edge may say ``stamp``, ``confirm``, ``comment`` and,
+#        taken by hand, ``sign``. A state may say ``uncounted`` (work that ended there was never done),
+#        and ``within``: a step inside another state, which is what its record says. An edge may say ``by_automation``: only an automation takes it.
+#        A workflow with no work in any state need mark none finished. A type that lets its ``lifecycle`` go still has
+#        it for a workflow written beside it (``CatalogMixin._as_before``). A module whose workflows say any of these says ``requires_core`` "1.308". An upgrade step that renames a field calls
+#        ``Hub.rename_field_in_own``: the organization's own views and saved filters say the new name, and its policy owners are told of the rest.
 # 1.314: an action may move other records (#770): ``writes.move`` (``{"Task": ["done"]}``, types the calling step names in its ``writes``), answered as ``moves``
 #        (``[{ref, to}]``), each a way out of the record's own workflow with its gates asked, never one a person signs for. An action that declares ``writes.create`` gives
 #        back ``made``, the references of the records it made, for later steps (``{{<step>.made}}``).

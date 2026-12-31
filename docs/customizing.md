@@ -1732,7 +1732,8 @@ when each of them has the field):
 columns too: `due < today AND NOT finished AND under "Website"` with `cols=assignee,due` lists what is late in a space, of
 every type, and who has it.
 
-**States of several workflows.** Where a space's workflow has states of its own, two workflows' states are two states,
+**States of several workflows.** A type that used to list states keeps one thing of that list: workflows whose states were
+all on it still share them, and a state is named by its id alone, as before. Otherwise, where a space's workflow has states of its own, two workflows' states are two states,
 also when they are called the same: nothing matches them by name or id. Such a state is named `<workflow>/<state>`, in
 quotes (`state = "yard-flow/waiting"`), or by the words a page says for it (`state = "Waiting for approval"`), which
 end in the workflow's title where another state has the same words (`state = "Draft (Keep a yard note)"`). A bare name
