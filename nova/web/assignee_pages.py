@@ -54,7 +54,7 @@ class AssigneePages:
             return ""
         written = None if sent else hub.prepared_ask(me, ref)
         now, sent = hub.draft_agent(rec), sent or written or {}
-        note = '<p class="muted">Written in your chat, and not sent: check it, then press Ask for a draft.</p>' if written else ""
+        note = '<p class="muted">Your chat filled this in: check it before you send it.</p>' if written else ""
         pick = sent.get("agent") or (now or {}).get("id")
         # nobody's choice is made for them
         which = self.person_picker("agent", agents, pick, blank="" if len(agents) > 1 and not pick else None, required=True)

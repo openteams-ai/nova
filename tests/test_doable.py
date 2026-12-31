@@ -137,8 +137,11 @@ def test_work_is_stopped_by_remove_it_and_a_failed_step_is_tried_again(yard):
     assert "policy owner" in refused(call(hub, "mel", "do_it", action="work.retry", of=run, **{"with": {"step": step, "reason": "x"}}), "denied")
     ok(call(hub, who, "do_it", action="work.retry", of=run, **{"with": {"step": step, "reason": "fixed"}}))
     assert hub.engine.run(run)["steps"][step]["state"] != "failed"
+    assert stored(hub, sign)["meta"]["kept"]["outside"]
+    hub.records.db.records.update({"_id": sign}, {"$unset": {"data.meta.kept": ""}})
     ok(call(hub, who, "remove_it", action="work.cancel", of=run, **{"with": {"reason": "not wanted"}}))
     assert hub.engine.run(run)["status"] == "cancelled"
+    assert stored(hub, sign)["meta"]["kept"]["outside"]   # the chat's words went into the work: the record says so
     assert refused(call(hub, who, "do_it", action="work.cancel", of=run), "invalid")   # (not an action of do_it)
 
 

@@ -66,6 +66,9 @@ class AgentDraftsMixin:
                 self.records.draft_by(*ref.split("/", 1), agent)
                 seq = self.track.append(member, "record.drafts", ref, data={"from": was, "to": agent})
             others = f" @{has} has it and finishes it." if has and has != member["id"] and not self.may_be_given(ref, has) else ""
+            written = self.prepared_ask(member, ref)
+            if written and written["ask"] == (ask.strip() or ASK):   # sent as their chat wrote it: the track says whose words they are
+                self.track.append(member, "record.ask_written_in_chat", ref, cause=seq, data={"agent": agent})
             self._keep_asks(member, ref)
             return live_of(self).comment(member, ref, f"@{agent} {ask.strip() or ASK}{others}", cause=seq)
 

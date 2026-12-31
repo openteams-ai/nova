@@ -116,5 +116,8 @@ def run(hub, member: dict, what: str, a: dict) -> dict:
     if "link" in out:   # a person's own to press, on the page
         said = out.pop("said")
         return {"done": False, **out, "_text": f"{said} {out['link']}"}
+    if entry.about == doable.WORK:   # a model's words went into the work: the records it is about say so
+        from .mcp import _mark_run
+        _mark_run(hub, member, hub.engine.run(thing["id"]))
     words = out.pop("said", "done")
     return {"done": True, **out, "_text": words[:1].upper() + words[1:]}

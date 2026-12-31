@@ -281,7 +281,6 @@ def may_take_over(hub, member, run):
 
 
 def take_over(hub, member, run, given):
-    from . import mcp
     eng, iid = hub.engine, str(given["item"])
     item = eng.item_for(member, iid, handing=True)
     if item["run_id"] != run["id"] or acting.hides_item(hub, member, item):
@@ -294,7 +293,6 @@ def take_over(hub, member, run, given):
         to = names.one_of("with.to", to, eng.reassign_options(item))
         names.done()
     eng.take_over(member, iid, str(given["note"]), to=to or None)
-    mcp._mark_run(hub, member, eng.run(run["id"]))
     return {"said": "the work is moved"}
 
 

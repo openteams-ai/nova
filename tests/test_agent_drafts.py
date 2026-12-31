@@ -194,9 +194,10 @@ def test_a_chat_fills_in_the_question_for_an_agent_and_the_person_sends_it(hub, 
     with acting.acting_for(hub, M(hub, "bo"), "desk-model") as me, pytest.raises(Denied, match="only a person asks"):
         hub.ask_agent(me, ref, AGENT)
     page = App(hub, dev=True).page_assign({"me": M(hub, "bo"), "query": {}, "headers": {}, "path": "", "method": "GET"}, *ref.split("/"))
-    assert "List the steps." in page and "Written in your chat" in page
+    assert "List the steps." in page and "Your chat filled this in: check it before you send it" in page
     hub.ask_agent(M(hub, "bo"), ref, AGENT, "List the steps.")
     assert hub.prepared_ask(M(hub, "bo"), ref) is None
+    assert hub.db.events.find_one({"subject": ref, "action": "record.ask_written_in_chat"})
     chat.ok(chat.do(hub, "bo", "record.agent_stop", ref, "remove_it"))
     assert "agent" not in stored(hub, ref)["meta"]
     closed = task(hub, space(hub, "Vault", people=["mel"]), "Survey the keel", who="mel")
