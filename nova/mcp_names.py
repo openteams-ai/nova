@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, agent_screens, limits, naming, schema
+from . import acting, agent_screens, limits, mcp_address, naming, schema
 from .hub import Invalid, NotFound
 
 RECORD = {"type": "string", "maxLength": 300, "pattern": r"\S"}
@@ -134,7 +134,7 @@ class Names:
 
     def own_id(self, tid: str, said: str, *, under: bool) -> str:
         """The id of the record of type ``tid`` a call is about (with ``under``, or of a type under it)."""
-        hub, said = self.hub, str(said).strip()
+        hub, said = self.hub, mcp_address.record_of(str(said).strip())
         kinds = hub.family(tid) if under else [tid]
         t, _, rid = said.partition("/")
         if rid and t in {tid, *kinds}:
@@ -221,7 +221,7 @@ class Names:
     def record(self, where: str, said: str, targets, *, bare: bool = False) -> str:
         """The ``Type/id`` of the record meant. ``bare``: what was said may be an id that nothing has; it is left for the call
         itself to answer."""
-        hub, said = self.hub, str(said).strip()
+        hub, said = self.hub, mcp_address.record_of(str(said).strip())
         people = [t for t in targets if t in hub.member_types()]
         kinds = None if "*" in targets else hub.concrete([t for t in targets if t not in people])
         if self.batch is not None and (m := MADE.fullmatch(said)):

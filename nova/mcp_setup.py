@@ -102,7 +102,7 @@ def tools(hub, member: dict) -> list[dict]:
          "description": "Propose a change to a definition, made as check_change checks it. Call "
                         "check_change first, so the person sees the diff before this runs. Nothing changes in Nova "
                         "until a second policy owner, not the person who proposed it, approves it on its page; the "
-                        "answer gives the link to that page. Give ops, edits or text, and optionally based_on and a short "
+                        "answer gives the link to that page: give it to the person exactly as it is. Give ops, edits or text, and optionally based_on and a short "
                         "note. A view needs no approval: this saves it, and it is in force at once, so show the person the diff and ask "
                         "them first. A new view of one space (a project's tab) takes its space. Propose a new record type and its workflow together, in one call: one of them as the "
                         "change, the other in together_with. A type never names a workflow: records follow one in the spaces whose "
@@ -115,7 +115,7 @@ def tools(hub, member: dict) -> list[dict]:
         {"name": "list_my_proposals", "title": "My proposals",
          "description": "The changes you proposed: each one's status, waiting for "
                         "approval, approved or declined, and the link to its page. Those proposed together are one entry, "
-                        "with its definitions and one link.",
+                        "with its definitions and one link. Give a person a link exactly as it is here.",
          "inputSchema": mcp._obj({"kind": {"type": "string", "description": "only this kind"}}),
          "annotations": {**mcp.READ, "title": "My proposals"}, "_call": ("setup_mine", None)},
     ]

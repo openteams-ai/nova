@@ -13,7 +13,7 @@ import urllib.parse
 from html.parser import HTMLParser
 
 from .. import export as exportmod
-from .. import naming
+from .. import mcp_address, naming
 from ..hub import NotFound
 
 CHUNK = 3000   # characters of a page's text in one row
@@ -109,7 +109,7 @@ def _to(href: str) -> str:
     path = href.partition("#")[0]
     if m := RECORD_HREF.fullmatch(path.partition("?")[0]):
         return m.group(1)
-    return path if any(p.fullmatch(path.partition("?")[0]) for p in ALLOWED) else ""
+    return mcp_address.whole(path) if any(p.fullmatch(path.partition("?")[0]) for p in ALLOWED) else ""
 
 
 def lines_of(page: str) -> list[str]:
@@ -190,7 +190,11 @@ def address(hub, member: dict, of: str):
     if not of:
         rows = [{"address": a, "what": w} for a, w in PAGES]
         rows += [{"address": f"/pages/{pid.replace('.', '/', 1)}", "what": spec["title"]} for pid, spec in _module_pages(hub, member)]
+        rows = [{**r, "address": mcp_address.whole(r["address"])} for r in rows]
         return "The pages you can read by their address. Each refuses as it does in the browser.", rows, {}
+    of = mcp_address.path_of(of)
+    if mcp_address.base() and (urllib.parse.urlsplit(of).scheme or of.startswith("//")):
+        raise NotFound("there is no such page to read here: the address is not this Nova's")
     path = urllib.parse.urlsplit(of).path.rstrip("/")
     if not any(p.fullmatch(path) for p in ALLOWED):
         raise NotFound("there is no such page to read: leave of out for those there are")

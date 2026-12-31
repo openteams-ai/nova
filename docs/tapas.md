@@ -157,6 +157,9 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 **The tools.**
 - `list_definitions` and `read_definition` list and read record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks and actions (the JSON text, with
   its remarks). `read_definition` without an `id` says how one of that kind is written (`writing`, with an `example` or a specification's `fields`: `nova/mcp_shapes.py`), and its JSON schema. Of actions, both also know those Nova and its installed modules bring: the list says whose each is, and reading one gives its parameters (those the workflow editor's form is drawn from), what a later step may read of its answer, and an example step.
+- Where `NOVA_PUBLIC_URL` is set, the addresses a chat is given are whole, prefix and all: an answer's `link`, the same address in
+  its words, and those of a page read by its address. Such an address is taken back where a record or a page is asked for; one of
+  another host is not. What a record holds is given as it is written.
 - A chat's model is sent the list with every message, so the list leaves out what only a check needs: the bounds `maxLength`, `pattern` and
   `additionalProperties: false`, and a title said a second time. A call is checked against them as before.
 - The list of tools is worked out anew for each message, from the database as it is then, so a change of groups, of a specification or of
