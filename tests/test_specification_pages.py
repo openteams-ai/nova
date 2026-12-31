@@ -86,7 +86,8 @@ def test_the_settings_lead_to_them_and_the_lines_hold_any_kind(yard):
     kinds = [k for k, kind in specifications.KINDS.items() if not kind.kept and k not in specifications.REPLACED]
     assert all(f'href="/records/{k}"' in page for k in set(specifications.KINDS) - set(specifications.REPLACED))
     for kind in kinds:   # Nova's own of each kind says something, with no words of its own on the page
-        assert specifications.in_words(yard, kind, specifications.says(yard, f"{kind}/standard"))[0].startswith("Every type")
+        assert specifications.in_words(yard, kind, specifications.says(yard, f"{kind}/standard"))[0].startswith(
+            "It names the types a space holds" if kind == specifications.SPACE else "Every type")
 
 
 # ------------------------------------------------------------------------------------------------ made and changed there

@@ -180,8 +180,9 @@ class SpecificationLines:
         options = f'<option value="">{e(usual)}</option>' + "".join(
             f'<option value="{e(r)}"{" selected" if r == picked else ""}>{e(name(r))}</option>' for r in offered)
         required = " required" if kind in specifications.NEEDED else ""
-        none = "" if offered else '<small class="muted">None in force is written for it.</small>'
-        return f'<div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>{none}</label>{new}</div>'
+        none = "" if offered else '<p class="muted">None in force is written for it.</p>'
+        return (f'<div class="spec-link" data-wide><div class="spec-new"><label><span>{e(f["label"])}</span><select name="{e(f["path"])}"{required}>{options}</select>'
+                f'</label>{new}</div>{none}</div>')
 
     def _spec_name(self, ref: str) -> str:
         """A specification by name, in a form: one that was never in force says so."""
