@@ -231,7 +231,8 @@ What follows from them:
   whether to move them by a mapping of states or leave them; see *The records that are there when a workflow is changed* in `workflows.md`), which screens are others, and what the left panel no longer lists or lists anew. It is said by what then holds, so
   one written in another way that comes to the same changes nothing. Records are counted as far as the reader may open them. One that was never in
   force is compared with Standard. Its form names the spaces it reaches before the first field.
-- **It counts once it is approved.** Send it for review; a policy owner who did not write it approves it, and is shown the spaces it
+- **It counts once it is approved.** Send it for review; a policy owner approves it ([Who approves](#who-approves) says whether it may
+  be who wrote it), and is shown the spaces it
   changes and what it does in them before they sign. A change is a new version: the
   spaces go on with the one in force until the change is approved, and then all of them have it. Only one in force can be chosen for a space.
 - **One that a space uses is not retired or deleted**: give its spaces another one first.
@@ -482,6 +483,11 @@ neither. An agent approves nothing either way. **Taking a definition out of use*
 A change that was already waiting keeps what was said when it was proposed, and the change of this workflow that takes a gate off is
 itself approved under what was said before. A text written before the gates said this (it has no `"approvals": "gates"`) is read with
 both. An organization that had changed its own copy gets them added to it once, as a new version with a note.
+
+The same move says who signs **a specification or a drawing** into force, with its groups and gates; one that was sent for review keeps
+what was said then, and its page says where no second person is asked. A drawing waits in *In review* whatever states the workflow
+has: where no move leads from there into force, all that do are asked. A definition **an upgrade proposes** beside one the organization
+changed is approved by the workflow like any other.
 
 **Who is a second person** is one question, asked the same way of every approval, a code review and an install included: not the one who
 asked or wrote, not their sponsor, and not someone who gave them a way to sign in.

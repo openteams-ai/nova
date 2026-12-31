@@ -179,7 +179,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return "", False
         no, flow = hub.approval_refusal(me, row), hub.setup_flow()
         this = f'<a href="#v{row["version"]}">Version {row["version"]}</a>'
-        if hub._by_setup_flow(kind, row) and flow.move(at := hub.setup_stage_of(row), setup_flow.IN_FORCE) is None:
+        if hub._by_setup_flow(kind) and flow.move(at := hub.setup_stage_of(row), setup_flow.IN_FORCE) is None:
             yours = bool(hub.onward(me, kind, row))
             return f'{this} waits in {e(flow.label(at))}{" for you to move it on" if yours else ""}.', yours
         yours = me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approve_refusal(me, kind, row) and (not no or hub.may_approve_alone(me, no))
@@ -527,7 +527,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. It is asked of one of
         them, any, for all (``approval_refusal``); ``stopped``: the top of the page says why nobody may."""
         hub = self.hub
-        kind, row = next(((k, r) for k, r in hub.rows_together(tid) if hub._by_setup_flow(k, r)), hub.rows_together(tid)[0])
+        kind, row = next(((k, r) for k, r in hub.rows_together(tid) if hub._by_setup_flow(k)), hub.rows_together(tid)[0])
         refused, said = hub.approval_refusal(me, row), ""
         if not stopped and not (me["kind"] == "person" and hub.is_policy_owner(me)):
             said = f'<p class="muted">It waits for {e(hub.policy_owners_words())}{" who did not propose it" if hub.second_person_asked(row)[0] else ""}.</p>'

@@ -1917,8 +1917,8 @@ It returns the picture: what D3 or Plot made, or `{tag: "svg", attrs, children}`
 `{tag: "text", attrs: {x: 4, y: 20, "text-anchor": "end"}, children: ["12 h"]}`. It runs in a sealed frame that can reach nothing: no
 network, no page, no storage. No library's styles, pictures or pointer events work there.
 
-- **Who approves it.** Code runs for the one who wrote it last, and for nobody else until a policy owner who did not write it has read it
-  and signed. They are shown the code, what it changes, and which pictures it reaches. Until then others see the data. A change is a
+- **Who approves it.** Code runs for the one who wrote it last, and for nobody else until a policy owner has read it and signed. As Nova
+  comes, that is one who did not write it; [Setup's workflow](spaces.md#who-approves) says so. They are shown the code, what it changes, and which pictures it reaches. Until then others see the data. A change is a
   new version, and the approved one goes on being drawn until the new one is approved.
 - **When it is not drawn**, the page says why: a drawing not approved or retired, a column it needs that the data lacks, or a request
   that cannot be answered for this reader. It opens on the table then, if the data can be answered.

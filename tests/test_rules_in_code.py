@@ -19,7 +19,6 @@ FLOW = "a workflow says it: this does what its gates say, as they were kept"
 WORDS = "words only: what a workflow says, told to a person or an agent"
 RECORD = "stays: the record is true (whose act it was, and who wrote what it says)"
 SELF = "stays: nobody decides about themselves"
-ASKED = "asked of the owner, not moved: no workflow says it yet"
 ONE = "the one question for who is a second person, asked where a workflow asks for one"
 
 KNOWN = {
@@ -39,8 +38,8 @@ KNOWN = {
     # what Nova's code still asks for by itself
     "hub.py:approval_refusal": (7, "a second person as the workflow kept it; their sponsor and whoever gave them a way in are that person "
                                    "(stays: the record is true), and a way in to one's own account (stays)"),
-    "moves.py:power_refusal": (2, ASKED), "moves.py:approve_record": (2, ASKED), "moves.py:move_refusal": (1, ASKED),
-    "moves.py:_signs_alone": (1, ASKED), "moves.py:_records_waiting": (1, ASKED),
+    "moves.py:power_refusal": (2, FLOW), "moves.py:approve_record": (2, FLOW), "moves.py:move_refusal": (1, FLOW),
+    "moves.py:_signs_alone": (1, FLOW), "moves.py:_records_waiting": (1, FLOW),
     "hub.py:not_by_refusal": (2, "a gate of a workflow (not_by) says it"),
     "hub.py:set_roles": (1, SELF), "groups.py:_apply_group": (1, SELF), "hub.py:approve_roles": (5, SELF + ", but who holds the key"),
     "hub.py:request_switch_off": (1, SELF), "hub.py:approve_switch_off": (4, SELF), "hub.py:withdraw_switch_off": (1, SELF),
@@ -51,7 +50,7 @@ KNOWN = {
     "hub.py:recover_policy_owner": (1, "stays: the server holder's way back is only for an organization that lost its second"),
     "hub.py:_keep_a_policy_owner": (1, WORDS), "setup_flow.py:setup_flow_problems": (1, WORDS),
     # words
-    "actions.py:check_definition": (1, WORDS), "approval_rules.py:listed": (5, WORDS), "approval_rules.py:reviewed": (1, WORDS),
+    "actions.py:check_definition": (1, WORDS), "approval_rules.py:listed": (3, WORDS), "approval_rules.py:reviewed": (1, WORDS),
     "catalog.py:check_together": (1, WORDS), "catalog.py:retire": (1, WORDS), "hub.py:APPROVAL_SOURCE": (1, WORDS),
     "hub.py:approve_module_code": (1, WORDS), "hub.py:uninstall_module": (1, WORDS), "hub.py:member_admin_warning": (1, WORDS),
     "hub.py:_check_profile": (1, WORDS), "hub.py:propose_agent_profile": (1, WORDS), "leaveout.py:propose_leave_out": (1, WORDS),

@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 
 from . import agent_writes, acting, approved
+from . import setup_flow
+from .drawings import DRAWING_TYPE
 from . import expr, gates, notices, permission_lines, schema, specifications, state_moves, visibility
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
@@ -59,14 +61,41 @@ class MovesMixin:
         row = self.db.members.get(who) or {}
         return row.get("name") or "someone else"
 
+    def goes_by_setup_into_force(self, tid: str) -> bool:
+        """Whether the signature that puts a record of the type into force goes by Setup's workflow: a specification and a drawing."""
+        return tid == DRAWING_TYPE or tid in self.specification_types()
+
+    def keep_signing_rule(self, tid: str, ref: str) -> None:
+        """When such a record is sent: whether a second person approves it, as Setup's workflow says now, for each state it may wait
+        in, so that it stays as it was sent."""
+        if tid in self.specification_types():
+            rules = self.rules_by_state()
+        else:   # a drawing waits in its own state for review, whatever states Setup's workflow has
+            move = self.setup_flow().move(approved.REVIEW, approved.IN_FORCE)
+            rules = {approved.REVIEW: list(setup_flow.rule(move)) if move else self.use_again_rule()}
+        self.db.set_setting(f"sent_rule:{ref}", rules)
+
+    def signing_rule(self, ref: str) -> tuple[bool, bool]:
+        """``(a second person is asked, the organization's owner may approve alone)`` of the signature that puts the record into force:
+        of a specification or a drawing, what it was sent under; of anything else a power signs, and of one that keeps nothing, both."""
+        tid, _, rid = ref.partition("/")
+        if not self.goes_by_setup_into_force(tid):
+            return True, True
+        kept = self.db.get_setting(f"sent_rule:{ref}") or {}
+        rec = self.records.read(tid, rid) or {}
+        return tuple(kept.get(rec.get(approved.STATUS), (True, True)))
+
     def power_refusal(self, actor: dict, sig: dict | None, ref: str) -> str | None:
         """Why ``actor`` may not give a signature that is a power's (a signature's ``power``: a policy owner's), in words, or None.
-        It puts the record into force as an approval does a definition, by the same rules: a policy owner, never whoever wrote or
-        changed what it says, nor anyone who could act as them (``approval_refusal``)."""
+        It puts the record into force as an approval does a definition, by the same rules: a policy owner, and, where a second person
+        is asked (``signing_rule``), never whoever wrote or changed what it says, nor anyone who could act as them
+        (``approval_refusal``)."""
         if not (sig or {}).get("power"):
             return None
         if not self.is_policy_owner(actor):
             return f"it is signed by {self.policy_owners_words()}"
+        if not self.signing_rule(ref)[0]:
+            return None
         wrote = self.revision_authors(ref)
         return ("whoever wrote or changed it does not also approve it" if actor["id"] in wrote else
                 next((w for w in (self.approval_refusal(actor, {"author": a}) for a in sorted(wrote)) if w), None))
@@ -82,7 +111,7 @@ class MovesMixin:
         if t is None:
             raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} is not approved to {schema.mid_sentence(rt.state_label(to))} from where it is")
         why = self.power_refusal(actor, rt.signature(t["sign"]), ref)
-        sole = self._alone_data(actor, alone, bool(why)) if self.is_policy_owner(actor) else {}
+        sole = self._alone_data(actor, alone, bool(why) and self.signing_rule(ref)[1]) if self.is_policy_owner(actor) else {}
         return self._move_record(actor, ref, to, None, {"meaning": t["sign"], "comment": comment, "seen": seen}, comment=comment if t["comment"] or self.asks_why(rt, t, rt.state_of(rec)) else None, _sole=sole)
 
     def power_moves(self, rt, state: str | None) -> list[dict]:
@@ -641,7 +670,8 @@ class MovesMixin:
         """Whether the organization's owner may make a move refused to them by signing it alone, with a reason: the rule of two
         people is all that stops them."""
         sig = rt.signature(t["sign"]) if t.get("sign") else None
-        return bool((sig or {}).get("power") and self.may_approve_alone(actor, self.power_refusal(actor, sig, ref)) and not self.move_refusal(
+        return bool((sig or {}).get("power") and self.signing_rule(ref)[1]
+                    and self.may_approve_alone(actor, self.power_refusal(actor, sig, ref)) and not self.move_refusal(
             actor, rt, ref, schema.put(dict(raw), rt.lifecycle["path"], t["to"]), t, opened, bare=True, _sole=True))
 
     # ------------------------------------------------------------------ what waits for a power's signature
@@ -657,7 +687,7 @@ class MovesMixin:
                                  [notices.who(member), f" {did} ", notices.when(schema.with_article(label), notices.RECORD, opens=[ref]),
                                   f" {'for approval' if moved[0] else 'that waits for approval'}. Read it, then approve it or send it back."], f"/records/{ref}", waits=f"record:{ref}")
 
-    def _records_waiting(self, actor: dict, skip) -> list[dict]:
+    def _records_waiting(self, actor: dict, skip, alone: bool) -> list[dict]:
         """For ``waiting_approvals``: the records a policy owner's signature is waited for, as definitions are."""
         out = []
         for tid in self.record_types():
@@ -671,7 +701,7 @@ class MovesMixin:
                 rec, ref = row["data"], f"{tid}/{row['data']['id']}"
                 own = self.as_held(rt, rec)   # (a state of one workflow is not waited in for another's of the same name)
                 t = next((t for t in self.power_moves(own, own.state_of(rec)) if not skip(bool(self.power_refusal(actor, own.signature(t["sign"]), ref)))), None)
-                if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref):
+                if t is None or self.deleted_mark(rec) or self.reach(actor).keeps_from(ref) or alone and not self.signing_rule(ref)[1]:
                     continue
                 sent = self.db.events.find_one({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"}, sort=[("seq", -1)]) or {}
                 out.append({"what": f"The {schema.mid_sentence(rt.label)} {self.title(rec)}", "by": sent.get("actor"), "at": sent.get("at") or "",

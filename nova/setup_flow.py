@@ -604,10 +604,9 @@ class SetupFlowMixin:
             return f"this is approved by the {self.role_name(move['groups'])}"
         return None
 
-    def _by_setup_flow(self, kind: str, row: dict | None = None) -> bool:
-        """Whether definitions of the kind go by it: all that Setup keeps a record of. Not a version a module's upgrade proposed, which is
-        decided with the module."""
-        return kind in self._kinds_kept() and not (row or {}).get("module")
+    def _by_setup_flow(self, kind: str) -> bool:
+        """Whether definitions of the kind go by it: all that Setup keeps a record of, whoever proposed the version."""
+        return kind in self._kinds_kept()
 
     def setup_stage_of(self, row: dict) -> str:
         """The state a version that was sent waits in."""
@@ -688,15 +687,27 @@ class SetupFlowMixin:
         return self.setup_move_refusal(actor, frm, to, asked, comment)
 
     def setup_record_refusal(self, actor: dict, rt, ref: str, t: dict) -> str | None:
-        """Why Setup's workflow keeps this member from the move ``t`` of a record that goes by it, a specification, or None."""
-        if actor.get("kind") == "automation" or rt.id not in self.specification_types():
+        """Why Setup's workflow keeps this member from the move ``t`` of a record that goes by it, or None: a specification's every
+        move, and the one that puts a drawing into force."""
+        from .drawings import DRAWING_TYPE   # (which imports this)
+        drawn = rt.id == DRAWING_TYPE and t["to"] == IN_FORCE
+        if actor.get("kind") == "automation" or not (drawn or rt.id in self.specification_types()):
             return None
-        return self.setup_move_refusal(actor, t["from"][0], t["to"], lambda: (
-            ref, self.records.read(*ref.split("/", 1)) or {}, self.revision_authors(ref)))
+        froms = t["from"][:1]
+        if drawn:   # it waits in its own state: by the move out of it, or, where Setup's workflow has none, by all that approve
+            flow = self.setup_flow()
+            froms = [REVIEW] if flow.move(REVIEW, IN_FORCE) else flow.approves_from
+        asked = lambda: (ref, self.records.read(*ref.split("/", 1)) or {}, self.revision_authors(ref))   # noqa: E731
+        return next((why for frm in froms if (why := self.setup_move_refusal(actor, frm, t["to"], asked))), None)
 
     def setup_comment_refusal(self, rt, t: dict, said: str | None) -> str | None:
         """What is missing, when Setup's workflow asks for a comment on the move ``t`` of such a record and none was given."""
-        move = self.setup_flow().move(t["from"][0], t["to"]) if rt.id in self.specification_types() else None
+        from .drawings import DRAWING_TYPE
+        flow, frm = self.setup_flow(), t["from"][0]
+        if rt.id == DRAWING_TYPE and t["to"] == IN_FORCE:
+            move = flow.move(REVIEW, IN_FORCE) or next((m for m in flow.moves if m["to"] == IN_FORCE and m["comment"]), None)
+        else:
+            move = flow.move(frm, t["to"]) if rt.id in self.specification_types() else None
         return _say_why(move) if move and move["comment"] and not (said or "").strip() else None
 
     def specification_types(self) -> list[str]:
@@ -731,7 +742,7 @@ class SetupFlowMixin:
     def approve_refusal(self, actor: dict, kind: str, row: dict, comment: str | None = None) -> str | None:
         """Why Setup's workflow keeps this policy owner from approving a version that waits, or None. What is always kept, that a second
         person approves, is asked beside this (``approval_refusal``), and the owner's reason for approving alone answers only that."""
-        if not self._by_setup_flow(kind, row):
+        if not self._by_setup_flow(kind):
             return None
         flow, frm = self.setup_flow(), self.setup_stage_of(row)
         if flow.move(frm, IN_FORCE) is None:
@@ -744,14 +755,14 @@ class SetupFlowMixin:
         if row["author"] == actor["id"]:
             return None
         flow, frm, policy = self.setup_flow(), self.setup_stage_of(row), None if self.is_policy_owner(actor) else "only its author or a policy owner may withdraw a proposal"
-        if not self._by_setup_flow(kind, row) or self.stale_by(row) is not None:
+        if not self._by_setup_flow(kind) or self.stale_by(row) is not None:
             return policy
         named = (flow.move(frm, DRAFT) or {}).get("groups")   # they make the move, policy owners or not
         return (None if named else policy) or self._definition_move_refusal(actor, kind, row[self.KINDS[kind][1]], frm, DRAFT, row, comment)
 
     def onward(self, actor: dict, kind: str, row: dict) -> list[dict]:
         """The moves this member makes of a version that waits, to another state in which somebody looks at it."""
-        if not self._by_setup_flow(kind, row) or actor.get("kind") != "person" or self.stale_by(row) is not None:
+        if not self._by_setup_flow(kind) or actor.get("kind") != "person" or self.stale_by(row) is not None:
             return []
         frm = self.setup_stage_of(row)
         return [m for m in self.setup_flow().out_of(frm) if m["to"] not in ALWAYS
@@ -766,7 +777,7 @@ class SetupFlowMixin:
             raise Denied("a definition is moved on by a person, never an agent")
         with self.db:
             row = self.db[table].find_one({col: did, "version": version})
-            if row is None or row["status"] != "proposed" or not self._by_setup_flow(kind, row):
+            if row is None or row["status"] != "proposed" or not self._by_setup_flow(kind):
                 raise Invalid("only a version that waits is moved on")
             if (newer := self.stale_by(row)) is not None:
                 raise Invalid(f"version {newer} was approved after this was proposed: propose the change again")
@@ -794,7 +805,7 @@ class SetupFlowMixin:
         """Who is told of a version that waits: the members, or None for the policy owners; who of them is not, for they could not approve it;
         and the state it waits in, where nothing is approved from there."""
         people, flow, frm = [m for m in self.members("person") if m["status"] == "active"], self.setup_flow(), self.setup_stage_of(row)
-        if not self._by_setup_flow(kind, row) or flow.move(frm, IN_FORCE):
+        if not self._by_setup_flow(kind) or flow.move(frm, IN_FORCE):
             return None, {m["id"] for m in people if self.approval_refusal(m, row) or self.approve_refusal(m, kind, row)}, ""
         return [p for p in people if any(m["groups"] or self.is_listed(p, "policy_owner", "organization:main") for m in self.onward(p, kind, row))], set(), flow.label(frm)
 

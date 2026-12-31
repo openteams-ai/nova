@@ -6113,7 +6113,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
         out += self._people_waiting(actor, skip, alone)
-        out += self._records_waiting(actor, skip)
+        out += self._records_waiting(actor, skip, alone)
         sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
@@ -11750,6 +11750,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 ev = self.track.append(member, "record.transitioned", ref, cause=ev, run_id=run_id,
                                        data={"from": moved[0], "to": moved[1], **({"pulled_back": True} if rt.pulls_back(*moved) else {}),
                                              **({"comment": comment.strip()} if comment and comment.strip() else {})})
+                if moved[0] == approved.DRAFT and self.goes_by_setup_into_force(rt.id):   # it is sent
+                    self.keep_signing_rule(rt.id, ref)
             self.work_goes_back(member, others_open, cause=ev)
             self.limit_as_said(member, rec, cause=ev)
             noted = self._note_owner_changed(member, rt, ref, before, rec, ev, run_id)
@@ -13612,7 +13614,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    **({"together": together} if together else {}),
                                    # (one written from now on says what becomes of the records there are, ``nova/state_moves.py``)
                                    **({"asks_records": True} if kind == "workflow" and not module else {}),
-                                   **({"rules": self.rules_by_state()} if self._by_setup_flow(kind, {"module": module}) else {})})
+                                   **({"rules": self.rules_by_state()} if self._by_setup_flow(kind) else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
                                     data={"version": version, "note": note, **(extra or {}),
                                           **({"together": together} if together else {})})

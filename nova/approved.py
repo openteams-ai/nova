@@ -3,7 +3,8 @@ beside the draft of the next), for the kinds of definition that are records (a d
 ``nova/specifications.py``). One way for all of them.
 
 Its lifecycle is draft, in review, in force, retired (:func:`lifecycle`). The move into force is signed, and the signature is a power's
-(:func:`signature`, ``Hub.approve_record``): a policy owner who did not write it. A change is a new version, and the one in force counts
+(:func:`signature`, ``Hub.approve_record``): a policy owner, and a second person where Setup's workflow asks for one when it is sent
+(``Hub.signing_rule``). A change is a new version, and the one in force counts
 until the new one is approved.
 
 Which version counts is decided here and nowhere else, from the track and not from what the record says it is: :func:`in_force` is the

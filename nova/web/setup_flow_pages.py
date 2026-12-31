@@ -35,7 +35,7 @@ class SetupFlowPages:
         """What this reader may do with a version that waits: approve it, move it on, send it back or take it back; or, for whoever approves,
         why not. ``at``: the address its approval is posted under; ``stopped``: why nobody may approve it now, where that is known."""
         hub, flow, did = self.hub, self.hub.setup_flow(), v[self.hub.KINDS[kind][1]]
-        owner, by_flow = me["kind"] == "person" and hub.is_policy_owner(me), hub._by_setup_flow(kind, v)
+        owner, by_flow = me["kind"] == "person" and hub.is_policy_owner(me), hub._by_setup_flow(kind)
         here = hub.setup_stage_of(v)
         asks = lambda to: by_flow and (flow.move(here, to) or {}).get("comment")   # noqa: E731
         out = [f'<p class="muted">It waits in {e(flow.label(here))}.</p>'] if by_flow and len(flow.between) > 1 else []

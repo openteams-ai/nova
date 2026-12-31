@@ -5442,7 +5442,9 @@ class RecordPages:
         if m["sign"]:
             raw = hub.records.read(rt.id, rec["id"]) or rec
             ticked = " checked" if (form or {}).get("_sign_ok") else ""
-            sign = (f'{self.signs_over(me, rt, ref, raw)}<div class="sign-move"><p class="sign">Moving it is your electronic signature: '
+            one = t and (rt.signature(t["sign"]) or {}).get("power") and not hub.signing_rule(ref)[0]
+            alone_said = '<p class="muted">A second person is not asked: whoever wrote or changed it may approve it.</p>' if one else ""
+            sign = (f'{self.signs_over(me, rt, ref, raw)}<div class="sign-move">{alone_said}<p class="sign">Moving it is your electronic signature: '
                     f'<b>“{e(m["sign"])}”</b>, over this {e(schema.mid_sentence(rt.label))} as it is now. If it changes before you '
                     f'move it, you are asked to read it again.</p>'
                     f'<label class="check"><input type="checkbox" name="_sign_ok" value="1" required{ticked}> '
