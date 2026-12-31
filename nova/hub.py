@@ -128,7 +128,7 @@ from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import SetupError
 from .anchors import choose as anchors_for
-from .states import leads_back, marked_states, terminal_states
+from .states import changes_signed, leads_back, marked_states, terminal_states
 from .track import Track, hub_secret, with_older
 from . import settings_forms
 from . import decimals
@@ -13416,7 +13416,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if wf is None or not permission_lines.others(self):
             return wf
         under = (reach or reachmod.Reach(self, None)).follows(ref or "")
-        return wf if wf.under == under else self._worked_out(("workflow under", wf.id, wf.source, under), lambda: dataclasses.replace(
+        return wf if wf.under == under else self._worked_out(("workflow under", wf.id, wf.source, wf.moves_order(), under), lambda: dataclasses.replace(
             wf, under=under, steps=[dataclasses.replace(s, under=under) for s in wf.steps]))
 
     def placed(self, steps: list, ref: str | None) -> list:
@@ -14990,7 +14990,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
         """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
         force, or None): ``agent_impact`` is this over stored versions."""
-        notes = self.after_gate_notes(new)
+        notes = [*changes_signed(new), *self.after_gate_notes(new)]
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:
             o = old_steps.get(s.id)

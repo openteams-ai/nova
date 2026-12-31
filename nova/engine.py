@@ -65,7 +65,7 @@ from .visibility import kept_by_reach
 from . import workflows as wfmod
 from .states import ARRIVE, FAILED, TAKEN, state_of
 from .db import utcnow
-from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
+from .store import DESC, DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import ONCE, FieldError, coerce, from_run, json_schema
 from .fields import asked as field_asked
@@ -2670,24 +2670,55 @@ class Engine:
                 return sid, signed
         return None, None
 
-    def _make_signed_move(self, run: dict, task: str, signed: dict, ref: str, rec: dict, cause, along) -> None:
-        """The move a person signed, made as that person once the way's automations have run: what their dialog gave, the
-        state and their signature. Refused when the record has been changed by anybody else since they signed: they did not
-        sign what it says now."""
-        hub = self.hub
-        rtype, _, rid = ref.partition("/")
-        signer = hub.member(signed["by"])
-        rt = hub.type_for(hub.record_type(rtype), rec)
-        for v in hub.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gte": signed["version"]}}):
-            if v.get("run_id") != run["id"]:
-                raise ValueError(f"the record was changed after {signer.get('name') or signer['id']} signed this move: "
-                                 f"cancel this work, then read the record and sign the move again")
+    def _as_signed_now(self, signed: dict, ref: str, rec: dict) -> dict:
+        """``rec`` with what the signer's dialog gave: what the signed move would write."""
         for path, value in signed["write"]:
             rec = schema.put(rec, path, value)
+        return rec
+
+    def _says_what_was_signed(self, signed: dict, ref: str, rec: dict) -> bool:
+        """Whether the record, moved now, says what was signed: all a signature covers (``Hub._record_digest``: not its
+        state, its notes, its rank or ``meta``), whoever changed what, apart from what the signer's own dialog wrote."""
+        hub = self.hub
+        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), rec)
+        t = rt.transition(schema.first(rec, rt.lifecycle["path"]), dict(signed["write"])[rt.lifecycle["path"]])
+        if t is None:
+            return False
+        after = {k: v for k, v in self._as_signed_now(signed, ref, rec).items() if v is not None}
+        then = hub.stamped(rt, t, after, hub.member(signed["by"]), datetime.fromisoformat(signed["at"]))
+        return hub._record_digest(then) == signed["sha"]
+
+    def _sign_again(self, run: dict, wf, step) -> bool:
+        """Before the move a person signed is made: when the record no longer says what they signed, the move is not made
+        and their task is open again, saying who changed it. What the way's automations did stays done. True then."""
+        task, signed = self._signed_for(run, step)
+        ref = run.get("record") or ""
+        rec = self.hub.records.read(*ref.split("/", 1)) if signed else None
+        if rec is None or self._says_what_was_signed(signed, ref, rec):
+            return False
+        hub = self.hub
+        rtype, _, rid = ref.partition("/")
+        last = hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
+        signer, who = (hub.member(m)["name"] for m in (signed["by"], last["actor"]))
+        words = f"{signed.get('changed_by') or who} changed the record after {signer} signed it: read it again and sign"
+        run["steps"][task] = {"state": "pending", "again": words}
+        run["ctx"].pop(task, None)
+        self._save(run)
+        seq = hub.track.append(self.automation_actor(run), "step.sign_again", f"step:{task}", run_id=run["id"],
+                               data={"step": task, "record": ref, "why": words})
+        self.alert(run, wf.step(task), notices.when(words, opens=[ref]), assignee=signed["by"], cause=seq, priority="urgent")
+        return True
+
+    def _make_signed_move(self, run: dict, task: str, signed: dict, ref: str, rec: dict, cause, along) -> None:
+        """The move a person signed, made as that person once the way's automations have run: what their dialog gave, the
+        state and their signature."""
+        hub = self.hub
+        signer = hub.member(signed["by"])
         before, self._doing = self._doing, (signer, ref)
         try:
-            hub.update_record(signer, ref, rec, cause=cause, run_id=run["id"], comment=signed.get("comment"), _moved=True,
-                              _signature=signed["seq"], _stamp_at=datetime.fromisoformat(signed["at"]), _along=along)
+            hub.update_record(signer, ref, self._as_signed_now(signed, ref, rec), cause=cause, run_id=run["id"],
+                              comment=signed.get("comment"), _moved=True, _signature=signed["seq"],
+                              _stamp_at=datetime.fromisoformat(signed["at"]), _along=along)
         finally:
             self._doing = before
         run["steps"][task]["moved_in"] = hub.record_version(ref)  # the move's own write: not the signer's revision
@@ -3135,6 +3166,12 @@ class Engine:
             said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
                                  **(more or {})}
+        for st in run["steps"].values():   # a signed move waits: the first automation to change what was signed is named
+            if (signed := st.get("signed")) and not signed.get("changed_by") and st.get("state") == "done":
+                ref = run.get("record") or ""
+                rec = self.hub.records.read(*ref.split("/", 1))
+                if rec is not None and not step.state and not self._says_what_was_signed(signed, ref, rec):
+                    signed["changed_by"] = f"“{step.title}”"
         self._save(run)
         self._hist_note(run, step, outcome="done", by=actor["id"])
         return self.hub.track.append(actor, "action.ran", f"step:{step.id}", run_id=run_id, cause=cause,
@@ -3490,6 +3527,8 @@ class Engine:
                                 and run["steps"][step.id].get("state") == "waiting":
                             run["steps"][step.id]["rests"] = True  # no one watches it, and no time ends it
                             self._save(run)
+                    break
+                if step.kind == "automation" and self._sign_again(run, wf, step):
                     break
                 if step.kind == "automation":
                     actor = self.automation_actor(run)
@@ -7431,6 +7470,8 @@ class Engine:
         of what a decision signs. [] when it names none or its provider says nothing; a provider that is not running, or
         fails, is said in words, as what could not be checked."""
         unread = agent_writes.warning(self, run, step, member)
+        if again := (run["steps"].get(step.id) or {}).get("again"):   # what was signed is no longer what the record says (``_sign_again``)
+            unread = [f"{again}.", *unread]
         if not step.warn:
             return unread
         hub = self.hub

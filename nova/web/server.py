@@ -57,7 +57,7 @@ from .. import schema
 from .. import state_keys
 from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
-from ..states import order_changes
+from ..states import changes_signed, order_changes
 from .. import screens as screensmod
 from .. import space_starts
 from .. import shown as shownmod
@@ -5119,10 +5119,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         (``Hub.stage_warning``; none while it cannot be read)."""
         try:
             wf = wfmod.parse(source)
-            why, unsaid = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf)
+            why, unsaid, signed = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf), changes_signed(wf)
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
-        return [*unsaid, *([why[:1].upper() + why[1:]] if why else [])]
+        return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]
 
     def _draft_unnamed(self, source: str) -> dict | None:
         """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:

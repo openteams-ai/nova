@@ -11,7 +11,7 @@ from conftest import M, _workshop, quiet, snapshot_hub, workshop_overlay
 from nova import engine, remarks, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
-from nova.states import moved_first, order_changes
+from nova.states import changes_signed, moved_first, order_changes
 from nova.web.server import App
 from test_work_in_places import CHORE, DOCK, FLOW, RACK, a_yard, chore, make, stored
 
@@ -242,8 +242,46 @@ def test_a_signed_move_is_not_made_of_a_record_somebody_else_changed_since(hub, 
     act.fails = False
     hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
     assert stored(hub, ref)["stage"] == "looking"
-    assert "changed after" in str(run_of(hub, ref)["steps"])
+    assert run_of(hub, ref)["steps"]["look"]["again"] == (
+        f"{M(hub, 'bo')['name']} changed the record after {M(hub, 'finn')['name']} signed it: read it again and sign")
+    signs(hub, ref)
+    assert stored(hub, ref)["stage"] == "done" and act.seen == ["looking", "looking"]
 
+
+def writes(ref, value) -> dict:
+    """The signed way, its automation writing ``what`` on the record ``ref``."""
+    doc = flow(sign=True)
+    doc["edge"][-1]["do"] = [{"id": "file", "title": "Fill it in", "action": "record.update",
+                              "params": {"ref": ref, "set": {value[0]: value[1]}}}]
+    return doc
+
+
+def test_a_fill_between_the_signature_and_the_move_asks_for_a_new_signature(hub):
+    in_force(hub, writes("{{run.record}}", ("what", "Filled in")))
+    ref = looking(hub)
+    signs(hub, ref)
+    said = f"“Fill it in” changed the record after {M(hub, 'finn')['name']} signed it: read it again and sign"
+    assert (stored(hub, ref)["stage"], stored(hub, ref)["what"]) == ("looking", "Filled in")
+    assert run_of(hub, ref)["steps"]["look"]["again"] == said
+    (item,) = hub.db.items.find({"run_id": run_of(hub, ref)["id"], "status": "open", "kind": "task"})
+    assert f"{said}." in hub.engine.warnings(M(hub, "finn"), run_of(hub, ref), hub.workflow("yard-chore")[0].step("look"))
+    assert said in told(hub)
+    signs(hub, ref)   # what it says now; the fill is done and is not made again
+    assert stored(hub, ref)["stage"] == "done"
+
+
+def test_an_automation_that_writes_another_record_lets_the_signed_move_through(hub):
+    in_force(hub, writes("{{record.owned_by.reference}}", ("name", "Web")))
+    ref = looking(hub)
+    signs(hub, ref)
+    assert stored(hub, ref)["stage"] == "done"
+
+
+def test_the_check_warns_of_an_automation_that_writes_what_is_signed():
+    said = changes_signed(parsed(writes("{{run.record}}", ("what", "x"))))
+    assert said == ["“Fill it in” changes what is signed on the way “Good”: put it before the signature."]
+    assert changes_signed(parsed(writes("{{record.owned_by.reference}}", ("name", "x")))) == []
+    assert changes_signed(parsed(flow(sign=True))) == []
 
 def test_the_details_of_an_automation_say_when_it_runs(hub):
     def said():
@@ -261,3 +299,9 @@ def test_the_approver_reads_that_the_record_now_waits(hub):
     (proposed,) = [v for v in versions if v["status"] == "proposed"]
     words, _ = App(hub)._what_changes(proposed, versions, "")
     assert "The record now moves after the automations on the way “Very good”." in words
+
+
+def test_what_is_kept_by_a_text_is_kept_by_its_order_too():
+    now, before = parsed(flow()), parsed(flow(), after=False)
+    assert now.moves_order() != before.moves_order()
+    assert parsed(flow(sign=True)).moves_order() != parsed(flow(sign=True), after=False).moves_order()

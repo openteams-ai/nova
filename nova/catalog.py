@@ -981,7 +981,7 @@ class CatalogMixin:
                 base.workflow = {"when": None, "id": wid, "default": w.get("id")}   # (a ``when`` of the type's reads its states)
             return rt, self._with_workflow_moves(base, None)
         # anew for a new version of the workflow
-        return self._asking(self._worked_out(("type for", id(rt), wid, self._sha(now.source) if now else None, kept), work)[1])
+        return self._asking(self._worked_out(("type for", id(rt), wid, self._sha(now.source) if now else None, now.moves_order() if now else None, kept), work)[1])
 
     def _state_left(self, rt, wid: str, now, rec: dict) -> int | None:
         """For a record under a workflow with states of its own (``takes_states``) whose version in force, ``now``, has not the state the
@@ -1348,7 +1348,7 @@ class CatalogMixin:
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), own_states, repr(rt.workflow),
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, repr(rt.workflow),
                repr(rt.lent is not None and rt.lifecycle))
         defs = self._defs
         if key in defs:

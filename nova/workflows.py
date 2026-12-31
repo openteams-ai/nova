@@ -606,6 +606,11 @@ class Workflow:
         """The start automation that makes the run's record when it is started with none (``start.makes``), or None."""
         return ((self.shape or {}).get("start") or {}).get("makes")
 
+    def moves_order(self) -> tuple:
+        """Which pieces of work move the record as they end, and which keep a signed move for later: one text compiles to different
+        steps in the two orders (``moves_after``), so whatever is kept by the text is kept by this too."""
+        return tuple((s.id, s.held) for s in self.steps if s.state and s.at_state)
+
     def step(self, sid: str) -> Step:
         for s in self.steps:
             if s.id == sid:

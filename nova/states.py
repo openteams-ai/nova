@@ -895,6 +895,26 @@ def moved_first(wf) -> set:
             if e["from"] == s.at_state and e.get("steps") and (s.on_edge == e["id"] or e["to"] == s.state)}
 
 
+# actions that write none of a record's content
+WRITES_NO_CONTENT = ("message.send", "context.set", "record.comment", "notice.send", "record.assign")
+
+
+def changes_signed(wf) -> list[str]:
+    """A warning for each automation that, by what it says, writes the record of a way out that is signed by a task (its
+    move waits for it): the signature would not cover what it wrote, so the person is asked to sign again."""
+    out = []
+    for edge in (wf.shape or {}).get("edges") or []:
+        if not any(s.held and s.on_edge == edge["id"] for s in wf.steps):
+            continue
+        for a in edge.get("do") or []:
+            params = a.get("params") or {}
+            ref = str(params.get("ref") or ("{{run.record}}" if a.get("action") == "record.update" else "")).replace(" ", "")
+            if a.get("action") not in (None, *WRITES_NO_CONTENT) and ref == "{{run.record}}":
+                out.append(f"“{a.get('title') or a.get('id')}” changes what is signed on the way “{edge.get('label')}”: "
+                           f"put it before the signature.")
+    return out
+
+
 def order_changes(old, new) -> list[str]:
     """What a proposed version (``new``) changes of when the record moves, from the one in force (``old``), in words."""
     after = moved_first(old) - moved_first(new)

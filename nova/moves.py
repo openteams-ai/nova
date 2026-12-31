@@ -582,7 +582,7 @@ class MovesMixin:
                 write = [[rt.lifecycle["path"], to], *[[rt.field(n)["path"], schema.first(after, rt.field(n)["path"])]
                                                        for n in {*values, *self.code_move_writes(rt, t, ref, after)}]]
                 self._hold_signed(actor, rt, t, after, opened, {"by": actor["id"], "seq": seq, "version": version, "at": at.isoformat(),
-                                                                "write": write, "comment": comment})
+                                                                "sha": self._record_digest(signed_rec), "write": write, "comment": comment})
                 return self.face_of(actor, self.records.read(rtype, rid))   # where the way's automations have left it
             going = None
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS):

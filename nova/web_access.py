@@ -1155,7 +1155,7 @@ def unread_declared(pack) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ taking the work
-_CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside, unread, servers, what modules ask for, record states) -> its problems: the check is pure
+_CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside, unread, servers, what modules ask for, record states, the order of its moves) -> its problems: the check is pure
 
 
 def checked(hub, wf, web_roles=None) -> list[str]:
@@ -1171,6 +1171,7 @@ def checked(hub, wf, web_roles=None) -> list[str]:
                           + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack) | groups_for_agents(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
            tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(asked(pack))), tuple(sorted(states)),
+           wf.moves_order(),
            hub.steps_reading_fetched(wf))
     got = _CHECKED.get(key)
     if got is None:
