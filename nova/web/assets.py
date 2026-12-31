@@ -953,6 +953,9 @@ box-shadow:none;font-size:24px;line-height:32px;font-weight:600}
 .sp .run-chip{display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;min-width:0;min-height:40px;padding:2px 4px 2px 12px;border:1px solid var(--line);border-radius:var(--radius-pill)}
 .sp .with-ref>.run-chip{flex:0 1 auto;font-weight:400}.sp .run-chip>button{margin:0;flex:none}
 .sp .rec-box .picker{margin:0}
+.sp .rows-box{display:grid;gap:8px;justify-items:stretch}.sp .rows-row{display:grid;gap:8px;margin:0;min-width:0}
+.sp .rows-row .with-ref{margin:0}.sp .rows-label{display:block;font-weight:600;font-size:12px;margin-bottom:2px}
+.sp .rows-tools{display:flex;flex-wrap:wrap;gap:8px}.sp .rows-box>[data-add]{justify-self:start}.sp .rows-box>[role=status]:empty{display:none}
 .live-menu li.pick-group{padding:8px 12px 2px;font-size:12px;font-weight:600;color:var(--subtle);cursor:default;background:none}
 .sp-gate-add{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.sp-gate-add .pick{flex:1 1 240px}
 /* in a workflow's graph and its key, a kind of work is the picture its popup has, over the letter that says it */
@@ -3564,7 +3567,8 @@ function editor(root, boot) {
     const wrap = el("div", { class: "obj-rows" });
     // ``data`` is for the type the step names (nothing when it is read from the run); the other tables are the run's record's
     const of = f.name === "data" ? s.params.type : wf.record;
-    const known = ((cat.record_fields || {})[of] || []);
+    const theirs = ["set", "data", "decrement", "append"].includes(f.name);   // its names are a record's fields
+    const known = theirs ? (cat.record_fields || {})[of] || [] : [];
     const kinds = Object.fromEntries(known.map((k) => [k.name, k.type]));
     const listId = "keys-" + f.name + "-" + (s.id || "");
     const datalist = ["set", "data"].includes(f.name) && known.length
@@ -3677,6 +3681,117 @@ function editor(root, boot) {
     input.addEventListener("change", () => { if (input.value !== (held || "")) put(input.value || undefined); });
     return el("div", { class: "with-ref" }, box, refs.length ? fromRun(s, put, refs) : null);
   }
+  // ---- a parameter that is rows: a table whose entries the columns say, a row for each
+  const fieldsSeen = new Map();  // the fields of a fixed record, by parameter and address
+  const isTable = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  function rowsControl(s, f) {
+    const label = f.label || f.name, keyed = f.columns.find((c) => c.name === f.key), rest = f.columns.filter((c) => c !== keyed);
+    const cur = s.params[f.name], flat = f.value;
+    const shows = cur === undefined || (isTable(cur) && Object.values(cur).every((v) => (flat ? typeof v === "string"
+      : isTable(v) && Object.entries(v).every(([k, x]) => typeof x === "string" && rest.some((c) => c.name === k)))));
+    const whole = typeof cur === "string" && placeholder(cur);
+    const refs = () => runRefs(s);
+    const wordsOf = (held) => { const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(held), ref = path && refs().find(([v]) => v === path[1]);
+      return ref ? refWords(ref) : held; };
+    const box = el("div", { class: "rows-box", role: "group", "aria-label": label });
+    if (whole) {
+      box.append(el("div", { class: "with-ref" }, runChip(wordsOf(cur), () => { delete s.params[f.name]; changed(false); renderPanel(); })));
+      return box;
+    }
+    if (!shows) {
+      box.append(el("p", { class: "muted" }, "This is written in a way rows can't show. It is kept as it is: use Edit as JSON to change it."));
+      return box;
+    }
+    // the fields of the record a sibling parameter names, where it is a fixed one: their labels, for the key column
+    const held = f.fields_of ? asReference(s.params[f.fields_of]) : null;
+    const address = typeof held === "string" && /^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_.\-]+$/.test(held);
+    const asked = address ? s.action + "." + f.fields_of + " " + held : null;
+    let fields = asked ? fieldsSeen.get(asked) || [] : [];
+    const entries = () => Object.entries(s.params[f.name] || {});
+    function write(list) {
+      if (list.length) s.params[f.name] = Object.fromEntries(list); else delete s.params[f.name];
+      changed(false);
+    }
+    function cell(row, key, was, col) {   // one cell of the row ``row``: the key's, or a column's
+      const name = `${col.label}, ${label} ${row + 1}`, isKey = col === keyed;
+      const known = fields.find((x) => x.name === key);
+      const holds = isKey ? key : flat ? was : was[col.name] || "";
+      const set = (v) => {
+        const list = entries();
+        if (isKey) {
+          if (v !== key && list.some(([k]) => k === v)) { note.textContent = `There is already a row for ${v ? "that field" : "a field not chosen yet"}.`; return false; }
+          list[row][0] = v;
+        } else if (flat) list[row][1] = v;
+        else { const o = Object.assign({}, list[row][1]); if (v === "") delete o[col.name]; else o[col.name] = v; list[row][1] = o; }
+        write(list);
+        return true;
+      };
+      const put = (v) => { if (set(v)) draw(`[aria-label="${CSS.escape(name)}"], [data-cell="${CSS.escape(name)}"] button`); };
+      const typed = !isKey && flat && known && known.type;   // the fixed template says the field takes a date or one of a list
+      const choices = isKey ? (fields.length ? fields.filter((x) => col.takes !== "figure" || x.figure).map((x) => [x.name, x.label]) : null)
+        : typed === "choice" ? known.choices.map((c) => [c, c]) : col.type === "choice" ? (col.choices || []).map((c) => [c, (col.labels || {})[c] || c]) : null;
+      let control;
+      if (!isKey && holds.includes("{{") && placeholder(holds)) control = runChip(wordsOf(holds), () => put(""));
+      else if (choices && !(typed && holds.includes("{{"))) {
+        control = el("select", { "aria-label": name, onchange: (ev) => put(ev.target.value) },
+          el("option", { value: "" }, isKey ? "Choose a field" : "not set"),
+          kept(choices, holds).map(([v, t]) => el("option", { value: v, selected: v === holds ? "selected" : null }, t)));
+      } else {
+        const type = typed === "date" && /^(\d{4}-\d{2}-\d{2})?$/.test(holds) ? "date" : "text";
+        control = col.type === "text" && type !== "date" ? el("textarea", { rows: col.name === "source" ? 4 : 2, "aria-label": name })
+          : el("input", { type, "aria-label": name, placeholder: isKey ? "the field's tag" : null });
+        control.value = holds;
+        control.addEventListener(isKey ? "change" : "input", () => { if (!set(control.value) && isKey) control.value = key; });
+      }
+      const insert = !isKey && control.tagName !== "SPAN" && (col.type !== "choice" || typed) ? fromRun(s, (v) => {
+        if ((control.tagName === "TEXTAREA" || control.type === "text") && control.value) {
+          control.value += v; control.dispatchEvent(new Event("input", { bubbles: true })); control.focus();
+        } else put(v);
+      }, refs(), "Insert from the run into " + name) : null;
+      const none = isKey && choices && !choices.length;
+      return el("div", { class: "rows-cell", "data-cell": name, "data-col": col.name },
+        el("span", { class: "rows-label", "aria-hidden": "true" }, col.label, col.required ? [" ", el("span", { class: "muted" }, "required")] : null),
+        el("div", { class: "with-ref" }, control, insert),
+        none ? el("small", { class: "muted" }, "No field of the one chosen can take a figure.") : null);
+    }
+    const note = el("p", { class: "muted", role: "status" });
+    function move(row, by) {
+      const list = entries(), [it] = list.splice(row, 1);
+      list.splice(row + by, 0, it);
+      write(list);
+      draw(`[data-row="${row + by}"] [data-move="${by < 0 ? "up" : "down"}"]:not([disabled]), [data-row="${row + by}"] [data-move]:not([disabled])`);
+    }
+    function draw(focus) {
+      note.textContent = "";
+      const list = entries();
+      const tool = (row, how, words, run, off) => el("button", { type: "button", class: "subtle", "data-move": how, disabled: off || null,
+        "aria-label": `${words} ${label} ${row + 1}`, onclick: run }, words);
+      box.replaceChildren(...list.map(([key, was], row) => el("fieldset", { class: "rows-row", "data-row": row },
+        el("legend", {}, `${label} ${row + 1}`),
+        [keyed, ...rest].map((col) => cell(row, key, was, col)),
+        el("div", { class: "rows-tools" }, tool(row, "up", "Move up", () => move(row, -1), row === 0),
+          tool(row, "down", "Move down", () => move(row, 1), row === list.length - 1),
+          tool(row, "remove", "Remove", () => { const l = entries(); l.splice(row, 1); write(l);
+            draw(l.length ? `[data-row="${Math.min(row, l.length - 1)}"] :is(select, input, textarea)` : "[data-add]"); })))),
+        el("button", { type: "button", class: "secondary", "data-add": true, onclick: () => {
+          const l = entries();
+          if (!l.some(([k]) => k === "")) write(l.concat([["", flat ? "" : {}]]));
+          draw(`[data-row="${entries().findIndex(([k]) => k === "")}"] :is(select, input, textarea)`);
+        } }, `Add ${f.one || "a row"}`), note);
+      const to = focus && box.querySelector(focus);
+      if (to) to.focus();
+    }
+    draw();
+    if (asked && !fieldsSeen.has(asked))
+      fetch(`/api/choices?for=${encodeURIComponent(s.action + "." + f.fields_of)}&fields=${encodeURIComponent(held)}`, { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((got) => { fieldsSeen.set(asked, got.fields || []); fields = got.fields || [];
+          if (!fields.length || !box.isConnected) return;
+          const on = box.contains(document.activeElement) ? document.activeElement : null, named = on && on.getAttribute("aria-label");
+          draw(named ? `[aria-label="${CSS.escape(named)}"]` : on && on.matches("[data-add]") ? "[data-add]" : null); })
+        .catch(() => {});
+    return box;
+  }
   function paramControl(s, f) {  // one declared parameter as the control its type asks for
     const cur = s.params[f.name], t = f.type || "string", want = f.list ? "" : wantedKind(t);
     const put = (v) => { setParam(s, f.name, v); renderPanel();
@@ -3685,6 +3800,7 @@ function editor(root, boot) {
     const asText = (v) => v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
     if (t === "object") return objectControl(s, f);
     if (t === "record") return recordControl(s, f);
+    if (t === "rows") return rowsControl(s, f);
     if (t === "json" || t === "list") {
       let place;
       if (cur === undefined || typeof cur !== "string") place = withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3));
@@ -3733,7 +3849,7 @@ function editor(root, boot) {
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
       : a.params.map((f) => {
           const control = paramControl(s, f);
-          return el(f.type === "record" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
+          return el(f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
             el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
             control, f.help ? el("small", {}, f.help) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),

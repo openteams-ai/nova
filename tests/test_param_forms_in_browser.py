@@ -9,7 +9,7 @@ import pytest
 from conftest import M, tree_org
 from nova.web.server import App
 from gates_yard import a_task
-from test_dms_templates import fake, release, worksheet  # noqa: F401 - ``fake`` is a Collabora on 127.0.0.1
+from test_dms_templates import docx, fake, para, release, sdt, sdt_block, worksheet  # noqa: F401 - ``fake`` is a Collabora on 127.0.0.1
 from test_workflow_editor_in_browser import CTRL, READY, card, editing, model, pick
 from test_workflow_popup_in_browser import PRIMARY, SUMS, adding, organization_action, press, shut, write
 
@@ -100,3 +100,68 @@ def test_a_task_is_offered_what_came_before_it_and_the_providers_each_in_words_a
         page.click(PRIMARY)
         shut(page)
         assert model(page)["state"][0]["work"][0]["context"] == ["opening.won", "opening.unheard"]
+
+
+FIGURES = "dialog.sp [data-param=figures]"
+
+
+def cell(name):
+    return f'dialog.sp [aria-label="{name}"]'
+
+
+def pick_value(page, selector, value):
+    page.run(f"(() => {{ const s = document.querySelector({json.dumps(selector)}); s.value = {json.dumps(value)}; "
+             "s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+
+
+@pytest.fixture
+def drawing(hub, fake, monkeypatch):
+    """A workflow whose first automation gives a figure's source back, and whose second fills a fixed template."""
+    tree_org(hub)
+    fake()
+    organization_action(hub, "add-up", "Add up the deals", output=[{"name": "picture", "label": "Picture source", "type": "text"}])
+    template = release(hub, "Proposal cover", docx(para("Due: ", sdt(1, "due", "Due", "date")), sdt_block(2, "approach", "Approach")))
+    wf = {"id": "my-workflow", "title": "My workflow", "record": "Customer",
+          "start": {"to": "doing", "do": [adding("opening", "Opening sums"),
+                                           {"id": "fill", "title": "Fill the cover", "action": "dms.fill-template",
+                                            "params": {"title": "Cover", "template": template}}]},
+          "state": [{"id": "doing", "label": "Being done", "terminal": True}]}
+    monkeypatch.setattr(App, "_new_workflow", lambda app, me: json.dumps(wf))
+    return hub
+
+
+def test_a_figure_from_an_earlier_automation_and_a_value_are_added_as_rows_saved_and_read_again(drawing):
+    def fill(page):
+        page.click(pick("start"))
+        page.click("dialog.sp .sp-chips span.chip:nth-child(2) .sp-chip-open")
+        page.until(f"document.querySelector('{FIGURES} [data-add]')")
+    with editing(drawing, who="rana") as page:
+        page.until(READY)
+        fill(page)
+        page.click(f"{FIGURES} [data-add]")
+        page.until("[...document.querySelectorAll('dialog.sp select[aria-label=\"Put after the field, Figures 1\"] option')]"
+                   ".some((o) => o.value === 'approach')")                            # the chosen template's fields, by label
+        pick_value(page, cell("Put after the field, Figures 1"), "approach")
+        pick_value(page, cell("Kind, Figures 1"), "dot")
+        pick_value(page, cell("Insert from the run into What it is drawn from, Figures 1"), "opening.picture")
+        page.until(f"document.querySelector('{FIGURES} .run-chip')")
+        write(page, cell("Caption, Figures 1"), "The theme")
+        page.click("dialog.sp [data-param=values] [data-add]")
+        pick_value(page, cell("Field, Values 1"), "due")
+        page.until(f"document.querySelector('{cell('Words, Values 1')}')?.type === 'date'")   # the template's field takes a date
+        pick_value(page, cell("Insert from the run into Words, Values 1"), "run.today")
+        page.click(PRIMARY)
+        page.click(PRIMARY)
+        shut(page)
+        want = {"title": "Cover", "template": model(page)["start"]["do"][1]["params"]["template"],
+                "figures": {"approach": {"kind": "dot", "source": "{{opening.picture}}", "caption": "The theme"}},
+                "values": {"due": "{{run.today}}"}}
+        assert model(page)["start"]["do"][1]["params"] == want
+        fill(page)
+        page.until(f"document.querySelector('{cell('Kind, Figures 1')}')")
+        assert page.run(f"document.querySelector('{cell('Kind, Figures 1')}').value") == "dot"
+        assert page.run(f"document.querySelector('{FIGURES} .run-chip').textContent").startswith("Picture source, from Opening sums")
+        page.click(PRIMARY)
+        page.click(PRIMARY)
+        shut(page)
+        assert model(page)["start"]["do"][1]["params"] == want

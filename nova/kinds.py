@@ -131,6 +131,8 @@ def problem(spec: dict, value, got: dict | None, *, checked: bool = True, when: 
     name, wanted = spec["name"], spec.get("type", "string")
     if wanted == "record":   # an action's parameter that is one record takes what it took as a ref, or as a short text
         wanted = REF if spec.get("exact") else "string"
+    elif wanted == "rows":
+        wanted = "object"
     value = value.strip() if isinstance(value, str) else json.dumps(value, default=str)[:80]
     if not fits(got["type"], wanted):
         return f"{name} takes {SAID.get(wanted, wanted)}, and {value} is {SAID.get(got['type'], got['type'])}"

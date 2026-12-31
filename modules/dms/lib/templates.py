@@ -1183,8 +1183,26 @@ def _fields_of(hub, member, rec: dict) -> list[dict]:
     data, kind = got[0], {"dotx": "docx", "potx": "pptx"}.get(ext, ext)
     if kind != ext:
         data = lib.office_flip.template_to_document(data, ext)[0]   # noqa: F821
-    return [{"name": f["key"], "label": f["title"], "figure": bool(f.get("figure"))}
+    boxes = _boxes(data) if kind == "docx" else {}
+    return [{"name": f["key"], "label": f["title"], "figure": bool(f.get("figure")), **boxes.get(f["key"], {})}
             for f in lib.package_fields.file_fields(data, kind) or []]   # noqa: F821
+
+
+def _boxes(data: bytes) -> dict[str, dict]:
+    """The fields of a Word file that take a date or one of a list, by tag, for the editor's own control for each."""
+    flat, wc = lib.office_flip, lib.word_controls   # noqa: F821
+    out = {}
+    try:
+        zf = flat.open_zip(data)
+        for part in lib.package_fields._word_parts(zf):   # noqa: F821
+            for c in wc.scan(flat.xml_text(zf, part) or ""):
+                if wc.is_field(c) and c.kind == "date":
+                    out[c.tag] = {"type": "date"}
+                elif wc.is_field(c) and c.kind == "drop-down-list":
+                    out[c.tag] = {"type": "choice", "choices": [shown for shown, _ in wc.list_items(c)]}
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
+        return {}
+    return out
 
 
 OFFERS = {"dms.fillable": {"offered": _fillable, "fields": _fields_of}, "dms.with-fields": {"fields": _fields_of}}

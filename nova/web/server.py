@@ -7983,7 +7983,7 @@ NEW_BLOCKS = {
 }
 
 # what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
-PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels", "of", "by_name"}
+PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels", "of", "by_name", "columns", "key", "value", "fields_of"}
 
 # A workflow to start from, as JSON: only its start, the states are the author's. SUBJECT is the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.

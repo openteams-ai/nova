@@ -99,6 +99,11 @@ def test_a_parameter_that_is_no_record_of_an_action_is_not_searched(org):
         assert get(org, "rana", f"/api/choices?for={said}")[0] == 404, said
 
 
+def found(h, m) -> list:
+    from nova import workflows
+    return h.pack.check_workflow(workflows.parse(editor_text(m)))
+
+
 def model(action: str, **params) -> dict:
     return {"id": "w", "title": "W", "record": "Customer", "start": {"to": "a", "do": [{"id": "go", "title": "Go", "action": action, "params": params}]},
             "state": [{"id": "a", "label": "A", "terminal": True}]}
@@ -139,3 +144,41 @@ def test_every_provider_of_the_shipped_modules_and_the_core_says_what_it_shows(o
     assert set(CORE_PROVIDER_WORDS) == set(CORE_PROVIDERS)
     assert set(catalog["providers"]) <= set(catalog["provider_words"])
     assert catalog["outside_providers"] == sorted(org.pack.outside)
+
+
+# ------------------------------------------------------------------------------------ rows
+def test_a_table_is_told_to_the_editor_as_rows_with_its_columns(org):
+    specs = {a["id"]: {p["name"]: p for p in a["params"] or []} for a in App(org, dev=True)._action_catalog()}
+    figures, values = specs["dms.fill-document"]["figures"], specs["dms.fill-template"]["values"]
+    assert figures["type"] == "rows" and figures["key"] == "field" and figures["fields_of"] == "document"
+    assert [c["name"] for c in figures["columns"]] == ["field", "kind", "source", "caption"]
+    assert values["value"] == "words" and values["fields_of"] == "template"
+
+
+FIGURE = {"approach": {"kind": "dot", "source": "{{run.record}}", "caption": "The approach"}}
+
+
+def test_rows_are_stored_as_the_object_they_were(org):
+    m = model("dms.fill-document", figures=FIGURE, values={"theme": "{{run.today}}", "owner": ""})
+    params = json.loads(editor_text(m))["start"]["do"][0]["params"]
+    assert params == {"figures": FIGURE, "values": {"theme": "{{run.today}}", "owner": ""}}
+    assert not [p for p in found(org, m) if "figures" in p or "values" in p]
+
+
+@pytest.mark.parametrize("figures, said", [
+    ({"": {"kind": "dot", "source": "x"}}, "says no put after the field"),
+    ({"approach": {"source": "x"}}, "says no Kind"),
+    ({"approach": {"kind": "dot"}}, "says no What it is drawn from"),
+])
+def test_a_row_that_lacks_what_it_needs_is_refused_and_leads_to_its_box(org, figures, said):
+    from nova import remarks
+    m = model("dms.fill-document", figures=figures)
+    mine = [p for p in found(org, m) if said in p]
+    assert mine, found(org, m)
+    assert places(remarks.raw(editor_text(m)), mine)[0]["param"] == "figures"
+
+
+def test_a_field_s_date_or_list_is_said_with_it(org):
+    ref = release(org, "Proposal cover", worksheet())
+    fields = {f["name"]: f for f in choices(org, "rana", FILL, fields=ref)["fields"]}
+    assert fields["due"]["type"] == "date" and "type" not in fields["theme"]

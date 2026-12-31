@@ -117,8 +117,11 @@ def check_spec(spec: dict) -> list[str]:
 # ``Type/id``), ``json`` (any value), and ``record`` (core 1.313): one record, which the editor finds by its key or title.
 # ``of`` says of which types (one or a list; ``"*"``: any), ``where`` (``nova/expr.py``, over ``record`` and ``me``) and
 # ``offer`` (a name in the part's ``OFFERS``) which of them are offered, ``by_name`` that the action also takes words for
-# it (a key, a title), ``exact`` that a value written out is ``Type/id``, as a ``ref``'s is
-PARAM_ONLY_TYPES = {"object", "ref", "json", "record"}
+# it (a key, a title), ``exact`` that a value written out is ``Type/id``, as a ``ref``'s is. ``rows`` (core 1.313): a table
+# the editor draws as rows, ``columns`` (each ``name``, ``label``, ``type``: choice, string or text, ``required``), ``key``
+# the column whose value names the row's entry, ``value`` the column that is the whole entry where there is no other,
+# ``fields_of`` the sibling ``record`` parameter whose fields the key column offers
+PARAM_ONLY_TYPES = {"object", "ref", "json", "record", "rows"}
 PARAM_TYPES = TYPES | PARAM_ONLY_TYPES
 
 
@@ -135,6 +138,8 @@ def check_param_spec(spec) -> list[str]:
             problems.append(f"field {name!r}: choices are for a choice")
         if type_ == "record":
             problems += _record_spec(name, spec)
+        if type_ == "rows":
+            problems += _rows_spec(name, spec)
     else:
         problems = check_spec(spec)
     return [p.replace("field ", "parameter ", 1) for p in problems]
@@ -154,6 +159,42 @@ def _record_spec(name, spec: dict) -> list[str]:
     return problems
 
 
+def _rows_spec(name, spec: dict) -> list[str]:
+    cols = spec.get("columns")
+    if not (isinstance(cols, list) and cols and all(isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"]
+                                                   and c.get("type", "string") in ("choice", "string", "text") for c in cols)):
+        return [f"field {name!r}: rows have columns, each a name and a type: choice, string or text"]
+    names = [c["name"] for c in cols]
+    problems = []
+    if len(set(names)) != len(names):
+        problems.append(f"field {name!r}: a column twice")
+    if spec.get("key") not in names:
+        problems.append(f"field {name!r}: key names the column that names each row")
+    if spec.get("value") is not None and (spec["value"] not in names or spec["value"] == spec.get("key") or len(names) != 2):
+        problems.append(f"field {name!r}: value names the one column beside the key")
+    return problems
+
+
+def _rows_problem(spec: dict, value) -> str | None:
+    """Why a table written out is not one of the parameter's rows: a row with no key, or one that lacks what it needs. What a
+    row holds that the columns don't say is left to the action."""
+    name, label = spec.get("name"), spec.get("label") or spec.get("name")
+    if not isinstance(value, dict):
+        return f"its parameter {name!r} is a table of rows, not {value!r}"
+    for key, row in value.items():
+        if not str(key).strip():
+            return f"its parameter {name!r}: a row of {label} says no {_column(spec, spec.get('key'))}"
+        if isinstance(row, dict) and not spec.get("value"):
+            for c in spec.get("columns") or ():
+                if c.get("required") and c["name"] != spec.get("key") and not str(row.get(c["name"]) or "").strip():
+                    return f"its parameter {name!r}: the row {key!r} of {label} says no {c.get('label') or c['name']}"
+    return None
+
+
+def _column(spec: dict, name) -> str:
+    return next((c.get("label") or c["name"] for c in spec.get("columns") or () if c["name"] == name), str(name)).lower()
+
+
 def _ref_ok(v) -> bool:
     """A record's name as text, or as a reference field holds it (``{"reference": "Type/id"}``, read the same): none, or ``Type/id``."""
     return isinstance(v, str) and (not v or bool(REF.fullmatch(v)))
@@ -170,6 +211,8 @@ def param_literal_problem(spec: dict, value) -> str | None:
         if _ref_ok(said) if spec.get("exact") else isinstance(said, str):
             return None
         return f"{spec.get('name')} is a record's reference such as Type/id, not {value!r}"
+    if type_ == "rows":
+        return _rows_problem(spec, value)
     ok = {
         "text": isinstance(value, str), "string": isinstance(value, str), "member": isinstance(value, str),
         "date": isinstance(value, str), "datetime": isinstance(value, str),
