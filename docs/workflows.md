@@ -2305,6 +2305,10 @@ draft.
 }
 ```
 
+A module's `UNREAD` entry may hold `"through"`: its action then writes only what an own action that changes nothing worked out from the
+answer (`"through": {"action", "params", "reads", "as", "tells_agent"}` on the automation or the `save`, its parameters
+`{{through.<name>}}`; [Writing it into a document](customizing.md)).
+
 The state the edge leads to is then for a person only (as above) or a state worked by automations alone whose automations and
 edges never read the draft. A failed send goes to `on_fail`, whose work lists the draft in its `context`, so the person it
 falls to is shown what the agent wrote and can send it by hand; that work, and the automations and `when`s on the edges out of

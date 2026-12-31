@@ -136,7 +136,7 @@ and, with nobody to do it, the organization's escalation group is told.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import remarks
 from . import expr
@@ -238,6 +238,30 @@ def no_comments(source: str, where: str = "") -> None:
     problems = remarks.comment_problems(source, where)
     if problems:
         raise DefinitionError(problems)
+
+
+THROUGH_KEYS = {"action", "params", "reads", "as", "tells_agent"}
+
+
+def _through(raw, step, where: str, problems: list[str]):
+    """``through`` of an automation, as the automation it stands for (``nova/through.py``): the same step, with its action and what that is
+    given. None when it does not read."""
+    words = f"{where}: through is {{action, params}}, with reads, as and tells_agent as an automation takes them"
+    lists = [raw.get(k) for k in ("reads", "tells_agent") if isinstance(raw, dict) and k in raw]
+    if not (isinstance(raw, dict) and not set(raw) - THROUGH_KEYS and isinstance(raw.get("action"), str) and raw["action"]
+            and isinstance(raw.get("params", {}), dict) and all(isinstance(v, list) and all(isinstance(t, str) and t for t in v) for v in lists)
+            and raw.get("as", "workflow") == "workflow" and (raw.get("as") == "workflow" or not raw.get("tells_agent"))):
+        problems.append(words)
+        return None
+    return replace(step, action=raw["action"], params=dict(raw.get("params") or {}), reads=list(raw.get("reads") or []), writes=[],
+                   as_workflow=raw.get("as") == "workflow", tells_agent=list(raw.get("tells_agent") or []), unread=False, block=None,
+                   answers=None, through=None)
+
+
+def acting(wf) -> list:
+    """Every step of ``wf`` that names an action: its own, its cancel's, and what an automation goes ``through``."""
+    steps = [*wf.steps, *(getattr(wf, "on_cancel", None) or [])]
+    return [*steps, *(t for s in steps if (t := getattr(s, "through", None)) is not None)]
 
 
 def _step_sources(raw: dict, kind: str, step, where: str) -> tuple[list[dict], list[str]]:
@@ -448,6 +472,9 @@ class Step:
     # ``tells_agent`` names each flow from what the agent may not read to what it may (``Batch -> Submission.summary``)
     as_workflow: bool = False
     tells_agent: list[str] = field(default_factory=list)
+    # the action an agent's answer goes through before this automation writes what it gave back (``nova/through.py``): an automation of
+    # its own that runs nowhere but inside this one
+    through: "Step | None" = None
     persons_only: bool = False
     # a person's step: who may take it, as gates (``nova/gates.py``), whichever words its workflow says it in; the two facts
     # above, ``persons_only`` and ``not_by``, are what they come to. ``own_gates``: those it is written with
@@ -906,6 +933,10 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                             f"what the action and the step name, after an agent's step)")
         if "tells_agent" in raw and (not step.as_workflow or not isinstance(raw["tells_agent"], list) or not all(isinstance(t, str) for t in raw["tells_agent"])):
             problems.append(f"{where}: tells_agent is the list of flows such as \"Batch -> Submission.summary\", beside as: workflow")
+        if "through" in raw:
+            step.through = _through(raw["through"], step, where, problems) if raw.get("unread") is True and kind == "automation" else None
+            if step.through is None and not (raw.get("unread") is True and kind == "automation"):
+                problems.append(f"{where}: through goes with unread = true: it is for writing what an agent answered before anybody has read it")
         step.requires_links, more = _requires_links(raw.get("requires_links"), where)
         problems += more
         for need in step.requires_links:

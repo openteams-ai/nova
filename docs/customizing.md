@@ -1485,6 +1485,26 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
   `{{record...}}`) writes only into a draft, and what it writes into is marked too.
 
+**Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
+automation is then a document action, and `through` names an action of your own that works out what goes in:
+
+```json
+{"id": "write", "title": "Write the cover letter", "action": "dms.fill-document", "unread": true,
+ "through": {"action": "own.work-out", "params": {"body": "{{draft.body}}"}, "reads": ["Document"]},
+ "params": {"document": "{{through.document}}", "values": "{{through.values}}"}}
+```
+
+- The action changes nothing and reaches nothing outside: no `writes`, no `fetches`, no `goes_on`, no `refuses`, and it is not given
+  `nova.change`, `nova.keep`, `nova.kept`, `nova.later` or `nova.fetch`. Asked when the workflow is approved and again as it runs.
+- What it gives back is kept nowhere: it goes into the document and is gone. No step, run page, history or export holds it, and what it
+  printed or raised is not shown, for it may quote the agent.
+- It goes only into drafts that a person could fill now, and each then says **Written by an agent, not read yet**. Several documents at
+  once (`documents`) are all written or none.
+- What the action reads goes into the document only where an action of your own that copied it could: asked at approval, and again at
+  every write, of the records themselves. With `"as": "workflow"` it takes `tells_agent` as any step does.
+- Nova says who answered (`by`); the action cannot.
+- Whoever approves the workflow reads which answer goes through which action into what.
+
 **Reading as the workflow, after an agent's step.** Set going by an agent, an action is given only what the agent may read. A step may say
 `"as": "workflow"`: the action is then given, and changes, what both its definition and the step name, as when the clock set it going.
 

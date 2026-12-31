@@ -32,7 +32,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
-from . import agent_writes, field_lines, flows
+from . import agent_writes, field_lines, flows, through
 from . import action_says as actionsays
 from . import actions as actionsmod
 from . import asks as asksmod
@@ -1756,7 +1756,7 @@ class Engine:
                 except Exception:  # noqa: BLE001 - reported when the step runs
                     pass
         action_pins = {}
-        for s in wf.steps:  # and the versions of the actions that are records
+        for s in wfmod.acting(wf):  # and the versions of the actions that are records
             if s.action not in action_pins and self._is_own(s):
                 try:
                     action_pins[s.action] = hub.action(actionsmod.id_of(s.action))[1]["version"]
@@ -3659,7 +3659,7 @@ class Engine:
                             self._queue_job(run, wf, step, actor, mine)
                         break
                     live = self._live_ctx(run)
-                    params = self._render(step.params, live) if not step.for_each else {}
+                    params = self._render(step.params, live) if not step.for_each and not step.through else {}
                     extra: dict = {}
                     try:
                         with hub.db, acting.caused_by(later.get("model")):  # a savepoint: an automation that fails halfway leaves nothing behind
@@ -3669,6 +3669,12 @@ class Engine:
                                 output, extra = self._run_block(run, step, params, actor=actor, cause=mine)
                                 if step.id == wf.makes and "later" not in extra:
                                     self._take_made(run, wf, step, output)
+                            elif step.through:   # (what is recorded of it: the placeholders, never what they stood for)
+                                params = step.params
+                                output, extra = through.run(self, run, wf, step, live, actor, mine)
+                                listed = wf.step(step.answers) if step.answers and wf.step(step.answers).subtasks else None
+                                if listed:
+                                    output = {**output, "left": self._left(self.run(run_id), listed)}
                             elif not step.action:  # a step that only moves the record, or chooses the way on
                                 output = {"edge": next((e for e, c in step.route if expr.holds(c, live)), None)} \
                                     if step.route else {}
@@ -4354,6 +4360,15 @@ class Engine:
             raise ValueError(f"for_each: more than {wfmod.MAX_EACH} {(rt.plural if rt else tid).lower()} name {ref} "
                              f"in {fname}; a step goes through {wfmod.MAX_EACH} records at most, so narrow them first")
         return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in found]
+
+    def writing_unread(self):
+        """The one write under way of what an action worked out from an agent's answer (``nova/through.py``), or None."""
+        return getattr(self._local, "writing", None)
+
+    def about_to_write(self, ref: str) -> None:
+        """An action that writes for ``through`` says which record it is about to write, before it does: it must be a draft, and it is marked."""
+        if writing := self.writing_unread():
+            writing.about_to(ref)
 
     def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores

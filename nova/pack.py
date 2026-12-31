@@ -392,6 +392,8 @@ class Pack:
             for s in steps:
                 if s.action and not self.knows_action(s.action):
                     out.append((f"{where} {s.id}", "action", s.action))
+                if s.through and not self.knows_action(s.through.action):
+                    out.append((f"{where} {s.id}", "action", s.through.action))
                 names = [c[9:] for c in s.context if c.startswith("provider:")] + ([s.warn] if s.warn else []) \
                     + ([s.subtasks[9:]] if s.subtasks else [])
                 out += [(f"{where} {s.id}", "provider", n) for n in names if not self.knows_provider(n)]
@@ -464,6 +466,10 @@ class Pack:
             problems += self._param_problems(s, f"on_cancel {s.id}")
         given = {f["name"] for f in wf.inputs}
         for s in wf.steps:
+            if t := s.through:   # (what it goes through is an action a step names, with its parameters)
+                if not self.knows_action(t.action):
+                    problems.append(f"step {s.id}: there is no action {t.action!r} (actions: {self.known_actions()})")
+                problems += self._param_problems(t, f"step {s.id}: through")
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no group {r!r} (groups: {', '.join(sorted(roles))})")

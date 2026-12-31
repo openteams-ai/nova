@@ -40,6 +40,7 @@
                 "refuses": {},
                 "run_anyway": {},
                 "tells_agent": {},
+                "through": {},
                 "title": {},
                 "to": {},
                 "unread": {},
@@ -188,6 +189,7 @@
               "refuses": {},
               "run_anyway": {},
               "tells_agent": {},
+              "through": {},
               "title": {},
               "to": {},
               "unread": {},
@@ -375,6 +377,7 @@
                     "params": {
                       "type": "object"
                     },
+                    "through": {},
                     "title": {},
                     "unread": {},
                     "remark": {

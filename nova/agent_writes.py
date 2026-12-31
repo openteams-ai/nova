@@ -533,7 +533,7 @@ def _flow_words(hub, pair, agent: str) -> str:
     return f"reads {_said(hub, pair[0])}, which {agent} may not read, and writes {_said(hub, pair[1])}, which it may"
 
 
-def flow_problems(hub, wf, step, action) -> list[str]:
+def flow_problems(hub, wf, step, action, also=()) -> list[str]:
     """What is wrong with ``as`` and ``tells_agent`` on an automation of the workflow."""
     if not getattr(step, "as_workflow", False):
         return ["tells_agent goes with as: workflow"] if getattr(step, "tells_agent", None) else []
@@ -546,7 +546,7 @@ def flow_problems(hub, wf, step, action) -> list[str]:
         if not ends or any(hub.record_type(t) is None or f and f not in ("comment", "notice") and hub.record_type(t).field(f) is None
                            for t, _, f in ends):
             problems.append(f'tells_agent: {x!r} is not written as "Type -> Type.field" of types and fields there are')
-    needed = _pairs(hub, _sources(hub, action, step, wf.record), _targets(hub, action, step, wf.record))
+    needed = _pairs(hub, _sources(hub, action, step, wf.record), [*_targets(hub, action, step, wf.record), *also])
     for pair, agent in sorted(needed.items()):
         if pair not in _named(step):
             problems.append(f'{action.title} {_flow_words(hub, pair, agent)}: name it in the step\'s tells_agent as "{pair[0]} -> {pair[1]}"')
@@ -628,7 +628,10 @@ def told(hub, wf) -> list[str]:
     steps of the organization's own actions."""
     out = web_access.unread_in(wf, hub.pack)
     steps = {s.id: s for s in wf.steps}
+    from . import through
     for s in wf.steps:
+        if s.through:
+            out += through.lines(hub, wf, s)
         if s.kind != "automation" or not hub.action_is_written(s.action) or not (s.unread or getattr(s, "as_workflow", False)):
             continue
         a = hub.written_action(s.action)

@@ -631,7 +631,8 @@ def table_problems(pack) -> list[str]:
         if pid in (getattr(pack, "outside", None) or {}) and pid not in (getattr(pack, "providers", None) or {}):
             out.append(f"OUTSIDE {pid}: the organization has no provider of that name")
     for aid, spec in unread_of(pack).items():
-        if not (isinstance(spec, dict) and set(spec) == {"params", "words"} and isinstance(spec["params"], list)
+        if not (isinstance(spec, dict) and set(spec) - {"through"} == {"params", "words"} and isinstance(spec["params"], list)
+                and ("through" not in spec or _through_spec(spec["through"]))
                 and all(isinstance(x, str) and x for x in spec["params"]) and isinstance(spec["words"], str)
                 and spec["words"].strip()):
             out.append(f"UNREAD {aid}: is {{\"params\": [the parameters that may carry the agent's words], "
@@ -640,6 +641,14 @@ def table_problems(pack) -> list[str]:
                 and aid not in (getattr(pack, "actions", None) or {}):
             out.append(f"UNREAD {aid}: the organization has no action of that name")
     return out
+
+
+def _through_spec(said) -> bool:
+    """``UNREAD[action]["through"]``: the action writes only what an action that changes nothing worked out (``nova/through.py``).
+    ``into``: the type and fields it writes. ``answered_by``: the parameter Nova fills with who answered. ``keeps``: what of its answer is kept."""
+    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps"} and isinstance(said.get("into"), dict) and bool(said["into"])
+            and all(isinstance(t, str) and isinstance(n, list) and n and all(isinstance(x, str) for x in n) for t, n in said["into"].items())
+            and isinstance(said.get("answered_by", ""), str) and isinstance(said.get("keeps", []), list))
 
 
 def check_pack(pack) -> None:
@@ -1055,18 +1064,21 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         where = f"automation {a.get('id') or '?'}"
         action = a.get("action")
         own = isinstance(action, str) and action.startswith("own.")   # the organization's own: its approver reads what it writes (``agent_writes.told``)
+        listed = unread_ok.get(action) if isinstance(action, str) else None
+        by_way_of = a.get("through")   # what the answer goes through first (``nova/through.py``)
+        takes_one = isinstance(listed, dict) and "through" in listed
         extra = sorted(set(a) - {"id", "title", "kind", "action", "params", "unread", "on_fail"}
-                       - ({"reads", "writes", "as", "tells_agent"} if own else set()))
+                       - ({"reads", "writes", "as", "tells_agent"} if own else set()) - ({"through"} if takes_one else set()))
         if extra:
             problems.append(f"{where}: unread = true takes id, title, action, params and on_fail, not "
                             f"{', '.join(extra)}")
         if a.get("kind", "automation") != "automation":
             problems.append(f"{where}: unread = true is for an automation")
         spec = unread_ok.get(action) if isinstance(action, str) else None
-        if own:
+        if own or takes_one:
             params = a.get("params")
-            spec = {"params": list(params) if isinstance(params, dict) else []}
-            # (what it answers may be the agent's words as they are, so nothing takes them on from there)
+            spec = {"params": list(params) if isinstance(params, dict) else []} if own else spec
+            # (what it answers may be the agent's words as they are, or made of them, so nothing takes them on from there)
             aid = str(a.get("id") or "")
             if aid and (any(reads(s, aid) for s in [*steps, *(wf.on_cancel or [])]) or wf.new_record and _holds(json.dumps(wf.new_record, default=str), aid)
                         or any(e2.get("when") and aid in _paths(e2["when"]) for e2 in shape.get("edges", []))):
@@ -1079,24 +1091,39 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
                             + (f". {', '.join(built)} is built in code, and the code was not run, so it cannot be read: "
                                f"the module must write the table out as a literal" if built else ""))
             continue
+        if takes_one and not (isinstance(by_way_of, dict) and isinstance(by_way_of.get("params"), dict)):
+            problems.append(f"{where}: {action} writes an agent's words nobody has read only as an action that changes nothing worked them out: "
+                            f"name that action in through")
+            continue
         params = a.get("params") if isinstance(a.get("params"), dict) else {}
         beyond = sorted(set(params) - set(spec["params"]))
         if beyond:
             problems.append(f"{where}: {action} takes {', '.join(spec['params']) or 'no parameters'} unread, not "
                             f"{', '.join(beyond)}")
         from .workflows import TEMPLATE
-        carried = 0
-        for k, v in params.items():
-            if isinstance(v, str) and "{{" in v:
-                m = TEMPLATE.fullmatch(v.strip())
-                if not m or m.group(2) or m.group(1).split(".")[0] != w.id or "." not in m.group(1):
-                    problems.append(f"{where}: {k} is exactly one placeholder over {w.id}'s output (nothing joined to "
-                                    f"it) or not a placeholder at all")
-                else:
-                    carried += 1
-            elif isinstance(v, (dict, list)):
-                problems.append(f"{where}: {k} is one value: one placeholder over {w.id}'s output, or a plain one")
-        if not carried:
+
+        def carried(given: dict, source: str, at: str) -> int:
+            """How many of ``given`` are one placeholder over ``source``'s output; each other that reads the run is refused."""
+            found = 0
+            for k, v in given.items():
+                if isinstance(v, str) and "{{" in v:
+                    m = TEMPLATE.fullmatch(v.strip())
+                    if not m or m.group(2) or m.group(1).split(".")[0] != source or "." not in m.group(1):
+                        problems.append(f"{at}: {k} is exactly one placeholder over {source}'s output (nothing joined to "
+                                        f"it) or not a placeholder at all")
+                    else:
+                        found += 1
+                elif isinstance(v, (dict, list)):
+                    problems.append(f"{at}: {k} is one value: one placeholder over {source}'s output, or a plain one")
+            return found
+        if takes_one:   # the answer into the action, and what the action gave back into the document
+            if not carried(by_way_of["params"], w.id, f"{where}: through"):
+                problems.append(f"{where}: through is given nothing of {w.id}'s output: say which parameter carries it")
+            if not carried(params, "through", where):
+                problems.append(f"{where}: it writes nothing through gave back: say which parameter carries it ({{{{through.<name>}}}})")
+            if any(s.id == "through" for s in steps):
+                problems.append(f"{where}: a step of this workflow is called through: give it another id")
+        elif not carried(params, w.id, where):
             problems.append(f"{where}: it sends nothing of {w.id}'s output: say which parameter carries it")
         fail = a.get("on_fail")
         if fail is not None:
@@ -1125,7 +1152,7 @@ def unread_in(wf, pack=None) -> list[str]:
         marks += [a for a in e.get("do") or [] if isinstance(a, dict) and a.get("unread") is True]
     for a in marks:
         action = str(a.get("action") or "")
-        if action.startswith("own."):
+        if action.startswith("own.") or a.get("through"):
             continue   # said with the type and the field it writes, which only the organization knows (``agent_writes.told``)
         words = (table.get(action) or {}).get("words") or "sends what the agent wrote, without a person reading it"
         out.append(f"workflow {wf.id}: {a.get('title') or a.get('id')} ({action}): {words}")

@@ -91,6 +91,7 @@ class Asks:
     def __init__(self, hub, block, step, ref: str, actor: dict, cause: int | None, flow: str = "", run_id: str = ""):
         self.hub, self.block, self.a, self.step, self.ref = hub, block, block.action, step, ref
         self.run_id = run_id
+        self.pure = False   # it stands between an agent's answer and what is written (``nova/through.py``)
         self.fetched, self.waited = 0, 0.0   # how often it fetched, and the seconds it waited for the network
         self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
@@ -118,6 +119,8 @@ class Asks:
         fn = CALLS.get(what)
         if fn is None:
             raise Refused(NEVER % str(what)[:40])
+        if self.pure and what in CHANGING:
+            raise Refused(f"between an agent's answer and a document it changes nothing and reaches nothing outside, so it is not given {what}")
         try:
             with self._reader() as member:
                 return fn(self, member, **given)
@@ -612,6 +615,7 @@ class Asks:
 
 
 CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "limited": Asks.limited}
+CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 
 SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "comments", "group")   # what one that shows a step may ask: reading, and nothing kept

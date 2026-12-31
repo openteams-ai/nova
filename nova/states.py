@@ -377,8 +377,8 @@ KEYS = {
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "internet_optional", "sources", "sources_for", "scratch", "in_parts",
              "fields_from", "warn", "subtasks", "save", "screen"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
-                   "after", "to", "on_fail", "unread", "run_anyway", "refuses", "reads", "writes", "as", "tells_agent"},
-    "save": {"id", "title", "action", "params", "on_fail", "unread"},
+                   "after", "to", "on_fail", "unread", "run_anyway", "refuses", "reads", "writes", "as", "tells_agent", "through"},
+    "save": {"id", "title", "action", "params", "on_fail", "unread", "through"},
 }
 SCREEN_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
@@ -1335,7 +1335,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
                              **({"contents": s["contents"]} if s.get("contents") in CONTENTS else {}),
                              **({"contents_go_on": True} if s.get("contents_go_on") is True else {}),
                              **({"signatures": list(s["signatures"])} if isinstance(s.get("signatures"), list) else {}),
-                             **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail") if a.get(k)}
+                             **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail", "through") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})
         if automated and any(e["when"] for e in outs):

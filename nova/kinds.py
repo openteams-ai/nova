@@ -16,7 +16,7 @@ import json
 from . import expr
 from .fields import given_problem
 from .person_paths import BY_NAME, reaches
-from .workflows import TEMPLATE
+from .workflows import TEMPLATE, acting
 
 WORDS = "words"   # a text written around one or more placeholders ("Order/{{input.id}}")
 REF = "ref"       # a record's address, Type/id
@@ -190,7 +190,7 @@ def problems(wf, *, rt, skills: dict, block_of, params_of, written=lambda name: 
     ``rt``: the type of the workflow's record; ``block_of(id)`` and ``params_of(action)``: the block, and the parameters the
     action declares (None: not there, none declared)."""
     out, known = [], None
-    for s in [*wf.steps, *(getattr(wf, "on_cancel", None) or [])]:
+    for s in acting(wf):
         if s.block:
             block = block_of(s.block)
             specs = block.inputs if block else []

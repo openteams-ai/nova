@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in
+from . import acting, agent_writes, brought_in, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -14579,7 +14579,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the action does not carry a value out of its access scheme (``actions.param_flows``)."""
         problems = []
         cancel = list(getattr(wf, "on_cancel", None) or [])
-        for s in [*wf.steps, *cancel]:
+        problems += [p for s in wf.steps if s.through for p in through.problems(self, wf, s)]
+        for s in wfmod.acting(wf):
             if not self.action_is_written(s.action):
                 if s.as_workflow:
                     problems.append(f"step {s.id}: as: workflow is for an action of the organization's own")
@@ -14603,7 +14604,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
             problems += [f"{where}: writes: there is no record type {t!r}" for t in s.writes if self.record_type(t) is None]
-            problems += [f"{where}: {p}" for p in agent_writes.flow_problems(self, wf, s, a)]
+            into = (through.spec_of(self.pack, next((o.action for o in wf.steps if o.through is s), None)) or {}).get("into")
+            problems += [f"{where}: {p}" for p in agent_writes.flow_problems(self, wf, s, a, through.targets(into) if into else ())]
             problems += [f"{where}: {s.action} changes {self.records_words(t)}: name {t} in the step's writes"
                          for t in a.change if not any(self.is_a(t, named) for named in s.writes)]
             problems += [f"{where}: {s.action} {does} {self.records_words(t)}: name {t} in the step's writes"
