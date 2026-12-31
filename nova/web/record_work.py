@@ -403,7 +403,7 @@ class RecordWork:
                              + (f"“{e(title)}” did not go through" if shown else "a step you may not see did not go "
                                                                                "through")
                              + "</b>" + (f' <span class="muted">{e(said[:200])}</span>' if said else "")
-                             + (' <span class="muted">The record did not move.</span>'
+                             + (self._moved_words(run, wf, wf.step(sid).on_edge)
                                 if shown and getattr(wf.step(sid), "on_edge", None) else "") + "</p>"
                              + retry + "</div>")
             item = hub.db.items.get(run["item"]) if run.get("item") else None
@@ -836,9 +836,14 @@ class RecordWork:
             rt0 = hub.record_type(ref.split("/", 1)[0])
             rec0 = hub.records.read(*ref.split("/", 1))
             at0 = schema.first(rec0, rt0.lifecycle["path"]) if rec0 is not None and rt0 is not None and rt0.lifecycle else None
-            body.append('<p class="ra-why bad">The record did not move' + (f": it is still {e(schema.mid_sentence(rt0.state_label(at0)))}"
-                                                                          if at0 else "")
-                        + ". What already ran stays done; the rest waits until what failed is put right.</p>")
+            failed = [m for m in cascade if any(r.get("state") == "failed" for r in m.get("ran") or [])]
+            run0 = hub.db.runs.find_one({"_id": failed[-1].get("run")}) if failed else None   # where the record is, asked
+            there = bool(run0) and at0 is not None and hub.engine.stands_at(run0) == failed[-1].get("to")
+            said = "The record is " if there else "The record did not move"
+            where = (f"{e(schema.mid_sentence(rt0.state_label(at0)))}" if there else
+                     f": it is still {e(schema.mid_sentence(rt0.state_label(at0)))}" if at0 else "")
+            body.append(f'<p class="ra-why bad">{said}{where}. What already ran stays done; the rest waits until what failed '
+                        "is put right.</p>")
         if not settled:
             live = (f'<p class="ra-live"><span class="muted small">Some of this is still going on.</span> '
                     f'<a href="{url}#activity">Refresh</a></p>')
@@ -906,6 +911,11 @@ class RecordWork:
             elif so.get("workflow"):
                 how += f" by “{e(so['workflow'])}”"
         return f'<p class="ra-why">{wait} was over' + (f" when {how}" if how else "") + ".</p>"
+
+    def _moved_words(self, run: dict, wf, edge_id: str) -> str:
+        """What a failed step of a way out says of the record: that it did not move, or where it is."""
+        left = self.hub.engine.left_for(run, wf, edge_id)
+        return f' <span class="muted">{e(f"The record is in “{left}”." if left else "The record did not move.")}</span>'
 
     def _ran_list_html(self, me, ran: list[dict]) -> str:
         """What one move ran, one line per automation: its title and, in words, what it did (its own words, ``said``,

@@ -2997,6 +2997,24 @@ class Engine:
         """The page a run's failed step is shown on, in words."""
         return "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
 
+    def stands_at(self, run: dict) -> str | None:
+        """The state the record of ``run`` is in: the stop the run keeps, else what the record's state field says."""
+        hub, ref = self.hub, run.get("record") or ""
+        if run.get("at") is not None or "/" not in ref:
+            return run.get("at")
+        rec = hub.records.read(*ref.split("/", 1))
+        rt = hub.type_at(hub.record_type(ref.split("/", 1)[0]), ref) if rec is not None else None
+        return schema.first(rec, rt.lifecycle["path"]) if rt is not None and rt.lifecycle else None
+
+    def left_for(self, run: dict, wf, edge_id: str) -> str | None:
+        """The title of the state the record is in, when it is no longer where the way out ``edge_id`` starts (a version
+        that moves the record first: ``states.moved_first``); None while it has not moved."""
+        edge = next((x for x in (wf.shape or {}).get("edges") or [] if x["id"] == edge_id), None)
+        now = self.stands_at(run)
+        if edge is None or now is None or now == edge["from"] or edge["from"] is None and now != edge["to"]:
+            return None
+        return next((s.get("label") for s in wf.shape.get("states") or [] if s["id"] == now), None) or schema.state_words(now)
+
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
         """Tell the organization's escalation role that a step failed, and each person who decided something in this
         run (the approver who signed "call the client", "file this note") that what they decided has not all
@@ -3014,11 +3032,14 @@ class Engine:
             late = [s for s in wf.steps if s.id in waits]   # as the workflow lists them
             rest = ". Other steps go on."
         about = "/" in str(run.get("record") or "")
-        moves = bool(step.on_edge and fb is None and about)
-        if moves:  # an edge's automation: the record did not take the move
-            rest += " The record did not move."
+        moved = []
+        if step.on_edge and fb is None and about:  # an edge's automation: what of the move, as the record says
+            if left := self.left_for(run, wf, step.on_edge):
+                moved = [notices.when(f" The record is in “{left}”.", opens=[run["record"]])]
+            else:
+                rest += " The record did not move."
         text = [notices.step(step.id), " failed", self._why_failed(run, exc, wf, step),
-                *([". Waiting on it: ", notices.steps(s.id for s in late)] if late else []), rest]
+                *([". Waiting on it: ", notices.steps(s.id for s in late)] if late else []), rest, *moved]
         fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as {'Stuck' if about else 'Stopped'}."
         self.alert(run, step, [*text, fix], role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()

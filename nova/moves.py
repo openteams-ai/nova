@@ -1257,7 +1257,9 @@ class MovesMixin:
             elif any(a.get("state") in ("failed", "held") for a in ran):
                 text = f"Moving on by “{label}” did not go through"
                 if any(a.get("state") == "failed" for a in ran) and not m.get("settled", True):
-                    text += ", so the record did not move"
+                    run = self.db.runs.find_one({"_id": m.get("run")})
+                    if run is None or self.engine.stands_at(run) != to:   # (a version that moves the record first has moved it)
+                        text += ", so the record did not move"
             else:
                 text = f"Moved on by “{label}”"
             out.append((seq, {"at": m.get("at"), "who": who(m.get("who")) if m.get("after_person", True) else "",
