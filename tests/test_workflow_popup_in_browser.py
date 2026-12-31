@@ -1,0 +1,269 @@
+"""The popup a workflow's settings open in (``settingsPopup`` and ``editor`` in nova/web/assets.py): nothing is changed until Done,
+Done is one step, Cancel leaves the definition as it was, a definition that only is read opens with Close. In headless Chrome
+against the running app, driven as in tests/test_workflow_editor_in_browser.py.
+
+Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
+
+import contextlib
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from chrome_helper import chrome_tab
+from conftest import tree_org
+from nova import remarks
+from nova.web.server import App, make_handler
+from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, editing, model, node, pick, tab_to, ways
+
+pytestmark = pytest.mark.integration   # a browser
+
+SHIPPED = sorted(Path(__file__).parent.parent.glob("modules/*/workflows/*.json"))
+OPEN = "!!document.querySelector('dialog.sp[open]')"
+NAME = "dialog.sp input.sp-name"
+PRIMARY = "dialog.sp [data-primary]"
+
+
+@contextlib.contextmanager
+def chrome_on(hub, path, who="jo"):
+    """A page of the running app that is not the editor."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}{path}", cookie=("nova_as", who), window=(1440, 900), timeout=90) as (chrome, tab, _):
+            yield Driven(chrome, tab)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def shut(page):
+    page.until(f"!{OPEN}")
+
+
+def test_a_state_is_added_by_the_keyboard_alone_and_is_in_the_diagram_only_after_add_state(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        tab_to(page, "[data-add-state]")
+        page.key("Enter")
+        page.until(f"{FOCUS}.matches('{NAME}')")
+        assert page.run("document.querySelector('dialog.sp').getAttribute('aria-label')") == "New state"
+        assert page.run("document.querySelectorAll('#wf-canvas .react-flow__node-card[data-id^=\"s:\"]').length") == 3
+        page.key("Enter")                                                        # no name: it says so and stays
+        page.until("document.querySelector('dialog.sp [role=alert]')")
+        assert page.run(OPEN)
+        page.type("Parked")
+        page.key("Enter")
+        shut(page)
+        page.until(f"document.querySelector({json.dumps(node('s:parked'))})")
+        assert [s["id"] for s in model(page)["state"]] == ["doing", "approving", "parked", "closed"]
+        assert [w[2:] for w in ways(page) if w[3] == "parked"] == [("approving", "parked")]
+        assert page.run(f"{FOCUS}.dataset.pick") == "state:parked"
+
+
+def test_cancel_and_escape_leave_the_definition_byte_for_byte_and_what_was_left_out_can_be_brought_back(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        before = page.run(MODEL)
+        page.click(card("s:doing"))
+        page.click(NAME)
+        page.key("a", CTRL)
+        page.type("Under way")
+        page.click("dialog.sp [data-k=locked] input")
+        page.click("dialog.sp .sp-adds button:first-child")                       # a task, one level in
+        page.until("document.querySelector('dialog.sp [data-back]')")
+        page.key("Escape")                                                        # back to the state
+        page.until("!document.querySelector('dialog.sp [data-back]')")
+        assert page.run(OPEN)
+        page.key("Escape")                                                        # and out
+        shut(page)
+        assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
+        assert "Your changes were left out." in page.run("document.querySelector('.sp-toast').textContent")
+        page.click(".sp-toast button")
+        page.until(OPEN)
+        assert page.run(f"document.querySelector('{NAME}').value") == "Under way"
+        page.click("dialog.sp .sp-foot button.secondary")                         # Cancel, the button
+        shut(page)
+        assert page.run(MODEL) == before
+
+
+def test_one_done_is_one_step_for_undo(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        before = page.run(MODEL)
+        page.click(card("s:doing"))
+        page.click(NAME)
+        page.key("a", CTRL)
+        page.type("Under way")
+        page.click("dialog.sp [data-k=locked] input")
+        page.click("dialog.sp .sp-adds button:first-child")
+        page.until("document.querySelector('dialog.sp [data-back]')")
+        page.click(PRIMARY)                                                       # back to the state
+        page.click(PRIMARY)                                                       # Done
+        shut(page)
+        after = page.run(MODEL)
+        assert after != before
+        page.click("[data-undo]")
+        assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
+        page.click("[data-redo]")
+        assert page.run(MODEL) == after
+
+
+# every part the diagram has and the workflow's own settings, each with what opens one level in: opened, its name written again as it
+# is (so Done takes what the popup holds, not the copy from before), and closed with Done
+ALL = """(() => {
+  const q = (s) => document.querySelector(s), d = () => q('dialog.sp'), primary = () => d().querySelector('[data-primary]').click();
+  const touch = () => { const n = d().querySelector('input.sp-name, [data-k=label] input');
+    if (n) n.dispatchEvent(new Event('input', { bubbles: true })); };
+  let inside = 0;
+  const deeper = () => { const rows = () => [...d().querySelectorAll('.sp-body .sp-row, .sp-body .sp-chip-open')];
+    for (let i = 0; i < rows().length; i++) { rows()[i].click(); if (!d().querySelector('[data-back]')) throw new Error('not one level in');
+      inside++; touch(); primary(); } };
+  const keys = [...document.querySelectorAll('#wf-canvas [data-pick]')].map((n) => n.dataset.pick);
+  const opens = [...keys.map((k) => () => q(`#wf-canvas [data-pick="${CSS.escape(k)}"]`).click()), () => q('[data-settings]').click()];
+  for (const open of opens) { open(); if (!d() || !d().open) throw new Error('no popup'); touch(); deeper(); primary();
+    if (d().open) throw new Error('not closed: ' + d().getAttribute('aria-label')); }
+  return [keys.length, inside]; })()"""
+
+
+def differ(a, b, at=""):
+    """Where two definitions are not the same, each as ``(path, before, after)``."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return [d for k in sorted({*a, *b}) for d in differ(a.get(k, "-"), b.get(k, "-"), f"{at}.{k}")]
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        return [d for i, (x, y) in enumerate(zip(a, b)) for d in differ(x, y, f"{at}[{i}]")]
+    return [] if a == b or {a if isinstance(a, str) else 0, b if isinstance(b, str) else 0} == {"-", ""} else [(at, a, b)]  # "" is not sent
+
+
+def test_every_part_of_every_shipped_workflow_opened_and_closed_with_done_comes_out_the_same(hub):
+    assert len(SHIPPED) > 10
+    with editing(hub) as page:
+        opened = inside = 0
+        for path in SHIPPED:
+            page.click("[data-tab=toml]")
+            page.until("!document.querySelector('#wf-text').hidden")
+            page.run(f"document.querySelector('#wf-toml').value = {json.dumps(path.read_text())}")
+            page.click("[data-tab=visual]")
+            page.until("!document.querySelector('#wf-visual').hidden && document.querySelector('#wf-canvas .ng-node')")
+            page.settle()
+            before = page.run(MODEL)
+            parts, within = page.run(ALL)
+            assert parts >= 2, path.stem
+            assert differ(json.loads(before), model(page)) == [], path.stem
+            opened, inside = opened + parts, inside + within
+        assert opened > 100 and inside > 20
+
+
+def test_a_definition_that_is_only_read_opens_in_the_same_popup_with_close_alone(hub):
+    with chrome_on(hub, f"/workflows/{hub.workflows()[0]['row']['workflow_id']}") as page:
+        page.until("document.querySelector('.wf-canvas [data-pick^=\"state:\"]')")
+        first = page.run("document.querySelector('.wf-canvas [data-pick^=\"state:\"]').dataset.pick")
+        page.run(f"document.querySelector('.wf-canvas [data-pick=\"{first}\"]').focus()")
+        page.key("Enter")
+        page.until(OPEN)
+        assert page.run("document.querySelectorAll('dialog.sp input, dialog.sp select, dialog.sp textarea').length") == 0
+        assert page.run("[...document.querySelectorAll('dialog.sp .sp-foot button')].map((b) => b.textContent)") == ["Close"]
+        page.key("Escape")
+        shut(page)
+        assert page.run(f"{FOCUS}.dataset.pick") == first
+
+
+# ------------------------------------------------------------------------------------------------ a whole workflow
+def option(page, selector, text):
+    """``text`` picked in the list ``selector`` with the arrow keys, as a person at the keyboard picks it."""
+    page.until(f"[...(document.querySelector({json.dumps(selector)}) || {{ options: [] }}).options].some((o) => o.textContent === {json.dumps(text)})")
+    want, now = (page.run(f"(() => {{ const s = document.querySelector({json.dumps(selector)}), t = [...s.options].map((o) => o.textContent);"
+                          f" return [t.indexOf({json.dumps(text)}), s.selectedIndex]; }})()"))
+    page.run(f"document.querySelector({json.dumps(selector)}).focus()")
+    for _ in range(abs(want - now)):
+        page.key("ArrowDown" if want > now else "ArrowUp")
+    page.until(f"document.querySelector({json.dumps(selector)}).selectedOptions[0].textContent === {json.dumps(text)}")
+
+
+def write(page, selector, text):
+    """What the box holds is replaced, by a click in it and typing."""
+    page.click(selector)
+    page.key("a", CTRL)
+    page.type(text)
+
+
+def press(page, words, within="dialog.sp .sp-body"):
+    """The button that says ``words``, clicked."""
+    page.run(f"(() => {{ document.querySelectorAll('[data-press]').forEach((n) => n.removeAttribute('data-press'));"
+             f" [...document.querySelectorAll({json.dumps(within + ' button')})].find((b) => b.textContent === {json.dumps(words)}).dataset.press = '1'; }})()")
+    page.click("[data-press]")
+
+
+def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built_in_the_popup_and_proposed(hub):
+    tree_org(hub)
+    with editing(hub, window=(1440, 900)) as page:
+        page.until(READY)
+        page.click("[data-settings]")
+        write(page, NAME, "Monday quality pack")
+        write(page, "dialog.sp [data-k=summary] textarea", "Puts the week's quality pack together every Monday.")
+        write(page, "dialog.sp [data-k=due] input, dialog.sp [data-k=within] input[type=number]", "5")
+        page.click(PRIMARY)
+        shut(page)
+
+        page.click(pick("start"))
+        page.click("dialog.sp [data-key='schedule event:schedule'] + span")
+        page.until("document.querySelector(\"dialog.sp [data-key='schedule:mon']\").checked")
+        option(page, "dialog.sp [data-k=type] select", "Customer")
+        press(page, "+ Add")
+        write(page, "dialog.sp [data-k=data] input[aria-label=name]", "name")
+        page.key("Tab")
+        write(page, "dialog.sp [data-k=data] input[aria-label='value of name']", "Monday pack")
+        press(page, "Add an automation")
+        page.until("document.querySelector('dialog.sp [data-back]')")
+        write(page, NAME, "Make the quality package")
+        option(page, "dialog.sp [data-k=action] select", page.run(
+            "[...document.querySelector('dialog.sp [data-k=action] select').options].map((o) => o.textContent).find((t) => t.includes('dms.make-package'))"))
+        write(page, "dialog.sp [data-param=template] input", "Quality pack")
+        write(page, "dialog.sp [data-param=into] input", "Station documents/Quality")
+        option(page, "dialog.sp [data-param=make_folders] select", "yes")
+        write(page, "dialog.sp [data-param=title] input", "Weekly quality pack")
+        page.click(PRIMARY)                                                       # back to the start
+        page.click(PRIMARY)
+        shut(page)
+
+        page.click(card("s:doing"))
+        write(page, NAME, "Preparing the pack")
+        page.click("dialog.sp .sp-body .sp-row")                                  # its work
+        write(page, NAME, "Fill in the pack")
+        page.click("dialog.sp [data-k=skill] input[role=combobox]")
+        page.type("dms")
+        page.key("ArrowDown")
+        page.key("Enter")
+        page.until("document.querySelector('dialog.sp [data-k=skill] .chip, dialog.sp [data-k=skill] [data-value]')")
+        page.click(PRIMARY)                                                       # back to the state
+        press(page, "Add a way out")
+        write(page, NAME, "Send it for approval")
+        option(page, "dialog.sp [data-k=to] select", "Waiting for approval")
+        press(page, "Add an automation")
+        write(page, NAME, "Say it is ready")
+        write(page, "dialog.sp [data-param=to] input", "jo")
+        write(page, "dialog.sp [data-param=subject] input", "The quality pack is ready")
+        page.click(PRIMARY)                                                       # back to the way out
+        page.click(PRIMARY)                                                       # back to the state
+        page.click(PRIMARY)
+        shut(page)
+
+        page.until(READY + " || document.querySelector('#wf-status .ed-problems')")
+        assert page.run(f"!!({READY})"), page.run("document.querySelector('#wf-status').textContent")
+        write(page, "#wf-propose input[name=note]", "the Monday pack")
+        page.key("Enter")
+        page.chrome.event("Page.loadEventFired")
+    proposed = hub.versions("my-workflow")[0]
+    doc = remarks.raw(proposed["source"])
+    assert proposed["status"] == "proposed" and doc["title"] == "Monday quality pack" and doc["deadline"] == {"within": "5d"}
+    assert doc["trigger"] == {"schedule": "weekly mon 08:00"} and doc["record"] == "Customer"
+    first, second = doc["start"]["do"]
+    assert doc["start"]["makes"] == first["id"] and first["params"] == {"type": "Customer", "data": {"name": "Monday pack"}}
+    assert second["action"] == "dms.make-package" and second["params"] == {
+        "template": "Quality pack", "into": "Station documents/Quality", "make_folders": True, "title": "Weekly quality pack"}
+    task = doc["state"][0]["work"][0]
+    assert task["title"] == "Fill in the pack" and task["skill"].startswith("dms")
+    way = next(e for e in doc["edge"] if e["label"] == "Send it for approval")
+    assert way["to"] == "approving" and way["do"][0]["params"]["subject"] == "The quality pack is ready"

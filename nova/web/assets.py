@@ -3395,6 +3395,7 @@ function editor(root, boot) {
     return raw;
   }
   // ---- an action's typed form: its declared parameters as controls, "Insert from the run", and the JSON as it is
+  const unset = new Set();  // the steps given an empty ``params`` only to draw their form
   const jsonMode = new Set();  // the steps whose parameters are shown as JSON (the form's own state: never saved)
   function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
   // whom every record names, and their managers (reporter.manager), but not where the type has a field of that name
@@ -3511,7 +3512,7 @@ function editor(root, boot) {
   }
   function actionForm(s) {
     const a = actionOf(s.action);
-    s.params = s.params || {};
+    if (!s.params) { s.params = {}; unset.add(s); }  // the controls write into it; taken off again if they wrote nothing
     const asJson = jsonMode.has(s) || !a || !a.params || (a.open && !a.params.length);
     const known = a && a.params ? new Set(a.params.map((f) => f.name)) : null;
     const other = known ? Object.keys(s.params).filter((k) => !known.has(k) && k !== "remark") : [];
@@ -3538,7 +3539,7 @@ function editor(root, boot) {
       a && (a.changes || []).length ? checks("May change", s, "writes", a.changes, { help: "Whoever approves this workflow reads them here." }) : null);
   }
   function paramsEditor(s, b) {
-    s.params = s.params || {};
+    if (!s.params) { s.params = {}; unset.add(s); }
     const rows = b.inputs.map((f) => {
       const cur = s.params[f.name];
       const ph = f.default !== undefined && f.default !== null ? `default: ${f.default}` : (f.choices ? f.choices.join(" | ") : "");
@@ -3832,6 +3833,8 @@ function editor(root, boot) {
   }
   function finish() {
     const h = held;
+    for (const s of unset) if (s.params && !Object.keys(s.params).length) delete s.params;
+    unset.clear();
     if (!h.touched) { wf = norm(JSON.parse(h.json)); sel = partAt(h.at); }  // nothing was set: as it was, to the letter
     else {
       const s = h.root.obj;
