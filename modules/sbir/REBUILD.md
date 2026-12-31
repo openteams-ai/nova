@@ -6,8 +6,15 @@ settings, schemes and agents, behaving the same. The measure: `tests/test_sbir*.
 One source: each piece of code becomes a file in `modules/sbir` that the module itself uses; the organization puts the same
 file in as its own (`sbir.<x>` becomes `own.<x>`).
 
-Harness: `tests/builders/sbir_own.py` puts the files through the doors. `pytest -p builders.sbir_own_on` (or
+Harness: `tests/builders/sbir_own.py` puts the files through the doors. `pytest -p tests.builders.sbir_own_on` (or
 `NOVA_SBIR_OWN=1`) runs the module's tests on that organization. `tests/test_sbir_own.py` holds what is taken and refused.
+
+Today: with the module, `tests/test_sbir*.py` 832 pass. On the own organization 244 pass, 549 fail, 39 error; 355 of the
+failures' lines are the month's batch refusing to start (its workflow is not in: its start check and providers are code).
+In some of those runs the refusal says the module's start check is not running, where a direct start says there is no such
+workflow; not looked into.
+
+To check once the providers exist: `sbir-submission` was also refused with "no group may take" on its one-person steps.
 
 ## Gaps of Nova (what "needs" means below)
 
@@ -34,14 +41,15 @@ Harness: `tests/builders/sbir_own.py` puts the files through the doors. `pytest 
 | What | Lines | In today? | Waits for |
 |---|---|---|---|
 | types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage without `instead_of` until its workflow is in) | |
-| types SbirBatch, SbirPackage | 764 | partly: together, without `workflow`, `made_by`, `lifecycle.abandoned`, `check` | their workflows; G13 |
-| Space field `holds_templates` | 10 | see `test_sbir_own.py` | |
-| workflow sbir-page-changed | 160 | see `test_sbir_own.py` | SolicitationPage |
+| types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `made_by`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
+| Space field `holds_templates` | 10 | yes | |
+| workflow sbir-page-changed | 160 | yes | |
 | workflow sbir-solicitation | 156 | no | G4, G5, actions write-profile, supersede-profile |
 | workflow sbir-batch | 1101 | no | G1 to G8, G11 |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
-| views sbir-batches, sbir-submissions | 133 | no | their types and workflows |
-| view sbir-solicitations | 21 | yes | |
+| view sbir-batches | 50 | no | workflow sbir-batch |
+| view sbir-submissions | 83 | yes, saved on its page | a chat cannot set whom a view is for |
+| view sbir-solicitations | 21 | yes, saved on its page | a chat cannot set whom a view is for |
 | skills (8) | 512 | yes | their answers are checked only with G6 |
 | scheme `sbir`, settings form `sbir` | module.json | by the overlay file | G14 |
 | agents and their skills | overlay | yes, as a page does | |

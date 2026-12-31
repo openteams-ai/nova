@@ -1,5 +1,5 @@
 """The SBIR work as an organization's own (#770, phase 5): an organization with document control and NOT the sbir module, given
-the module's own files through the doors a person or a chat has. ``NOVA_SBIR_OWN=1`` (``-p builders.sbir_own_on``) makes the
+the module's own files through the doors a person or a chat has. ``NOVA_SBIR_OWN=1`` (``-p tests.builders.sbir_own_on``) makes the
 module's tests run on it: ``builders.sbir.ORG`` is then this organization, and ``install_with_people`` puts the definitions in.
 
 Nothing is written twice. Every definition is read from modules/sbir; the only change made to a text is an action's name

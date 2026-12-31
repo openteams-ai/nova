@@ -3,7 +3,7 @@ given the module's files through the doors a person or a chat has (``builders/sb
 what goes in, and what a door still refuses (modules/sbir/REBUILD.md says why, and what it takes). A definition that starts
 going in, or stops, fails here: move its line.
 
-The module's other tests run on such an organization with ``pytest -p builders.sbir_own_on``."""
+The module's other tests run on such an organization with ``pytest -p tests.builders.sbir_own_on``."""
 
 from nova.hub import Hub
 
