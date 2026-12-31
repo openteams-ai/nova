@@ -89,6 +89,7 @@ BROKEN = [
     (lambda d: doing(d).update(zzz=1), 'unknown key "zzz"', at("work", 0, 0)),
     (lambda d: doing(d).update(place="x"), 'unknown key "place"', at("work", 0, 0)),
     (lambda d: doing(d).update(due="soon"), "due is a duration", at("work", 0, 0, field="due")),
+    (lambda d: doing(d).update(assign_to="assignee"), "names nobody", at("work", 0, 0, field="assign_to")),
     (lambda d: doing(d).update(escalate_to="nobody", due="1d"), "there is no group", at("work", 0, 0)),
     (lambda d: doing(d).update(skill="nope"), "there is no skill", at("work", 0, 0, field="skill")),
     (lambda d: doing(d).update(risk="huge"), "risk is one of", at("work", 0, 0, field="risk")),
@@ -183,3 +184,14 @@ def test_with_no_main_record_type_the_untouched_starter_asks_only_what_it_is_abo
     boat = no_subject[0]
     reply = check(boat, "sophie", model=start_from(boat, "sophie"))
     assert reply["problems"] and all(w == at(field="record", needs="record") for w in reply["places"]), reply
+
+
+def test_an_assign_to_is_a_person_or_a_placeholder_that_gives_one(hub):
+    data = start_from(hub)
+    for said in ("assignee", "no-such-person", "document-author", "Member/nobody"):   # words, an id of nobody, a group
+        doing(data).update(assign_to=said)
+        [told] = [p for p in check(hub, "jo", model=data)["problems"] if "assign_to" in p]
+        assert f"{said!r} names nobody" in told and '"{{record.meta.assignee}}"' in told and '"{{run.started_by}}"' in told, told
+    for said in ("jo", "Member/jo", "{{record.meta.assignee}}", "{{run.started_by}}"):
+        doing(data).update(assign_to=said)
+        assert not [p for p in check(hub, "jo", model=data)["problems"] if "assign_to" in p], said

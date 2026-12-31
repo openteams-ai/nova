@@ -1578,6 +1578,7 @@ with a button per edge (unsigned).
   who may be picked; else as `people_role` says. `"{{record.reporter.manager}}"` names the manager of whoever asked for the
   record ([The people a record names](#the-people-a-record-names)). When it names nobody, the work waits for the groups; where no group
   may take it, the organization's escalation group is told, with the reason ("the reporter has no manager").
+- `assign_to` is a member's id or a placeholder that gives one; words that name nobody are refused when the workflow is proposed.
 - `"assign_to": "{{record.meta.assignee}}"` gives the work to whoever has the record ([its assignee](overlays.md)). It is theirs
   as long as the record is: giving the record to someone else gives them the work, by whoever may say who has the record, with no
   need of the escalation group (core 1.159).

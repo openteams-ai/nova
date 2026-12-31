@@ -14166,6 +14166,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [p for p in self._taken_problems(wf, approving=approving, member=member) if p not in problems]
         if member is not None and not (approving or legacy):   # (never what is in force, or waits for its approver)
             problems += self._action_checks(wf, member, source)
+            problems += self._assignee_problems(wf)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self.gate_problems(wf) if p not in problems]
@@ -14188,6 +14189,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if problems:
             raise wfmod.DefinitionError(problems)
         return wf
+
+    def _assignee_problems(self, wf) -> list[str]:
+        """An ``assign_to`` written in words that name nobody: it is a member's id, or a placeholder that gives one."""
+        rt = self.record_type(wf.record) if wf.record else None
+        fields = [f"{{{{record.{f['path']}}}}}" for f in rt.fields if f["type"] == "member"] if rt else []
+        out = []
+        for s in wf.steps:
+            said = str(s.assign_to or "").strip()
+            if not said or "{{" in said or self.db.members.exists({"_id": said.split("/")[-1], "status": "active"}):
+                continue
+            ways = ["\"{{record.meta.assignee}}\" (whoever has the record)"] if wf.record else []
+            ways += ["\"{{run.started_by}}\" (whoever started the work)", *(f"\"{f}\"" for f in fields), "a person's id"]
+            out.append(f"step {s.id}: assign_to: {said!r} names nobody: write {', '.join(ways[:-1])} or {ways[-1]}; for work that a group "
+                       f"takes, leave assign_to out")
+        return out
 
     def _state_rule_problems(self, wf) -> list[str]:
         """What a state's ``edit_by`` or ``comment_by`` names that is not there: a field of the record that holds a person, a
