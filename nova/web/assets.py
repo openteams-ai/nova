@@ -3418,7 +3418,7 @@ function editor(root, boot) {
   function mayRead(s, kind) {
     const out = [], add = (value, words, group, note, from) => out.push([value, words, group, note, from]);
     const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-    for (const d of cat.data_classes) add("record:" + d.id, d.name + " records", "The record");
+    for (const d of cat.data_classes) add("record:" + d.id, /\brecords$/i.test(d.name) ? d.name : d.name + " records", "The record");
     if ((s.context || []).some((c) => c.startsWith("record:")))
       for (const f of (cat.record_fields || {})[wf.record] || []) if (f.type === "attachment")
         add("file:" + f.name, "The file in " + f.label, "The record");
