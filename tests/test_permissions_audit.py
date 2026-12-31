@@ -25,9 +25,11 @@ TYPE_NAMES = {"rtype", "rt", "t", "tid", "kt", "st"}
 # why -> (module, function): what is asked is about the type itself
 AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "whether a record specification's page offers to write a specification for it: there is no such record yet": [
-        ("nova/web/specification_lines.py", "written_for_it")],
+        ("nova/web/specification_lines.py", "written_for_it"), ("nova/web/specification_new_pages.py", "_writes")],
     "which types come with a specification, by name, for who may open the specification that lists them: no record is named": [
-        ("nova/web/space_setup_pages.py", "_chain"), ("nova/web/space_setup_pages.py", "_comes_with"), ("nova/web/space_setup_pages.py", "_no_line_yet"), ("nova/web/space_setup_pages.py", "_setup_steps")],
+        ("nova/web/space_setup_pages.py", "_chain"), ("nova/web/space_setup_pages.py", "_types_with"), ("nova/web/space_setup_pages.py", "_no_line_yet"), ("nova/web/space_setup_pages.py", "_setup_steps")],
+    "which type a list is brought in as, for who reads the type somewhere: the import asks, of each row, whether they may make or change that record": [
+        ("nova/mcp_files.py", "import_list")],
     "whoever approves a workflow is told, per type and field, what an action reads that an agent may not and writes where it may: no record is there "
     "yet (each record it was given and wrote is asked about again as it runs)": [("nova/agent_writes.py", "_may")],
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
@@ -43,6 +45,7 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
          ("nova/web/setup_lists.py", "page_of_kind"), ("nova/web/setup_lists.py", "page_modules")],
     "which types someone can name while they write an action, a workflow or a group: definitions, and no record of them": [
         ("nova/web/action_pages.py", "_action_new_form"), ("nova/web/action_pages.py", "_type_for"),
+        ("nova/web/action_pages.py", "_types_to_ask"), ("nova/web/action_pages.py", "_asked_fields"),
         ("nova/web/server.py", "_workflow_types"), ("nova/web/server.py", "_places"), ("nova/web/settings_pages.py", "_held_team"),
         ("nova/web/block_editor.py", "_asked_types"), ("nova/web/block_editor.py", "_asked_type")],
     "the scheme of a field, of a message or of what a step was given, which is no record's: the record is asked about beside it": [
