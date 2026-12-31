@@ -338,7 +338,7 @@ class McpPages:
         stdio_cfg = {"mcpServers": {f"nova-{sample['id']}": {
             "command": "nova", "args": ["mcp", sample["id"], "--url", base],
             "env": {"NOVA_TOKEN": "nova_YOUR_TOKEN"}}}}
-        return ("<div class='section'><h2>Connect a client</h2><p>An MCP token opens only the servers it names, for "
+        return ("<div class='section' data-chat='no'><h2>Connect a client</h2><p>An MCP token opens only the servers it names, for "
                 "the one client it names, from those the policy owners named for the server; any other is "
                 "refused there. An API token is not for an AI app: it is for the organization's own programs.</p>"
                 '<form method="post" action="/settings/connections/token" class="card">'

@@ -224,12 +224,16 @@ class LimitPages:
         spec = specifications.followed(self.hub, "PermissionSpecification", rec)
         return f"the permission specification {e(specifications.choice(self.hub, me, spec)) if self._record_closed(me, spec) else self.record_link(spec)}"
 
-    def _limits_read(self, me: dict, rt, rec: dict, ref: str, told: Told) -> str:
-        """The panel of someone who may not change the limits: who may, and why they may not say so."""
+    def _limits_table(self, rt, rec: dict, told: Told) -> str:
+        """Who may see it and who may change it, as a table of the two."""
         rows = "".join(f"<tr><th>{LEGEND[k]}</th><td><p>{self.limit_who(x, links=True) if x else e(self._limit_everyone(rt, rec, k, told))}</p>"
                        f'{f'<p class="muted">{e(OWN_FIELDS)}</p>' if k == SEE and told.by_fields else self._limit_by(x)}</td></tr>'
                        for k, x in ((SEE, told.see), (CHANGE, told.change)))
-        return (f'<table class="kv">{rows}</table><p class="muted">{self._limit_not_yours(me, rt, rec, ref)}</p>{self._limit_under(me, rec)}'
+        return f'<table class="kv">{rows}</table>'
+
+    def _limits_read(self, me: dict, rt, rec: dict, ref: str, told: Told) -> str:
+        """The panel of someone who may not change the limits: who may, and why they may not say so."""
+        return (f'{self._limits_table(rt, rec, told)}<p class="muted">{self._limit_not_yours(me, rt, rec, ref)}</p>{self._limit_under(me, rec)}'
                 f'<div class="filters"><a class="btn secondary" href="{e(self.record_href(ref))}" data-modal-close>Close</a></div>')
 
     def _limit_not_yours(self, me: dict, rt, rec: dict, ref: str) -> str:
@@ -454,7 +458,7 @@ class LimitPages:
         it is called, and a form that puts one person on it, with a reason. ``typed``, ``error``: what was sent and refused, shown in its
         own form."""
         me, hub = req["me"], self.hub
-        if not hub.is_organization_owner(me):
+        if not hub._may_open_limits(me):   # (a chat holds no owner's mark)
             raise Denied("Only the organization's owner puts somebody on a limit that nobody can open any more.")
         people = sorted((m for m in hub.members("person") if m["status"] == "active"), key=lambda m: (m["id"] != me["id"], m["name"].casefold()))
         cards = []

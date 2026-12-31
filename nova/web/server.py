@@ -259,6 +259,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self._local = threading.local()  # per request (one thread each): who is reading
         self._opens: dict[str, tuple[str, float]] = {}  # who a screen is to open for: the work it is, and when it was shown (``_opens_now``)
         self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
+        hub.pages_app = self   # what a chat's reading of a page is drawn by (``nova/web/page_text.py``)
         self.routes = []
         R = self.route
         # ---- API
@@ -1323,6 +1324,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
         body; ``wide``: a wider card. ``room``: the page draws in the room it has (the second column starts folded on more windows); "closed": on every one, for an editor on the canvas.
         ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
+        if req.get("bare"):   # the page's own words alone, for a chat (``nova/web/page_text.py``)
+            return f"<h1>{keep_dates(title)}</h1>{status}{above}{frame}{body}"
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -4232,7 +4235,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw or ev["action"] == Viewer.HAPPENED:   # (all there is of one about a limited record is said)
             return plain
-        return (plain + f'<details><summary class="meta">Details</summary><pre>{e(json.dumps(data, indent=1, default=decimals.jsonable))}</pre>'
+        return (plain + f'<details><summary class="meta" data-chat="no">Details</summary><pre data-chat="no">{e(json.dumps(data, indent=1, default=decimals.jsonable))}</pre>'
                         f'</details>')
 
     def _event_workflow(self, ev: dict, me: dict, memo: dict):
@@ -6478,7 +6481,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 who[ev["actor"]] = self.who(ev["actor"])
             signed = self._signed_badge(ev)
             data = {k: v for k, v in ev["data"].items() if k not in ("signed", "attested")}
-            rows.append(f'<tr><td><a href="/track/{ev["seq"]}">#{ev["seq"]}</a></td>'
+            secret = ' data-chat="no"' if ev["action"].startswith(("credential.", "key.")) or "token" in ev["action"] else ""   # not for a chat
+            rows.append(f'<tr{secret}><td><a href="/track/{ev["seq"]}">#{ev["seq"]}</a></td>'
                         f'<td class="muted">{self._at(ev["at"])}</td><td>{who[ev["actor"]]}</td>'
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
                         f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo), viewer)}</td>'
@@ -7227,7 +7231,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         now = clock.real().replace(microsecond=0).isoformat().replace("+00:00", "Z")
         n = hub.db.sessions.count({"member": mid, "revoked": 0, "expires_at": {"$gt": now}})
         lines.append(f'{n} open session{"s" if n != 1 else ""} now.' if n else "No open sessions now.")
-        return ('<div class="account-history"><p class="muted">Their account:</p><ul class="plain">'
+        return ('<div class="account-history" data-chat="no"><p class="muted">Their account:</p><ul class="plain">'
                 + "".join(f"<li>{x}</li>" for x in lines) + "</ul></div>")
 
     SERVERS = {"ollama": "Ollama", "litellm": "LiteLLM"}  # how a server that did not answer is named
@@ -7937,6 +7941,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             gone = asked = 0
         if asked and not any(r["id"] == asked for r in rows):
             rows += there([r for r in [self.hub.db.outbox.get(asked)] if r is not None])
+        if acting.is_model(me):   # nothing about a record that is not the chat's to see
+            rows = [r for r in rows if acting.may_see_ref(self.hub, me, self._message_about(r))]
         refused = next(iter(there([r for r in [self.hub.db.outbox.get(gone) if gone else None] if r is not None])), None)
         if refused is not None and refused.get("status") in ("refused", "held"):
             # the stored refusal, never words from the address: who may read the message reads why it was refused

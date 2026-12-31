@@ -112,7 +112,7 @@ class ModulePages:
             raise NotFound("there is no such page")
         url = f"/pages/{mod}/{name}"
         out = []
-        said = said if said is not None else str(self.said_now(me, pid) or "")[:300]
+        said = said if said is not None else "" if req.get("bare") else str(self.said_now(me, pid) or "")[:300]   # (said once, to the browser)
         if said:
             out.append(f'<div class="flash success" role="status"><p>{e(str(said))}</p></div>')
         if error:

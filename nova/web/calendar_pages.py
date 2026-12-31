@@ -227,7 +227,7 @@ class CalendarPages:
         if any(x.get("over") and not x["cancelled"] for x in shown):
             legend += ('<p class="muted cal-legend"><span class="cal-key over" aria-hidden="true"></span> Booked over '
                        'another booking: both are kept, side by side.</p>')
-        body = (bar + f'<div class="cal-wrap">{grid}</div><div class="cal-list">{listing}</div>{legend}')
+        body = (bar + f'<div class="cal-wrap" data-chat="no">{grid}</div><div class="cal-list">{listing}</div>{legend}')
         return self.layout(req, "Schedule", body, above=self.work_row(me, "/schedule"))
 
     def _free(self, member: str, start: datetime, end: datetime, shown: list[dict]) -> bool:

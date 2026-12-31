@@ -172,7 +172,7 @@ class SetupMake:
                  ("rights", "/settings/access", "Who may do what", "what each person and group may do, by person and by group", self._may_review_access(me)),
                  ("analytics", "/settings/analytics", "Process analytics", "where time goes in each workflow", owner),
                  ("deleted", "/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", hub.may_restore(me)),
-                 ("limits", "/settings/limits", STUCK, "limited records that nobody who can sign in is let into", hub.is_organization_owner(me)),
+                 ("limits", "/settings/limits", STUCK, "limited records that nobody who can sign in is let into", hub._may_open_limits(me)),
                  ("outbox", "/outbox", "Outbox", "messages waiting to go and those sent", owner or hub.reads_class(me, hub.message_class, under=permission_lines.STANDARD)))
         icons = {"analytics": "chart", "limits": "locked"}
         return {key: {"label": label, "href": href, "icon": icons.get(key, key), "about": about} for key, href, label, about, may in pages if may}
