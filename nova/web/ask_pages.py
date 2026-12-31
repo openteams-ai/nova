@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import html
 
-from .. import chat_asks, schema
+from .. import chat_asks
 from ..limits import SEE
 
 e = html.escape
@@ -67,8 +67,5 @@ class AskPages:
         if kind == "add":
             held = f", who gains: {groups(a['roles'])}" if a["roles"] else ", in no group"
             return f"<p>Adds <b>{e(a['name'])}</b> ({e(a['kind'])}, {e(a['id'])}){held}.</p>"
-        if kind == "stuck":
-            x = chat_asks._stuck(hub, me, a)
-            return f"<p><b>{e(name(a['person']))}</b> gains a place on the limit of {e(schema.mid_sentence(x.label))} {e(x.key)}.</p>"
         rows = "".join(f"<li><b>{e(hub.setting_label(k))}:</b> {e(str(hub.organization.get(k) or 'not set'))} → {e(str(v))}</li>" for k, v in a["changes"].items())
         return f'<ul class="plain">{rows}</ul>'

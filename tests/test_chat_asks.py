@@ -196,3 +196,14 @@ def test_a_group_is_proposed_as_on_the_page(yard):  # noqa: F811
     can = chat.offered(hub, owner)["policy.withdraw"]["needs"][0]["choices"]
     ok(chat.do(hub, owner, "policy.withdraw", change=next(iter(can))))
     assert not hub.policy_waiting()
+
+
+def test_a_limit_nobody_can_open_is_only_a_link_and_the_chat_is_not_told_there_is_one(yard, monkeypatch):  # noqa: F811
+    hub, _, ref = yard
+    owner = next(m["id"] for m in hub.members("person") if hub.is_organization_owner(M(hub, m["id"])))
+    asked = []
+    monkeypatch.setattr(hub, "stuck_limits", lambda who: asked.append(who) or [])
+    line = chat.offered(hub, owner)["organization.limit"]
+    out = ok(chat.do(hub, owner, "organization.limit"))
+    assert out["link"] == "/settings/limits" and not line.get("needs") and not asked and ref not in str((line, out))
+    assert "organization.limit" not in chat.offered(hub, plain(hub))

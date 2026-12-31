@@ -17,7 +17,6 @@ from datetime import datetime, timedelta
 from . import acting, specifications
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound, member_ref
-from .limits import CHANGE, SEE
 
 DAYS = 14
 WAITS = "It waits for somebody to say yes on this page; nothing has changed:"
@@ -125,16 +124,6 @@ def _add_refusal(hub, who, a):
     return None
 
 
-def _stuck(hub, who, a):
-    return next((x for x in hub.stuck_limits(who) if (x.limit.on, x.limit.kind) == (a["ref"], a["kind"])), None)
-
-
-def _stuck_refusal(hub, who, a):
-    if not hub.is_organization_owner(who):
-        return "Only the organization's owner puts somebody on a limit that nobody can open any more."
-    return None if _stuck(hub, who, a) else "there is no such limit that nobody can open"
-
-
 def _settings_refusal(hub, who, a):
     if not hub.is_policy_owner(who):
         return f"{who['name']} may not change the organization's settings"
@@ -159,9 +148,6 @@ KINDS = {
     "add": Kind("Add a member", lambda a: a["id"], lambda a: "/team", _add_refusal,
                 lambda hub, a: [bool(_member(hub, a["id"])), _group_people(hub, a["roles"]), sorted(hub.privileged_roles())],
                 lambda hub, who, a: hub.add_member(who, {k: a[k] for k in ADDS if a.get(k)})),
-    "stuck": Kind("Let a limit be opened again", lambda a: f"{a['ref']}|{a['kind']}", lambda a: "/settings/limits", _stuck_refusal,
-                  lambda hub, a: (hub.db.records.get(a["ref"]) or {}).get("limits"),
-                  lambda hub, who, a: hub.open_limit(who, a["ref"], a["kind"], a["person"], a["why"])),
     "settings": Kind("Organization settings", lambda a: ",".join(sorted(a["changes"])), lambda a: "/settings/organization",
                      _settings_refusal, lambda hub, a: {k: hub.organization.get(k) for k in a["changes"]},
                      lambda hub, who, a: hub.set_organization(who, a["changes"])),

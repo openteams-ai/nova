@@ -620,19 +620,12 @@ def invite_page(hub, member, thing, given):
 
 
 def may_stuck(hub, member, thing):
-    try:
-        with acting.asking_for_themselves(hub, member) as who:
-            got = {f"{x.limit.on}|{x.limit.kind}": f"{x.label} {x.key}, {SEEING[x.limit.kind]}" for x in hub.stuck_limits(who)} \
-                if hub.is_organization_owner(who) else {}
-    except HubError:
-        return None
-    return {"limit": got} if got else None
+    """Offered to the organization's owner whether or not there is such a limit: a chat is not told which records nobody can open."""
+    return {} if member.get("kind") == "person" and _person(hub, member, hub.is_organization_owner) else None
 
 
-def stuck(hub, member, thing, given):
-    ref, _, kind = str(given["limit"]).partition("|")
-    return _waits(hub, member, "stuck", {"ref": ref, "kind": kind, "person": _who_is(hub, member, given["person"], "person"),
-                                         "why": str(given["why"])[:300]})
+def stuck_page(hub, member, thing, given):
+    return on_the_page("/settings/limits", "That is done on this page:")
 
 
 def _owns_policy(hub, member) -> bool:
