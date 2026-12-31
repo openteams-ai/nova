@@ -172,6 +172,11 @@
         }
       }
     },
+    "outside": {
+      "type": "string",
+      "maxLength": 200,
+      "title": "Of one that shows a step: what its words from outside the organization are and who wrote them"
+    },
     "params": {
       "type": "array",
       "items": {
