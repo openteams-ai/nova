@@ -915,13 +915,14 @@ def keep(hub, actor: dict | None = None) -> tuple[list[Kind], list[str]]:
     part of (``Hub.keep_own_types``). Returns those kinds, and the types of the spaces, which :func:`give` then looks at. Idempotent."""
     if not hub.pack or not KINDS:
         return [], []
-    kinds, spaces = used(hub), hub.space_types()
-    ours = [k for k in kinds if not k.kept]   # (every organization has the others already)
+    spaces = hub.space_types()
     actor = approved.by_nova(actor)
+    if any(fields_of(hub.record_type(t)) for t in spaces) and hub.setup_type() is None:   # an organization that begins, or one from before
+        hub._setup_space_ready(actor)   # they are kept in it: made before the kinds are asked, so that what that reads is read once
+    kinds = used(hub)
+    ours = [k for k in kinds if not k.kept]   # (every organization has the others already)
     scheme = {"id": SCHEME, "name": "Specifications",
               "description": "What spaces are set up by. Whoever may write one, only an approved version counts."}
-    if kinds and hub.setup_type() is None:   # an organization that begins, or one from before: they are kept in it
-        hub._setup_space_ready(actor)
     wanted, taken = [], set()   # each key first, then the types together: once one is written, all that is in force is read again
     for k in ours:
         key = free_key(hub, k, taken)
