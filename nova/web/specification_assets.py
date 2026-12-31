@@ -73,7 +73,7 @@ ul.spec-steps{display:grid;gap:8px;margin:0 0 8px;padding:0;max-width:80ch}.spec
 .spec-reach{margin:0 0 16px}.spec-reach>p{margin:0 0 4px}
 @media (max-width:640px){
 .spec-line{grid-template-columns:minmax(0,1fr);gap:6px}.spec-line>.spec-follow{padding-left:30px}
-.spec-line>.spec-slots{grid-template-columns:minmax(0,1fr);padding-left:30px}.spec-panel-rows label,.spec-panel-rows label.p-shows{flex:1 1 100%}.spec-slot select,.spec-panel-rows :is(input,select){min-height:44px}
+.spec-line>.spec-slots{grid-template-columns:minmax(0,1fr);padding-left:30px}.spec-of .spec-slots,.spec-line>.spec-of>.spec-slots{grid-template-columns:minmax(0,1fr)}.spec-panel-rows label,.spec-panel-rows label.p-shows{flex:1 1 100%}.spec-slot select,.spec-panel-rows :is(input,select){min-height:44px}
 .spec-pick>summary,details.spec-of>summary{min-height:44px}details.spec-of>summary{display:list-item;align-content:center;padding-left:0}details.spec-of>:not(summary),.spec-offered>.spec-line>.spec-of{margin-left:0;padding-left:0}.spec-acts button{width:44px;height:44px}.spec-now,.spec-said{flex-basis:180px}
 }
 """
