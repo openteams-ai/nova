@@ -22,6 +22,7 @@ from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
 from .draft_pages import Says
 from .picker import picker
+from .records_pages import multipart
 
 e = html.escape
 
@@ -35,6 +36,16 @@ ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.re
              "nova.limited": "whether a limit on who may see holds for a record: limited(\"Report/report-3\")",
              "nova.group": "the names of the people and agents in a group the definition names (groups): group(\"manager\")",
              "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
+# every key an action's definition has: a file that says anything else is refused, so nothing stands in one that no page shows
+FILE_KEYS = ("id", "title", "summary", "record", "params", "output", "settings", "reads", "organization", "asks", "writes", "fetches",
+             "groups", "limits_from", "within", "goes_on", "outside", "gives", "code", "remark")
+# what few actions say: under "More about what it may do" on the form
+MORE_NAMES = (("groups", "Groups whose people it may ask the names of", "separated by commas"),
+              ("limits_from", "Spaces whose limits a space it makes may take", "each as Type/id, separated by commas"),
+              ("outside", "Where its words from outside the organization come from", "for one that shows a step what people outside wrote: what, and who wrote it"))
+MORE_TICKS = (("within", "Of what it asks for, it is given only records of the space the work is in"),
+              ("goes_on", "Its step may stay open and run it again later"),
+              ("gives", "It only gives a list, and changes nothing"))
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -76,6 +87,55 @@ def words(rt, fields: list[str], params: list[str]) -> list[dict]:
     return out
 
 
+def read_files(files: list) -> dict:
+    """An action's definition as data, its code under ``code``, from the files a person chose: ``add-up-deals.json`` with
+    ``add-up-deals.py`` beside it, as a module ships one, or one ``.json`` that holds its code. ``files``: ``(name, type, bytes)``.
+    Raises Invalid, saying what is wrong; nothing is saved."""
+    def no(why, problems=()):
+        raise Invalid(why, list(problems) or [why])
+    named = {}
+    for name, _, data in files:
+        end = str(name).rpartition(".")[2].lower()
+        if end not in ("json", "py"):
+            no(f"{name} is not part of an action: choose its definition (a .json) and its code (a .py)")
+        if end in named:
+            no(f"choose one action: there are two .{end} files here")
+        most = actionsmod.MAX_SOURCE if end == "json" else actionsmod.MAX_CODE
+        if len(data) > most:
+            no(f"{name} is too large: {'a definition' if end == 'json' else 'the code'} is at most {most // 1024} KiB")
+        try:
+            named[end] = (name, data.decode("utf-8-sig").replace("\r\n", "\n"))
+        except UnicodeDecodeError:
+            no(f"{name} is not a text file")
+    if "json" not in named:
+        no("choose the action's definition too: the .json that says what it is called, reads and writes" if named else
+           "choose an action's files: its definition (a .json) and its code (a .py)")
+    name, text = named["json"]
+    try:
+        doc = remarks.raw(text) if remarks.is_json(text) else None
+    except remarks.TextError as exc:
+        no(f"{name} is {exc}")
+    if not isinstance(doc, dict):
+        no(f"{name} is not an action's definition: it is not a JSON object")
+    if other := [k for k in doc if k not in FILE_KEYS]:
+        no(f"{name} says {', '.join(sorted(other))}, which an action's definition has no place for: take it out. Who wrote and approved "
+           f"an action, and its version, are what Nova records, never what a file says")
+    if "py" in named:
+        if "code" in doc:
+            no(f"{name} holds code of its own, and {named['py'][0]} is code too: choose one of them")
+        doc["code"] = named["py"][1]
+    elif not doc.get("code"):
+        no(f"choose its code too: the .py that goes with {name}")
+    try:
+        actionsmod.parse(json.dumps(doc))
+    except wfmod.DefinitionError as exc:
+        if other := [p for p in exc.problems if not p.startswith("code")]:   # what is wrong with the code is put right on the form
+            no(f"{name} is not an action Nova can read", other)
+    except RecursionError:
+        no(f"{name} is nested too deeply")
+    return doc
+
+
 def code_editor_script(prefix: str, check: str, accepts: str, words: str, more: str = "") -> str:
     """The script of a page whose form holds code: CodeMirror over the textarea ``<prefix>-code`` and the button ``<prefix>-check``,
     which sends the form to ``check`` and marks the lines its answer names. ``words`` declares ``words()``, what is offered as
@@ -115,6 +175,7 @@ class ActionPages:
         R("POST", r"/api/actions/check", self.api_action_check)
         R("GET", r"/actions/new", self.page_action_new)
         R("POST", r"/actions/propose", self.post_action_propose)
+        R("POST", r"/actions/from-file", self.post_action_from_file)
         R("GET", rf"/actions/(?P<aid>{AID})", self.page_action)
         R("GET", rf"/actions/(?P<aid>{AID})/edit", self.page_action_edit)
         R("POST", rf"/actions/(?P<aid>{AID})/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback|send|drop)",
@@ -174,7 +235,7 @@ class ActionPages:
                 problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
             raise Invalid("the action has problems", problems)
-        doc = self._base_doc(str(f.get("id", "")).strip(), f.get("base"))
+        doc = self._base_doc(str(f.get("id", "")).strip(), f.get("base"), f.get("from_file"))
         writes = doc.get("writes") if isinstance(doc.get("writes"), dict) else {}
         tells = {k: named for k in ("groups", "people") if (named := self._name_list(f.get("tell_" + k)))}
         doc.update({"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
@@ -187,6 +248,18 @@ class ActionPages:
                                **({"comments": named} if (named := self._name_list(f.get("comments"))) or "comments" in writes else {}),
                                **({"tells": tells} if tells or "tells" in writes else {})},
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
+        if "more" in f:   # the form that has these controls (an unticked box is not sent)
+            said = {"groups": self._name_list(f.get("groups")), "limits_from": self._name_list(f.get("limits_from")),
+                    "outside": str(f.get("outside") or "").strip(), "within": actionsmod.OWN_SPACE if f.get("within") else "",
+                    "goes_on": bool(f.get("goes_on")), "gives": actionsmod.LIST if f.get("gives") else ""}
+            note = str(f.get("remark") or "").replace("\r\n", "\n").strip()
+            if note != self._remark_words(doc):
+                said["remark"] = note.split("\n") if "\n" in note else note
+            for key, value in said.items():
+                if value:
+                    doc[key] = value
+                else:
+                    doc.pop(key, None)
         for at, key in ((doc, "asks"), (doc, "settings"), (doc, "fetches"), (doc["writes"], "change"), (doc["writes"], "move")):
             if key in at or lists[key]:
                 at[key] = lists[key]
@@ -195,8 +268,22 @@ class ActionPages:
         except RecursionError:
             raise Invalid("the action has problems", ["The action is nested too deeply"]) from None
 
-    def _base_doc(self, aid: str, base) -> dict:
-        """The text of the version the editor opened, as data with its remarks; empty for a new action."""
+    @staticmethod
+    def _remark_words(doc: dict) -> str:
+        said = doc.get("remark")
+        return "\n".join(map(str, said)).strip() if isinstance(said, list) else str(said or "").strip()
+
+    def _base_doc(self, aid: str, base, from_file=None) -> dict:
+        """The text of the version the editor opened, or of the file the form was filled from, as data with its remarks;
+        empty for a new action."""
+        if from_file:
+            try:
+                doc = json.loads(from_file)
+            except (ValueError, TypeError, RecursionError):
+                doc = None
+            if not isinstance(doc, dict):
+                raise Invalid("the action has problems", ["The file's definition was lost: choose the files again"])
+            return doc
         for v in self.hub.action_versions(aid) if base else []:
             if str(v["version"]) == str(base):
                 return remarks.raw(v["source"])
@@ -233,22 +320,86 @@ class ActionPages:
                 f'<label>Name (an id)<input name="id" required pattern="[a-z][a-z0-9\\-]*" maxlength="48" '
                 f'placeholder="flag-overdue"></label><label>Title<input name="title" required></label>'
                 f'<label>Record type it works on{which}</label>'
-                f'<button>Start writing</button></form>')
+                f'<button>Start writing</button></form>{self._file_form()}')
         return self.layout(req, "New action", body, crumbs=[("/actions", "Actions")])
+
+    # ------------------------------------------------------------------------------------------ from a file
+    @staticmethod
+    def _file_form(aid: str = "") -> str:
+        """Choosing an action's files, which fill the form. ``aid``: the action whose new version this is."""
+        held = f'<input type="hidden" name="aid" value="{e(aid)}">' if aid else ""
+        return (f'<form method="post" action="/actions/from-file" enctype="multipart/form-data" class="card" id="ac-from-file">{held}'
+                f'<p><b>Is it written already?</b> Choose its two files together: the definition (.json) and the code (.py). They fill '
+                f'{"this form" if aid else "the form"}; nothing is saved until you propose it.</p>'
+                '<label class="btn secondary" style="cursor:pointer">From a file '
+                '<input type="file" name="file" multiple accept=".json,.py,application/json,text/x-python" required '
+                'onchange="this.form.submit()" style="width:0;height:0;opacity:0;position:absolute"></label>'
+                '<noscript><button class="secondary">Read it in</button></noscript></form>')
+
+    def post_action_from_file(self, req):
+        """The files of an action, shown in the form: nothing is saved until it is proposed there, as any action is."""
+        form = multipart(req)
+        me, got = req["me"], form.get("file")
+        aid = str(form.get("aid") or "")
+        seen = {**req, "method": "GET"}   # the form is drawn as the page that opens it draws it
+        if aid and not self.hub.action_versions(aid):
+            raise NotFound(f"there is no action {aid!r}")
+        try:
+            doc = read_files([f for f in (got if isinstance(got, list) else [got]) if isinstance(f, tuple) and f[0]])
+            named, record = str(doc.get("id", "")), str(doc.get("record", ""))
+            if aid and named != aid:
+                raise Invalid("", [f"This is the action {aid}, and the file is the action {named}: an action keeps its id"])
+            if not aid and self.hub.action_versions(named):
+                raise Invalid("", [f"There is already an action {named}: open it, choose Edit action, then From a file there"])
+            if not aid and "." in named:
+                raise Invalid("", [f"{named} is the id of a module's action: give yours an id of lower-case letters, digits and dashes"])
+            try:
+                self._type_for(me, record)
+            except NotFound as exc:
+                raise Invalid("", [f"The file's record type: {exc}"]) from None
+        except Invalid as exc:
+            problems = exc.problems or [str(exc)]
+            if not aid:
+                return self._action_new_form(seen, problems)
+            v, note = self._opened(seen, aid)
+            return self._action_editor(seen, v, note=note, problems=problems)
+        base = self._opened(seen, aid)[0].get("base", "") if aid else ""
+        v = {**self._values_written(doc, base), "from_file": json.dumps({k: x for k, x in doc.items() if k != "code"})}
+        try:
+            self.hub.check_action(self._source_of({**v, "more": "1", "base": ""}))
+            problems = []
+        except Invalid as exc:
+            problems = exc.problems
+        filled = "The form below is filled from your files. Nothing is saved yet: read it, then propose it."
+        return self._action_editor(seen, v, new=not aid, problems=problems, filled=filled)
 
     # ------------------------------------------------------------------------------------------ the editor
     def page_action_edit(self, req, aid):
+        v, note = self._opened(req, aid)
+        return self._action_editor(req, v, note=note)
+
+    def _opened(self, req, aid) -> tuple[dict, str]:
+        """What the editor of ``aid`` opens with: the reader's draft, else what is in force; and its note."""
         versions = self.hub.action_versions(aid)
         if not versions:
             raise NotFound(f"there is no action {aid!r}")
         written, note, version = self._draft_opened(req, "action", aid)
         if written is not None:
-            return self._action_editor(req, self._values_written(remarks.raw(written), version), note=note)
+            return self._values_written(remarks.raw(written), version), note
         try:
             row = self.hub.action(aid)[1]
         except NotFound:
             row = next(v for v in versions if v["status"] != "draft")
-        return self._action_editor(req, self._values_of(row))
+        return self._values_of(row), ""
+
+    @staticmethod
+    def _values_more(doc: dict) -> dict:
+        """The fields of the controls under "More about what it may do", and the notes."""
+        def names(x) -> str:
+            return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
+        return {"groups": names(doc.get("groups")), "limits_from": names(doc.get("limits_from")), "outside": str(doc.get("outside") or ""),
+                "within": bool(doc.get("within")), "goes_on": bool(doc.get("goes_on")), "gives": bool(doc.get("gives")),
+                "remark": ActionPages._remark_words(doc)}
 
     @staticmethod
     def _values_written(doc: dict, version: int) -> dict:
@@ -262,7 +413,8 @@ class ActionPages:
                 "fetches": json.dumps(doc.get("fetches") or []), "organization": names(doc.get("organization")),
                 "move": json.dumps(writes.get("move") or {}), "comments": names(writes.get("comments")),
                 **{f"tell_{k}": names((writes.get("tells") if isinstance(writes.get("tells"), dict) else {}).get(k)) for k in ("groups", "people")},
-                "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice"))}
+                "set": names(writes.get("set")), "create": names(writes.get("create")), "comment": bool(writes.get("comment")), "notice": bool(writes.get("notice")),
+                **ActionPages._values_more(doc)}
 
     @staticmethod
     def _values_of(row) -> dict:
@@ -272,9 +424,9 @@ class ActionPages:
                 "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []), "settings": json.dumps(doc.get("settings") or []),
                 "asks": json.dumps(doc.get("asks") or {}), "change": json.dumps(a.change), "fetches": json.dumps(doc.get("fetches") or []), "reads": ", ".join(a.reads), "organization": ", ".join(a.organization), "set": ", ".join(a.set), "create": ", ".join(a.create),
                 "move": json.dumps(a.move), "comments": ", ".join(a.comments), "tell_groups": ", ".join(a.tell_groups), "tell_people": ", ".join(a.tell_people),
-                "comment": a.comment, "notice": a.notice, "code": a.code}
+                "comment": a.comment, "notice": a.notice, "code": a.code, **ActionPages._values_more(doc)}
 
-    def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
+    def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=(), filled: str = ""):
         me = req["me"]
         rt = self.hub.record_type(v["record"])
         fields = self._readable_fields(me, rt) if rt else []
@@ -287,10 +439,21 @@ class ActionPages:
         def text(name, label, help_=""):
             return (f'<label>{label}<input name="{name}" value="{e(str(v.get(name, "")))}">'
                     f'{f"<span class=muted>{help_}</span>" if help_ else ""}</label>')
-        body = (f'<p class="muted">{self.then_approved(me, "any workflow uses it")} Check shows what Nova would refuse, and runs nothing.</p>{self._draft_said(me, "action", aid, begun)}{agent_note}{probs}'
+
+        def tick(name, label):
+            return f'<label><input type="checkbox" name="{name}"{" checked" if v.get(name) else ""}> {label}</label>'
+        more = ('<input type="hidden" name="more" value="1">'
+                + f'<details{" open" if any(v.get(k) for k, *_ in (*MORE_NAMES, *MORE_TICKS)) else ""}><summary>More about what it may do</summary>'
+                + "".join(text(*x) for x in MORE_NAMES) + "".join(tick(*x) for x in MORE_TICKS) + "</details>"
+                + f'<label>Notes kept in the definition (Nova does nothing with them)<textarea name="remark" rows="'
+                f'{3 if v.get("remark") else 1}">{e(v.get("remark") or "")}</textarea></label>')
+        said = f'<div class="flash info" role="status"><p>{e(filled)}</p></div>' if filled else ""
+        held = f'<input type="hidden" name="from_file" value="{e(v["from_file"])}">' if v.get("from_file") else ""
+        body = (f'<p class="muted">{self.then_approved(me, "any workflow uses it")} Check shows what Nova would refuse, and runs nothing.</p>{self._draft_said(me, "action", aid, begun)}{agent_note}{said}{probs}'
+                f'{"" if new else self._file_form(aid)}'
                 f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
                 f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
-                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{self._begun_field(begun)}'
+                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{held}{self._begun_field(begun)}'
                 f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>{e(actionsmod.key_of(aid))}</code></p>'
                 f'{text("title", "Title")}{text("summary", "What it does")}'
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
@@ -318,6 +481,7 @@ class ActionPages:
                 f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
                 f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
                 f'approved it under Settings, Where data goes<textarea name="fetches" rows="3" class="code" spellcheck="false">{e(v.get("fetches") or "[]")}</textarea></label>'
+                f'{more}'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -344,7 +508,7 @@ class ActionPages:
             source = self._source_of(f)
             out = self._kept_or_proposed(req["me"], "action", source, f.get("note", ""), self._begun(req, "action", None), bool(f.get("keep")))
         except Invalid as exc:
-            return self._action_editor(req, {**f, "comment": f.get("comment") == "on", "notice": f.get("notice") == "on", "params": f.get("params", "[]"),
+            return self._action_editor(req, {**f, **{k: f.get(k) == "on" for k in ("comment", "notice", "within", "goes_on", "gives")}, "params": f.get("params", "[]"),
                                              "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
                                        note=f.get("note", ""), problems=exc.problems)
         raise _redirect(f"/actions/{out['action_id']}#v{out['version']}")
@@ -357,6 +521,8 @@ class ActionPages:
                   + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data to other readers.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
         asks = f"<p>While it runs it may ask Nova for {e(a.asks_in_words(self.hub))}. It is given what whoever set it going may read, and nothing the step that calls it does not name.</p>" if a.asks else ""
+        if a.within and not a.asks:
+            asks = f"<p>Of the records it changes: {e(actionsmod.ONLY_OWN_SPACE)}.</p>"
         given = (f"<p>It is given these of the organization's settings, as they are when it runs: {e(a.organization_in_words(self.hub))}.</p>"
                  if a.organization else "")
         files = f"<p>{e(said_files[:1].upper() + said_files[1:])}.</p>" if (said_files := a.files_in_words(self.hub)) else ""

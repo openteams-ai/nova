@@ -1241,6 +1241,12 @@ definition that says what it may read and change, and a Python function that doe
 organization writes its own in Nova. Once installed they are one kind of record, in one list, under **Actions**, which says who
 brought each. This section holds for both.
 
+**From a file.** The form for a new action, and the editor of one that is there, take its files: the definition (`add-up-hours.json`) and its
+code (`add-up-hours.py`), chosen together, or one `.json` that holds the code under `code`. They fill the form. Nothing is saved until the
+person proposes what they see there, and it is approved as any action is. A new version keeps the action's id. A key the table below does not
+name (with `id`, `title`, `summary`, `gives`, `outside`, `code` and `remark`) is refused: who wrote and approved an action, and its
+version, are Nova's to record.
+
 ```json
 {
   "id": "add-up-hours",
