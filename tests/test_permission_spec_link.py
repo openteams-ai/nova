@@ -13,7 +13,7 @@ from test_by_space import specification
 from test_module_added_pages import _get
 from test_permission_pages import post, section
 from test_seed_export import cookie, exported, restore, target  # noqa: F401 - target is a fixture
-from test_standard_written import table
+from test_standard_written import ACTS, table
 from nova.web.server import App
 
 LINK, STANDARD_RECORDS = lines.LINK, lines.STANDARD_RECORDS
@@ -111,16 +111,29 @@ def test_a_record_specification_that_one_in_force_names_is_not_retired(yard):
 
 # ------------------------------------------------------------------------------------------------ access
 def whole(h, spaces: list[str]) -> dict:
-    out = table(h)
-    types = [t for t in h.record_types() if t != lines.TYPE]
-    for ref in spaces:
-        at = h.records.read(*ref.split("/"))
-        for t in types:
-            out[ref, t] = h.lists_for(t, {"resourceType": t, "owned_by": {"reference": ref}})
-            out.update({(ref, m["id"], t): bool(h.may(m, "create", t, at={"resourceType": t, "owned_by": {"reference": ref}})) for m in h.members()
-                        if h.record_type(t).owner})
-        out[ref] = at.get("space_specification"), specifications.followed(h, lines.TYPE, at)
+    """What a link could move: the lists that hold for each type in each space and in none, who is on every list, which specification a
+    space follows, and what each member may do to the records there and make there."""
+    with h.definitions_read_once():   # read as a request reads: each row once, not once for every question (the same answers)
+        types = [t for t in h.record_types() if t != lines.TYPE]
+        out = {"on the lists": frozenset(h.authz.read())}
+        out.update({("no space", t): h.lists_for(t) for t in types})
+        for ref in spaces:
+            at = h.records.read(*ref.split("/"))
+            out[ref] = at.get("space_specification"), specifications.followed(h, lines.TYPE, at)
+            for t in types:
+                under = {"resourceType": t, "owned_by": {"reference": ref}}
+                out[ref, t] = h.lists_for(t, under)
+                if h.record_type(t).owner:
+                    out.update({(ref, m["id"], t): bool(h.may(m, "create", t, at=under)) for m in h.members()})
+        there = [*spaces, *(f"{t}/{r['id']}" for t in ("EquipmentLoan", "Sketch") for r in h.records.search(t, limit=None))]
+        out.update({(m["id"], a, x): bool(h.may(m, a, x)) for m in h.members() for a in ACTS for x in there})
     return out
+
+
+def everything(h) -> dict:
+    """:func:`test_standard_written.table`: what else of the organization says who may do what, by type, group and data class."""
+    with h.definitions_read_once():
+        return table(h)
 
 
 def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
@@ -133,7 +146,7 @@ def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
         yard.create_record({"id": "hub", "kind": "automation", "name": "Nova"}, "Sketch", {"words": "The gate", "owned_by": {"reference": at}})
     name_records(yard, spec, None)
     name_records(yard, lines.STANDARD, None)
-    was = whole(yard, [shed, home])
+    was, all_of_it = whole(yard, [shed, home]), everything(yard)   # the second once before and once after: neither link says any of it
     assert any(v is True for v in was.values()) and any(v is False for v in was.values())
     for to in (STANDARD_RECORDS, loans, sketches, None):
         name_records(yard, spec, to)
@@ -148,6 +161,7 @@ def test_nobody_does_more_or_less_when_the_link_is_set_changed_or_cleared(yard):
     assert whole(yard, [shed, home]) == was
     approve(yard, spec, by="rana")
     assert whole(yard, [shed, home]) == was
+    assert everything(yard) == all_of_it
 
 
 # ------------------------------------------------------------------------------------------------ its page
