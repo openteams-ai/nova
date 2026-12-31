@@ -882,9 +882,9 @@ def take_on(hub, actor: dict, ref: str, spaces: list[str]) -> None:
 def refusal(hub, rt, space: dict | None, held=(), member: dict | None = None) -> str:
     """Why a space does not take a record of ``rt`` that is new to it, holding the records ``held`` (references), in words, or "": its
     record specification does not list one of the types. Not asked of a type that is not chosen for a space (``Hub.kept_in_spaces``: a
-    part of a record, what only a workflow makes), nor in a space whose type names no such specification. ``member``: who is told. The
+    part of a record, what only a workflow makes), nor in a space whose type names no specification that says it. ``member``: who is told. The
     words name the space, its specification and what the record holds only as far as they may read each (``_told``)."""
-    if space is None or not {RECORDS, PERMISSIONS} & set(fields_of(hub.record_type(space["resourceType"]))) or hub.record_type(RECORDS) is None:
+    if space is None or not {RECORDS, PERMISSIONS, SPACE} & set(fields_of(hub.record_type(space["resourceType"]))) or hub.record_type(RECORDS) is None:
         return ""
     spec = followed(hub, RECORDS, space)
     said = says(hub, spec)
