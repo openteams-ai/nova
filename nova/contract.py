@@ -120,9 +120,9 @@ from . import decimals
 # 1.360: a workflow is proposed and named for a record type in a workflow specification as one change (#768, ``nova/workflow_naming.py``;
 #        ``propose_together(naming=)``, rows with ``named_in``): one approval puts both into force, one decline takes both back, and whoever
 #        declines needs no right to write the specification. A record set back to what its approved revision says has no authors from before.
-# 1.358: a type's ask may be ``{"fields": [...], "leaves_out": true}``: records the action may not be given are left out, unsaid.
+# 1.361: a type's ask may be ``{"fields": [...], "leaves_out": true}``: records the action may not be given are left out, unsaid.
 #        A write with no who-answered said counts as an agent's when it quotes the answer of work an agent did.
-CORE_CONTRACT = "1.360"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.361"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

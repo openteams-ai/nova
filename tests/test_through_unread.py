@@ -564,7 +564,7 @@ def test_leaving_who_answered_out_gets_no_agent_s_answer_into_a_field_a_person_a
     a_person_answers(h, monkeypatch, "client")
     wf = json.loads(world.drafting({"action": "record.comment", "params": {"body": "x", "by": "amara"}}, WID))
     wf["edge"][0].pop("do")   # filled once a person has decided on the answer, so nothing else holds it back
-    wf["edge"][1]["do"] = [{"id": "keep", "title": "Fill", "action": "dms.fill-document", 
+    wf["edge"][1]["do"] = [{"id": "keep", "title": "Fill", "action": "dms.fill-document",
                             "params": {"document": letter, "values": {"client": "{{write.body}}", "theme": "{{write.body}}"}, "mark": False}}]
     try:
         world.in_force(h, json.dumps({**wf, "record": "DocumentPackage"}))
