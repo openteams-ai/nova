@@ -33,7 +33,8 @@ from . import decimals
 # 1.290: what gathers many records reads each one's states from the workflow it follows (#768, ``nova/state_keys.py``). A state of a workflow's
 #        own (``catalog.takes_states``) is ``<workflow>/<state>`` in a query, a list's filter, a view's condition and a board column's
 #        ``states``; a bare id means the state of the record type's own workflow, as before. Nothing matches states across workflows.
-CORE_CONTRACT = "1.316"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.318: a record's JSON export says its marks (``meta.unread``, ``meta.kept``), and an NDJSON import puts them back, never takes one off, and brings in no unread record as one in force. A workflow state's ``tone`` that is not one of the tones is refused when the workflow is proposed; one already in force is drawn neutral.
+CORE_CONTRACT = "1.318"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

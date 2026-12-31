@@ -28,6 +28,85 @@ def mark_of(rec) -> dict | None:
     return got if isinstance(got, dict) else None
 
 
+# ----------------------------------------------------------------------------------- the marks in an export, and back from one
+# ``meta.unread`` (this module) and ``meta.kept`` (``nova/keep.py``) go out with a record's JSON and come back with an import of it.
+SOMEONE, SOME_STEP = "an agent", "a step not named here"
+
+
+def _source_shown(hub, member: dict, found: dict, reach=None) -> bool:
+    """Whether the member may be told who wrote an unread mark and at which step: the run it names, if there is one here, and the step
+    are theirs to see. A mark that names no run of this organization is words, and says what it says."""
+    viewer = visibility.Viewer(hub, member, reach)
+    run = viewer.run(str(found.get("run") or "")) if found.get("run") else None
+    if run is None:
+        return True
+    if not visibility.may_see_run(hub, member, run, reach) or (wf := viewer.workflow_of_run(run["id"])) is None:
+        return False
+    steps = [s for s in wf.steps if found.get("step") in (s.title, s.id)]
+    return all(viewer.step_visible(wf, s.id)[0] for s in steps) if steps else viewer.full(wf)
+
+
+def marks_told(hub, member: dict, rec: dict, reach=None) -> dict:
+    """The marks of ``rec`` (as ``member`` is given it) as an export says them to the member. A mark is never left off the words it is about;
+    what it names that they are not given is left out of it. (No ``unread`` where they are given the revision in force in place of the draft
+    that was written into: the agent's words are not in the file.)"""
+    meta, ref = rec.get("meta") or {}, f"{rec.get('resourceType')}/{rec.get('id')}"
+    whole = bool((visibility.withheld(rec) or {}).get("whole"))
+    out = {}
+    if isinstance(kept := meta.get("kept"), dict):
+        out["kept"] = {**kept, "by": SOMEONE} if whole else dict(kept)
+    if mark_of(rec) and (found := hub.unread_told(member, ref, rec)):
+        fields = list(found.get("fields") or [])
+        shown = [n for n in fields if not whole and _sees(hub, member, hub.records.read(*ref.split("/", 1)), [n])]
+        # (a field not named still counts: the mark then says that more than its fields was written)
+        said = {**found, "fields": shown, "words": bool(found.get("words") or shown != fields)}
+        if whole or not _source_shown(hub, member, found, reach):
+            said.update(by=SOMEONE, step=SOME_STEP, run="")
+        out["unread"] = said
+    return out
+
+
+def _words(value, most: int, else_: str = "") -> str:
+    return value[:most] if isinstance(value, str) and value.strip() else else_
+
+
+def restore_marks(hub, ref: str, meta) -> None:
+    """Put the marks a file's ``meta`` carries on ``ref``, which the import has just written. A mark is only ever added to
+    or made stricter, never taken off: one that does not read as a mark still counts, and what it names is kept as words."""
+    if not isinstance(meta, dict):
+        return
+    rtype, rid = ref.split("/", 1)
+    rec = hub.records.read(rtype, rid) or {}
+    if (said := meta.get("kept")) not in (None, False):
+        said = said if isinstance(said, dict) else {"outside": True}
+        had = (rec.get("meta") or {}).get("kept") or {}
+        new = {"by": _words(said.get("by"), 80, SOMEONE), "at": _words(said.get("at"), 40) or utcnow(),
+               "outside": bool(said.get("outside")), **{k: True for k in ("fetched", "model") if said.get(k)}}
+        hub.records.mark_kept(rtype, rid, {**new, **had, **{k: True for k in ("outside", "fetched", "model") if new.get(k)}})
+    if (said := meta.get("unread")) not in (None, False):
+        said = said if isinstance(said, dict) else {}
+        rt = hub.type_at(hub.record_type_for_reading(rtype), ref)
+        named = [n for n in said.get("fields") or [] if isinstance(n, str)] if isinstance(said.get("fields"), list) else []
+        fields = [n for n in named if rt.field(n)]
+        n = str(said.get("n") or "")
+        new = {"by": _words(said.get("by"), 80, SOMEONE), "step": _words(said.get("step"), 120, SOME_STEP),
+               "run": _words(said.get("run"), 120), "at": _words(said.get("at"), 40) or utcnow(),
+               "n": int(n) if n.isdecimal() and len(n) < 10 and int(n) else 1}
+        had = mark_of(rec)
+        hub.records.mark_unread(rtype, rid, {
+            **new, **(had or {}), "fields": sorted({*((had or {}).get("fields") or []), *fields}),
+            "words": bool(said.get("words") or (had or {}).get("words") or fields != named or not fields),
+            "n": max(new["n"], int((had or {}).get("n") or 0) + 1)})
+
+
+def unread_in_force(hub, ref: str) -> str | None:
+    """Why ``ref``, which holds or held words nobody has read, may not stand as an import left it: it is in force."""
+    if not_a_draft(hub, hub.records.read(*ref.split("/", 1))) != "is in force":
+        return None
+    return ("it was written by an agent and nobody has read it yet, so it is not brought in as one in force: bring it in as a draft, "
+            "and a person puts it into force")
+
+
 # ------------------------------------------------------------------------------------------------------ G5: written unread
 def author(engine, run: dict, step, cause) -> str | None:
     """Who wrote what the step's parameters carry: the agent that did the step they quote, or a model that answered it for a person.

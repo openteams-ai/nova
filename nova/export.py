@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import limits, office_write, schema, views_access, visibility
+from . import agent_writes, limits, office_write, schema, views_access, visibility
 from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
@@ -163,11 +163,13 @@ def csv_cell(v) -> str:
 
 # ================================================================================================ JSON
 def plain_json(hub, member, rec: dict, reach=None) -> dict:
-    """A record as the hub keeps it (its type, id and version too), but for what names a record the member may not open."""
+    """A record as the hub keeps it (its type, id and version too), but for what names a record the member may not open. Its marks
+    (``meta.unread``, ``meta.kept``) go with it (``agent_writes.marks_told``), and an import of the file puts them back."""
     rec = visibility.told(hub, member, rec, reach)
-    meta = rec.get("meta") or {}
+    meta = {k: v for k, v in (rec.get("meta") or {}).items() if k not in ("kept", "unread")}
+    meta.update(agent_writes.marks_told(hub, member, rec, reach))
     return {"resourceType": rec.get("resourceType"), "id": rec.get("id"),
-            **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld", "rows_left_out") if k in meta}} if meta else {}),
+            **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld", "rows_left_out", "kept", "unread") if k in meta}} if meta else {}),
             **{k: v for k, v in rec.items() if k not in schema.RESERVED and not k.startswith("_")}}
 
 

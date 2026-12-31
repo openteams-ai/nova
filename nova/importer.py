@@ -44,6 +44,8 @@ What holds:
 * An exported list imports back as it was: a cell that starts with ``'`` and then ``=``, ``+``, ``-``, ``@``, a tab
   or a return (which ``export.csv_cell`` adds so a spreadsheet does not read the cell as a formula) loses the ``'``, and
   the row that says whether limited records may be missing (``export.limits_line``) is no record.
+* An NDJSON row's ``meta.unread`` and ``meta.kept`` (an export's) are put on the record the row writes: a mark is added, never
+  taken off, and a record nobody has read is not brought in as one in force (``agent_writes.restore_marks``). CSV carries none.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ import io
 import json
 import re
 
-from . import decimals, gates, remarks, schema
+from . import agent_writes, decimals, gates, remarks, schema
 from .export import LIMITS_LINES
 from .hub import Conflict, Denied, HubError, Invalid, MoveAsks, NotFound, _unique_value
 from .records import fold
@@ -572,6 +574,16 @@ def _changes(m: Mapping, before: dict, data: dict) -> dict:
     return {k: after[k] for k in data if k not in ("id", "resourceType") and _norm(after[k]) != _norm(before.get(k))}
 
 
+def _marked(hub, ref: str, marks: list, unread: bool = False) -> str:
+    """``ref``, as a row's write has left it, with the marks its rows carry. Refused where it is then in force and holds words nobody
+    has read: by the rows' word, or because it did before the write (``unread``)."""
+    for meta in marks:
+        agent_writes.restore_marks(hub, ref, meta)
+    if (unread or agent_writes.mark_of(hub.records.read(*ref.split("/", 1)))) and (why := agent_writes.unread_in_force(hub, ref)):
+        raise Invalid(why)
+    return ref
+
+
 class _Undone(Exception):
     """The import's transaction is undone: a row had a problem, or it was a dry run."""
 
@@ -633,6 +645,8 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
             try:
                 with hub.db:  # a block of its own: a row refused leaves nothing, and the next row is still tried
                     rec = _build(m, cells, nos, grp)
+                    # an NDJSON export's marks (``meta.unread``, ``meta.kept``), of each row; a CSV cell is never one
+                    marks = [r.get("meta") for r in grp] if m.format == "ndjson" else []
                     there = _existing(hub, m, rec)
                     if there is not None and reach.keeps_from(f"{there.get('resourceType') or m.rt.id}/{there['id']}"):
                         there = None  # not theirs to see, so not a match: the row is a new record, and the write's
@@ -640,7 +654,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                     if there is None:
                         ask("create", "make", m.rt.id, {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, rec)})   # (where the write keeps it)
                         made = hub.create_record(member, m.rt.id, rec, imported=prov)
-                        report["created"].append(f"{made.get('resourceType') or m.rt.id}/{made['id']}")
+                        report["created"].append(_marked(hub, f"{made.get('resourceType') or m.rt.id}/{made['id']}", marks))
                         continue
                     ref = f"{there.get('resourceType') or m.rt.id}/{there['id']}"
                     if m.on_match == "refuse":
@@ -655,13 +669,14 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         report["unchanged"].append(ref)
                         continue
                     ask("edit", "change", ref)
+                    unread = bool(agent_writes.mark_of(there))   # (the write, a person's own, would take it off: not a load's to do)
                     write = {"imported": prov, "expected_version": str((there.get("meta") or {}).get("versionId", ""))}
                     try:
                         hub.update_record(member, ref, change, **write)
                     except MoveAsks as asks:   # asked with those of the other rows, which are checked as if it had been agreed to
                         hub.update_record(member, ref, change, **write, agreed=asks.ask["mark"])
                         report["asks"].append({"rows": where, **{k: asks.ask[k] for k in ("title", "says", "mark")}})
-                    report["updated"].append(ref)
+                    report["updated"].append(_marked(hub, ref, marks, unread))
             except (Denied, NotFound, Conflict, Invalid) as exc:
                 said = [p for p in getattr(exc, "problems", None) or [str(exc)]]
                 lead = str(exc) if said != [str(exc)] else None
