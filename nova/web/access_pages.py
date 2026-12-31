@@ -153,13 +153,18 @@ class AccessPages:
             f'<label class="radio multi"><input type="checkbox" class="opt-input" name="people" value="{e(m["id"])}"'
             f'{" checked" if m["id"] in have else ""}> {e(m["name"])}</label>'
             for m in hub.members("person") if m["status"] == "active" and not hub.is_policy_owner(m))
+        chosen = "people" if kept.get("people_only") else "agents" if kept.get("agents_only") else ""
+        kinds = "".join(
+            f'<label class="radio multi"><input type="radio" class="opt-input" name="who" value="{value}"'
+            f'{" checked" if value == chosen else ""}> {words}</label>'
+            for value, words in (("", "People, and agents too"), ("people", "Only people can be in it, never an agent or a service"),
+                                 ("agents", "Only agents can be in it (and services), never a person")))
         body = (f'<div data-modal-body>{self._flash(error)}<form method="post" action="/settings/groups/new" class="card stack access-form">'
                 f'<label>Name<input name="name" required maxlength="80" value="{e(str(kept.get("name", "")))}"></label>'
                 f'<label>What it is for<input name="description" maxlength="300" value="{e(str(kept.get("description", "")))}"></label>'
                 f'<fieldset class="choices options"><legend>Who is in it</legend><p class="muted">Someone who approves changes here is '
                 f'put in a group on their own page, once it is made.</p>{people}</fieldset>'
-                f'<label class="radio multi"><input type="checkbox" class="opt-input" name="people_only" value="1"'
-                f'{" checked" if kept.get("people_only") else ""}> Only people may be in it, never an agent or a service</label>'
+                f'<fieldset class="choices options"><legend>Who can be in it</legend>{kinds}</fieldset>'
                 f'{NOTE}<div class="filters"><button class="primary">Propose this group</button></div>'
                 f'<p class="muted">Another policy owner approves it. A new group may do nothing until a list names it, on a record '
                 f'type\'s or a workflow\'s Access tab.</p></form></div>')
@@ -168,10 +173,11 @@ class AccessPages:
 
     def post_group_new(self, req):
         f, hub = self.form(req), self.hub
-        kept = {k: f.get(k, "") for k in ("name", "description", "people_only")} | {"people": _many(f.get("people"))}
+        kept = {k: f.get(k, "") for k in ("name", "description")} | {"people": _many(f.get("people"))}
+        kept |= {"people_only": f.get("who") == "people", "agents_only": f.get("who") == "agents"}
         try:
             hub.propose_group(req["me"], kept["name"], kept["description"], kept["people"],
-                              people_only=bool(kept["people_only"]), note=str(f.get("note", "")))
+                              people_only=kept["people_only"], agents_only=kept["agents_only"], note=str(f.get("note", "")))
         except Invalid as exc:
             self._render(req, self.page_group_new, error=str(exc), kept=kept)
         from .server import Redirect

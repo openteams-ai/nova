@@ -200,7 +200,7 @@ class GroupsMixin:
         return out
 
     def propose_group(self, actor: dict, name: str, description: str = "", people=(), *, people_only: bool = False,
-                      note: str = "") -> dict:
+                      agents_only: bool = False, note: str = "") -> dict:
         """Propose a new group with its people. It may do nothing until a list names it: that is a change of its own, on an Access
         tab. A second policy owner approves it (the organization's owner may alone, with a reason)."""
         from .hub import Invalid
@@ -210,7 +210,11 @@ class GroupsMixin:
             raise Invalid("a group needs a name of at most 80 characters")
         if name.casefold() in {n.casefold() for n in self.group_names().values()}:
             raise Invalid(f"there is a group called {name} already")
-        payload = {"name": name, "description": description, "people_only": bool(people_only),
+        if people_only and agents_only:
+            raise Invalid("a group is for people only or for agents only: both would leave nobody who can be in it")
+        if agents_only and list(people or ()):
+            raise Invalid("only agents can be in this group, so choose no people: put its agents in it on their own pages, once it is made")
+        payload = {"name": name, "description": description, "people_only": bool(people_only), "agents_only": bool(agents_only),
                    "people": [m["id"] for m in self._group_people(people, actor["id"])]}
         from .setup_flow import RULES   # (it imports this module)
         return self._policy_propose(actor, "group", self._new_group_id(name), payload, note,
@@ -223,6 +227,7 @@ class GroupsMixin:
         lines = ([f"What it is for: {p['description']}"] if p["description"] else []) + [
             "In it: " + (", ".join(self.member_name_of(m) for m in p["people"]) or "nobody yet"),
             "Only people may be in it, never an agent or a service." if p["people_only"]
+            else "Only agents and services can be in it, never a person." if p.get("agents_only")
             else "An agent or a service may be put in it too.",
             "It may do nothing until a list names it: on a record type's or a workflow's Access tab, a change of its own."]
         return {"title": f"A new group, {p['name']}", "lines": lines}
@@ -237,7 +242,7 @@ class GroupsMixin:
             raise Denied("nobody approves a group they are put in themselves")
         people = self._group_people(p["people"], row["author"])
         self.db.roles.insert({"_id": gid, "id": gid, "name": p["name"], "description": p["description"], "module": "",
-                              "people_only": 1 if p["people_only"] else 0, "agents_only": 0, "made_by": row["author"]})
+                              "people_only": 1 if p["people_only"] else 0, "agents_only": 1 if p.get("agents_only") else 0, "made_by": row["author"]})
         self._defs_reset()
         self.track.append(actor, "group.made", self.group_ref(gid),
                           data={"name": p["name"], "people": p["people"], "asked_by": row["author"]})

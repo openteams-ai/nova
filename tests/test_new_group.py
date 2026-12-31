@@ -135,3 +135,28 @@ def test_an_upgrade_of_the_overlay_leaves_a_group_made_here_as_it_is(tmp_path, m
     edit(lambda doc: doc["groups"][0].update(description="Runs the yard"))
     assert hub.db.roles.get("riggers") == row and M(hub, "bo")["roles"] == ["riggers", "shipwright"]
     assert "riggers" not in hub.undefined_role_ids() and hub.records.read("UserGroup", "riggers")["retired"] is False
+
+
+@pytest.mark.parametrize("who, people_only, agents_only, said", [
+    ("people", True, False, "Only people may be in it"),
+    ("agents", False, True, "Only agents and services can be in it"),
+    ("", False, False, "may be put in it too")])
+def test_the_form_asks_who_can_be_in_it_and_the_group_holds_to_it(yard, who, people_only, agents_only, said):  # noqa: F811
+    hub, _ = yard
+    app = _app(hub)
+    page = _get(app, "una", FORM)[2].decode()
+    assert "Only agents can be in it" in page and "Only people can be in it" in page
+    assert _post(app, "una", FORM, [("name", "Riggers"), ("who", who)])[0] == 303
+    (row,) = hub.policy_changes("group")
+    assert said in " ".join(hub._group_words(row)["lines"])
+    _approve(hub, row)
+    assert (hub.role_people_only("riggers"), hub.role_agents_only("riggers")) == (people_only, agents_only)
+
+
+def test_a_group_only_agents_can_be_in_starts_with_no_people(yard):  # noqa: F811
+    hub, _ = yard
+    with pytest.raises(Invalid, match="choose no people"):
+        _propose(hub, agents_only=True)
+    status, _, body = _post(_app(hub), "una", FORM, [("name", "Riggers"), ("who", "agents"), ("people", "bo")])
+    assert status == 422 and b"choose no people" in body and b'value="agents" checked' in body
+    assert hub.policy_changes("group") == []

@@ -425,7 +425,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   record (`Group`) shows a group's members and its history, and people join a group on the people page. A reader finds the
   groups' records, and those of the people, in [Setup](spaces.md#setup-the-space-that-holds-how-the-organization-works).
   A group can also be made in the browser (core 1.148): **New group**, in Setup, on Groups and on Who may do what, By group, and on the Team
-  page, asks for its name, what it is for and its people. One policy owner proposes it and another approves it (or the
+  page, asks for its name, what it is for, its people, and who can be in it: people and agents, only people, or only agents (and services). One policy owner proposes it and another approves it (or the
   organization's owner alone, with a reason, marked on the track). It may do nothing until a list names it. No upgrade of the
   overlay changes it or takes it away, and an export of the organization carries it. Someone who approves changes is put in it on
   their own page, once it is made: nobody proposes or approves a group they are put in themselves.
