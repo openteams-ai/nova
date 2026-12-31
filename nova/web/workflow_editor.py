@@ -19,6 +19,9 @@ from ..bpmn import slug
 HEAD = ("id", "title", "record", "summary")
 DROP_FALSE = {"persons_only", "from_their_chat", "required", "terminal", "uncounted", "in_force", "locked", "put_aside", "by_automation", "final"}  # false is what leaving them out says
 CONDITIONS = ("when", "until", "agent_criteria")
+# kept to the letter: there a blank says something (a ``params`` value clears a field, an empty ``signatures`` lets none be given,
+# an empty ``out_of_use`` or ``drop_revision`` is still said)
+AS_WRITTEN = ("params", "signatures", "out_of_use", "drop_revision")
 
 
 def is_old_form(data) -> bool:
@@ -27,14 +30,17 @@ def is_old_form(data) -> bool:
 
 
 def _clean(v):
-    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists). ``params`` stay
-    as they are: there a blank is a value (``"set": {"returned_because": ""}`` clears the field)."""
+    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists). What is under a
+    key of ``AS_WRITTEN`` stays as it is."""
     if isinstance(v, dict):
         out = {}
         for k, x in v.items():
             if str(k).startswith("_"):
                 continue
-            x = x if k == "params" else _clean(x)
+            if k in AS_WRITTEN:
+                out[str(k)] = x
+                continue
+            x = _clean(x)
             if k in gates.GROUPS and x == []:   # a group of gates with none in it yet: the check says so, as it is written
                 out[k] = x
             if x is None or (isinstance(x, (str, list, dict)) and not x) or (x is False and k in DROP_FALSE):

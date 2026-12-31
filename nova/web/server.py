@@ -4935,9 +4935,15 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
 
     def _catalog(self, me=None, wid: str | None = None) -> dict:
         from ..engine import CORE_PROVIDER_WORDS, CORE_PROVIDERS
+        from ..states import ON
         from ..web_access import outside_of
+        from . import flow_details as said
         pack = self.hub.pack
         return {
+            # what a state and an edge may say, with the words the workflow's page has for it
+            "on": list(ON.items()), "contents": list(said.CONTENTS_SAID.items()),
+            "words": {"contents_go_on": said.CONTENTS_GO_ON_SAID, "signatures": said.SIGNATURES_SAID, "out_of_use": said.OUT_OF_USE_SAID,
+                      "escalation": said.ESCALATION_SAID, "writes": said.WRITES_SAID, "drop_revision": said.DROPS_SAID},
             "types": self._workflow_types(me), "said": self._family_about(me, wid),
             "roles": [{"id": r["id"], "name": r.get("name", r["id"]), "from": self.hub.origin("group", r["id"])}
                       for p in (pack.all_parts() if pack else []) for r in p.roles],

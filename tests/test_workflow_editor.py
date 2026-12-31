@@ -363,3 +363,10 @@ def test_a_field_in_a_scheme_a_person_may_not_read_is_not_offered_to_them(hub):
     paths = {f["path"] for f in hub.record_type("Visit").classed_fields}
     assert paths and all(paths <= set(names) for names in seen.values())
     assert all(not paths & set(names) and names for names in hidden.values()), hidden
+
+
+def test_a_key_whose_blank_says_something_is_written_as_it_is():
+    model = {"id": "held", "title": "Held", "state": [{"id": "here", "label": "Here", "signatures": [], "work": []}],
+             "edge": [{"id": "go", "from": "here", "to": "here", "out_of_use": {}, "drop_revision": {"clear": []}}]}
+    doc = remarks.raw(editor_text(model))
+    assert doc["state"][0]["signatures"] == [] and doc["edge"][0]["out_of_use"] == {} and doc["edge"][0]["drop_revision"] == {"clear": []}

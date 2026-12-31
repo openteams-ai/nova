@@ -148,10 +148,78 @@ def test_a_way_nova_takes_when_work_is_cancelled_is_picked_in_its_popup(hub):
         page.click(pick("edge:rejected"))
         page.until(f"document.querySelector('{box}')")
         page.run(f"(()=>{{const s=document.querySelector('{box}');s.value='cancelled';s.dispatchEvent(new Event('change',{{bubbles:true}}));}})()")
-        page.until("!document.querySelector('dialog.sp [data-k=help]')")   # asked nothing more
+        page.until("!document.querySelector('dialog.sp [data-k=by_hand]') && !document.querySelector('dialog.sp [data-k=when]')")   # asked nothing more
         page.click(PRIMARY)
         shut(page)
         assert next(x for x in model(page)["edge"] if x["id"] == "rejected")["on"] == "cancelled"
+
+
+def switch(page, key):
+    """The switch of ``key`` pressed, its section opened first where it is under More."""
+    page.until(f"document.querySelector('dialog.sp [data-k={key}]')")
+    page.run(f"(() => {{ const d = document.querySelector('dialog.sp [data-k={key}]').closest('details'); if (d) d.open = true; }})()")
+    page.click(f"dialog.sp [data-k={key}] input")
+
+
+def test_what_a_state_and_a_way_say_beyond_the_common_is_set_and_taken_off_in_their_popups(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        page.click(card("s:closed"))
+        switch(page, "uncounted")
+        page.click(PRIMARY)
+        shut(page)
+        page.click(card("s:doing"))
+        page.run("(() => { const s = document.querySelector('dialog.sp [data-k=contents] select'); s.value = 'open';"
+                 " s.dispatchEvent(new Event('change', { bubbles: true })); })()")
+        switch(page, "contents_go_on")
+        page.click(PRIMARY)
+        shut(page)
+        states = {x["id"]: x for x in model(page)["state"]}
+        assert states["closed"]["uncounted"] is True
+        assert states["doing"]["contents"] == "open" and states["doing"]["contents_go_on"] is True
+        page.click(pick("edge:rejected"))                             # its state has work: nothing of a move by hand yet
+        page.until("document.querySelector('dialog.sp [data-k=by_hand]')")
+        assert not page.run("!!document.querySelector('dialog.sp [data-k=comment]')")
+        for key in ("by_hand", "comment", "escalation", "main"):
+            switch(page, key)
+        page.click(PRIMARY)
+        shut(page)
+        edge = next(x for x in model(page)["edge"] if x["id"] == "rejected")
+        assert edge["by_hand"] and edge["comment"] and edge["escalation"] and edge["main"]
+        page.click(pick("edge:rejected"))
+        for key in ("comment", "escalation", "main", "by_hand"):      # switched off, the key is taken off
+            switch(page, key)
+        page.click(PRIMARY)
+        shut(page)
+        assert not {"by_hand", "comment", "escalation", "main"} & set(next(x for x in model(page)["edge"] if x["id"] == "rejected"))
+
+
+def test_what_has_no_control_is_said_in_words_and_stays_as_it_was_written(hub):
+    with editing(hub) as page:
+        page.until(READY)
+        doc = model(page)
+        next(x for x in doc["state"] if x["id"] == "doing")["signatures"] = []
+        next(x for x in doc["edge"] if x["id"] == "rejected").update(out_of_use={}, writes="stamp-it")
+        page.click("[data-tab=toml]")
+        page.run(f"document.querySelector('#wf-toml').value = {json.dumps(json.dumps(doc))}")
+        page.click("[data-tab=visual]")
+        page.until("!document.querySelector('#wf-visual').hidden && document.querySelector('#wf-canvas .ng-node')")
+        page.settle()
+        for opener, words in ((card("s:doing"), ["Signatures given here: None. Changed in its text."]),
+                              (pick("edge:rejected"), ["Nova fills in fields as the move is made. Changed in its text.",
+                                                       "A record that takes this way is out of use. Changed in its text."])):
+            page.click(opener)
+            page.until("document.querySelector('dialog.sp[open] .sp-hint')")
+            said = page.run("[...document.querySelectorAll('dialog.sp .sp-hint')].map((n) => n.textContent)")
+            assert set(words) <= set(said), said
+            page.click(PRIMARY)
+            shut(page)
+        page.click("[data-tab=toml]")
+        page.until("!document.querySelector('#wf-text').hidden")
+        back = remarks.raw(page.run("document.querySelector('#wf-toml').value"))
+        assert next(x for x in back["state"] if x["id"] == "doing")["signatures"] == []
+        edge = next(x for x in back["edge"] if x["id"] == "rejected")
+        assert edge["out_of_use"] == {} and edge["writes"] == "stamp-it"
 
 
 # every part the diagram has and the workflow's own settings, each with what opens one level in: opened, its name written again as it

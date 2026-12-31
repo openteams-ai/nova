@@ -4512,6 +4512,45 @@ function editor(root, boot) {
       key === "edit_by" ? bool("Whoever has written it", at, "authors") : null,
       pieces.length ? checks("Whoever has this work on it", at, "work", pieces) : null];
   }
+  // a key that is true or says nothing: switched off, it is taken off
+  const flag = (obj, k) => ({ get [k]() { return obj[k]; }, set [k](v) { if (v) obj[k] = true; else delete obj[k]; } });
+  const textOnly = (words_) => hint(words_.replace(/\.$/, "") + ". Changed in its text.");
+  function keptHere(s) {  // what the state does to what is kept in the record, and the signatures given there
+    const inside = s.within && !s.contents && !s.signatures;
+    const signed = s.signatures && s.signatures.map((m) => "\u201c" + m + "\u201d");
+    return inside ? null : F.section("What is kept in it", "What the state does to the records kept in this one.",
+      select("While it is here", s, "contents", kept(cat.contents, s.contents), { blank: "nothing is said", rebuild: true,
+        after: () => { if (s.contents !== "open") delete s.contents_go_on; } }),
+      s.contents === "open" || s.contents_go_on ? F.switchRow("Each goes on", flag(s, "contents_go_on"), "contents_go_on",
+        { icon: "to", help: "Each " + cat.words.contents_go_on + "." }) : null,
+      signed ? textOnly(cat.words.signatures + ": " + (signed.length ? signed.join(", ") : "None")) : null);
+  }
+  function handFields(e, from, back, auto) {  // what is said of the move a person makes along it; the rare ones go under More
+    const hand = !back && !auto && (!!e.by_hand || !!from && !(from.work || []).length);
+    const set = ["comment", "confirm", "sign", "stamp"].some((k) => e[k] !== undefined);
+    const fields = gateFields().map((f) => [f.name, f.label]);
+    for (const n of e.stamp || []) if (!fields.some(([v]) => v === n)) fields.push([n, human(n)]);
+    const main = [
+      hand || e.comment ? F.switchRow("Ask for a comment", flag(e, "comment"), "comment", { icon: "sign",
+        help: hand ? "Whoever moves the record says why. Without a comment the move is refused." : "Said of a move made by hand." }) : null,
+      hand || e.confirm ? text("Asked before the move", e, "confirm", { area: true, rows: 2, placeholder: "Optional: what the person is told first" }) : null,
+      !back && !auto || e.sign ? text("What the signature means", e, "sign", { placeholder: "Optional: the move is then signed" }) : null,
+    ].filter(Boolean);
+    const rare = [
+      !back && !auto && (!!from && !!(from.work || []).length) || e.by_hand
+        ? F.switchRow("It is taken by hand", flag(e, "by_hand"), "by_hand", { icon: "sign",
+          help: "No work leads this way: whoever may move the record takes it, on its page or a board." }) : null,
+      hand || e.stamp ? checks("Fields it fills with who and when", e, "stamp", fields, { none: "no field to choose" }) : null,
+      hand || e.escalation ? F.switchRow("Escalation may take it", flag(e, "escalation"), "escalation",
+        { icon: "flag", help: cat.words.escalation + "." }) : null,
+    ].filter(Boolean);
+    return { main: main.length ? F.section("When a person makes this move", null, main) : null, rare,
+      open: set || !!(e.by_hand || e.stamp || e.escalation) };
+  }
+  function saidOnly(e) {  // what an edge says that has no control
+    return [e.writes ? textOnly(cat.words.writes) : null, e.out_of_use ? textOnly(cat.words.out_of_use) : null,
+      e.drop_revision ? textOnly("It " + cat.words.drop_revision.replace("{}", stateName(e.to))) : null];
+  }
   function statePanel(s) {
     const entry = sel, added = held.added && held.root.obj === s ? held.added : null;
     const before = [...new Set(wf.edge.filter((e) => e.to === s.id && e.from !== s.id).map((e) => e.from))].map(stateById).filter(Boolean);
@@ -4523,7 +4562,9 @@ function editor(root, boot) {
     const mixed = "A state is worked by people or automated, never both";
     const over = s.terminal ? "A finished state holds no work for anyone" : null;
     const busy = !s.terminal && s.work.some((w) => w.kind !== "wait");
-    const mark = (label, k, icon, help, off) => F.switchRow(label, s, k, { icon, help, disabled: off });
+    const mark = (label, k, icon, help, off) => F.switchRow(label, flag(s, k), k, { icon, help, disabled: off });
+    // the sections of who may do what here: one a state says stays in sight, whatever else it says
+    const narrows = !(s.within || s.final || s.put_aside);
     const rows = s.work.map((w) => {
       const kind = kindOf("work", w), who = w.role ? roleName(w.role) : "";
       return F.row(kindMark(kind), stepTitle(w), [(KINDS[kind] || [human(kind)])[0], who, timingOf(w)].filter(Boolean).join(", "),
@@ -4545,18 +4586,22 @@ function editor(root, boot) {
         (v) => { if (v) s.tone = v; else delete s.tone; changed(true); }, { tags: true })),
       F.section("While a record is here", null, F.cards(
         mark("It is finished", "terminal", "flag", busy ? "Remove the work here first." : "What waits goes on, and lists count it as done.", busy),
+        s.terminal || s.uncounted ? mark("Its work was never done", "uncounted", "box", "The work ended here without being done.") : null,
         mark("It is locked", "locked", "lock", "People change nothing on it here."),
         mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
         mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."),
         mark("It is final", "final", "lock", "Once here, a record stays as it is: nobody can change it or move it on."))),
-      s.within || s.final || s.put_aside ? null : s.locked
+      s.comment_by || narrows && s.locked && !s.edit_by
         ? F.section("Who may comment here", "In the record's file, while it stays locked. Nothing chosen: nobody does; comments on the record's page are "
-          + "the permission specification's.", who(s, "comment_by"))
-        : F.section("Who may edit it here", "Nothing chosen: everyone the permission specification lets. Choosing only takes away from them.",
-          who(s, "edit_by")),
+          + "the permission specification's.", who(s, "comment_by")) : null,
+      s.edit_by || narrows && !s.locked && !s.comment_by
+        ? F.section("Who may edit it here", "Nothing chosen: everyone the permission specification lets. Choosing only takes away from them.",
+          who(s, "edit_by")) : null,
+      keptHere(s),
       F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
         ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
-      rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
+      rows, s.work.length > 1 || s.in_order ? mark("One piece after the other", "in_order", "to", "Its work is done in this order.") : null,
+      F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
         k !== "wait" && over ? over : (k === "task" || k === "gate") && auto ? mixed : (k === "automation" || k === "wait") && people ? mixed : null]))),
       F.section("Ways out", "Where a record goes from here", ways,
         F.adds([rests(s) ? ["Add a pull back", null, () => addPullBack(s)]
@@ -4574,17 +4619,20 @@ function editor(root, boot) {
     const entry = sel, from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
     const when = () => text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
       help: auto ? "The record leaves this way when it holds; the last way may go without." : "Without one it is always offered." });
-    const onSaid = () => select("Nova takes it", e, "on", [["cancelled", "when its work is cancelled"]], { blank: "no: a person or its work takes it",
+    const onSaid = () => select("Nova takes it", e, "on", cat.on.map(([v, t]) => [v, t[0].toLowerCase() + t.slice(1)]), { blank: "no: a person or its work takes it",
       rebuild: true, after: () => { if (e.on) for (const k of ["when", "gates", "do", "main", "screen", "by_hand", "stamp", "confirm", "comment", "sign", "by_automation"]) delete e[k]; },
       help: "People get no button for it. It is asked nothing, and no gate or automation is on it." });
     if (e.on) {
       put(hint("When the work on a record here is cancelled, Nova moves it along this way. A state with no such way keeps its record."),
         el("div", { class: "sp-route" }, select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }), setIcon("to"),
           select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) })),
-        onSaid(), F.more(false, text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
+        text("Label", e, "label", { placeholder: "Optional: what the move is called" }),
+        text("A word of help", e, "help", { area: true, rows: 2, placeholder: "Optional" }),
+        saidOnly(e), onSaid(), F.more(false, text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
       return { title: "Way out when its work is cancelled", where: el("span", {}, "Way out"), remove: { label: "Remove way out", run: () => removeIn(entry) } };
     }
     const asked = auto || back ? null : screenAsked(e);
+    const hand = handFields(e, from, back, auto || !!e.by_automation);
     put(back ? hint("Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
         + "Leave this out where a record must never come back.") : null,
       F.name("Label", e, "label", { placeholder: "Name the button", help: "The words on the button people press." }),
@@ -4594,9 +4642,13 @@ function editor(root, boot) {
       back ? null : doChips(e, "On the way, Nova does"),
       text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional" }),
       asked ? asked.main : null,
-      F.more((!!e.when) || !!e.by_automation || (!!asked && asked.open), !(back && !e.when) ? when() : null, asked ? asked.more : null,
+      hand.main, saidOnly(e),
+      F.more((!!e.when) || !!e.by_automation || (!!asked && asked.open) || hand.open || !!e.main, !(back && !e.when) ? when() : null, asked ? asked.more : null,
         back ? null : F.switchRow("Nova makes this move", e, "by_automation", { icon: "bolt", help: "People get no button for it: an automation moves the record this way." }),
         back ? null : onSaid(),
+        back && !e.main ? null : F.switchRow("The main button", flag(e, "main"), "main", { icon: "check",
+          help: "Drawn as the way on, on the record's page." }),
+        hand.rare,
         text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "Lower-case letters, digits and single dashes." })));
     return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
       remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };
