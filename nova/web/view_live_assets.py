@@ -4,7 +4,7 @@ VIEW_LIVE_CSS = """
 /* a view that follows the records: its boxes are no box of their own, and a number that changed is marked for a moment */
 .vw{display:contents}.stat.just-changed{width:fit-content}
 @media (prefers-reduced-motion:no-preference){.just-changed{animation:just-changed 1s ease-out}}
-@keyframes just-changed{0%,40%{background:var(--mark,rgba(250,200,60,.45));border-radius:4px}100%{background:transparent}}
+@keyframes just-changed{0%,40%{background:var(--mark,rgba(250,200,60,.45));border-radius:var(--radius-sm)}100%{background:transparent}}
 """
 
 VIEW_LIVE_JS = r"""
