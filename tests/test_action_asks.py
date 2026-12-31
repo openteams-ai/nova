@@ -253,14 +253,10 @@ def test_what_it_read_of_a_limited_record_is_not_written_where_others_see_it(wor
     assert block.given_limits == limits.holding(hub, refs["audit_acme"]) != set()   # those that held when it was given it, whatever holds when it writes
 
 
-@pytest.mark.parametrize("what", ["space", "directive"])
-def test_what_it_read_where_others_read_is_kept_from_there_too(world, monkeypatch, what):
+def test_what_is_kept_from_somebody_is_kept_from_there_too(world, monkeypatch):
     hub, refs = world
     ask, block = asker(hub, refs, None)
-    if what == "space":
-        block.follows = "another"
-    else:
-        monkeypatch.setattr(hub.restrictions, "restricted", lambda rec: True)
+    monkeypatch.setattr(hub.restrictions, "restricted", lambda rec: True)
     assert ask.kept()
     ask("records.one", {"ref": refs["audit_cove"]})
     assert ask.kept()                       # its own record: what it says is there already
@@ -271,7 +267,7 @@ def test_what_it_read_where_others_read_is_kept_from_there_too(world, monkeypatc
     with pytest.raises(actions.KeptApart, match="was given a record that"):
         hub.engine._own_writes_kept(run, block, set(), False)
     with pytest.raises(actions.KeptApart, match="was given a record that"):
-        hub.engine._own_scope_kept(run, block, [{"type": "Plain", "data": {"title": "x"}}])
+        hub.engine._own_apart_made(block, [{"type": "Plain", "data": {"title": "x"}}])
 
 
 def test_a_worker_answers_it_too_as_the_person_whose_click_queued_it(world):

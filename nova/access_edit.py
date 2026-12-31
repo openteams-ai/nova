@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import re
 
-from . import permission_lines, remarks, schema
+from . import flows, permission_lines, remarks, schema
 from .authz import LIST_RELATIONS
 from .db import utcnow
 from .setup_flow import RULES
@@ -511,6 +511,7 @@ class AccessEditMixin:
         return {"title": title, "lines": lines}
 
     # ------------------------------------------------------------------ putting it in force
+    @flows.watching
     def _apply_access(self, actor: dict, row: dict) -> None:
         """Approving a change to the lists: the tuples are written as the proposal says (what was proposed is checked again
         against what is in force now), kept in ``access_local``, and everything that read the old lists reads the new."""

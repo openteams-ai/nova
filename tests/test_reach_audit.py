@@ -72,6 +72,7 @@ FUNCTIONS = {
     ("nova/asks.py", "_own_space"): "where the run's own record is kept, to narrow what an action is given; nothing is told",
     ("nova/space_starts.py", "spaces"): "which spaces use a workflow, for the clock and to be filtered: a reader is told of one only through ``may_see`` or ``used_in``",
     ("nova/space_starts.py", "used_by"): "whether one space uses a workflow, a yes or no; a start by hand says the same words of every space it refuses",
+    ("nova/flows.py", "lets"): "answers yes or no to the engine's own write check, and nothing of the record: only whether it is kept from somebody",
     ("nova/agent_writes.py", "carried"): "the mark alone is read, to say whether what an automation was given is unread; nothing is told",
     ("nova/agent_writes.py", "flows_kept"): "whether an agent sees a field of the record just written, a yes or no; the refusal names types and fields, never a value",
     ("nova/agent_writes.py", "_closed"): "which of the given fields a member may not read, asked of the record; names of types and fields come back, never a value",

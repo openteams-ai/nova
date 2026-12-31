@@ -134,6 +134,19 @@ def copies(hub, was: list[dict], now: list[dict]) -> list[tuple[str, list[str]]]
     return out
 
 
+def view_lists(hub, ref: str, rt, name: str) -> list[str]:
+    """The View lists that the specification ``ref`` puts on the field ``name`` of ``rt``, each of which has to let its reader."""
+    return [obj for act, _, obj in _field_lists(hub, ref, rt, name) if act == "view"]
+
+
+def _field_lists(hub, ref: str, rt, name: str):
+    """``(act, relation, list)`` for each list the specification ``ref`` puts on the field."""
+    from . import permission_lines
+    for n, t, entry in entries(hub, ref, rt, name):
+        obj = f"scheme:{permission_lines.lists_id(ref, n)}/{t}.{name}"
+        yield from ((act, relation, obj) for act, relation in (("view", "viewer"), ("change", "editor")) if act in entry)
+
+
 def entries(hub, ref: str, rt, name: str):
     """What the specification ``ref`` says of the field, each time it says something: the number of its line, the type said of it, and the
     groups for each act."""
@@ -150,13 +163,7 @@ def entries(hub, ref: str, rt, name: str):
 
 def admits(hub, member: dict | None, ref: str, rt, name: str, write: bool = False) -> bool:
     """Whether the specification ``ref`` lets the member read (``write``: change) the field, as far as it says anything of it."""
-    from . import permission_lines
-    for n, t, entry in entries(hub, ref, rt, name):
-        obj = f"scheme:{permission_lines.lists_id(ref, n)}/{t}.{name}"
-        for act, relation in (("view", "viewer"), *((("change", "editor"),) if write else ())):
-            if act in entry and not (member and hub.can(member, relation, obj)):
-                return False
-    return True
+    return all(member and hub.can(member, relation, obj) for act, relation, obj in _field_lists(hub, ref, rt, name) if act == "view" or write)
 
 
 def _theirs(hub, member: dict | None, rt) -> list[str]:

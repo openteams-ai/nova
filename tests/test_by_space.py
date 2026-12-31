@@ -446,9 +446,12 @@ def test_a_draft_is_shown_to_who_may_edit_it_where_it_is_kept(two):
 def test_what_an_own_action_makes_is_where_the_same_specification_holds(two):
     """It was approved by somebody who was shown who reads each type: a space with a specification of its own says otherwise."""
     h, yard, shed = two
-    kept, block = quote(h, "jo", shed, "Zephyr in the shed"), actions.OwnBlock(type("A", (), {"key": "own.copy", "code": "", "code_sha256": ""})(), 1)
+    kept, block = quote(h, "jo", shed, "Zephyr in the shed"), actions.OwnBlock(type("A", (), {"key": "own.copy", "code": "", "code_sha256": "", "reads": ["title"]})(), 1)
     block.follows = h.reach(None).follows(kept)
-    made = lambda at: h.engine._own_scope_kept({"record": kept}, block, [{"type": "Quote", "data": {"title": "Again", "owned_by": link(at)}}])   # noqa: E731
+
+    def made(at):
+        data = {"title": "Again", "owned_by": link(at)}
+        h.engine._own_scope_kept({"record": kept}, block, {"type": "Quote", "data": data}, ref(h.create_record({"id": "hub", "kind": "automation", "name": "Nova"}, "Quote", data)))
     made(shed)
     made(below(h, shed))
     with pytest.raises(ValueError, match="another permission specification"):

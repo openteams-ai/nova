@@ -44,7 +44,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filetext, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
+from . import acting, agent_writes, clock, decimals, fetches, filetext, flows, hooks, internet, limits, listing, outside, permission_lines, schema, space_starts, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -92,6 +92,8 @@ class Asks:
         self.read_for: dict[str, set[str]] = {}   # each record it was given, with the fields of it, for who is then given its answer
         self.limits: set[str] = set()   # the limits on seeing them that held then
         self.apart = ""   # why nothing may be written from what it was given, when that is so whatever limits hold
+        self.elsewhere = False   # it was given a record that another permission specification holds for than the one it works on
+        self.recalled: set[str] = set()   # the records it was given the last time, of which what it kept may say any field
         self.steered = False   # what it was given may hold an agent's answer, which could name what it asks for (``agent_writes.steered``)
         self.keeping: str | None = None   # what it would keep for the next time, as JSON
         self.going: tuple[int, str] | None = None   # it is not done: ``(minutes until it runs again, how far it is)``
@@ -179,7 +181,7 @@ class Asks:
             self.block.given_limits |= self.limits
             types = [ref.partition("/")[0], self.ref.partition("/")[0]]
             if not permission_lines.alike(hub, hub.reach(None).follows(ref), self.block.follows, types):
-                self.apart = "that another permission specification holds for than the one it works on"
+                self.elsewhere = True
             if hub.restrictions.restricted(face):
                 self.apart = "that is kept from somebody at the request of whom it is about"
             if hub.in_force_rows([face]):   # (being revised while a version of it is in use)
@@ -195,7 +197,13 @@ class Asks:
 
     def kept(self) -> bool:
         """Whether what it was given may be read by whoever reads the record it works on: what it says may be kept there then."""
-        return not self.apart and not limits.missing(self.hub, {*self.limits, *limits.holding(self.hub, *self.given)}, on=self.ref)
+        under = limits.missing(self.hub, {*self.limits, *limits.holding(self.hub, *self.given)}, on=self.ref)
+        if self.apart or not (under or self.elsewhere or self.block.beyond):
+            return not self.apart
+        sources = {ref: None if ref in self.recalled else names for ref, names in self.read_for.items()}
+        if self.ref:
+            sources[self.ref] = {*sources.get(self.ref, ()), *self.a.reads}
+        return flows.lets(self.hub, sources, self.ref)
 
     # ------------------------------------------------------------------------------------------------ the calls
     def one(self, member: dict, ref=None) -> dict | None:
@@ -494,6 +502,7 @@ class Asks:
                 face = None
             if self._give(face, []) is None:
                 return None
+            self.recalled.add(ref)
         return json.loads(row["value"]) if row else None
 
     def keep(self, member: dict, value=None) -> None:
@@ -576,7 +585,7 @@ class Shows(Asks):
 
     def kept(self) -> bool:
         if not self.ref:
-            return not self.apart and not self.limits
+            return not self.apart and not self.elsewhere and not self.limits
         return super().kept()
 
 

@@ -335,6 +335,7 @@ def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | No
         block = actionsmod.OwnBlock(a, version)
         ref = str(run.get("record") or "")
         block.follows = hub.reach(None).follows(ref) if ref else None
+        block.beyond = actionsmod.beyond_schemes(hub, a)
         block.limits, block.given, block.given_limits = limits.holding(hub, ref) if ref else set(), [], set()
         block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
         answers = asksmod.Shows(hub, block, ref, member)

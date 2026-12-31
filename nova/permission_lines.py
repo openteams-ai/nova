@@ -46,7 +46,7 @@ import logging
 import threading
 from types import SimpleNamespace
 
-from . import acting, approved, field_lines, remarks, schema, written_for
+from . import acting, approved, field_lines, flows, remarks, schema, written_for
 from .authz import LINE_RELATIONS, SCHEME_RELATIONS
 
 log = logging.getLogger(__name__)
@@ -1033,7 +1033,7 @@ def counts_whole(move):
     def made(hub, actor: dict, ref: str, to: str, *args, **how):
         if ref.partition("/")[0] != TYPE:
             return move(hub, actor, ref, to, *args, **how)
-        with hub._definitions_change():
+        with hub._definitions_change(), flows.watched(hub, actor):
             was = in_force(hub, ref)
             out = move(hub, actor, ref, to, *args, **how)
             if to in (approved.IN_FORCE, approved.RETIRED):

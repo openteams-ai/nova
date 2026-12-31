@@ -5971,15 +5971,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.role(rid)["name"] if self._role_known(rid) else rid
 
     def _tell_approvers(self, actor: dict, cause: int | None, exclude: set, title, summary, href: str,
-                        waits: str = "", to: list[dict] | None = None) -> list[str]:
+                        waits: str = "", to: list[dict] | None = None, asker_too: bool = False) -> list[str]:
         """A notice, on their work, to each active policy owner (or of the members ``to``) who may approve what is waiting: never the one who
         asked (``actor``) nor anyone in ``exclude`` (the member it is for, others who asked, reviewers). ``waits``
         names what waits (``profile:<agent>``, ``agent:<agent>``, ``roles:<member>``, ``module:<id>``): every notice of
         it is closed, for every approver, when it is approved, declined, withdrawn or replaced (``_settle_approval``). ``title`` and
         ``summary`` (words, or pieces: ``nova/notices.py``) are for whoever is a policy owner as they are read, but where ``to`` says whom."""
         from .engine import _item_doc, _new_id, home_run
-        who = [m for m in (self.policy_owners() if to is None else to) if m["status"] == "active" and m["id"] != actor.get("id")
-               and m["id"] not in exclude]
+        who = [m for m in (self.policy_owners() if to is None else to) if m["status"] == "active"
+               and (asker_too or m["id"] != actor.get("id")) and m["id"] not in exclude]
         if not who:
             return []
         if to is None:

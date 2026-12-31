@@ -11,7 +11,7 @@ of a space; ``permission_lines.usual``).
 """
 from __future__ import annotations
 
-from . import approved, permission_lines, schema, specifications, state_moves
+from . import approved, flows, permission_lines, schema, specifications, state_moves
 from .reach import Reach
 from .setup_flow import RULES
 
@@ -128,6 +128,7 @@ class SpaceChoiceMixin:
                   f"{who} no {schema.mid_sentence(specifications.KINDS[k].label)}" for k, (new, _) in also.items()]
         return {"title": f"Change who may do what {where}" if to != was else f"Change what {'a space uses' if ref != ORGANIZATION else 'records in no space use'}", "lines": lines}
 
+    @flows.watching
     def _apply_space_permissions(self, actor: dict, row: dict) -> None:
         from .hub import Denied, Invalid
         ref, to, was = row["key"], row["payload"]["to"], row["payload"]["was"]

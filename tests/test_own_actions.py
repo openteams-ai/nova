@@ -114,7 +114,7 @@ def test_a_value_kept_in_its_own_scheme_goes_nowhere_else_and_other_flows_are_li
     a_problem(problems(hub, action(record="Visit", params=[{"name": "by", "type": "member"}], reads=["reason_text"],
                                    writes={"comment": True})), "would comment")
     same = hub.check_action(action(record="Visit", params=[], reads=["reason_text"], writes={"set": ["urgency_reason"]}))
-    assert actions.class_flows(hub, same) == {"refused": [], "listed": []}
+    assert actions.class_flows(hub, same) == {"refused": [], "listed": [], "carried": []}
     out = actions.class_flows(hub, actions.parse(action(record="Visit", params=[], reads=["priority"],
                                                         writes={"set": ["urgency_reason"]})))
     assert out["refused"] == [] and any("reads priority" in x and "set urgency_reason" in x for x in out["listed"])

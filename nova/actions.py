@@ -42,7 +42,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import fetches, field_lines, file_forms, office_write, protocols, reach, remarks, sandbox, schema, specifications
+from . import fetches, field_lines, flows as flowsmod, file_forms, office_write, protocols, reach, remarks, sandbox, schema, specifications
 from .fields import FieldError, check_spec, coerce, normalize
 from .people import names_all
 from .sandbox import check_code
@@ -672,30 +672,61 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     judged by the same rule (``param_flows``)."""
     rt = rt or hub.record_type(a.record)
     if rt is None:
-        return {"refused": [], "listed": []}
-    refused, listed = _flows(rt, [*((f"reads {n}", c) for n in a.reads if (f := rt.field(n)) for c in sorted(field_lines.guards(hub, rt, f))),
-                                  *_asked(hub, a)], _targets(hub, a, rt), _scheme_words(hub))
+        return {"refused": [], "listed": [], "carried": []}
+    refused, listed = _flows(rt, _sources(hub, a, rt), _targets(hub, a, rt), _scheme_words(hub))
     word = _scheme_words(hub)
-    return {"refused": [f"reads/writes: it {said}: a value kept in scheme {word(source)} goes only to {word(source)}"
-                        for said, source in refused],
-            "listed": [f"it {said}" for said, _ in listed] + _out_of_scope(hub, a, rt)}
+    kept, carried = [], {}
+    for said, source, (stype, name), (ttype, into) in refused:
+        if flowsmod.between(hub, stype, [name] if name else [], ttype, into):   # (who may read the target may read the source)
+            carried[flowsmod.in_words(stype, ttype)] = None
+        else:
+            kept.append(f"reads/writes: it {said}: a value kept in scheme {word(source)} goes only to {word(source)}")
+    pairs = [(s, t) for s, _, t, _ in flow_pairs(hub, a, rt) if not (s.abstract or t.abstract) and s.id != t.id]
+    if len({there for pair in pairs for x in pair for there in flowsmod.places(hub, x)}) > 1:
+        listed_too = [ASKED_AT_EACH_WRITE]
+    else:
+        listed_too = []
+    return {"refused": kept, "listed": [f"it {said}" for said, *_ in listed] + list(carried) + listed_too + _out_of_scope(hub, a, rt),
+            "carried": list(carried)}
 
 
-def _asked(hub, a: Action) -> list[tuple[str, str, bool]]:
+ASKED_AT_EACH_WRITE = ("Where what it reads is under another permission specification than what it writes, it writes only where everybody who "
+                       "may read what is written may read that too: asked at each write")
+
+
+def _sources(hub, a: Action, rt) -> list[tuple]:
+    """What the action reads, as ``(said, class, apart, type, field)``."""
+    return [*((f"reads {n}", c, c != rt.scheme, rt, n) for n in a.reads if (f := rt.field(n)) for c in sorted(field_lines.guards(hub, rt, f))),
+            *_asked(hub, a)]
+
+
+def flow_pairs(hub, a: Action, rt) -> list[tuple]:
+    """Every way the action may carry something, as ``(source type, field or "", target type, fields)``."""
+    return list({(getattr(stype, "id", None), name, getattr(ttype, "id", None), tuple(into)): (stype, name, ttype, tuple(into)) for *_, stype, name in _sources(hub, a, rt)
+                 for *_, ttype, into in _targets(hub, a, rt).values()}.values())
+
+
+def beyond_schemes(hub, a: Action) -> bool:
+    """Whether the action carries a value out of its access scheme at all, so that each of its writes has to ask who may read what (``flows.lets``)."""
+    said = class_flows(hub, a)
+    return bool(said["carried"] or said["refused"])
+
+
+def _asked(hub, a: Action) -> list[tuple]:
     """What it asks for while it runs, for :func:`_flows`: each type, and those under it, by its own scheme, and each field by the one it is kept in
     when that is another."""
     out = []
     for t, names in a.asks.items():
         for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
             said = f"asks for {schema.mid_sentence(at.plural)}"
-            out.append((said, at.scheme, False))
-            out += [(f"{said}: {n}", c, True) for n in names if (f := at.field(n)) for c in sorted(field_lines.guards(hub, at, f) - {at.scheme})]
-    return list(dict.fromkeys(out))
+            out.append((said, at.scheme, False, at, ""))
+            out += [(f"{said}: {n}", c, True, at, n) for n in names if (f := at.field(n)) for c in sorted(field_lines.guards(hub, at, f) - {at.scheme})]
+    return list({(s[0], s[1]): s for s in out}.values())
 
 
 def asked_schemes(hub, a: Action) -> set[str]:
     """The schemes of everything the action may be given when it asks."""
-    return {scheme for _, scheme, _ in _asked(hub, a)}
+    return {s[1] for s in _asked(hub, a)}
 
 
 def _out_of_scope(hub, a: Action, rt) -> list[str]:
@@ -721,10 +752,10 @@ def param_flows(hub, a: Action, wf, step, rt) -> list[str]:
     reads, unknown = visibility.param_reads(wf, step, rt, visibility.input_classes(hub, wf), hub)
     problems = [f"{{{{{p}}}}} names no field of {schema.a_an(rt.label)}: name the field the action is to be given"
                 for p in dict.fromkeys(unknown)]
-    refused, _ = _flows(rt, [(f"is given {name} from {{{{{path}}}}}", c) for name, path, classes in reads
+    refused, _ = _flows(rt, [(f"is given {name} from {{{{{path}}}}}", c, None, rt, "") for name, path, classes in reads
                              for c in sorted(classes)], _targets(hub, a, rt), _scheme_words(hub))
     word = _scheme_words(hub)
-    return problems + [f"it {said}: a value kept in scheme {word(source)} goes only to {word(source)}" for said, source in refused]
+    return problems + [f"it {said}: a value kept in scheme {word(source)} goes only to {word(source)}" for said, source, *_ in refused]
 
 
 def _scheme_words(hub):
@@ -733,31 +764,31 @@ def _scheme_words(hub):
 
 
 def _targets(hub, a: Action, rt) -> dict:
-    """Where the action may write, as ``{what: (the classes it is kept in, is it a field, is it a record made)}``."""
-    targets = {f"set {n}": (field_lines.guards(hub, rt, f), True, False) for n in a.set if (f := rt.field(n))}
+    """Where the action may write, as ``{what: (the classes it is kept in, is it a field, is it a record made, the type, the fields)}``."""
+    targets = {f"set {n}": (field_lines.guards(hub, rt, f), True, False, rt, [n]) for n in a.set if (f := rt.field(n))}
     for t in a.create:
         ct = hub.record_type(t)
         if ct is not None:
-            targets[f"create {ct.label}"] = ({ct.scheme}, False, True)
+            targets[f"create {ct.label}"] = ({ct.scheme}, False, True, ct, [])
     for t, names in a.change.items():   # another record's readers may not be this one's, so a value kept apart goes in none of its fields
         for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
-            targets |= {f"change {n} of {schema.a_an(schema.mid_sentence(at.label))}": (field_lines.guards(hub, at, f), False, True) for n in names if (f := at.field(n))}
+            targets |= {f"change {n} of {schema.a_an(schema.mid_sentence(at.label))}": (field_lines.guards(hub, at, f), False, True, at, [n]) for n in names if (f := at.field(n))}
     if a.comment:
-        targets["comment"] = ({rt.scheme}, False, False)
+        targets["comment"] = ({rt.scheme}, False, False, rt, [])
     for t in a.comments:
         for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
-            targets[f"comment on {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True)
+            targets[f"comment on {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True, at, [])
     for t in a.move:
         for at in filter(None, (hub.record_type_for_reading(x) for x in hub.family(t))):
-            targets[f"move {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True)
+            targets[f"move {schema.a_an(schema.mid_sentence(at.label))}"] = ({at.scheme}, False, True, at, [])
     if a.tell_groups or a.tell_people:
-        targets["tell people"] = ({rt.scheme}, False, True)
+        targets["tell people"] = ({rt.scheme}, False, True, rt, [])
     if a.goes_on:
-        targets["say how far it is"] = ({rt.scheme}, False, False)
+        targets["say how far it is"] = ({rt.scheme}, False, False, rt, [])
     if a.notice:
-        targets["tell whoever has the record"] = ({rt.scheme}, False, False)
+        targets["tell whoever has the record"] = ({rt.scheme}, False, False, rt, [])
     if a.output:
-        targets["output"] = ({rt.scheme}, False, False)
+        targets["output"] = ({rt.scheme}, False, False, rt, [])
     return targets
 
 
@@ -765,16 +796,16 @@ def _flows(rt, sources: list[tuple], targets: dict, word=str) -> tuple[list, lis
     """The flows from each source (``(what it is said as, its scheme)``, and whether that is another than its record's, where the record is not
     the one the action works on) to each target: those refused and those listed for the approver, each ``(in words, the source's scheme)``."""
     refused, listed = [], []
-    for name, source, *own in sources:
-        apart = own[0] if own else source != rt.scheme
-        for what, (schemes, is_field, makes) in targets.items():
+    for name, source, own, stype, sname in sources:
+        apart = source != rt.scheme if own is None else own
+        for what, (schemes, is_field, makes, ttype, into) in targets.items():
             # a record made from a value kept apart from its own record is read by all of its scheme, including people
             # who may not read the record the value is kept on: refused even in the value's own scheme
             if source in schemes and not (makes and apart):
                 continue
             said = f"{name} (scheme {word(source)}) and would {what} (scheme {' and '.join(sorted(map(word, schemes)))})"
             # into a field kept apart: a narrower audience than the record's
-            (listed if is_field and source == rt.scheme else refused).append((said, source))
+            (listed if is_field and source == rt.scheme else refused).append((said, source, (stype, sname), (ttype, into)))
     return refused, listed
 
 
@@ -807,6 +838,7 @@ class OwnBlock:
         self.given: list[str] = []  # the other records whose words its parameters may hold, and the limits that held for them then
         self.given_limits: set[str] = set()
         self.asks = None  # what answers it while it runs (``asks.Asks``)
+        self.beyond = False  # it carries a value out of its access scheme: each write asks who may read what (``flows.lets``)
         self.files = 0    # the bytes of files that may pass between it and Nova, for one that names a file field
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 

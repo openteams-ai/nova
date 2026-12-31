@@ -1001,7 +1001,7 @@ What is written into a record is never a limit. In the data of a new record, a c
 refused as what they are there, no fields of the type; a type that takes other keys too (`"strict": false`) leaves them out. A field that a
 type itself calls so is a field like any other. An organization that is saved and loaded again (`nova seed`) keeps the limits it had.
 
-An action of your own that is given something from a limited record may write it only where the same limits hold: anywhere else its step
+An action of your own that is given something from a limited record may write it only where everybody who may read there may read it: anywhere else its step
 fails and says so. That counts for the record it works on, and for others that an earlier step told it of.
 
 Setting a limit makes no new version, and a signature on the record still holds. The record's History says who set it, for whom and why. A
@@ -1342,8 +1342,22 @@ return {"comments": [{"ref": order, "body": "Counted."}],
 
 At most 20 of each. The approver of the action reads each in words, and everything is kept or nothing.
 
-- **The same rules as a change.** What it read goes only where a change of another record could take it: the same permission
-  specification, every limit, no value kept in another scheme. A record that is commented on or moved is of a type the step names
+### Where what an action reads may go
+
+An action may carry what one record says into another, in another access scheme, under another permission specification or past a
+limit, when **everybody who may read the target may also read the source**. That is compared by what the lists say (groups, named
+people, everyone), never by who is in a group today, and field by field: a field kept in a scheme of its own, or with a list of its
+own, counts with it. Where it can't be told, the answer is no: a view, a record kept from somebody at the request of whom it is
+about, or a record whose next version is being drafted goes nowhere else.
+
+- **At approval** it is asked of the permission specifications in force, of every space the types may stand under. The approver reads
+  each flow out of a scheme in words, and it is part of what is signed. One that does not hold is refused.
+- **At each write** it is asked again of the records themselves, with their limits, in the same transaction.
+- **After a change** to who may read what, the next write that no longer holds is refused; what was written stays. Whoever approved
+  the change is told once which actions would be refused, of those they may open.
+
+- **The same rules as a change.** What it read goes only where a change of another record could take it: where everybody who may
+  read there may read what it read (below). A record that is commented on or moved is of a type the step names
   in `writes`, and whoever set the action going may open it and may comment on it, or move it. Where the clock or an agent set it going
   and the step says `"as": "workflow"`, the workflow does.
 - **A comment** is the workflow's, in nobody's name, and mentions nobody.
