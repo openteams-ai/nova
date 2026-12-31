@@ -201,7 +201,7 @@ def test_a_place_out_of_reach_is_refused_as_one_that_is_not_there_whatever_it_of
     in_force(hub, ("type", {**specs.SKETCH, "id": "Plan", "label": "Plan", "plural": "Plans", "owner": ["Space", "Plan"], "parent": "owned_by"}))
     amara, app = M(hub, "amara"), App(hub, dev=False)
     vault = lambda **by: private(hub, "Space/" + hub.create_record(M(hub, "rana"), "Space", {  # noqa: E731
-        **hub.space_defaults("Space"), "name": "Vault", **by})["id"], ["rana"])
+        **hub.space_defaults("Space", by), "name": "Vault", **by})["id"], ["rana"])
     all_types, loans_only = vault(), vault(permission_specification={"reference": written_for(hub, named(hub, shed, RECORDS))})
     says = lambda home: {"words": "The gate", "owned_by": home}   # noqa: E731
     plan, lent = f"Plan/{hub.create_record(amara, 'Plan', says(open_))['id']}", lend(hub, open_)
