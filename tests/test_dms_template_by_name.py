@@ -203,3 +203,12 @@ def test_the_popup_editors_rows_offer_the_fields_of_the_template_named_in_words(
         page.until("document.querySelector('dialog.sp [data-param=values] [data-add]')")
         page.click("dialog.sp [data-param=values] [data-add]")
         page.until("[...document.querySelectorAll('dialog.sp select[aria-label=\"Field, Value 1\"] option')].some((o) => o.value === 'week')")
+
+
+def test_a_template_some_of_the_spaces_readers_may_not_open_is_not_counted(org):
+    north = north_of(org)
+    template = template_in(org, north)
+    org.write_limit(limits.NOVA, template_in(org, north, held="Older"), limits.SEE, ["rana", "amara"], [])
+    run = start(org, named_flow(), north)
+    assert run["status"] != "cancelled", run["steps"]["make"]
+    assert made_there(org, north, template)["made_from"]["reference"] == template
