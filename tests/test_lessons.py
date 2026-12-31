@@ -18,7 +18,7 @@ from nova.web.server import App
 from test_assignee import errand, in_force
 from test_who_has_it import ERRAND
 
-LESSONS = {x.id: x for x in record.every()}
+LESSONS = {x.id: x for x in record.every() if not x.draft}   # a draft has no pages yet
 every_lesson = pytest.mark.parametrize("lid", LESSONS)
 AGAIN = ("{lid}: Nova does not draw this as the lesson keeps it: {what}. If the page is right as it is now, draw the lessons again:"
          " python scripts/lessons/record.py (with --walk when a page asks Nova for something else, or a step changed)")

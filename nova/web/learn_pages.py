@@ -11,6 +11,16 @@ from .records_pages import Download
 e = html.escape
 
 
+def _finished(x: learn.Lesson, done: set) -> str:
+    return ' <span class="loz done">Finished</span>' if x.id in done else ""
+
+
+def _in_step(those: list, step: learn.Step, done: set) -> str:
+    """The lessons of one step of a part, the finished ones marked."""
+    rows = "".join(f'<li><a href="/learn/{e(x.id)}">{e(x.title)}</a>{_finished(x, done)}</li>' for x in those if x.part[1] == step.id)
+    return f'<ul class="flow-lessons">{rows}</ul>' if rows else ""
+
+
 class LearnPages:
     """The lessons (``App``)."""
 
@@ -21,19 +31,36 @@ class LearnPages:
         R("POST", r"/learn/(?P<lid>[\w.-]+)/finished", self.post_lesson_finished)
 
     def page_learn(self, req) -> str:
-        """Every lesson there is here, those about what this person may do first, and which of them this person finished: that is on this page alone, and theirs."""
+        """Every lesson there is here, those about what this person may do first, and which of them this person finished: that is on this page
+        alone, and theirs. The lessons of a part stand together under its steps: first for whoever one of them is theirs by what it shows,
+        further down for everyone else."""
         me, done = req["me"], learn.finished(self.hub, req["me"])
         every = learn.lessons(self.hub)
-        mine = [x for x in every if learn.may(self.hub, me, x)]
-        more = [x for x in every if x not in mine]
+        mine = [x for x in every if not x.part and learn.may(self.hub, me, x)]
+        more = [x for x in every if not x.part and x not in mine]
 
         def cards(those) -> str:
             return '<ul class="lessons">' + "".join(
-                f'<li class="card"><h2><a href="/learn/{e(x.id)}">{e(x.title)}</a>{" <span class=\'loz done\'>Finished</span>" if x.id in done else ""}'
+                f'<li class="card"><h2><a href="/learn/{e(x.id)}">{e(x.title)}</a>{_finished(x, done)}'
                 f'</h2><p>{e(x.summary)} <span class="muted">About {x.minutes} minutes.</span></p></li>' for x in those) + "</ul>"
-        return self.layout(req, "Learn Nova", '<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there, '
-                           'or press Play to watch it. Nothing you do in a lesson is kept, and only you see which ones you finished.</p>'
-                           + cards(mine) + ('<h2>More</h2><p class="muted">What people in other groups do here.</p>' + cards(more) if more else ""))
+        first, later = "", ""
+        for pid, part in learn.PARTS.items():
+            those = learn.of_part(every, pid)
+            if not those:
+                continue
+            theirs = any(x.needs and learn.may(self.hub, me, x) for x in those)
+            over, *steps = part.steps
+            band = "".join(f'<li><h3 class="flow-head">{e(step.name)}</h3>{_in_step(those, step, done)}</li>' for step in steps)
+            drawn = (f'<section class="learn-part" aria-labelledby="part-{pid}"><h2 id="part-{pid}">{e(part.title)}</h2>'
+                     f'{_in_step(those, over, done)}'
+                     f'<ol class="flow-band">{band}</ol></section>')
+            first, later = (first + drawn, later) if theirs else (first, later + drawn)
+        words = ('<p>Each lesson shows Nova\'s own pages with invented work in them, and you do the steps there, '
+                 'or press Play to watch it. Nothing you do in a lesson is kept, and only you see which ones you finished.</p>')
+        others = ('<h2>Using Nova</h2>' if first else "") + cards(mine)
+        under = (cards(more) if more else "") + later
+        return self.layout(req, "Learn Nova", words + first + others
+                           + ('<h2>More</h2><p class="muted">What people in other groups do here.</p>' + under if under else ""))
 
     def lesson_offer(self, me: dict) -> str:
         """A card on Your work for a person nothing waits for: a lesson, until they finished them all or press "Not now"."""

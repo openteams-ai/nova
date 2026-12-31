@@ -25,9 +25,15 @@ A step says ``say`` (the words), ``do`` and, but for ``read``, ``at``:
 CSS selector; ``in``, a selector, narrows where it is looked for. ``if_shown``: a step only for a window that shows it (the
 menu button of a phone).
 
-``for`` says whose lesson it is, by what it shows how to do: ``{"create": "<record type>"}`` or ``{"exit": "<workflow>/<exit>"}``. Whoever may do
-that is offered it first, and everyone else finds it further down; an organization that does not have the type or the workflow does
+``for`` says whose lesson it is, by what it shows how to do: ``{"create": "<record type>"}``, ``{"exit": "<workflow>/<exit>"}`` or, for what is set up
+by proposing and approving (a record type, a workflow, a screen), ``{"power": "policy_owner"}``: anybody may write such a draft, and a policy
+owner is who puts it into force. Whoever may do that is offered it first, and everyone else finds it further down; an organization that does not have the type or the workflow does
 not have the lesson. A lesson without it is for everyone.
+
+A lesson may belong to a part (``PARTS``, the core's): ``"part": {"of": "setup", "step": "config"}``. It is listed in that part, under its step, in
+place of among the other lessons; a module may put a lesson of its own into a step. At its end it leads to the part's next lesson, and, where
+it says ``"real": "/define/types/new"``, to the page where the same is done in the organization, for whoever the lesson is theirs (``for``).
+``"draft": true``: the words are written and the pages not yet recorded; such a lesson is on no page.
 """
 from __future__ import annotations
 
@@ -48,9 +54,34 @@ FOLDER, PAGES = "lessons", "pages"
 NAME = re.compile(r"[a-z][a-z0-9-]{0,60}")
 SORTS = ("link", "button", "field", "choice", "part")
 DOES = ("read", "press", "type", "choose", "send", "file")
-KEYS = {"title", "summary", "minutes", "order", "for", "as", "step"}
+KEYS = {"title", "summary", "minutes", "order", "for", "as", "step", "part", "real", "draft"}
+OPTIONAL = {"order", "for", "part", "real", "draft"}
+POWER = "policy_owner"
 OFFER = ""   # stands for the offer of a lesson where a lesson's id does (``put_offer_away``)
 STEP_KEYS = {"say", "do", "at", "text", "if_shown"}
+
+
+@dataclass(frozen=True)
+class Step:
+    id: str
+    name: str
+    say: str        # one sentence on it, on the part's own page
+
+
+@dataclass(frozen=True)
+class Part:
+    title: str
+    page: str       # its own page, the steps as one picture
+    steps: tuple    # in the order they are done; ``overview`` stands over them
+
+
+PARTS = {"setup": Part("Set up Nova", "/learn/setup", (
+    Step("overview", "Overview", "The five steps on one picture."),
+    Step("config", "Config", "First you make the parts: what you keep a record of, the steps it goes through and the form people fill in."),
+    Step("specification", "Specification", "Then you say which parts belong together, and who may do what with them."),
+    Step("spaces", "Spaces", "A space is the place where that work is done and where you find it."),
+    Step("execution", "Execution", "From then on Nova starts work by the clock, and each thing waits for whoever does it next."),
+    Step("result", "Result", "You see how much is open and where it stands, without asking anybody.")))}
 
 
 @dataclass(frozen=True)
@@ -65,6 +96,9 @@ class Lesson:
     who: str                # the invented person whose pages it shows
     steps: tuple            # as written (the module's docstring)
     file: Path              # where it was read from
+    part: tuple = ()        # ("setup", "config"): the part it belongs to and its step there; () none
+    real: str = ""          # the page where what it shows is done for real
+    draft: bool = False     # not recorded yet: on no page
 
     @property
     def pages_file(self) -> Path:
@@ -85,10 +119,20 @@ def problems(data) -> list[str]:
     if not isinstance(data, dict):
         return ["a lesson is an object"]
     out = [f"{k} is no part of a lesson" for k in sorted(set(data) - KEYS)]
-    out += [f"it says no {k}" for k in sorted(KEYS - {"order", "for"} - set(data))]
+    out += [f"it says no {k}" for k in sorted(KEYS - OPTIONAL - set(data))]
     whose = data.get("for", {"create": "x"})
-    if not isinstance(whose, dict) or set(whose) not in ({"create"}, {"exit"}) or "exit" in whose and whose["exit"].count("/") != 1:
-        out.append('for is {"create": "<record type>"} or {"exit": "<workflow>/<exit>"}')
+    if not isinstance(whose, dict) or set(whose) not in ({"create"}, {"exit"}, {"power"}) or "exit" in whose and whose["exit"].count("/") != 1 \
+            or whose.get("power", POWER) != POWER:
+        out.append(f'for is {{"create": "<record type>"}}, {{"exit": "<workflow>/<exit>"}} or {{"power": "{POWER}"}}')
+    if "part" in data:
+        part = data["part"]
+        found = PARTS.get(part.get("of")) if isinstance(part, dict) and set(part) == {"of", "step"} else None
+        if found is None or part["step"] not in [x.id for x in found.steps]:
+            out.append('part is {"of": "setup", "step": "<one of its steps>"}')
+    if not re.fullmatch(r"/(?!/)\S*", str(data.get("real", "/"))):
+        out.append("real is the address of a page of Nova, from /")
+    if not isinstance(data.get("draft", False), bool):
+        out.append("draft is true or false")
     steps = data.get("step") or []
     for n, step in enumerate(steps, 1):
         at, do = step.get("at"), step.get("do")
@@ -115,16 +159,18 @@ def _read(file: Path, module: str, _stamp: int) -> Lesson:
         raise ValueError(f"the lesson {file} does not read: " + "; ".join(wrong))
     return Lesson(id=f"{module}.{file.stem}" if module else file.stem, module=module, title=data["title"], summary=data["summary"],
                   minutes=data["minutes"], order=data.get("order", 100),
-                  needs=tuple(x for k, v in data.get("for", {}).items() for x in (k, *v.split("/"))), who=data["as"], steps=tuple(data["step"]), file=file)
+                  needs=tuple(x for k, v in data.get("for", {}).items() for x in (k, *v.split("/"))), who=data["as"], steps=tuple(data["step"]), file=file,
+                  part=tuple(data["part"][k] for k in ("of", "step")) if "part" in data else (), real=data.get("real", ""),
+                  draft=data.get("draft", False))
 
 
-def in_folder(folder: Path, module: str = "") -> list[Lesson]:
-    """The lessons in ``folder`` that have their pages, in their order."""
+def in_folder(folder: Path, module: str = "", *, drafts: bool = False) -> list[Lesson]:
+    """The lessons in ``folder`` that have their pages and are no drafts, in their order; ``drafts``: every one written there."""
     if not folder.is_dir():
         return []
     found = [_read(f, module, f.stat().st_mtime_ns) for f in sorted(folder.glob("*.json"))
-             if NAME.fullmatch(f.stem) and (folder / PAGES / f.name).is_file()]
-    return sorted(found, key=lambda x: (x.order, x.id))
+             if NAME.fullmatch(f.stem) and f.stem not in PARTS and (drafts or (folder / PAGES / f.name).is_file())]
+    return sorted((x for x in found if drafts or not x.draft), key=lambda x: (x.order, x.id))
 
 
 def lessons(hub) -> list[Lesson]:
@@ -135,7 +181,22 @@ def lessons(hub) -> list[Lesson]:
     return [x for x in out if _has(hub, x.needs)]
 
 
+def of_part(those: list[Lesson], part: str) -> list[Lesson]:
+    """Of ``those``, the lessons of ``part``, in the order of its steps."""
+    steps = [x.id for x in PARTS[part].steps]
+    return sorted((x for x in those if x.part[:1] == (part,)), key=lambda x: (steps.index(x.part[1]), x.order, bool(x.module), x.id))
+
+
+def after(hub, it: Lesson) -> Lesson | None:
+    """The lesson that comes after ``it`` in its part."""
+    those = of_part(lessons(hub), it.part[0]) if it.part else []
+    ids = [x.id for x in those]
+    return next(iter(those[ids.index(it.id) + 1:]), None) if it.id in ids else None
+
+
 def _has(hub, needs: tuple) -> bool:
+    if needs[:1] == ("power",):
+        return True
     if needs[:1] == ("exit",):
         try:
             return any(x["id"] == needs[2] for x in hub.workflow(needs[1])[0].shape.get("edges", []))
@@ -146,6 +207,8 @@ def _has(hub, needs: tuple) -> bool:
 
 def may(hub, member: dict, it: Lesson) -> bool:
     """Whether ``member`` may do, in the organization, what the lesson shows."""
+    if it.needs[:1] == ("power",):
+        return member["kind"] == "person" and hub.is_policy_owner(member)
     if it.needs[:1] == ("exit",):
         return hub.may_take_exit(member, *it.needs[1:])
     return not it.needs or hub.may_create(member, it.needs[1])

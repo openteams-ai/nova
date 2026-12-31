@@ -784,6 +784,14 @@ pre.wrap{white-space:pre-wrap}.lines{white-space:pre-wrap;overflow-wrap:anywhere
 .paras p{margin:0 0 8px;overflow-wrap:anywhere}.paras p:last-child{margin-bottom:0}
 pre.diff .add{color:var(--success-fg)}pre.diff .del{color:var(--danger-fg)}
 ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0}ul.lessons h2,#lesson-offer{margin-top:0}
+/* the parts of Learn Nova: the steps of setting Nova up, one beside another where there is room and else one under another */
+.learn-part{container-type:inline-size}.flow-lessons{list-style:none;padding:0;margin:8px 0}.flow-lessons li{padding:4px 0;overflow-wrap:anywhere}
+.flow-head{margin:0;padding:8px 12px;background:var(--brand);color:var(--brand-fg);border-radius:var(--radius-sm);font-size:var(--fs-3);line-height:24px}
+.flow-band{list-style:none;padding:0;margin:0 0 24px;display:grid;gap:8px 4px}
+@container (min-width:860px){
+.flow-band{grid-template-columns:repeat(5,minmax(0,1fr))}
+.flow-head{border-radius:0;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%);padding-left:18px}
+.flow-band li:first-child .flow-head{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%);padding-left:12px}}
 .ev-text{max-height:16em;overflow:auto;padding:4px 8px;border:1px solid var(--line,#ddd);border-radius:6px}.ev-text>:first-child{margin-top:0}.ev-text>:last-child{margin-bottom:0}.ev-text table{width:max-content}.ev-text :is(h1,h2,h3,h4){font-size:1em;margin:6px 0}
 details summary{cursor:pointer}details.card[open]>summary{margin-bottom:12px}
 

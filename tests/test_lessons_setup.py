@@ -1,0 +1,120 @@
+"""The part of Learn Nova that shows how Nova is set up (#789): where a lesson stands, whose it is, and that one whose pages are not
+recorded yet (a draft) is on no page."""
+import json
+import re
+
+import pytest
+
+import test_lessons   # (it puts the recorder's folder on the path)
+import setup as world
+
+from nova import learn
+from nova.hub import Hub
+from nova.web.server import App
+
+PEOPLE = ("david", "sarah", "emily", "michael")
+RIGHT = {"title": "T", "summary": "S", "minutes": 1, "as": "david", "step": [{"say": "Read", "do": "read"}]}
+
+
+@pytest.fixture(autouse=True)
+def secret(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+
+
+@pytest.fixture
+def centre():
+    """The invented community centre with what all the lessons before the last one and the last one make."""
+    hub = Hub(None, pack=str(world.PACK))
+    world.build(hub, "all")
+    return hub
+
+
+def written(folder, name: str, **says) -> None:
+    """A lesson in ``folder``, with pages unless it is a draft."""
+    folder.mkdir(exist_ok=True)
+    (folder / f"{name}.json").write_text(json.dumps({**RIGHT, "title": name.replace("-", " ").title(), **says}))
+    if not says.get("draft"):
+        (folder / "pages").mkdir(exist_ok=True)
+        (folder / "pages" / f"{name}.json").write_text("{}")
+
+
+def in_step(step: str) -> dict:
+    return {"part": {"of": "setup", "step": step}}
+
+
+@pytest.fixture
+def few(tmp_path, monkeypatch):
+    """Lessons of a part in place of the core's: one for everyone, one a policy owner's, one for whoever may make a space, a draft and one of no
+    part."""
+    written(tmp_path, "over", **in_step("overview"))
+    written(tmp_path, "a-type", order=20, **in_step("config"), **{"for": {"power": "policy_owner"}}, real="/define/types/new")
+    written(tmp_path, "a-space", order=10, **in_step("spaces"), **{"for": {"create": "Space"}}, real="/records/Space/new")
+    written(tmp_path, "not-yet", order=30, draft=True, **in_step("config"))
+    written(tmp_path, "of-no-part")
+    monkeypatch.setattr(learn, "HERE", tmp_path)
+    return tmp_path
+
+
+def seen(hub, who: str, path: str, status: int = 200) -> str:
+    code, _, body = App(hub, dev=True).handle("GET", path, {"cookie": f"nova_as={who}"}, b"")
+    assert code == status, (path, code)
+    return body.decode().partition("<main")[2]
+
+
+def links(page: str) -> list[str]:
+    return [x for x in re.findall(r'href="/learn/([\w.-]+)"', page)]
+
+
+# ------------------------------------------------------------------------------------------------ how one is written
+@pytest.mark.parametrize("change, said", [
+    ({"part": {"of": "setup"}}, "part is"),
+    ({"part": {"of": "setup", "step": "later"}}, "part is"),
+    ({"part": {"of": "boats", "step": "config"}}, "part is"),
+    ({"for": {"power": "member_admin"}}, "for is"),
+    ({"real": "define/types/new"}, "real is"),
+    ({"real": "//example.org/x"}, "real is"),
+    ({"draft": "yes"}, "draft is"),
+])
+def test_a_part_a_page_and_a_draft_written_wrong_say_what_is_wrong(change, said):
+    assert learn.problems({**RIGHT, **in_step("result"), "real": "/start", "draft": True, "for": {"power": "policy_owner"}}) == []
+    assert any(said in p for p in learn.problems({**RIGHT, **change})), learn.problems({**RIGHT, **change})
+
+
+# ------------------------------------------------------------------------------------------------ a draft
+def test_a_draft_is_on_no_page(centre, few):
+    assert "not-yet" not in [x.id for x in learn.lessons(centre)]
+    for path in ("/", "/learn"):
+        assert "not-yet" not in links(seen(centre, "david", path))
+    seen(centre, "david", "/learn/not-yet", 404)
+
+
+# ------------------------------------------------------------------------------------------------ the list
+def test_the_part_comes_first_for_whoever_may_set_things_up(centre, few):
+    page = seen(centre, "david", "/learn")
+    assert links(page) == ["over", "a-type", "a-space", "of-no-part"]
+    assert page.index("Set up Nova") < page.index("Using Nova") < page.index('href="/learn/of-no-part"') and "<h2>More</h2>" not in page
+    assert re.findall(r'<h3 class="flow-head">(\w+)</h3>', page) == ["Config", "Specification", "Spaces", "Execution", "Result"]
+
+
+def test_the_part_is_under_more_for_everyone_else_with_every_lesson_in_it(centre, few):
+    page = seen(centre, "emily", "/learn")
+    assert page.index('href="/learn/of-no-part"') < page.index("<h2>More</h2>") < page.index("Set up Nova") and "Using Nova" not in page
+    assert links(page) == ["of-no-part", "over", "a-type", "a-space"]
+
+
+def test_what_a_person_finished_is_marked_in_the_part(centre, few):
+    learn.finish(centre, centre.member("david"), "a-type")
+    assert re.search(r'href="/learn/a-type">A Type</a> <span class="loz done">Finished</span></li>', seen(centre, "david", "/learn"))
+    assert "Finished</span>" not in seen(centre, "sarah", "/learn")
+
+
+def test_a_modules_lesson_stands_in_the_step_it_names(tmp_path):
+    written(tmp_path / "core", "mine", **in_step("result"))
+    written(tmp_path / "boats", "sail", **in_step("config"))
+    both = learn.in_folder(tmp_path / "core") + learn.in_folder(tmp_path / "boats", "boats")
+    assert [x.id for x in learn.of_part(both, "setup")] == ["boats.sail", "mine"]
+
+
+@pytest.mark.parametrize("who, theirs", [("david", True), ("sarah", True), ("emily", False), ("michael", False)])
+def test_a_policy_owners_lesson_is_theirs(centre, few, who, theirs):
+    assert learn.may(centre, centre.member(who), learn.lesson(centre, "a-type")) is theirs

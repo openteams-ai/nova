@@ -48,7 +48,7 @@ NOW_AND_THEN = re.compile(r"/api/me/alive\b|/search/suggest\b|/static/")
 
 
 def every() -> list[learn.Lesson]:
-    """Every lesson of this repository, with its pages or not yet."""
+    """Every lesson of this repository, with its pages or not yet, drafts too."""
     out = []
     for folder, module in [(learn.HERE, ""), *((p, p.parent.name) for p in sorted(MODULES_DIR.glob(f"*/{learn.FOLDER}")))]:
         out += [learn._read(f, module, f.stat().st_mtime_ns) for f in sorted(folder.glob("*.json"))]
@@ -66,8 +66,9 @@ def standing_still():
 
 
 def world_of(it: learn.Lesson):
-    """The file that makes the lesson's organization: ``core.py``, or a module's own beside it."""
-    return importlib.import_module(it.module or "core")
+    """The file that makes the lesson's organization: ``core.py``, ``setup.py`` for the core's lessons of that part, or a module's own
+    beside them."""
+    return importlib.import_module(it.module or ("setup" if it.part[:1] == ("setup",) else "core"))
 
 
 def organization(it: learn.Lesson) -> tuple[Hub, dict]:
@@ -233,7 +234,7 @@ def main() -> None:
         opened.append(got[0])
         return got
     globals()["organization"] = noting
-    for lid in args.lesson or known:
+    for lid in args.lesson or [x for x, it in known.items() if not it.draft]:
         it = known[lid]
         try:
             asked = walked(it) if args.walk or not it.pages_file.is_file() else it.kept()["asked"]

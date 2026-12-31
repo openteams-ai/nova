@@ -5,8 +5,7 @@ import time
 
 import conftest
 import pytest
-import test_lessons   # noqa: F401  (it puts the recorder's folder on the path)
-import record
+import test_lessons   # (it puts the recorder's folder on the path)
 from lesson_play import PHONE, WIDE, taking
 
 from nova import learn
@@ -22,7 +21,7 @@ IN_SIGHT = ("((r) => !r || r.top >= -1 && r.top < innerHeight && (r.bottom <= in
 # until Nova has answered that the lesson is finished, which the page tells it after it has said so
 TOLD = ("new Promise((go) => { const look = () => performance.getEntriesByType('resource').some((r) => r.name.endsWith('/finished'))"
         " ? go(1) : setTimeout(look, 20); look(); })")
-every_lesson = pytest.mark.parametrize("lid", [x.id for x in record.every()])
+every_lesson = pytest.mark.parametrize("lid", list(test_lessons.LESSONS))
 
 
 @pytest.fixture
