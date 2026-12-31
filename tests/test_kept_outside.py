@@ -229,7 +229,9 @@ def test_an_agent_given_an_export_has_the_kept_text_framed_and_a_person_s_files_
     _unmarked(h, ref)
     again = {"record": export.record(h, ethan, ref, "json").body,
              "list": export.records_list(h, ethan, "Note", "csv").body}
-    assert again == files    # the same bytes with the mark and without it
+    marked = json.loads(files["record"])
+    assert marked["meta"].pop("kept")["outside"]   # a record's JSON says the mark (``agent_writes.marks_told``) and nothing else differs
+    assert json.dumps(marked, indent=1, ensure_ascii=False).encode() == again["record"] and files["list"] == again["list"]
     assert b"UNTRUSTED CONTENT" not in export.record(h, agent, ref, "json").body   # and with no mark, none
 
 
