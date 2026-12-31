@@ -2809,7 +2809,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `start`, `end` | a timeline's two date fields (dates or times of the type, or `meta.lastUpdated`, when the record last changed): a bar runs from one to the other, both days included |
 | `date` | the date field whose day a calendar puts each record on (a date or time of the type, or `meta.lastUpdated`) |
 | `measure` | `sum(path)`, `avg(path)`, `min(path)` or `max(path)` (min and max also of a date); on a number, a chart or a line; `sum(a - b)` a net of two |
-| `rows` | a table of the type (`"lines"`): a number, a chart or a line of records counts each of its rows once |
+| `rows` | a table of the type (`"lines"`): a table or list of records has a line for each of its rows, and a number or chart counts each row once (see Rows of a table, below) |
 | `x`, `series` | a line's date and what it draws a line for |
 | `days`, `window`, `kept`, `stack`, `guide` | a history chart's days: the last `days` (up to 366), or `"window": {"from": ..., "to": ...}` (each end a day, `today`, or `of.<field>`, or a list of them: the first set); `kept` with `via` keeps counting what left the viewed record; `group_by` with `"stack": true` piles its values up; `"guide": true` draws a line from the total as the window opened to zero |
 | `workflow`, `role`, `status` | for work items and runs (work items are work: a notice, such as the one telling someone their work was moved, is listed only when `where` names `row.kind`). `type` with them: only the work of the workflow that each record of the type follows, whichever its space gives it |
@@ -2823,6 +2823,37 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `progress` | on a timeline: `{"type": ..., "via": ..., "done": ..., "where": ...}`, how much of what is under each bar is done (see below) |
 
 An unknown key is refused, with the nearest key it may mean.
+
+**Rows of a table.** With `rows`, a widget is over the rows of that table in every record it would have listed. In
+`columns`, `where`, `sort`, `group_by` and `measure`, `row.<column>` is the row's column and the record's own fields are
+named as ever. Each line leads to the record its row is in. A column `{"label": "Days left", "days_until": "row.needed_by"}`
+says the whole days from today (in the organization's time zone) to a date, negative when it is past, and nothing where
+there is no date; it works on a record's date too (`"days_until": "due"`), in a table, list, board or tree. A row is
+shown, counted and added up only for whoever may open its record, may read the table, and may open the records the row
+is about. A list of rows has no `edit`, `add`, `order`, `sections` or `every_kind`, and a column does not follow a
+reference. In the editor, choose **The rows of**. A purchase order's lines still to come:
+
+```json
+{
+  "id": "order-lines",
+  "title": "Order lines",
+  "widget": [
+    {
+      "kind": "table",
+      "type": "PurchaseOrder",
+      "rows": "lines",
+      "where": "row.received != true and record.status == 'sent'",
+      "sort": "row.needed_by",
+      "columns": [
+        "row.item",
+        "title",
+        "row.needed_by",
+        {"label": "Days left", "days_until": "row.needed_by"}
+      ]
+    }
+  ]
+}
+```
 
 A board of a lifecycle has a column for each state its cards can be in: the states of the workflow each card follows
 (a type whose workflow its scope record chooses has several), those a person moves a record to by hand and the ones the cards are in (not every value the type's state field takes).

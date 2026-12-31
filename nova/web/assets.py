@@ -7261,11 +7261,11 @@ function viewKind(c) {
         "At most eight lines; the rest are added up as Other."));
     }
     if (has(w, "columns")) columnsPanel(panel, w);
-    if (has(w, "edit") && s === "records" && !(typeOf(w) || {}).kinds) panel.append(
+    if (has(w, "edit") && s === "records" && !rowsOf(w) && !(typeOf(w) || {}).kinds) panel.append(
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-edit", checked: !!w.edit,
         onchange: (ev) => set(w, "edit", ev.target.checked || undefined) }), "Change values in the list"),
       el("p", { class: "muted small" }, "By whoever may change them on the record's page. A status opens the record's moves."));
-    if (has(w, "add") && s === "records" && (w.add || !(typeOf(w) || {}).kinds)) panel.append(  // (records of any type: which one is added is said in the text)
+    if (has(w, "add") && s === "records" && !rowsOf(w) && (w.add || !(typeOf(w) || {}).kinds)) panel.append(  // (records of any type: which one is added is said in the text)
       el("label", { class: "radio dz-check" }, el("input", { type: "checkbox", id: "dz-add", checked: !!w.add,
         onchange: (ev) => set(w, "add", ev.target.checked ? w.type : undefined) }), "Add records here"),
       el("p", { class: "muted small" }, "By typing a title at the end, for whoever may create one. If more is needed, only that is asked."));
