@@ -1,13 +1,15 @@
 """What a person opens on a page, read in their chat (#790): ``read_page`` answers as the page does, in parts, and tells a model nothing the
-page would not tell it. The last test holds the list of pages still without a reading, which only goes down."""
+page would not tell it. The last test holds the list of pages, each with its reading or why it has none."""
+import html as htmllib
 import json
 
 import pytest
 
 import mcp_yard as y
 from mcp_yard import call, ok, refused
-from nova import mcp, mcp_reading, pack as packmod
+from nova import acting, mcp, mcp_reading, pack as packmod
 from nova.hub import Invalid
+from nova.web import page_text
 from nova.web.server import App
 
 SECRET = "Gannet mooring dispute"
@@ -24,7 +26,9 @@ HEARING = {"id": "hearing", "title": "Hearing", "record": "Dispute", "summary": 
                       "work": [{"id": "look", "title": "Look into it", "kind": "task", "fields": [{"name": "found", "type": "string"}]}]},
                      {"id": "done", "label": "Done", "tone": "done", "terminal": True}],
            "edge": [{"id": "heard", "from": "open", "to": "done"}]}
-PACK = y.overlay("reading", workflows=[HEARING], change=_spaces)
+PART = y._type("Fitting", "yardwork", [{"name": "made_of", "type": "reference", "target": ["Fitting"], "list": True,
+                                        "graph": {"down": "made of", "up": "part of"}}])
+PACK = y.overlay("reading", types=[PART], workflows=[HEARING], change=_spaces)
 
 
 def _build(hub):
@@ -193,6 +197,169 @@ def test_work_of_a_group_for_people_only_is_not_the_chats(yard):
     assert "Plan it" in said(mine) and "Plan it" not in said(chats) and chats[0]["note"] == mcp_reading.KEPT_STEPS
 
 
+# ------------------------------------------------------------------------------------------ pages drawn by their own code
+PARTS = ("workflow", "trace", "spaces_of", "limits", "pieces")
+
+
+def people(hub):
+    return sorted(m["id"] for m in hub.members("person") if m["status"] == "active")
+
+
+def browsed(hub, app, who, address):
+    """The page as ``who`` opens it while held as their chat is: ``(status, its whole text)``."""
+    with acting.acting_for(hub, hub.member(who), y.CLIENT):
+        status, head, body = app.handle("GET", address, {"cookie": f"nova_as={who}"}, b"")
+        if status == 303:
+            status, head, body = app.handle("GET", head["Location"], {"cookie": f"nova_as={who}"}, b"")
+    return status, " ".join(page_text.lines_of(body.decode(errors="replace")))
+
+
+def addresses(hub, ids):
+    event = y.last_seq(hub)
+    return ["/team", "/team/bo", "/team/yard-agent", "/schedule", "/schedule?view=day", "/outbox", "/modules", "/connectors", "/me/filters",
+            "/me/settings", "/settings/access", "/settings/access?by=person&id=bo", "/settings/analytics", "/settings/connections",
+            "/settings/data-location", "/settings/deleted", "/settings/frames", "/settings/limits", "/settings/setup", "/settings/sign-in-groups",
+            f"/track?before={event}", f"/track/{event}", "/pages/none/none"]
+
+
+def test_every_person_reads_a_page_as_they_open_it_and_no_more(yard):
+    hub, ids = yard
+    app = App(hub, dev=True)
+    composed = ("/team/", "/settings/setup", "/me/settings", "/modules/")   # their words are laid out anew: the refusal is compared
+    read_at_all = set()
+    for who in people(hub):
+        for at in addresses(hub, ids):
+            status, page = browsed(hub, app, who, at)
+            got = read(hub, who, "address", of=at)
+            assert got["isError"] == (status != 200), (who, at, status, got["content"][0]["text"][:200])
+            if got["isError"]:
+                words = got["content"][0]["text"]
+                assert status == 404 or words.split(": ", 1)[-1].split(".")[0].lower() in htmllib.unescape(page).lower(), (who, at, words)
+                continue
+            read_at_all.add(at)
+            if at.startswith(composed):
+                continue
+            for row in ok(got)["rows"]:
+                for line in row["page"].split("\n")[1:-1]:
+                    assert line in page or line.startswith("The track verifies"), (who, at, line)   # (it counts what was read just now)
+    assert {"/team", "/team/bo", "/schedule", "/settings/connections", "/me/filters", "/me/settings", "/settings/sign-in-groups"} <= read_at_all
+
+
+def test_the_parts_of_a_records_page_are_refused_as_the_record_is(yard):
+    hub, ids = yard
+    app = App(hub, dev=True)
+    for who in people(hub):
+        for ref in (ids["errand"], ids["dispute"]):
+            for what in PARTS:
+                address = f"/records/{ref}/{what.removesuffix('_of')}"
+                status, _ = browsed(hub, app, who, address)
+                got = read(hub, who, what, of=ref)
+                if what == "trace":   # an Errand has no graph: both refuse
+                    assert got["isError"], (who, ref)
+                    continue
+                if what == "workflow" and not hub.record_type(ref.split("/")[0]).lifecycle:
+                    assert got["isError"] and status != 200
+                    continue
+                assert got["isError"] == (status != 200), (who, address, status, got["content"][0]["text"][:200])
+                if got["isError"]:
+                    assert SECRET not in got["content"][0]["text"]
+
+
+def test_a_part_says_what_its_page_says(yard):
+    hub, ids = yard
+    assert "Who may see it" in said(rows(hub, "olive", "limits", of=ids["errand"]))
+    assert rows(hub, "olive", "spaces_of", of=ids["errand"]) == []
+
+
+def test_what_an_address_gives_and_what_it_leaves_out(yard, monkeypatch):
+    hub, _ = yard
+    listed = [r["address"] for r in rows(hub, "bo", "address")]
+    assert "/team" in listed and "/track" in listed
+    assert "there is no such page to read" in refused(read(hub, "bo", "address", of="/login"), "not_found", "not-found")
+    team = said(rows(hub, "bo", "address", of="/team"))
+    assert "Sarah Martin" in team and "content to read" in team
+    assert "Kind: Person" in said(rows(hub, "bo", "address", of="/team/Sarah Martin"))
+    hub.track.append(hub.member("una"), "credential.issued", "member:bo", data={"what": "a token for the winch"})
+    hub.track.append(hub.member("una"), "member.enabled", "member:bo")
+    mine = said(rows(hub, "bo", "address", of="/team/bo"))
+    assert "winch" not in mine and "token" not in mine.lower()
+    on = {"roles": [], "members": ["una"], "clients": [{"name": "Desk", "runs_in": "Canada"}]}
+    monkeypatch.setattr(mcp, "access", lambda hub: {mcp.CORE: on})
+    said_of = said(rows(hub, "una", "address", of="/settings/connections"))
+    assert "/mcp/core" in said_of and "nova_YOUR_TOKEN" not in said_of
+
+
+def test_a_modules_page_is_read_by_whoever_may_use_it(yard, monkeypatch):
+    hub, _ = yard
+    spec = {"title": "Tides", "show": lambda hub, me, q: {"lines": ["High water at noon"]}, "may": lambda hub, me: me["id"] == "bo",
+            "exists": lambda hub: True, "moved": None, "act": None}
+    monkeypatch.setattr(hub.pack, "pages", {"yard.tide": spec}, raising=False)
+    assert "High water at noon" in said(rows(hub, "bo", "address", of="/pages/yard/tide"))
+    assert "/pages/yard/tide" in [r["address"] for r in rows(hub, "bo", "address")]
+    assert "may not use this page" in refused(read(hub, "olive", "address", of="/pages/yard/tide"), "denied")
+    assert "/pages/yard/tide" not in [r["address"] for r in rows(hub, "olive", "address")]
+
+
+def test_a_message_about_a_record_that_is_not_the_chats_is_not_told(yard):
+    hub, ids = yard
+    for n, about in enumerate((ids["dispute"], ids["errand"]), 1):
+        hub.db.outbox.insert({"_id": 900 + n, "id": 900 + n, "at": "2026-12-08T09:00:00Z", "channel": "fax", "recipient": about,
+                              "subject": f"Message {n}", "body": "Words", "status": "queued", "run_id": None,
+                              "classes": []})
+    who = next(m for m in people(hub) if hub.may_open_outbox(hub.member(m)))
+    chats = said(rows(hub, who, "address", of="/outbox"))
+    assert ids["dispute"] not in chats and "Message 1" not in chats and "Message 2" in chats
+
+
+def test_an_event_about_signing_in_is_not_in_the_track_a_chat_reads(yard):
+    hub, _ = yard
+    hub.track.append(hub.member("una"), "credential.issued", "member:bo")
+    who = next(m for m in people(hub) if hub.is_policy_owner(hub.member(m)))
+    page = said(rows(hub, who, "address", of="/track", model=False)).lower()
+    assert "credential" not in page and "passphrase" not in page and "token" not in page
+
+
+def test_what_a_person_opens_only_as_the_organizations_owner_is_closed_to_their_chat(yard):
+    hub, _ = yard
+    owner = next(m for m in people(hub) if hub.is_organization_owner(hub.member(m)))
+    assert rows(hub, owner, "address", of="/settings/limits", model=False)
+    assert "Only the organization's owner" in refused(read(hub, owner, "address", of="/settings/limits"), "denied")
+
+
+def test_what_was_deleted_and_who_a_limit_keeps_are_said(yard):
+    hub, ids = yard
+    una = hub.member("una")
+    gone = f"Errand/{hub.create_record(una, 'Errand', {'what': 'Sell the old punt'})['id']}"
+    hub.delete_record(una, gone, "It sank")
+    who = next(m for m in people(hub) if hub.is_policy_owner(hub.member(m)))
+    got = said(rows(hub, who, "address", of="/settings/deleted"))
+    assert "Sell the old punt" in got and "It sank" in got
+
+
+def test_a_graph_is_traced_and_a_workflow_told(yard):
+    hub, _ = yard
+    una = hub.member("una")
+    bolt = f"Fitting/{hub.create_record(una, 'Fitting', {'what': 'Shackle bolt'})['id']}"
+    cleat = f"Fitting/{hub.create_record(una, 'Fitting', {'what': 'Bow cleat', 'made_of': [{'reference': bolt}]})['id']}"
+    got = said(rows(hub, "bo", "trace", of=cleat))
+    assert "Shackle bolt" in got and "# down" in got and "content to read" in got
+    holder = hub.create_record(una, "Holder", {"name": "Marc Gagnon"})["id"]
+    job = f"Job/{hub.create_record(una, 'Job', {'holder': {'reference': f'Holder/{holder}'}, 'what': 'Antifoul'})['id']}"
+    got = said(rows(hub, "bo", "workflow", of=job))
+    assert "How yard jobs move" in got and "Estimating" in got
+
+
+def test_nothing_about_an_account_a_key_or_an_events_raw_data_is_in_a_pages_text(yard, monkeypatch):
+    hub, _ = yard
+    app, una = App(hub, dev=True), hub.member("una")
+    assert app._account_history(hub.member("bo")) and page_text.lines_of(app._account_history(hub.member("bo"))) == []
+    monkeypatch.setattr(hub, "key_holder", lambda: {"id": "una"})
+    app._local.me = una
+    assert app._key_said(una) and page_text.lines_of(app._key_said(una)) == []
+    who = next(m for m in people(hub) if hub.is_policy_owner(hub.member(m)))
+    assert "Details" not in said(rows(hub, who, "address", of="/track"))
+
+
 # ------------------------------------------------------------------------------------------ parts (no database)
 def test_a_long_answer_is_cut_into_parts_and_nothing_is_lost():
     rows_ = [{"field": "Words", "value": "x" * 30_000}, *({"n": n} for n in range(250))]
@@ -213,10 +380,8 @@ def test_a_long_answer_is_cut_into_parts_and_nothing_is_lost():
 # ------------------------------------------------------------------------------------------ every page has its reading, or is counted
 # Each page a person opens, by its address: the reading that gives it (a value of ``what``, or another tool), "-" for what is no page to
 # read (a form, a part of a page fetched again, a file of a page), "page" for what only a person does there, "building" for a
-# definition (read_definition), and MISSING for what the chat cannot read yet.
-MISSING = "missing"
-MISSING_AT_MOST = 31
-NOT_READ = {"-", "page", "building", MISSING}
+# definition (read_definition). A page that is not read says why.
+NOT_READ = {"-", "page", "building", "bytes"}
 RECORD = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)"   # written R below
 BY_READING = {
     "-": [r"/", r"/all-work/now", r"/board/now", r"/your-work/now", r"/panel/in", r"/items/(?P<iid>[\w-]+)/now", r"/views/(?P<vid>[\w.-]+)/changed",
@@ -233,7 +398,9 @@ BY_READING = {
         r"/specification-sets-copy"],
     "page": [r"/login", r"/logout", r"/setup", r"/me/passphrase", r"/items/(?P<iid>[\w-]+)/answer", r"/items/(?P<iid>[\w-]+)/decide",
         r"/items/(?P<iid>[\w-]+)/ask-again", r"/specification-sets/(?P<rid>[\w.-]+)",   # (a set is approved there; each part is a record, read_*)
-        r"/asks/(?P<aid>[\w-]+)"],   # (where the person answers what their own chat asked)
+        r"/asks/(?P<aid>[\w-]+)",   # (where the person answers what their own chat asked)
+        r"/records/R/why",   # (Hub.why_refusal: only a person asks it)
+        r"/listed/screen/(?P<sid>[a-z][a-z0-9-]*)/(?P<key>[\w.-]+)"],   # (list_actions.worked_out: its rows are given to no model)
     "building": [r"/actions", r"/actions/(?P<aid>[A-Za-z0-9_.\-]+)", r"/actions/(?P<aid>[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?)", r"/blocks",
         r"/blocks/(?P<bid>[\w-]+)", r"/workflows", r"/workflows/(?P<wid>[\w-]+)", r"/workflows/(?P<wid>[\w-]+)/bpmn",
         r"/workflows/(?P<wid>[\w-]+)/access", r"/define/structure", r"/define/together/(?P<tid>[\w-]+)", r"/define/skills/(?P<did>[\w-]+)/file",
@@ -252,8 +419,8 @@ BY_READING = {
     "settings": [r"/settings", r"/settings/organization", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)"],
     "access": [r"/access"],
     "lessons": [r"/learn", r"/learn/(?P<lid>[\w.-]+)"],
-    "search_*": [r"/records/(?P<rtype>[A-Za-z][\w]*)", r"/records"],
-    "read_*": [r"/records/R"],
+    "search_*": [r"/records/(?P<rtype>[A-Za-z][\w]*)", r"/records", r"/records/(?P<rtype>[A-Za-z][\w]*)/export"],
+    "read_*": [r"/records/R", r"/records/R/export"],
     "read_comments": [r"/records/R/threads"],
     "read_item": [r"/items/(?P<iid>[\w-]+)"],
     "list_inbox": [r"/your-work"],
@@ -261,20 +428,19 @@ BY_READING = {
     "query_records": [r"/search/advanced"],
     "sources_search": [r"/search"],
     "start_*": [r"/start", r"/start/(?P<wid>[a-z][a-z0-9-]*)"],
-    MISSING: [r"/connectors", r"/modules", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", r"/outbox", r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)",
-        r"/listed/screen/(?P<sid>[a-z][a-z0-9-]*)/(?P<key>[\w.-]+)", r"/me/filters", r"/me/settings", r"/schedule", r"/settings/access",
+    "workflow": [r"/records/R/workflow"], "trace": [r"/records/R/trace"], "spaces_of": [r"/records/R/spaces"],
+    "limits": [r"/records/R/limits"], "pieces": [r"/records/R/pieces"],
+    "bytes": [r"/records/R/files/(?P<blob>[0-9a-f]{64})"],   # the file itself; its words are read with sources_search and sources_read
+    "address": [r"/connectors", r"/modules", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", r"/outbox", r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)",
+        r"/me/filters", r"/me/settings", r"/schedule", r"/settings/access",
         r"/settings/analytics", r"/settings/connections", r"/settings/data-location", r"/settings/deleted", r"/settings/frames", r"/settings/limits",
-        r"/settings/setup", r"/settings/sign-in-groups", r"/team", r"/team/(?P<mid>[\w-]+)", r"/track", r"/track/(?P<seq>\d+)",
-        r"/records/(?P<rtype>[A-Za-z][\w]*)/export", r"/records/R/export", r"/records/R/files/(?P<blob>[0-9a-f]{64})", r"/records/R/limits",
-        r"/records/R/pieces", r"/records/R/spaces", r"/records/R/trace", r"/records/R/why", r"/records/R/workflow"],
+        r"/settings/setup", r"/settings/sign-in-groups", r"/team", r"/team/(?P<mid>[\w-]+)", r"/track", r"/track/(?P<seq>\d+)"],
 }
 PAGES = {page.replace("/records/R", RECORD): reading for reading, pages in BY_READING.items() for page in pages}
 
-def test_every_page_has_a_reading_or_is_counted_as_missing(yard):
+def test_every_page_has_a_reading_or_says_why_it_has_none(yard):
     hub, _ = yard
     there = {p.pattern.removesuffix("/?$") for m, p, *_ in App(hub).routes if m == "GET" and not p.pattern.startswith("/api/")}
     assert sorted(there - set(PAGES)) == [], "a new page: say which reading gives it"
     tools = {"search_*", "read_*", "list_inbox", "read_item", "read_comments", "find_by_key", "query_records", "sources_search", "start_*"}
     assert {v for v in PAGES.values()} <= NOT_READ | tools | set(mcp_reading.WHATS)
-    missing = sorted(k for k, v in PAGES.items() if v == MISSING)
-    assert len(missing) <= MISSING_AT_MOST, missing

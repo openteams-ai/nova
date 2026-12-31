@@ -45,6 +45,12 @@ Ask the chat to show you the change before it proposes it.
 - **A state in a view.** Ask the chat to check that the view shows what you expect. A view can be saved and still show nothing.
 - **A refusal** says why. Let the chat fix it and check again. Do not ask it to get round it.
 
+## What the chat can read
+
+What you can open on a page, your chat can read, as that page shows it to you, with less where a page is for people only:
+it does not read the files themselves (it reads their words), why somebody may not open a record, a list an action works
+out, or anything about keys, tokens and passphrases.
+
 ## What the chat cannot do
 
 - Approve, sign, decide, or press Yes.
