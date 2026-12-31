@@ -1286,6 +1286,113 @@ def _changed(values: dict, now: dict, shown: dict | None) -> tuple[dict, list[st
     return write, clashes
 
 
+# ------------------------------------------------------------------------------------------ notes, rows and the next part
+SAY_WHEN = ("always", "refused", "unanswered", "written")   # when a note given to a fill is left in the file
+BEYOND = ("next_part", "mark", "notes", "table_rows", "sources", "by", "left_blank")   # parameters only the fuller fill takes
+CELL_BAR = "|"
+
+
+def _lines(params: dict, name: str) -> list[dict]:
+    got = params.get(name)
+    if got in (None, ""):
+        return []
+    if not isinstance(got, list) or not all(isinstance(r, dict) for r in got):
+        raise ValueError(f"{name}: a list, one row each")
+    return got
+
+
+def _words_on_a_line(text) -> str:
+    """A note's words as written in a file: on one line and without an @, so a note mentions nobody."""
+    return " ".join(str(text or "").replace("@", "").split())
+
+
+def _notes_to_leave(params: dict, data: bytes, ext: str, values: dict, shown: list[str]) -> list[dict]:
+    """Of the notes given, those this write leaves, as ``fill_document`` takes them. Worked out on a copy of the file first, so that
+    a note said only of a value the document refuses, or of a field left unanswered, is of this very write."""
+    pf = lib.package_fields   # noqa: F821
+    would = set(pf.fill_file(data, ext, values, mark=set(shown))[2])   # the fields that will be left marked
+    given = [{"field": str(n.get("field") or "").strip(), "words": _words_on_a_line(n.get("words")), "when": str(n.get("when") or "always")}
+             for n in _lines(params, "notes")]
+    if wrong := next((n["when"] for n in given if n["when"] not in SAY_WHEN), ""):
+        raise ValueError(f"notes: {wrong!r} is not one of {', '.join(SAY_WHEN)}")
+    said = {n["field"] for n in given if n["when"] == "always"}
+    answered = {t for t, v in values.items() if str(v or "").strip()}
+    out = []
+    for n in given:
+        tag, when = n["field"], n["when"]
+        holds = (when == "always" or when == "refused" and tag in would and tag in answered
+                 or when == "unanswered" and tag in would and tag not in answered and tag not in said
+                 or when == "written" and tag in answered and tag not in would)
+        if holds and tag in shown and n["words"]:
+            out.append({"keys": [tag], "text": n["words"]})
+    return out
+
+
+def _fill_fully(engine, run, step, params: dict, actor) -> dict:
+    """``dms.fill-document`` where the fill says more than words: ``next_part`` (the run's record is a package, and the part to fill
+    is the next one with a field left for a filler), ``mark``, ``notes``, ``table_rows``, ``sources``, ``by``, ``left_blank``. One
+    write of one document, by ``fill_document``'s own checks."""
+    hub, pf = engine.hub, lib.package_fields   # noqa: F821
+    chunk = None
+    if params.get("next_part") in (True, "true"):
+        if params.get("document"):
+            raise ValueError("Give the document or next_part, not both.")
+        package = str(run.get("record") or "")
+        if not hub.is_a(package.partition("/")[0], "DocumentPackage"):
+            raise ValueError("next_part: the run is about no package")
+        chunk = pf.next_to_fill(hub, package)
+        if chunk is None:
+            return {"document": "", "filled": [], "marked": [], "more": False, "summary": "No field is left to fill."}
+    ref = chunk["document"] if chunk else _ref(params.get("document") or run.get("record"))
+    by = str(params.get("by") or "")
+    if str(params.get("left_blank") or "").strip():
+        got = lib.left_blank.mark(engine, actor, ref, _words_on_a_line(params["left_blank"]), by, run.get("id"))   # noqa: F821
+        return {**got, "document": ref, "filled": [], "marked": [], "left_blank": True,
+                "more": bool(chunk) and pf.next_to_fill(hub, str(run["record"])) is not None}
+    doc = _document(hub, ref)   # (Nova writes this file itself, so no office editor is asked)
+    if not hub.at_start(doc):
+        raise ValueError(f"{hub.short_title(doc)} is {doc.get('status')}: only a draft is filled.")
+    if lib.left_blank.is_blank(doc):   # noqa: F821
+        raise ValueError(f"{hub.short_title(doc)} is marked as intentionally left blank.")
+    data, ext = pf.document_file(hub, doc) or (b"", "")
+    if ext not in ("docx", "xlsx"):
+        raise ValueError(f"{hub.short_title(doc)}: notes, rows, marks and the next part are for a Word document or a workbook")
+    tags = [f["key"] for f in pf.file_fields(data, ext) or []]
+    shown = [str(f["key"]) for f in chunk["fields"]] if chunk else tags
+    raw = params.get("values")
+    if chunk and isinstance(raw, dict):   # (a value for a field of another part is for that part's turn)
+        raw = {t: v for t, v in raw.items() if t in shown}
+    values, problems = ({}, []) if raw in (None, "", {}) else _given({**params, "values": raw}, tags, partial=True)
+    if problems:
+        raise ValueError(" ".join(problems))
+    values = {t: v for t, v in values.items() if str(v or "").strip()}
+    bold = _bold_tags(hub, run, step, params)
+    by_name = str((hub.db.members.get(by) or {}).get("name") or by)
+    sources = {str(r.get("field") or ""): [s.strip() for s in str(r.get("from") or "").split(",") if s.strip()] for r in _lines(params, "sources")}
+    rows, left_out = [], []
+    if given := _lines(params, "table_rows"):
+        tables = chunk.get("tables") or [] if chunk else pf.tables_shown(hub, doc, shown)
+        asked = [{"table": str(r.get("table") or ""), "cells": [c.strip() for c in str(r.get("cells") or "").split(CELL_BAR)],
+                  "from": [s.strip() for s in str(r.get("from") or "").split(",") if s.strip()]} for r in given]
+        rows, wrong = pf.sort_rows(hub, doc, tables, asked, values)
+        left_out = [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in wrong]
+    notes = _notes_to_leave(params, data, ext, values, shown)
+    got = pf.fill_document(hub, actor, ref, doc, values, mark=set(shown) if params.get("mark") in (True, "true") else False,
+                           run_id=run.get("id"), said=str(params.get("said") or "Filled"), source=sources if "sources" in params else "",
+                           by=by_name, notes=notes if "notes" in params else None, rows=rows, bold=bold is True or bool(bold))
+    got = got or {}
+    left_out += [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in got.get("rows_left") or []]
+    unplaced = [f"{', '.join(n.get('keys') or [])}: {n.get('text')}" for n in got.get("unplaced") or []]
+    found, told = pf.check_workbooks(hub, [ref])[ref] if ext == "xlsx" and got else (None, "")
+    filled, marked = list(got.get("filled") or []), list(got.get("marked") or [])
+    return {"document": ref, "reference": ref, "filled": filled, "marked": marked, "rows": int(got.get("rows") or 0),
+            "noted": int(got.get("noted") or 0), "unplaced": " ".join(unplaced), "rows_left": " ".join(left_out), **(found or {}),
+            **({"more": pf.next_to_fill(hub, str(run["record"])) is not None} if chunk else {}),
+            "summary": (f"Filled in {len(filled)} field(s) of {hub.short_title(doc)}" + (f", marked {len(marked)} for a person" if marked else "")
+                        + (f", added {got['rows']} row(s)" if got.get("rows") else "") + "." if got else
+                        f"Nothing was written into {hub.short_title(doc)}.") + (f" {told}" if told else "")}
+
+
 def act_fill_document(engine, run, step, params, actor):
     """``dms.fill-document``: fill the fields of a draft Document's own file (``document``, the run's record when not given) with
     ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is), or ``answer`` (a task's answer
@@ -1294,6 +1401,11 @@ def act_fill_document(engine, run, step, params, actor):
     are written (:func:`_changed`): a field changed in the file since the answer's form was read is not written over, and is
     named. A document that is not a draft is refused in words. A workbook is calculated once after it is written
     (``package_fields.check_workbooks``): the answer then has ``checked`` and ``errors``, and the summary names each error value."""
+    if any(params.get(k) not in (None, "", False, []) for k in BEYOND):
+        got = _fill_fully(engine, run, step, params, actor)
+        if figures_wanted := _figures_given(params):   # drawn into what was just written, after its own checks
+            act_fill_document(engine, run, step, {"document": got["document"], "figures": figures_wanted}, actor)
+        return got
     hub = engine.hub
     cool = _cool()
     doc, data = _own(hub, params.get("document") or run.get("record"))
