@@ -14342,6 +14342,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 a = self.action(actionsmod.id_of(s.action))[0]
             except NotFound:
                 continue  # said by the pack's check: there is no such action in force
+            if a.gives:
+                problems.append(f"{where}: {s.action} gives a list, which a screen or a view shows: no step runs it")
             problems += [f"{where}: reads: there is no record type {t!r}" for t in s.reads if self.record_type(t) is None]
             problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]

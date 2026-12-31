@@ -117,6 +117,8 @@ def quietly(*, not_asked: bool = False):
 def unfit(a, asker: str = "gate") -> str | None:
     """Why the action ``a`` cannot be what ``asker`` (a gate, a check) asks, or None: it only answers, and nothing fills an action's
     parameters."""
+    if a.gives:
+        return f"it gives a list, and a {asker} answers whether it may"
     if a.writes_any():
         return f"it writes ({a.writes_in_words()}), and a {asker} only answers"
     if a.fetches:

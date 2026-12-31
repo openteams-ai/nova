@@ -88,6 +88,12 @@ def id_of(key: str) -> str:
     return key.removeprefix(PREFIX)
 
 
+LIST = "list"   # ``gives``
+LIST_WORDS = "gives a list; changes nothing"
+LIST_KINDS = ("string", "text", "number", "decimal", "boolean", "date", "datetime", "choice", "reference")
+MAX_LIST_COLUMNS = 8
+
+
 @dataclass
 class Action:
     id: str
@@ -111,6 +117,7 @@ class Action:
     within: str = ""   # "own-space": of what it asks for, it is given only records of the run's own space
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     output: list[dict] = field(default_factory=list)
+    gives: str = ""   # "list": it only gives rows, which a screen or a view shows (``nova/list_actions.py``); ``output`` says their columns
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
@@ -208,7 +215,7 @@ class Action:
         if self.tell_people:
             said.append("tells the people named in " + ", ".join(sorted(self.tell_people)) + " of a record it was given, each who may open it")
         said += [f"moves any {t} its step lets it to {', '.join(sorted(to))}" for t, to in sorted(self.move.items())]
-        return "; ".join(said) or "writes nothing"
+        return "; ".join(said) or (LIST_WORDS if self.gives else "writes nothing")
 
 
 def _names(value, where: str, problems: list[str]) -> list[str]:
@@ -318,7 +325,12 @@ def parse(source: str) -> Action:
                tell_people=_names(tells.get("people"), "writes.tells.people", problems),
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
                goes_on=doc.get("goes_on") is True, within=OWN_SPACE if doc.get("within") == OWN_SPACE else "",
-               outside=str(outside).strip(), code=code, source=source)
+               outside=str(outside).strip(), code=code, source=source,
+               gives=LIST if doc.get("gives") == LIST else "")
+    if doc.get("gives") not in (None, "", LIST):
+        problems.append(f'gives: "{LIST}", or leave it out')
+    elif a.gives:
+        problems += _list_problems(a)
     if len(a.limits_from) > MAX_LIMITS_FROM or not all(isinstance(r, str) and r.count("/") == 1 for r in a.limits_from):
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
     if len(a.groups) > MAX_GROUPS:
@@ -338,6 +350,25 @@ def parse(source: str) -> Action:
     if problems:
         raise DefinitionError(problems)
     return a
+
+
+def _list_problems(a: Action) -> list[str]:
+    """Why ``a``, which says it gives a list, is not one that only does: it changes nothing, and its ``output`` says the columns."""
+    out = [f"gives: it gives a list, so it changes nothing: take out {what}" for what, on in
+           (("writes", a.writes_any()), ("fetches", a.fetches), ("goes_on", a.goes_on), ("limits_from", a.limits_from)) if on]
+    out += [f"params: {p['name']} is required, and nothing gives it where a list is shown: give it a default"
+            for p in a.params if p.get("required") and p.get("default") is None]
+    if not 1 <= len(a.output) <= MAX_LIST_COLUMNS:
+        out.append(f"output: the columns of the list, from 1 to {MAX_LIST_COLUMNS} of them")
+    for c in a.output:
+        if c["type"] not in LIST_KINDS:
+            out.append(f"output: {c['name']}: a column of a list is one of {', '.join(LIST_KINDS)}")
+        elif c["name"] == "tone":
+            out.append("output: tone says how a row is marked, so no column has that name")
+        elif c.get("choices_from"):
+            out.append(f"output: {c['name']}: a column of a list names its choices")
+    names = [c["name"] for c in a.output]
+    return out + [f"output: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
 
 
 def unsettable(rt) -> dict[str, str]:
@@ -484,7 +515,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.later": (), "nova.group": ("id",), "nova.limited": ("ref",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -517,7 +548,7 @@ def undeclared_asks(hub, a: Action) -> list[str]:
                 problems.append(f"code: line {n.lineno}: it fetches {pid}, which is not in fetches (add it to fetches)")
             continue
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
-        if t is None or n.func.attr in ("file", "table") and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
+        if t is None or n.func.attr in ("file", "table", "cells", "pages", "fields") and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
             continue
         if n.func.attr == "change":
             may = next((names for x, names in a.change.items() if hub.is_a(t, x)), None)
@@ -787,7 +818,7 @@ def _targets(hub, a: Action, rt) -> dict:
         targets["say how far it is"] = ({rt.scheme}, False, False, rt, [])
     if a.notice:
         targets["tell whoever has the record"] = ({rt.scheme}, False, False, rt, [])
-    if a.output:
+    if a.output and not a.gives:   # (a list is shown to whoever asked for it, who read all it was made of, and is kept nowhere)
         targets["output"] = ({rt.scheme}, False, False, rt, [])
     return targets
 
@@ -857,7 +888,7 @@ def details_of(block: OwnBlock, **more) -> dict:
     return {"action_version": block.version, "code_sha256": block.code_sha256, **more}
 
 
-def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None, files: int = 0) -> dict:
+def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None, files: int = 0, timeout: float = sandbox.TIMEOUT) -> dict:
     """The one seam every own action's code goes through: ``{"output": what run() returned, "log": text}``. ``answer``: what it may ask while
     it runs, for code that takes ``nova`` (``nova/asks.py``). The only
     runner is ``local`` (``nova/sandbox.py``, a fresh child process with limits, and the OS boundary where the host gives
@@ -865,7 +896,7 @@ def run_sandboxed(code: str, inputs: dict, *, runner: str = "local", answer=None
     if runner not in RUNNERS:
         raise ActionRefused(f"there is no runner {runner!r} for actions")
     try:
-        return sandbox.run_code(code, inputs, files=files, **({"answer": answer} if answer is not None and takes_nova(code) else {}))
+        return sandbox.run_code(code, inputs, files=files, timeout=timeout, **({"answer": answer} if answer is not None and takes_nova(code) else {}))
     except sandbox.SandboxError as exc:
         # the sandbox runs blocks too, and calls what it ran "the block": here it is an action
         raise ActionRefused(re.sub(r"^the block\b", "the action", str(exc)),

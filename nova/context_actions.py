@@ -46,6 +46,8 @@ def entries(step) -> list[str]:
 
 def unfit(a) -> str | None:
     """Why the action ``a`` cannot work out what a step is shown, or None."""
+    if a.gives:
+        return "it gives a list, which a screen or a view shows, not a step"
     if a.writes_any():
         return f"it declares writes ({a.writes_in_words()}), and one that shows a step only answers"
     if a.fetches:
@@ -319,6 +321,30 @@ def _without(line: str) -> dict:
     return {"sections": [], "parts": [], "not_shown": line}
 
 
+def worked_out(engine, a, version: int, ref: str, member: dict, answering, **run):
+    """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
+    ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
+    from . import asks as asksmod
+    hub = engine.hub
+    block = actionsmod.OwnBlock(a, version)
+    block.follows = hub.reach(None).follows(ref) if ref else None
+    block.beyond = actionsmod.beyond_schemes(hub, a)
+    block.limits, block.given, block.given_limits = limits.holding(hub, ref) if ref else set(), [], set()
+    block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
+    answers = answering(hub, block, ref, member)
+    record = None
+    if a.reads and "/" in ref and hub.is_a(ref.split("/")[0], a.record):
+        rt = hub.record_type(ref.split("/")[0])
+        try:
+            record = answers._give(answers._read(member, rt, ref.split("/", 1)[1]), a.reads)
+        except asksmod.Refused:
+            record = None
+    given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,
+             **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {})}
+    got = actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files, **run)["output"]
+    return got, answers, record, block
+
+
 def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | None:
     """What ``member``, a person or an agent, is shown of the step's ``entry``; None for anybody else (nothing is worked out as the
     workflow). A failing action leaves a line in its place; an agent's work then waits (``ProviderMissing``)."""
@@ -332,23 +358,9 @@ def shown(engine, run: dict, step, member: dict | None, entry: str) -> dict | No
         if not got or unfit(got[0]):
             raise _Bad("not in force")
         a, version = got
-        block = actionsmod.OwnBlock(a, version)
         ref = str(run.get("record") or "")
-        block.follows = hub.reach(None).follows(ref) if ref else None
-        block.beyond = actionsmod.beyond_schemes(hub, a)
-        block.limits, block.given, block.given_limits = limits.holding(hub, ref) if ref else set(), [], set()
-        block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
-        answers = asksmod.Shows(hub, block, ref, member)
-        record = None
-        if a.reads and "/" in ref and hub.is_a(ref.split("/")[0], a.record):
-            rt = hub.record_type(ref.split("/")[0])
-            try:
-                record = answers._give(answers._read(member, rt, ref.split("/", 1)[1]), a.reads)
-            except asksmod.Refused:
-                record = None
-        given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,
-                 **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {})}
-        out = held(actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files)["output"])
+        answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows)
+        out = held(answer)
     except Exception:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
         line = f"“{got[0].title if got else key}” could not be worked out, so this step is shown without it."
         if member.get("kind") == "agent":
