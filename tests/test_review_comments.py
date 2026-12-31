@@ -286,7 +286,7 @@ def test_the_comment_by_key_is_checked_like_edit_by():
             schema.parse(head + extra)
         return e.value.problems
     ok = schema.parse(head + '[lifecycle.comment_by]\nstates = ["review"]\nwork = ["approve"]\n')
-    assert ok.lifecycle["comment_by"] == {"states": ["review"], "work": ["approve"]}
+    assert ok.lifecycle["comment_by"] == {"review": [{"fields": [], "roles": [], "authors": False, "work": ["approve"]}]}
     assert schema.parse(head).lifecycle["comment_by"] is None
     for bad, want in (('states = ["shut"]\nwork = ["approve"]\n', "'shut' is not one of its states"),
                       ('states = ["review"]\nwork = [1]\n', "an object of who comments"),
@@ -300,7 +300,7 @@ def test_the_comment_by_key_is_checked_like_edit_by():
 
 def test_document_in_dms_names_its_reviewer_and_the_contract_says_so(dms):
     from nova import contract
-    assert dms.record_type("Document").lifecycle["comment_by"] == {"states": ["review"], "work": ["approve"]}
+    assert dms.record_type("Document").lifecycle["comment_by"] == {"review": [{"fields": [], "roles": [], "authors": False, "work": ["approve"]}]}
     assert tuple(map(int, contract.CORE_CONTRACT.split("."))) >= (1, 43)
 
 
