@@ -1804,7 +1804,7 @@ class Engine:
         if not space:
             raise Invalid(f"{wf.title} makes its record in a space: say which, or start it from that space's page")
         # (one refusal, whatever holds: it says nothing of a space the starter may not open)
-        if space not in space_starts.spaces(self.hub, wf) or not via_automation and not space_starts.may_start_in(self.hub, actor, wf, space):
+        if not space_starts.used_by(self.hub, wf, space) or not via_automation and not space_starts.may_start_in(self.hub, actor, wf, space):
             raise Invalid(f"{wf.title} is not started there: pick a space that uses it and that you may make "
                           f"{schema.a_an(schema.mid_sentence(self.hub._label_of(wf.record)))} in")
         return space
@@ -9040,8 +9040,23 @@ class Engine:
             try:
                 started.append(self.start(actor, wf.id, cause=seq, via_automation=True, space=space)["id"])
             except Exception as exc:  # noqa: BLE001 - the others go on
-                hub.track.append(actor, "trigger.failed", space, cause=seq, data={"error": str(exc), "workflow": wf.id})
+                self._not_started_in(wf, actor, space, exc, seq)
         return started
+
+    def _not_started_in(self, wf, actor: dict, space: str, exc: Exception, cause: int) -> None:
+        """The clock could not start ``wf`` in a space: the track says so, and those who manage the space are told why, for the start is lost
+        until the next slot. Both are kept, as a run without a record is, to whoever may see work of its type there (``of``)."""
+        hub = self.hub
+        seq = hub.track.append(actor, "trigger.failed", space, cause=cause, data={"error": str(exc), "workflow": wf.id, "of": wf.record})
+        try:
+            with hub.db:  # a savepoint: telling of it never stops the clock
+                run_id = home_run(hub, UNHANDLED_WORKFLOW, title=f"A workflow that did not start: {wf.title}", started_by=actor["id"],
+                                  cause=seq, ctx={"run": {"space": space}})
+                hub.db.runs.set(run_id, {"space": space, "of": wf.record})
+                run = self.run(run_id)
+                self.tell_space(run, wf.title, None, self._why_told(run, f": {exc}".rstrip(". ")), seq)
+        except Exception:  # noqa: BLE001 - the track has the failure
+            pass
 
     def _tick_ok(self, tid: str) -> None:
         """A module's clock work ran: what it had failed is cleared, and the notice it raised is done."""

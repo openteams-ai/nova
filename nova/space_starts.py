@@ -39,24 +39,36 @@ def kept(hub, member: dict | None, run: dict | None, reach=None) -> bool:
 def spaces(hub, wf) -> list[str]:
     """The spaces that use ``wf`` (by reference, oldest first): those in which a new record of its type is offered and follows it. None that is
     deleted, put aside or finished, and none that is only a pattern."""
-    rt = hub.record_type(wf.record) if wf.record else None
-    if rt is None or rt.abstract or not rt.owner or hub.runs_instead(rt, wf.id):
+    rt = _record_type(hub, wf)
+    if rt is None:
         return []
-    usual, out = hub.record_workflow(rt) == wf.id, []
-    for t in hub.space_types():
-        srt = hub.record_type(t)
-        if srt is None or not any(hub.is_a(t, x) for x in rt.owner["target"]):
-            continue
-        for rec in hub.without_gone(hub.without_patterns(hub.records.search(t, limit=None))):
-            if srt.lifecycle and srt.is_terminal(schema.first(rec, srt.lifecycle["path"])):
-                continue
-            ref = f"{rec['resourceType']}/{rec['id']}"
-            if specifications.refusal(hub, rt, rec):
-                continue
-            given = specifications.workflow_of(hub, rt, stub(rt, ref))
-            if (given or (wf.id if usual else None)) == wf.id:
-                out.append(ref)
-    return out
+    types = [t for t in hub.space_types() if any(hub.is_a(t, x) for x in rt.owner["target"])]
+    return [f"{rec['resourceType']}/{rec['id']}" for t in types for rec in hub.records.search(t, limit=None) if _uses(hub, wf, rt, rec)]
+
+
+def used_by(hub, wf, space: str) -> bool:
+    """Whether the one space ``space`` uses ``wf``."""
+    rt, (t, _, rid) = _record_type(hub, wf), space.partition("/")
+    if rt is None or t not in hub.space_types() or not any(hub.is_a(t, x) for x in rt.owner["target"]):
+        return False
+    rec = hub.records.read(t, rid) if rid else None
+    return rec is not None and _uses(hub, wf, rt, rec)
+
+
+def _record_type(hub, wf):
+    """The type of which ``wf`` makes a record in a space, or None."""
+    rt = hub.record_type(wf.record) if wf.record else None
+    return None if rt is None or rt.abstract or not rt.owner or hub.runs_instead(rt, wf.id) else rt
+
+
+def _uses(hub, wf, rt, rec: dict) -> bool:
+    srt = hub.record_type(rec["resourceType"])
+    if srt is None or not list(hub.without_gone(hub.without_patterns([rec]))):
+        return False
+    if srt.lifecycle and srt.is_terminal(schema.first(rec, srt.lifecycle["path"])) or specifications.refusal(hub, rt, rec):
+        return False
+    given = specifications.workflow_of(hub, rt, stub(rt, f"{rec['resourceType']}/{rec['id']}"))
+    return (given or (wf.id if hub.record_workflow(rt) == wf.id else None)) == wf.id
 
 
 def may_start_in(hub, member: dict, wf, space: str) -> bool:

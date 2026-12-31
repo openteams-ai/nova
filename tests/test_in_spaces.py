@@ -205,3 +205,25 @@ def test_record_create_that_names_no_place_makes_it_in_the_run_s_space(yard):
     at = space(yard, "North shed")
     run = yard.engine.start(NOVA, "pieces-flow", space=at, via_automation=True)
     assert run["record"] == writeups(yard)[at]
+
+
+def test_a_start_that_fails_is_told_to_who_manages_the_space_and_to_nobody_who_may_not_see_that_type_there(yard, monkeypatch):
+    by = specification(yard, "Shed", Writeup={a: ["workshop-front-desk", "document-controller"] for a in ("view", "create", "edit")})
+    shed = f"Space/{yard.create_record(NOVA, 'Space', {**yard.space_defaults('Space'), 'name': 'Shed', 'permission_specification': {'reference': by}})['id']}"
+    start = yard.engine.start
+
+    def refused(*args, **kwargs):
+        if kwargs.get("space") == shed:
+            raise ValueError("the yard book is missing")
+        return start(*args, **kwargs)
+    monkeypatch.setattr(yard.engine, "start", refused)
+    yard.engine.tick(SUNDAY)
+    yard.engine.tick(MONDAY)
+    (event,) = [e for e in yard.track.list(subject=shed) if e["action"] == "trigger.failed"]
+    seen = {who: visibility.Viewer(yard, M(yard, who)).in_reach(event) for who in ("jo", "sam")}
+    assert seen == {"jo": True, "sam": False}
+    (run_id,) = [r["_id"] for r in yard.db.runs.find({"space": shed}, fields=["id"])]
+    told = notices_told(yard, {"run_id": run_id})
+    assert [n["assignee"] for n in told] == ["rana"]
+    assert told[0]["title"].startswith("The weekly writeup could not start in Shed: the yard book is missing")
+    assert not visibility.may_see_item(yard, M(yard, "sam"), {**told[0], "assignee": "sam"}, yard.engine.run(run_id))

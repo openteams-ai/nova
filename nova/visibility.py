@@ -1965,6 +1965,9 @@ class Viewer:
         reach = self.reach()
         if ev.get("run_id") and space_starts.kept(self.hub, self.me, self.run(ev["run_id"]), reach):
             return False
+        of = (ev.get("data") or {}).get("of") if ev.get("action") == "trigger.failed" else None   # a start in a space that made no run
+        if of and not space_starts.may_see(self.hub, self.me, of, str(ev.get("subject") or ""), reach):
+            return False
         if reach.sees_all:
             return True
         if ev.get("action") == "file.added" and ev.get("actor") != self.me.get("id"):   # it names the file alone: told with a record that has it
