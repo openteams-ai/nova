@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import agent_writes, limits, office_write, schema, views_access, visibility
+from . import agent_writes, limits, office_write, schema, state_keys, views_access, visibility
 from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
@@ -273,7 +273,7 @@ def _state_of(hub, rt, rec: dict) -> str:
     if own is None or not own.lifecycle:
         return ""
     st = str(schema.first(rec, own.lifecycle["path"]) or "")
-    return f"{own.states_by}/{st}" if st and own.states_by and own.states_by != rt.states_by else st
+    return state_keys.key_of(hub, rt, own, st)
 
 
 def list_table(hub, member, rt, recs, columns=None) -> tuple[list[str], list[list]]:

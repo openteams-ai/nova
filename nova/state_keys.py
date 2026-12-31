@@ -3,7 +3,10 @@
 A record's states are its type's, or its workflow's where those are its own (``catalog.takes_states``), and nothing matches states
 across workflows by name or id. So wherever records are gathered a state of the type's own is known by its id, as ever, and one that
 is a workflow's own by ``<workflow>/<state>``: its **key**. A query, a filter, a board's column and a group all hold keys. Where no
-record a reader may see follows a workflow with states of its own, every key is the state's id."""
+record a reader may see follows a workflow with states of its own, every key is the state's id.
+
+A type that used to list states keeps one thing of that list: a workflow whose states were all on it still shares them, so its records are
+known by the state's id, as they were (``listed_before``)."""
 
 import copy
 import re
@@ -46,11 +49,26 @@ class Flows:
             carried = hub._row_once(("carried by type", tuple(kin)), lambda: [(r["_id"]["t"], r["_id"].get("w")) for r in db.records.aggregate(
                 [{"$match": {"type": {"$in": kin}}}, {"$group": {"_id": {"t": "$type", "w": "$workflow"}}}])])
             with_own: dict = {}   # (type, workflow) -> the type as the version in force has it, or None where that is the type itself
+            shared: dict = {}   # (type, workflow) -> the type as it has it, where it has states the type no longer lists itself
             for t, w in sorted(x for x in carried if isinstance(x[1], str)):
                 rt = self.types[t]
                 now = hub._as_followed(rt, {"resourceType": t, "meta": {"workflow": w}})
                 if now is not rt and now.states_by or rt.states_by and w == (rt.workflow or {}).get("id"):
-                    with_own[t, w] = now if now is not rt and now.states_by else None
+                    own = now if now is not rt and now.states_by else None
+                    if own is not None and shares(hub, rt, own):
+                        if set(own.states()) - set(rt.states()):
+                            shared[t, w] = own
+                    else:
+                        with_own[t, w] = own
+            if shared:
+                kin_of, theirs = sorted({t for t, _ in shared}), sorted({w for _, w in shared})
+                reached = {(x, y) for x, y, _ in stored({"$and": [{"type": {"$in": kin_of}, "workflow": {"$in": theirs}},
+                                                                  hub.there_filter(member, kin_of, aside=True)]})}
+                for (t, w), own in sorted(shared.items()):
+                    if (t, w) in reached:
+                        for state in own.states():
+                            if state not in self.types[t].states():
+                                self.left.setdefault(t, {})[None, state] = own
             if not with_own:   # (as nearly everywhere: no record's state has been read)
                 return
             some, theirs = sorted({t for t, _ in with_own}), sorted({w for _, w in with_own})
@@ -189,6 +207,34 @@ class Flows:
         return []
 
 
+def listed_before(hub, rt) -> list[str]:
+    """The states ``rt`` (or the type above it that said them) listed before it listed none; empty where it never did."""
+    former = next((got for tid in (rt.id, *reversed(rt.ancestors)) if (got := hub._former_states(tid))), None)
+    return former[0].lifecycle["states"] if former else []
+
+
+def shares(hub, rt, own) -> bool:
+    """Whether the states of ``own`` (a type as a record under a workflow has it) are still those of ``rt``, known by their ids: all
+    were on the list ``rt`` had."""
+    had = listed_before(hub, rt)
+    return bool(had) and set(own.states()) <= set(had)
+
+
+def key_of(hub, rt, own, state):
+    """``state`` of one record of ``rt`` that has it as ``own`` says, as its key."""
+    theirs = state and own.states_by and own.states_by != rt.states_by and not shares(hub, rt, own)
+    return f"{own.states_by}/{state}" if theirs else state
+
+
+def type_states(hub, rt) -> list[str]:
+    """The states of ``rt``'s records that are known by their id, in order: the type's, placed as they were listed before."""
+    had, now = listed_before(hub, rt), rt.states()
+    if not had:
+        return now
+    kept = {s for own in hub.states_by_workflow(rt) if shares(hub, rt, own) for s in own.states()}
+    return [s for s in had if s in now or s in kept] + [s for s in now if s not in had]
+
+
 def followed(hub, rt, wid: str):
     """The type ``rt`` as a record of it under the workflow ``wid`` has it, where its states are that workflow's own; else None."""
     own = hub._as_followed(rt, {"resourceType": rt.id, "meta": {"workflow": wid}})
@@ -261,11 +307,14 @@ def label(hub, rt, key) -> str:
     if key is None:
         return ""
     wid, _, state = str(key).rpartition("/")
-    own = next((x for x in hub.states_by_workflow(rt) if x.states_by == wid), None) if wid else None
+    if wid:
+        own = next((x for x in hub.states_by_workflow(rt) if x.states_by == wid), None)
+    else:   # (a state the type does not list itself now, which a workflow still shares)
+        own = next((x for x in hub.states_by_workflow(rt) if state in x.states()), None) if state not in rt.states() else None
     return own.state_label(state) if own is not None else rt.state_label(key)
 
 
 def all_keys(hub, rt) -> list[str]:
     """Every key the records of ``rt`` may have, in order: the type's states, then each workflow's. For the order of what is already
     shown, never for what is offered."""
-    return rt.states() + [f"{own.states_by}/{s}" for own in hub.states_by_workflow(rt) for s in own.states()]
+    return type_states(hub, rt) + [f"{own.states_by}/{s}" for own in hub.states_by_workflow(rt) for s in own.states()]

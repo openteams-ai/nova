@@ -3,12 +3,13 @@ from before has the same states, the same ways on for the same people, and reads
 import json
 import shutil
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 import pytest
 
 from conftest import M, set_access, snapshot_hub
 from gates_yard import as_written, write
-from nova import state_moves
+from nova import export, listing, mcp, state_moves, views
 from nova.hub import Invalid
 from nova import pack as packmod
 from nova import restrictions, specifications, store
@@ -208,3 +209,43 @@ def test_with_the_older_type_unreadable_nobody_gains_a_way(tmp_path, monkeypatch
         with pytest.raises(Invalid, match="not as it was approved"):
             moves(hub, [ref])
     assert stored_states(hub, plain + own) == was
+
+
+def own_views_read(hub, ids) -> dict:
+    """What each of the yard's own views, and its saved filters, show: the words of each group, and the records."""
+    out = {}
+    for vid in ids:
+        (d,) = views.compute(hub, M(hub, "una"), hub.view(vid))
+        words = d.get("stage_words") or {}
+        out[vid] = ([(words.get(k, k).lower().replace(" ", "-").replace("'", ""), len(v)) for k, v in (d.get("groups") or {}).items()],
+                    sorted(r["title"] for r in d.get("rows") or []), d.get("total"))
+    task_type = hub.record_type("Task")
+    for row in listing.saved(hub, "una"):
+        lst = listing.parse(hub, M(hub, "una"), task_type, dict(parse_qsl(row["query"])))
+        out[row["name"]] = (sorted(r["title"] for r in hub.search_records(M(hub, "una"), "Task", match=lst.match, order=lst.order, limit=None)),
+                            lst.problems)
+    return out
+
+
+def test_the_yard_s_own_views_and_filters_show_the_same_tasks_in_the_same_groups(tmp_path, monkeypatch):
+    hub = the_yard(tmp_path, monkeypatch, old=True)
+    in_each_state(hub, space(hub), approve=False)
+    reviewing = in_each_state(hub, reviewed(hub, "Slip"), approve=True)
+    widgets = {"board": {"kind": "board", "group_by": "status"}, "chart": {"kind": "chart", "group_by": "status"},
+               "done": {"kind": "table", "columns": ["title"], "where": "record.status == 'done'"},
+               "left": {"kind": "count", "where": "record.status in ['in-progress', 'in-review']"}}
+    for name, w in widgets.items():
+        hub.save_view(M(hub, "una"), json.dumps({"id": f"own-{name}", "title": name, "widget": [{"source": "records", "type": "Task", **w}]}))
+    listing.save(hub, M(hub, "una"), "Finished", "Task", {"f.status": "done"})
+    ids = [f"own-{n}" for n in widgets]
+    was = own_views_read(hub, ids)
+    shown = views.list_states(hub, hub.record_type("Task"), M(hub, "una"))
+
+    upgrade(hub, tmp_path)
+
+    assert own_views_read(hub, ids) == was
+    now = hub.record_type("Task")
+    assert views.list_states(hub, now, M(hub, "una")) == shown
+    looked = next(r for r in reviewing if hub.records.read(*r.split("/", 1))["status"] == "in-review")
+    rec = hub.records.read(*looked.split("/", 1))
+    assert export._state_of(hub, now, rec) == mcp._summary(hub, now, rec)["state"] == "in-review"

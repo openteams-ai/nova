@@ -691,7 +691,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     workflows that is no status, which a record rests at in one (``states.resting_stops``: Accepted, in
     Released), comes after the status it rests in, so a card is where its page says it is (``board_key``). The one
     place that says it."""
-    order = rt.states()
+    order = state_keys.type_states(hub, rt)
     # the cards a workflow with states of its own holds are in its states, told by their keys; the rest in their type's
     own: dict[str, dict] = {}   # workflow -> its states: the version in force's, then each one a card is still in
     theirs, left = [], []   # left: a state the type's own workflow has no longer, which a card is still in
@@ -700,7 +700,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
         krt = hub.record_type(r.get("resourceType") or rt.id) or rt
         wid = (r.get("meta") or {}).get("workflow")
         now = hub._as_followed(krt, {"resourceType": krt.id, "meta": {"workflow": wid}}) if wid else krt
-        flow = now is not krt and now.states_by
+        flow = now is not krt and now.states_by and not state_keys.shares(hub, krt, now)
         held = hub.as_held(krt, r)
         st = schema.first(r, held.lifecycle["path"]) if held.states_by else None
         if flow:
@@ -709,7 +709,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
                 states[st] = None
         else:
             theirs.append(r)
-            if st and st not in krt.states():
+            if st and st not in state_keys.type_states(hub, krt):
                 left.append(st)
     keys = [f"{wid}/{s}" for wid, states in sorted(own.items()) for s in states]
     keys = list(dict.fromkeys(left)) + keys
@@ -797,7 +797,7 @@ def list_states(hub, rt, member) -> list[str]:
     all use the simple workflow is never offered a state only another workflow has. A type with no workflow gives
     every state of its lifecycle. Only the types ``member`` may read are asked about: what a reader may not read
     says nothing in their picker."""
-    order = rt.states()
+    order = state_keys.type_states(hub, rt)
     flows = state_keys.of(hub, member, rt)   # the states of workflows with their own that records the member sees are in
     dropped = flows.dropped()
     own = [k for k, *_ in flows.options() if "/" in k or k in dropped and k not in order]
@@ -840,6 +840,7 @@ def list_states(hub, rt, member) -> list[str]:
         if kind != rt.id and krt is not None and krt.workflow and krt.workflow.get("id") != rt.workflow.get("id") \
                 and hub.may_read(member, kind):
             reach |= set(card_states(hub, krt, []))
+    reach |= {s for wid, s in flows.left.get(rt.id, {}) if not wid}   # (those a workflow still shares with the type)
     return [s for s in order if s in reach] + own
 
 

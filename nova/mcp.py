@@ -1120,8 +1120,7 @@ def _summary(hub, rt, rec: dict) -> dict:
     rt = hub.record_type(rec.get("resourceType") or "") or rt  # a record of a type under the one asked for is its own
     own = hub.as_held(rt, rec)
     st = schema.first(rec, own.lifecycle["path"]) if own.lifecycle else None
-    if st and own.states_by and own.states_by != rt.states_by:   # its workflow's own state, by the key a search takes
-        st = f"{own.states_by}/{st}"
+    st = state_keys.key_of(hub, rt, own, st)   # (its workflow's own state by the key a search takes)
     gone = visibility.withheld(rec)
     key = (rec.get("meta") or {}).get("key")
     return {"ref": f"{rt.id}/{rec['id']}", **({"key": key} if key else {}), "title": hub.title(rec), "state": st,
