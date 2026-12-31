@@ -56,9 +56,7 @@ class PolicyMixin:
         them limits a field (``field_lines.lines``)."""
         from . import permission_lines
         rows = self.db.data_classes.find({"$or": [{"made_by": {"$ne": None}}, {"_id": permission_lines.SCHEME}]}, sort="name")
-        own = [bool(r.get("has_fields")) for r in rows if r["id"] == permission_lines.SCHEME]
-        if own:   # with no such row nothing is known of them: the specifications are read
-            self._defs[("fields somewhere",)] = own[0]
+        self._defs[("fields somewhere",)] = any(r["id"] == permission_lines.SCHEME and bool(r.get("has_fields")) for r in rows)
         return [r for r in rows if r.get("made_by") is not None]
 
     def _group_rows(self) -> list[dict]:
