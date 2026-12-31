@@ -217,7 +217,8 @@ def test_a_commercial_message_is_not_sent_refused_when_queued_and_when_delivered
     with pytest.raises(ValueError, match="^a commercial message goes only to someone whose consent is on record"):
         act_message_send(h.engine, run, step, {"to": ref, "purpose": "commercial", "body": "Hi"}, ruth)
     sent = act_message_send(h.engine, run, step, {"to": ref, "body": "Hi"}, ruth)
-    h.db.outbox.set(sent["message_id"], {"purpose": "commercial"})   # as one queued before is kept
+    # as one queued before is kept, its words from the request alone, which Ruth reads
+    h.db.outbox.set(sent["message_id"], {"purpose": "commercial", "classes": ["sail-requests"]})
     with pytest.raises(Invalid, match="consent"):
         h.outbox_delivered_by_hand(ruth, sent["message_id"], "Emailed it myself")
     assert h.db.outbox.get(sent["message_id"])["status"] == "refused"
