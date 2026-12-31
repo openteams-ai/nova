@@ -81,9 +81,10 @@ def test_standard_names_the_standard_record_specification(yard):
 
 def test_one_that_is_made_or_changed_names_one_in_force(yard):
     loans = records(yard)
-    waiting = draft(yard, RECORDS, name="Later", types=offers("Sketch"))
+    waiting = draft(yard, RECORDS, name="Later", types=offers("EquipmentLoan"))
     assert "say which record specification" in refused(lambda: written(yard, rs=None))
-    assert "not in force" in refused(lambda: written(yard, rs=waiting))
+    early = written(yard, rs=waiting)   # two drafts are written side by side; one is not sent alone (#791)
+    assert "not in force" in refused(lambda: yard.move_record(M(yard, "rana"), early, approved.REVIEW))
     spec = written(yard, rs=loans)
     assert "say which record specification" in refused(lambda: yard.update_record(M(yard, "rana"), spec, {LINK: None}))
     yard.move_record(M(yard, "rana"), lines.STANDARD, approved.DRAFT)
