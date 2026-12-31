@@ -4955,14 +4955,15 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
-            '<div class="ed-tools"><details class="menu-pop ed-add"><summary class="btn secondary">Add</summary><ul></ul></details>'
+            '<div class="ed-tools"><button type="button" class="primary" data-add-state>Add a state</button>'
+            '<button type="button" class="secondary" data-settings>Workflow settings</button>'
             '<button type="button" class="secondary" data-undo aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>'
             '<button type="button" class="secondary" data-redo aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled>Redo</button>'
-            '<span class="muted" style="font-size:12px">Select a stage, its work, an automation or a way out to change '
-            'it. Drag from the port on a stage\'s right onto a stage to add a way out. Delete removes what is selected.</span></div>'
+            '<span class="muted" style="font-size:12px">Select a state, its work, an automation, a way out or the start '
+            'to change it. Drag from the port on a state\'s right onto a state to add a way out. Delete removes what is selected.</span></div>'
             '<div class="flowwrap wf-canvas" id="wf-canvas"></div>'
             f'{self._graph_legend()}</div>'
-            '<div class="ed-panel" id="wf-panel"></div></div></div>'
+            '</div></div>'
             f'<div id="wf-text"{" hidden" if visual else ""}><textarea id="wf-toml" class="code" rows="30" '
             f'spellcheck="false" aria-label="Workflow text">{"" if visual else e(source)}</textarea></div>'
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
@@ -5133,9 +5134,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0, marks=None) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
         vendored ``nodegraph.js`` from the model the editor's script makes of it; without the script, its states as a
-        list. Boxes a person drags stay where they put them, in their browser, for this ``version``. Each state, way out and place a record enters opens a panel of its
-        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
-        open under the graph: a page has no side column.
+        list. Boxes a person drags stay where they put them, in their browser, for this ``version``. Each state, way out and place a record enters opens its
+        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph) in the popup, read only.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one).
         ``marks``: what a proposed version adds or changes (``flow_changes``), said on those parts."""
         data = remarks.loads(source)
@@ -5145,9 +5145,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}", "marks": marks},
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
-                f'<div class="flowwrap wf-canvas"></div>'
-                f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected stage or way out">'
-                f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
+                f'<div class="flowwrap wf-canvas"></div></div>'
                 '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does. Drag to look '
                 'around; pinch, or Ctrl or ⌘ and scroll, to zoom.</p>'
                 f'{self._graph_legend(MARK_KEY if marks else "")}</div>'
@@ -5221,7 +5219,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
         if wf is not None:   # the workflow and who may start and move it, as tabs
             main.insert(0, self.access_tabs(req, f"/workflows/{wid}", "first", "Workflow"))
-        # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
+        # no side column: the page's content first, its details below (a state's own open in a popup)
         return Says(wf.title if wf else wid, f'{"".join(main)}{details}', ("/workflows", "Workflows"),
                     f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                     + (self.bpmn_download_link(wid) if wf else ""),

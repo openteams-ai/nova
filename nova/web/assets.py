@@ -967,6 +967,13 @@ border:1px solid var(--border);border-radius:var(--radius);box-shadow:none;color
 .sp-chips .chip>span{padding:0 6px}
 .sp-body .sp-chips .chip button{height:auto;min-height:28px;margin:0;padding:4px 6px;background:transparent;box-shadow:none;color:inherit;text-align:left;white-space:normal}
 .sp-body .sp-chips .chip button:hover{text-decoration:underline}
+.sp-body p{margin:12px 0 0}.sp-body p.sp-hint{margin-top:6px}
+.sp-body p.sp-error{margin-top:6px;font-weight:600;color:var(--danger-fg)}
+.sp-ki{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:var(--radius-sm);background:var(--ki-task);color:var(--ki-fg)}
+.sp-ki .sp-icon svg{width:15px;height:15px}
+.sp-ki.gate{background:var(--ki-gate)}.sp-ki.automation{background:var(--ki-automation)}.sp-ki.wait{background:var(--ki-notice)}
+.sp-row .loz{flex:none;max-width:40%}
+.sp :is(.sp-where,.sp-row) .loz{padding:2px 8px;font-size:13px;line-height:18px;font-weight:600;text-transform:none;letter-spacing:0}
 .sp-body details.sp-more{margin-top:24px;border-top:1px solid var(--border);padding-top:12px}
 .sp-more>summary{cursor:pointer;font-weight:600;color:var(--subtle)}
 .sp-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 24px);
@@ -980,16 +987,11 @@ padding:8px 8px 8px 16px;border-radius:var(--radius);background:var(--overlay);c
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
 .wf-canvas{min-height:160px;overflow:hidden}
 .wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */
-.ed-add>summary.btn{display:inline-flex}details.menu-pop.ed-add>ul{left:0;right:auto;padding:4px 0;list-style:none}
-.ed-add li button{display:block;width:100%;height:auto;min-height:32px;padding:4px 16px;border-radius:0;text-align:left;white-space:normal}
 .ed-said{font-weight:600}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
-.wf-detail{scroll-margin-top:64px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px 12px;min-width:0;overflow-wrap:anywhere}
-.wf-detail-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
-.wf-detail-head h3{margin:12px 0 4px;font-size:16px;line-height:20px}.wf-detail-head h3:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-.wf-detail-head button{flex:none}
+.wf-detail h3{margin:4px 0;font-size:20px;line-height:24px}.wf-detail h3:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .wf-sub{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:12px;color:var(--subtle)}
 .wf-chip{background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 8px;line-height:16px}
 .wf-sec h4{margin:14px 0 4px;font-size:12px;line-height:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--subtle)}
@@ -1166,17 +1168,9 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-tabs button:hover,.ed-tabs [role=tab]:hover{background:transparent;color:var(--fg);box-shadow:inset 0 -2px 0 var(--border-bold)}
 .ed-tabs button.on,.ed-tabs [aria-selected=true]{color:var(--selected-fg);box-shadow:inset 0 -2px 0 var(--selected-fg)}
-.ed{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
-@media (max-width:1100px){.ed{grid-template-columns:minmax(0,1fr)}}
+.ed{min-width:0}
 .ed-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
-.ed-panel{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:4px 16px 16px;min-width:0}
-.ed-panel h2{display:flex;align-items:center;gap:8px}.ed-panel h2 .sp{flex:1}
-.ed-panel fieldset{border:0;border-top:1px solid var(--border);margin:16px 0 0;padding:8px 0 0;min-width:0}
-.ed-panel legend{font-size:12px;line-height:16px;font-weight:600;color:var(--subtle);padding:0 8px 0 0}
-.ed-panel .checks{display:flex;flex-wrap:wrap;gap:0 4px;margin-top:4px}
-.ed-panel .checks label{font-weight:400;color:var(--fg);font-size:14px;line-height:20px;margin:4px 12px 4px 0;display:inline-flex;align-items:center}
-.ed-panel p{margin:16px 0 0}
-.ed-gates{list-style:none;margin:8px 0 0;padding:0}.ed-gates>li{display:flex;gap:4px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--border)}
+.ed-gates{list-style:none;margin:8px 0 0;padding:0}.ed-gates>li{display:flex;gap:4px;align-items:flex-start;margin:0 0 8px;padding:8px 8px 8px 12px;border:1px solid var(--border);border-radius:var(--radius)}
 .ed-gates details{flex:1;min-width:0}.ed-gates summary{cursor:pointer;line-height:24px;overflow-wrap:anywhere}.ed-gates details>small{display:block}
 .ed-gates details[open]{padding-bottom:8px}.ed-gates .ed-gates{padding-left:12px}
 .ed-fields{width:100%;margin:8px 0}.ed-fields td,.ed-fields th{padding:4px}
@@ -2564,9 +2558,9 @@ function setIcon(name) {
 }
 let setSeq = 0;  // for the ids the fields need, one count for the page
 
-// The dialog. A level is { draw(body), which fills the body and answers { title, where, remove: { label, run } } }. ``how``:
-// { levels, ok (the primary button's words), back (the words of the way back), readonly, close (the name of the cross), check() (false:
-// it stays open), done(), cancel(), fresh (the first field takes the focus) }.
+// The dialog. A level is { draw(body), which fills the body and answers { title, where, remove: { label, run } }; backWords: the words
+// of a way back to it; fresh: just made, so its name is selected to be typed over }. ``how``: { levels, ok (the primary button's words),
+// readonly, close (the name of the cross), check() (false: it stays open), done(levels), cancel(levels), focus (the name takes the focus) }.
 function settingsPopup(host, o) {
   o = o || {};
   const head = el("div", { class: "sp-head" }), body = el("div", { class: "sp-body" + (o.body ? " " + o.body : ""), id: o.id || null });
@@ -2588,9 +2582,9 @@ function settingsPopup(host, o) {
     made = level.draw(body) || {};
     body.querySelectorAll("details.sp-more").forEach((x, i) => { if (more[i]) x.open = true; });
     d.setAttribute("aria-label", made.title || "");
-    const nested = levels.length > 1;
+    const nested = levels.length > 1, backTo = nested ? levels[levels.length - 2].backWords || "Back" : null;
     head.replaceChildren(...[
-      nested ? el("button", { type: "button", class: "sp-x", "data-back": true, "aria-label": how.back || "Back", onclick: pop }, setIcon("back")) : null,
+      nested ? el("button", { type: "button", class: "sp-x", "data-back": true, "aria-label": backTo, onclick: pop }, setIcon("back")) : null,
       el("div", { class: "sp-where" }, made.where || null),
       el("button", { type: "button", class: "sp-x", "data-close": true, "aria-label": how.close || (how.readonly ? "Close" : "Close without keeping the changes"),
         onclick: cancel }, setIcon("x"))].filter(Boolean));
@@ -2598,17 +2592,19 @@ function settingsPopup(host, o) {
       made.remove ? el("button", { type: "button", class: "sp-remove", onclick: made.remove.run }, made.remove.label) : null,
       el("span", { class: "sp-gap" }),
       how.readonly ? el("button", { type: "button", "data-close": true, onclick: cancel }, "Close")
-        : nested ? el("button", { type: "button", "data-primary": true, onclick: pop }, how.back || "Back") : null,
+        : nested ? el("button", { type: "button", class: "primary", "data-primary": true, onclick: pop }, backTo) : null,
       how.readonly || nested ? null : el("button", { type: "button", class: "secondary", "data-close": true, onclick: cancel }, "Cancel"),
-      how.readonly || nested ? null : el("button", { type: "button", "data-primary": true, onclick: done }, how.ok || "Done")].filter(Boolean));
+      how.readonly || nested ? null : el("button", { type: "button", class: "primary", "data-primary": true, onclick: done }, how.ok || "Done")].filter(Boolean));
     body.scrollTop = y;
     const again = was && find(was.name, was.nth);
     if (again) again.focus({ preventScroll: true });
     else if (same && !d.contains(document.activeElement)) d.focus({ preventScroll: true });
   }
-  function into() {  // a level just opened: its name, to be typed over
-    const first = body.querySelector(".sp-name");
-    if (first && !how.readonly) { first.focus(); first.select(); } else d.focus({ preventScroll: true });
+  function into() {  // a level just opened: its name takes the focus
+    const first = body.querySelector("input.sp-name");
+    if (!first || how.readonly) return d.focus({ preventScroll: true });
+    first.focus();
+    if (top().fresh) first.select();
   }
   function push(level) { level.from = placeOf(); levels.push(level); draw(); into(); }
   function pop() {
@@ -2619,8 +2615,8 @@ function settingsPopup(host, o) {
     (back || d).focus({ preventScroll: true });
   }
   function shut() { if (d.open) d.close(); levels = []; drawn = null; body.textContent = ""; }
-  function cancel() { const f = how.cancel; shut(); if (f) f(); }
-  function done() { if (how.check && how.check() === false) return; const f = how.done; shut(); if (f) f(); }
+  function cancel() { const f = how.cancel, were = levels.slice(); shut(); if (f) f(were); }
+  function done() { if (how.check && how.check() === false) return; const f = how.done, were = levels.slice(); shut(); if (f) f(were); }
   d.addEventListener("keydown", (ev) => {
     if (ev.defaultPrevented) return;  // a list that is open closes first
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); pop(); }
@@ -2645,7 +2641,7 @@ function settingsPopup(host, o) {
       draw();
       if (!d.open) d.showModal();
       body.scrollTop = 0;
-      if (how.fresh) into(); else d.focus({ preventScroll: true });
+      if (how.focus) into(); else d.focus({ preventScroll: true });
     },
   };
 }
@@ -2776,7 +2772,7 @@ function editor(root, boot) {
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
   let bad = new Set(), lastShown = null;  // the parts of the model the problems shown are about
 
-  const canvas = root.querySelector(".wf-canvas"), panel = root.querySelector("#wf-panel");
+  const canvas = root.querySelector(".wf-canvas");
   const tomlBox = root.querySelector("#wf-toml"), status = root.querySelector("#wf-status");
   if (status && !status.hasAttribute("aria-live")) status.setAttribute("aria-live", "polite");
   let dirty = false;  // unsaved changes: the page asks before it is left
@@ -2818,18 +2814,21 @@ function editor(root, boot) {
     .filter(Boolean).join("; ");
 
   // ---- the states, as the workflow's page shows them, each part a button that selects it
+  const pop = settingsPopup(root, ro ? { body: "wf-detail" } : { id: "wf-panel" }), panel = pop.body;
+  const toast = ro ? null : settingsToast(root);
+  let quiet = false;  // a part is being selected on the drawing, not opened
   function choose(type, obj, owner) {
     if (ro) { view(type, obj, owner); return; }
-    sel = obj ? { type, obj, owner } : null; showGraph(); renderPanel();
+    sel = obj ? { type, obj, owner } : null; showGraph();
+    shown = pathOf(sel);
+    if (sel && !quiet) openAt([sel]);
   }
   // ---- read only: what a click on a state, a way out or an automation says (boot.details, built by the hub from the
-  // compiled workflow: nova/web/flow_details.py). The panel sits under the graph (a page has no side column), never
-  // over it; the one selected is drawn marked; Escape or Close puts it away and gives focus back to what was selected.
+  // compiled workflow: nova/web/flow_details.py), in the same popup, read only; the one selected is drawn marked; Escape
+  // or Close puts it away and gives focus back to what was selected.
   const det = boot.details || null;
   let viaKey = false;  // the last activation came from the keyboard: focus goes to the panel
-  let byKey = false;  // in the editor, the last thing done was a key
-  const detail = ro ? root.querySelector(".wf-detail") : null, split = ro ? root.querySelector(".wf-split") : null;
-  const sayEl = ro ? root.querySelector("[data-wf-say]") : null;
+  const detail = ro ? pop.body : null;
   const keyOf = (type, obj, owner) => type === "state" ? "state:" + obj.id : type === "edge" ? "edge:" + obj.id
     : type === "start" ? "start" : "do:" + (owner === wf.start ? "start" : owner.id) + ":" + obj.id;
   const panelOf = (type, obj, owner) => !det ? null : type === "state" ? det.states[obj.id] : type === "edge" ? det.edges[obj.id]
@@ -2839,7 +2838,6 @@ function editor(root, boot) {
     opt = Object.assign({}, opt); if (viaKey) { opt.keyboard = true; viaKey = false; }
     if (type === "work") { opt.anchor = obj.id; type = "state"; obj = owner; owner = null; }  // a click on its work: the state, with that work marked
     const keyed = keyOf(type, obj, owner);
-    if (sel && sel.key === keyed && !opt.anchor) { closeView(true); return; }  // the same again puts it away
     sel = { type, obj, owner, key: keyed, anchor: opt.anchor || (type === "do" ? obj.id : null) };
     showGraph();
     showView(!!opt.keyboard);
@@ -2847,21 +2845,18 @@ function editor(root, boot) {
   function showView(keyboard) {
     const d = sel && panelOf(sel.type, sel.obj, sel.owner);
     if (!d) { closeView(false); return; }
-    renderDetail(d);
-    if (detail.parentNode !== split) split.append(detail);  // under the graph: a page has no side column
-    detail.hidden = false;
-    const head = detail.querySelector("h3");
-    if (sayEl) sayEl.textContent = "Details of " + d.title + " are open under the graph.";
-    if (keyboard) head.focus(); else focusKey(sel.key);
+    if (pop.isOpen()) pop.draw();
+    else pop.open({ readonly: true, close: "Close the details", cancel: () => closeView(true),
+      levels: [{ draw: () => { const now = panelOf(sel.type, sel.obj, sel.owner); renderDetail(now); return { title: now.title }; } }] });
+    pop.body.scrollTop = 0;
+    if (keyboard) detail.querySelector("h3").focus();
     const mark = sel.anchor && detail.querySelector(`[data-anchor="${CSS.escape(sel.anchor)}"]`);
     if (mark) { mark.classList.add("hl"); mark.scrollIntoView({ block: "nearest" }); }
-    else detail.scrollIntoView({ block: "start" });  // its top (and its Close) in view
   }
   function closeView(refocus) {
     const key = sel && sel.key;
     sel = null;
-    if (detail) { detail.hidden = true; detail.textContent = ""; }
-    if (sayEl) sayEl.textContent = "Details closed.";
+    pop.shut();
     showGraph();
     if (refocus && key) focusKey(key);
   }
@@ -2878,21 +2873,12 @@ function editor(root, boot) {
         it.s ? el("small", { class: "wf-s" }, it.s) : null,
         it.extra ? el("small", { class: "wf-extra" }, it.more) : it.more ? el("details", {}, el("summary", {}, "Show"), el("p", { class: "wf-more" }, it.more)) : null);
     };
-    detail.textContent = "";
     detail.append(
-      el("div", { class: "wf-detail-head" },
-        el("h3", { tabindex: "-1", id: "wfd-" + (++flowSeq) }, d.title),
-        el("button", { type: "button", class: "subtle", "aria-label": "Close the details", onclick: () => closeView(true) }, "Close")),
+      el("h3", { tabindex: "-1", id: "wfd-" + (++flowSeq) }, d.title),
       el("p", { class: "wf-sub" }, el("code", {}, d.sub), (d.chips || []).map((c) => el("span", { class: "wf-chip" }, c))),
       ...d.sections.map((sec) => el("section", { class: "wf-sec", "data-anchor": sec.id || null },
         el("h4", {}, sec.h), el("ul", {}, sec.items.map(item)))));
-    detail.setAttribute("aria-labelledby", detail.querySelector("h3").id);
   }
-  // Escape, from the graph or the details (which sit under the graph, outside its own box)
-  if (ro) document.addEventListener("keydown", (ev) => {
-    if (ev.key !== "Escape" || !sel || ev.defaultPrevented) return;
-    if (root.contains(ev.target) || detail.contains(ev.target) || ev.target === document.body) { ev.preventDefault(); closeView(true); }
-  });
   // ---- the workflow as a graph: each state a box with its work, each automation a box of its own on the way (it is
   // a stop the record passes through), each way out an arrow, named on its first leg. An automation that only sends
   // the record elsewhere is no stop: on an edge it is an arrow of its own (named by its title), and where a record
@@ -3075,7 +3061,7 @@ function editor(root, boot) {
     return { nodes: boxes, edges: wires };
   }
   function showGraph() {
-    if (!wf) return;
+    if (!wf || (!ro && pop.isOpen())) return;  // nothing changes in the drawing until Done
     try {
       if (!window.NovaNodeGraph) throw new Error("the node graph's script is not there");
       const data = graphData();
@@ -3090,7 +3076,7 @@ function editor(root, boot) {
           viaKey = !!(how && how.keyboard); fn(); viaKey = false;
         } }, ro ? {} : {
         onConnect: (from, to) => { const a = stages.get(from), b = stages.get(to); if (a && b) addEdge(a, b); },
-        onDelete: (pick) => { const fn = chosen.get(pick); if (fn) { fn(); removeSelected(); } } }));
+        onDelete: (pick) => { const fn = chosen.get(pick); if (fn) { quiet = true; fn(); quiet = false; removeSelected(); } } }));
     } catch (err) {
       console.error(err);
       graph = null;
@@ -3107,18 +3093,20 @@ function editor(root, boot) {
   if (ro) { showGraph(); return; }
   // ---- undo: the model as it was after each change, and what was selected before and after it
   const undoB = root.querySelector("[data-undo]"), redoB = root.querySelector("[data-redo]");
-  const adder = root.querySelector(".ed-add"), plus = adder.querySelector("summary");
+  const addB = root.querySelector("[data-add-state]"), settingsB = root.querySelector("[data-settings]");
   const done = el("div", { class: "ed-said" }), checked = el("div");  // what was just done; what the check found
   status.append(done, checked);
   const say = (words) => { done.textContent = words; };
   let past = [], at = 0, typing = null, shown = null;  // typing: the box whose typing is the newest step
+  let held = null;  // while the popup is open: what was there as it opened
   const isTyping = (n) => !!n && n.matches("textarea, [contenteditable], input:not([type=checkbox]):not([type=radio])");
-  const pathOf = (x) => !x ? null : x.type === "start" ? ["start"] : x.type === "state" ? ["state", wf.state.indexOf(x.obj)]
+  const pathOf = (x) => !x ? null : x.type === "workflow" ? ["workflow"] : x.type === "start" ? ["start"] : x.type === "state" ? ["state", wf.state.indexOf(x.obj)]
     : x.type === "edge" ? ["edge", wf.edge.indexOf(x.obj)] : x.type === "work" ? ["work", wf.state.indexOf(x.owner), x.owner.work.indexOf(x.obj)]
     : ["do", x.owner === wf.start ? -1 : wf.edge.indexOf(x.owner), x.owner.do.indexOf(x.obj)];
   function selectionAt(path) {  // the same place in the model as it is now
     if (!path) return null;
     const [type, i, j] = path;
+    if (type === "workflow") return { type };
     if (type === "start") return { type, obj: wf.start };
     const owner = type === "work" ? wf.state[i] : type === "do" ? (i < 0 ? wf.start : wf.edge[i]) : undefined;
     const obj = type === "state" ? wf.state[i] : type === "edge" ? wf.edge[i] : owner && (type === "work" ? owner.work : owner.do)[j];
@@ -3137,6 +3125,7 @@ function editor(root, boot) {
     if (field) say("");
     if (!past.length || json === past[at].json) return;
     const entry = { json, sel: pathOf(sel), was: shown };
+    shown = entry.sel;
     if (field && field === typing && at === past.length - 1) past[at] = Object.assign(entry, { was: past[at].was });
     else { past.length = at + 1; past.push(entry); at++; }
     typing = field;
@@ -3145,20 +3134,26 @@ function editor(root, boot) {
   function step(by) {
     const to = at + by;
     if (!wf || to < 0 || to >= past.length) return;
-    const path = by < 0 ? past[at].was : past[to].sel, inPanel = panel.contains(document.activeElement);
+    const path = by < 0 ? past[at].was : past[to].sel;
     at = to; typing = null; dirty = true;
     wf = norm(JSON.parse(past[at].json));
-    sel = selectionAt(path);
-    showGraph(); renderPanel(); tools(); schedule();
+    sel = partAt(path);
+    shown = pathOf(sel);
+    toast.hide();
+    showGraph(); tools(); schedule();
     say(by < 0 ? "Undone." : "Redone.");
-    if (inPanel && !panel.contains(document.activeElement)) focusHeading(true);
-    else if (document.activeElement === document.body && !(marked && graph && graph.focus(marked))) plus.focus();
+    if (document.activeElement === document.body) focusPart();
   }
+  const partAt = (path) => { const x = selectionAt(path); return x && x.type !== "workflow" ? x : null; };  // the workflow is no part of the drawing
+  function focusPart(else_) { if (!(marked && graph && graph.focus(marked))) (else_ || addB).focus(); }
   function changed(rebuild) {
     dirty = true;
-    record();
-    showGraph();
-    if (rebuild) renderPanel();
+    if (pop.isOpen()) {  // one step, and drawn, once Done is pressed
+      held.touched = true;
+      if (rebuild) pop.draw();
+    } else {
+      toast.hide(); record(); showGraph();
+    }
     schedule();
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(check, 500); }
@@ -3201,15 +3196,22 @@ function editor(root, boot) {
   function lead(where) {
     const now = about(where.at);
     if (!now) return;
-    if (now.obj) choose(now.type, now.obj, now.owner); else choose(null);
+    const first = { type: "start", obj: wf.start };
+    const entries = !where.at.length ? [["event", "schedule", "input"].includes(where.field) ? first : { type: "workflow" }]
+      : now.type === "work" ? [{ type: "state", obj: now.owner }, now]
+        : now.type === "do" ? [now.owner === wf.start ? first : { type: "edge", obj: now.owner }, now] : [now];
+    sel = partAt(pathOf(entries[entries.length - 1]));
+    showGraph();
     const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
     if (card) card.scrollIntoView({ block: "nearest" });
+    openAt(entries);
     const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k~="${CSS.escape(where.field)}"]` : null;
     const gate = where.gate && panel.querySelector(`[data-gate="${CSS.escape(where.gate)}"]`);  // the problem is a gate's: its settings are opened
     if (gate) gate.querySelector("details").open = true;
     const controls = ":is(input:not([disabled]), select, textarea)";
     const ctl = gate ? gate.querySelector(controls) || gate.querySelector("summary") : spot && panel.querySelector(`${spot} ${controls}`);
-    if (!ctl) return focusHeading(false);
+    if (!ctl) return;
+    for (let box = ctl.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
     ctl.focus({ preventScroll: true });
     ctl.scrollIntoView({ block: "nearest" });
   }
@@ -3245,17 +3247,10 @@ function editor(root, boot) {
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 
-  // ---- small bound controls
-  function text(label, obj, k, o) {
-    o = o || {};
-    const attrs = { value: obj[k] === undefined || obj[k] === null ? "" : String(obj[k]), placeholder: o.placeholder || "",
-      oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
-    if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
-    const known = o.offers ? el("datalist", { id: "wf-offers-" + k }) : null;  // what it may be: offered, not the only words taken
-    if (known) Object.assign(attrs, { list: known.id, onfocus: () => known.replaceChildren(...o.offers().map(([v, t]) => el("option", { value: v }, t))) });
-    const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
-    return el("label", { "data-k": k }, label, ctl, known, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
-  }
+  // ---- the fields (settingsFields), with a condition read back in words under the box it is typed in
+  const F = settingsFields(changed);
+  const text = (label, obj, k, o) => F.text(label, obj, k, o && o.says ? Object.assign({ under: () => saysLine(obj, k) }, o) : o);
+  const { select, checks, csv, bool } = F;
   function screenAsked(o, help) {  // the record's screen a way out or a piece of work asks: a name, or a list of which the first whose condition holds is asked
     const c = o.screen, now = (v) => { o.screen = v; changed(true); };
     const button = (words, f, more) => el("button", Object.assign({ type: "button", class: "secondary", onclick: f }, more || {}), words);
@@ -3273,23 +3268,6 @@ function editor(root, boot) {
     const n = el("small", { class: "wf-says" }, get());
     sayers.push([n, get]);
     return n;
-  }
-  function select(label, obj, k, options, o) {
-    o = o || {};
-    const s = el("select", { onchange: (ev) => { obj[k] = ev.target.value || undefined; if (o.after) o.after(); changed(!!o.rebuild); } },
-      o.blank !== undefined ? el("option", { value: "" }, o.blank) : null,
-      options.map(([v, t]) => el("option", { value: v, selected: String(obj[k] ?? "") === String(v) ? "selected" : null }, t)));
-    return el("label", { "data-k": k }, label, s, o.help ? el("small", {}, o.help) : null);
-  }
-  function checks(label, obj, k, options, o) {
-    o = o || {};
-    const cur = new Set(obj[k] || []);
-    const box = el("div", { class: "checks" }, options.length ? options.map(([v, t]) => el("label", {},
-      el("input", { type: "checkbox", checked: cur.has(v), onchange: (ev) => {
-        const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
-        obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
-        changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
-    return el("label", { "data-k": k }, label, box, o.help ? el("small", {}, o.help) : null);
   }
   // What a piece of work reads: its ``context`` (given with it, whoever does it) and, for a task an agent may do, its ``sources`` (the
   // records, spaces and types its agent searches). One box finds both, and each choice goes in the list it belongs to.
@@ -3327,16 +3305,6 @@ function editor(root, boot) {
         }
         changed(false);
       } });
-  }
-  function csv(label, obj, k, o) {
-    o = o || {};
-    return el("label", {}, label, el("input", { type: "text", value: (obj[k] || []).join(", "), placeholder: o.placeholder || "",
-      oninput: (ev) => { obj[k] = ev.target.value.split(",").map((x) => x.trim()).filter(Boolean); changed(false); } }),
-      o.help ? el("small", {}, o.help) : null);
-  }
-  function bool(label, obj, k, o) {
-    return el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
-      onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label, o && o.help ? el("small", {}, o.help) : null);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
   function fieldsEditor(obj, k, title, help, gone) {  // gone: told the name of a field that is removed
@@ -3602,8 +3570,8 @@ function editor(root, boot) {
     if (!d || drawn(d) === drawn(wf)) return;
     const { start, state, edge, input } = JSON.parse(JSON.stringify(d));
     Object.assign(wf, { start, state, edge, input });
-    sel = null;
-    if (graph) { graph.destroy(); graph = null; }  // another diagram altogether: a fresh view of it
+    if (pop.isOpen()) held.redraw = true;  // drawn anew once Done is pressed
+    else { sel = null; if (graph) { graph.destroy(); graph = null; } }  // another diagram altogether: a fresh view of it
     say(d === boot.starter ? "The diagram is the plain start again." : `The stages are now the states of ${typeName()}, and its moves the ways out.`);
   }
   function followType() {
@@ -3615,38 +3583,58 @@ function editor(root, boot) {
       el("button", { type: "button", class: "secondary", onclick: () => { startFrom(own); changed(true); } }, "Start from this type's states"),
       el("small", { class: "muted" }, " One stage for each state, in place of what is drawn here. Undo brings it back."));
   }
-  function focusHeading(still) {
-    const h = panel.querySelector("h2");
-    if (h) { h.tabIndex = -1; h.focus({ preventScroll: still }); }
+  // What is added from inside the popup is part of its draft: it opens one level in, and Cancel leaves it out with the rest.
+  function inside(type, obj, owner) {  // a part of the open one, one level in; ``fresh``: just made
+    changed(false);
+    pop.push(Object.assign(level({ type, obj, owner }), { fresh: true }));
   }
-  function added(what) {  // something new: selected, its form open and focused, and said
-    changed(true);
-    say(what + " Its form is open.");
-    focusHeading(!byKey);
-  }
-  function addState() {
-    const s = { id: fresh("state", new Set(wf.state.map((x) => x.id))), label: "New state", work: [] };
-    const at = sel && sel.type === "state" ? wf.state.indexOf(sel.obj) : -1;  // after the one being looked at
-    wf.state.splice(at < 0 ? wf.state.length : at + 1, 0, s);
+  const slugOf = (words) => String(words || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  function addState() {  // nothing is in the diagram until "Add state": the new one is in the popup's draft
+    const json = JSON.stringify(wf), was = pathOf(sel), was_dirty = dirty;
+    const near = sel && sel.type === "state" ? sel.obj : null;
+    const from = near && !near.terminal ? near : [...wf.state].reverse().find((x) => !x.terminal);
+    const s = { id: fresh("state", new Set(wf.state.map((x) => x.id))), label: "", work: [] };
+    const after = from ? wf.state.indexOf(from) : wf.state.length - 1;
+    wf.state.splice(after + 1, 0, s);
     if (!wf.start.to && !wf.start.do.length) wf.start.to = s.id;
-    sel = { type: "state", obj: s }; added("Added a stage.");
+    openAt([{ type: "state", obj: s }], { focus: true,
+      held: { json, was, at: was, dirty: was_dirty, touched: false, opener: addB, added: { from: from ? from.id : undefined, label: "", ownId: false, spare: s.id } } });
   }
-  function addWork(s) {
-    const kind = automated(s) ? "automation" : "task";
-    const w = { id: fresh("work", stepIds()), title: kind === "task" ? "New task" : "Do it automatically", kind };
-    if (kind === "task") Object.assign(w, { risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
-    else Object.assign(w, { action: "message.send", params: {} });
-    s.work.push(w);
-    sel = { type: "work", obj: w, owner: s }; added(`Added work in "${stateName(s.id)}".`);
+  function followName(s, words) {  // a new state's id follows its name until somebody types one
+    if (!held || !held.added || held.added.ownId) return;
+    const taken = new Set(["start", ...wf.state.filter((x) => x !== s).map((x) => x.id)]);
+    const stem = slugOf(words) || held.added.spare;
+    let id = stem, n = 2;
+    while (taken.has(id)) id = `${stem}-${n++}`;
+    setStateId(s, id);
+    const box = panel.querySelector("[data-k=id] input");
+    if (box) box.value = id;
   }
-  function addEdge(s, to) {  // to: the state it was dragged onto (itself: round again)
+  function makeEdge(s, to, label) {  // to: the state it goes to (itself: round again); without it, the next one
     const i = wf.state.indexOf(s), other = to || wf.state[i + 1] || wf.state.find((x) => x !== s) || s;
-    const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: !to ? "Move on" : to === s ? "Again" : "To " + stateName(to.id),
+    const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: label || (!to ? "Move on" : to === s ? "Again" : "To " + stateName(to.id)),
       from: s.id, to: other.id, do: [] };
     const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);  // with the others out of the same state
     wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, e);
     place(e);
-    sel = { type: "edge", obj: e }; added(`Added a way out from "${stateName(s.id)}" to "${stateName(other.id)}".`);
+    return e;
+  }
+  function addEdge(s, to) {  // drawn on the diagram from one state to another: there at once, and its settings open
+    const e = makeEdge(s, to);
+    sel = { type: "edge", obj: e }; changed(true);
+    say(`Added a way out from "${stateName(s.id)}" to "${stateName(e.to)}".`);
+    openAt([sel], { focus: true, fresh: true });
+  }
+  const KIND_NEW = {
+    task: () => ({ title: "New task", kind: "task", risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] }),
+    gate: () => ({ title: "New decision", kind: "gate", risk: "low" }),
+    automation: () => ({ title: "Do it automatically", kind: "automation", action: "message.send", params: {} }),
+    wait: () => ({ title: "Wait", kind: "wait" }),
+  };
+  function addWork(s, kind) {
+    const w = Object.assign({ id: fresh("work", stepIds()) }, KIND_NEW[kind]());
+    s.work.push(w);
+    inside("work", w, s);
   }
   function addPullBack(s) {  // to where the work on it was: the state it came from, else where a record enters
     const open = (id) => { const x = stateById(id); return x && x !== s && !x.terminal ? x : null; };
@@ -3655,12 +3643,12 @@ function editor(root, boot) {
     const e = { id: fresh("pull-back", new Set(wf.edge.map((x) => x.id))), label: "Pull back", from: s.id, to: other.id, do: [] };
     wf.edge.push(e);
     place(e);
-    sel = { type: "edge", obj: e }; added(`Added a pull back from "${stateName(s.id)}" to "${stateName(other.id)}".`);
+    inside("edge", e);
   }
   function addDo(e) {
     const a = { id: fresh("auto", stepIds()), title: "Do it automatically", action: "message.send", params: {} };
     e.do.push(a);
-    sel = { type: "do", obj: a, owner: e }; added("Added an automation.");
+    inside("do", a, e);
   }
   function fixId(v, what) {
     v = v.trim();
@@ -3670,6 +3658,12 @@ function editor(root, boot) {
   function renameState(s, v) {
     const nid = fixId(v, "A state's id"), old = s.id;
     if (!nid || nid === old) return renderPanel();
+    setStateId(s, nid);
+    changed(true);
+  }
+  function setStateId(s, nid) {  // and every word that names it
+    const old = s.id;
+    if (nid === old) return;
     s.id = nid;
     if (wf.start.to === old) wf.start.to = nid;
     for (const e of wf.edge) { if (e.from === old) e.from = nid; if (e.to === old) e.to = nid; }
@@ -3678,7 +3672,6 @@ function editor(root, boot) {
       if (Array.isArray(a.moves)) a.moves = a.moves.map((m) => (m === old ? nid : m));
     }
     inGates("state", old, nid);
-    changed(true);
   }
   function renameStep(s, v) {
     const nid = fixId(v, "An id"), old = s.id;
@@ -3721,16 +3714,7 @@ function editor(root, boot) {
       if (o.context) o.context = o.context.filter((c) => c !== id && !c.startsWith(id + "."));
     }
   }
-  async function remove(trigger) {
-    const { type, obj, owner } = sel;
-    const what = { state: `the state "${stateName(obj.id)}", its work and every way into or out of it`,
-      work: `the work "${stepTitle(obj)}"`, edge: `the way out "${edgeName(obj)}" and its automations`,
-      do: `the automation "${stepTitle(obj)}"` }[type];
-    const ok = await askConfirm(trigger, `Remove ${what}?`, { danger: true, title: "Remove this?", label: "Remove" });
-    if (!ok) return;
-    const i = wf.state.indexOf(obj), beside = wf.state[i - 1] || wf.state[i + 1];
-    const near = type === "work" ? "state:" + owner.id : type === "edge" ? "state:" + obj.from
-      : type === "do" ? (owner === wf.start ? "start" : "edge:" + owner.id) : beside ? "state:" + beside.id : "start";
+  function dropPart(type, obj, owner) {  // a state, its work, a way out or an automation, and what pointed at it
     if (type === "state") {
       for (const w of obj.work) forget(w.id);
       for (const e of wf.edge.filter((x) => x.from === obj.id || x.to === obj.id)) for (const a of e.do) forget(a.id);
@@ -3745,85 +3729,233 @@ function editor(root, boot) {
     } else {
       const items = type === "work" ? owner.work : owner.do;
       items.splice(items.indexOf(obj), 1);
+      if (type === "do" && owner === wf.start && wf.start.makes === obj.id) delete wf.start.makes;
       forget(obj.id);
     }
+  }
+  const partSaid = (type, obj) => ({ state: () => `the state "${stateName(obj.id)}", its work and every way into or out of it`,
+    work: () => `the work "${stepTitle(obj)}"`, edge: () => `the way out "${edgeName(obj)}" and its automations`,
+    do: () => `the automation "${stepTitle(obj)}"` }[type]());
+  function besideIt(type, obj, owner) {  // where focus goes on the drawing once it is gone
+    const i = wf.state.indexOf(obj), beside = wf.state[i - 1] || wf.state[i + 1];
+    return type === "work" ? "state:" + owner.id : type === "edge" ? "state:" + obj.from
+      : type === "do" ? (owner === wf.start ? "start" : "edge:" + owner.id) : beside ? "state:" + beside.id : "start";
+  }
+  async function remove(trigger) {  // Delete on the drawing: it asks first
+    const { type, obj, owner } = sel;
+    const what = partSaid(type, obj);
+    const ok = await askConfirm(trigger, `Remove ${what}?`, { danger: true, title: "Remove this?", label: "Remove" });
+    if (!ok) return;
+    const near = besideIt(type, obj, owner);
+    dropPart(type, obj, owner);
     sel = null; changed(true);
     say(`Removed ${what}.`);
-    if (!(graph && graph.focus(near))) plus.focus();
+    if (!(graph && graph.focus(near))) addB.focus();
+  }
+  function removeIn({ type, obj, owner }) {  // from its popup: no question on top of it, since Cancel and Undo bring it back
+    const what = partSaid(type, obj), near = besideIt(type, obj, owner), deeper = pop.levels().length > 1;
+    dropPart(type, obj, owner);
+    changed(false);
+    if (deeper) return pop.pop();
+    pop.shut();
+    finish();
+    say(`Removed ${what}.`);
+    toast.say("Removed.", "Undo", () => step(-1));
+    if (!(graph && graph.focus(near))) addB.focus();
   }
   function removeSelected() { if (sel && sel.type !== "start") remove(document.activeElement); }
 
-  // ---- panels
-  const put = (...k) => panel.append(...k.filter((x) => x !== null && x !== undefined && x !== false));
+  // ---- the popup: what a part opens with, and what Done and Cancel do
+  const put = (...k) => panel.append(...k.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
   const stateOptions = () => wf.state.map((s) => [s.id, stateName(s.id)]);
-  function heading(kind, title) {
-    return el("h2", {}, kind ? el("span", { class: `ki ${kind[0]}` }, kind[1]) : null, title, el("span", { class: "sp" }),
-      el("button", { type: "button", class: "subtle", onclick: () => choose(null) }, "Workflow settings"));
+  const loz = (s) => el("span", { class: "loz " + (TONES[s.tone] || "default") }, s.label || human(s.id) || "New state");
+  const hint = (words) => el("p", { class: "sp-hint" }, words);
+  const KINDS = { task: ["Task", "task", "Someone fills something in"], gate: ["Decision", "sign", "Someone signs which way it goes"],
+    automation: ["Automation", "bolt", "Nova does it"], wait: ["Wait", "clock", "Until something holds, or for a time"] };
+  const kindMark = (kind) => el("span", { class: "sp-ki " + (KINDS[kind] ? kind : "task") }, setIcon((KINDS[kind] || KINDS.task)[1]));
+  function renderPanel() { if (pop.isOpen()) pop.draw(); }
+  function level(entry) {
+    return { entry, backWords: { state: "Back to the state", edge: "Back to the way out", start: "Back to the start" }[entry.type],
+      draw() {
+        sel = entry.type === "workflow" ? null : entry;
+        sayers = [];
+        return ({ workflow: workflowPanel, start: startPanel, state: statePanel, edge: edgePanel, work: stepPanel, do: stepPanel })[entry.type](entry.obj, entry.owner);
+      } };
   }
-  const removeButton = (label) => el("p", {}, el("button", { type: "button", class: "danger", onclick: (ev) => remove(ev.currentTarget) }, label));
-  let drawnFor = null;  // what the panel was last drawn for
-  function renderPanel() {
-    const controls = () => [...panel.querySelectorAll("input, select, textarea, button, a[href]")];
-    const name = (n) => n && n.tagName + (n.getAttribute("aria-label") || ((n.closest("label") || n).firstChild || n).textContent);
-    const what = sel ? sel.obj : wf, was = what === drawnFor ? controls().indexOf(document.activeElement) : -1, held = name(document.activeElement);
-    panel.textContent = "";
-    sayers = [];
-    drawnFor = what;
-    shown = wf && pathOf(sel);
-    if (!wf) return;
-    if (!sel) workflowPanel();
-    else ({ start: startPanel, state: statePanel, edge: edgePanel, work: stepPanel, do: stepPanel })[sel.type](sel.obj, sel.owner);
-    const again = was < 0 ? null : controls()[was];
-    if (again && name(again) === held) again.focus({ preventScroll: true });
+  function openAt(entries, o) {
+    o = o || {};
+    toast.hide();
+    const root_ = entries[0], at_ = pathOf(root_);
+    held = o.held || { json: JSON.stringify(wf), was: at_, at: at_, dirty, touched: false,
+      opener: root_.type === "workflow" ? settingsB : null };
+    held.root = root_;
+    const levels = entries.map(level);
+    if (o.fresh) levels[levels.length - 1].fresh = true;
+    pop.open({ levels, ok: held.added ? "Add state" : "Done", focus: o.focus, check: checkPopup, done: finish, cancel: leave });
   }
+  function checkPopup() {  // a new state has a name before it is one
+    if (!held.added || String(held.root.obj.label || "").trim()) return true;
+    held.error = "Give the state a name.";
+    pop.draw();
+    panel.querySelector("input.sp-name").focus();
+    return false;
+  }
+  function closed() {  // the drawing and the problems are the model's again
+    typing = null;
+    if (held.redraw && graph) { graph.destroy(); graph = null; }  // another diagram altogether: a fresh view of it
+  }
+  function finish() {
+    const h = held;
+    if (!h.touched) { wf = norm(JSON.parse(h.json)); sel = partAt(h.at); }  // nothing was set: as it was, to the letter
+    else {
+      const s = h.root.obj;
+      if (h.added && h.added.from && wf.state.includes(s) && stateById(h.added.from)) {
+        makeEdge(stateById(h.added.from), s, String(h.added.label || "").trim() || "To " + stateName(s.id));
+      }
+      sel = h.root.type === "workflow" ? null : partAt(pathOf(h.root));
+    }
+    closed();
+    held = null;
+    shown = h.was;
+    record();
+    shown = pathOf(sel);
+    showGraph(); tools();
+    if (h.touched) { if (h.added) say(`Added the state "${stateName(h.root.obj.id)}".`); schedule(); }
+    if (lastShown) showProblems(...lastShown);  // its buttons lead into the model as it now is
+    focusPart(h.opener);
+  }
+  function leave(levels) {
+    const h = held;
+    const kept = h.touched ? { json: JSON.stringify(wf), paths: levels.map((l) => pathOf(l.entry)), added: h.added, redraw: h.redraw } : null;
+    held.redraw = false;
+    wf = norm(JSON.parse(h.json));
+    dirty = h.dirty;
+    sel = partAt(h.at);
+    closed();
+    held = null;
+    shown = pathOf(sel);
+    showGraph(); tools();
+    if (lastShown) showProblems(...lastShown);
+    if (h.touched) schedule();
+    focusPart(h.opener);
+    if (kept) toast.say("Your changes were left out.", "Bring them back", () => bring(kept));
+  }
+  function bring(kept) {  // the draft a Cancel left out, open again where it was
+    const json = JSON.stringify(wf), was = pathOf(sel), was_dirty = dirty;
+    wf = norm(JSON.parse(kept.json));
+    dirty = true;
+    const entries = kept.paths.map(selectionAt);
+    openAt(entries, { held: { json, was, at: kept.added ? was : kept.paths[0], dirty: was_dirty, touched: true, added: kept.added, redraw: kept.redraw,
+      opener: kept.added ? addB : kept.paths[0][0] === "workflow" ? settingsB : null } });
+  }
+  // ---- each part's settings
   function startPanel(st) {
-    put(heading(null, "Where a record enters"),
-      select("Enters in", st, "to", stateOptions(), { blank: "no state: it only runs its automations", rebuild: true,
-        help: "the state a new record starts in, and one the workflow starts on again" }),
-      text("Called", st, "label", { placeholder: "Filed", help: "what the record's history calls its arrival, e.g. Received by post" }),
-      el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(st) }, "+ Automation on the way in")),
-      el("p", { class: "muted" }, "Its automations run as the record enters. Select one on the left to change it."),
-      startGates(st));
+    const trigger = (k) => (wf.trigger || {})[k];
+    const setTrigger = (k, v) => { wf.trigger = Object.assign({}, wf.trigger, { [k]: v }); if (!v) delete wf.trigger[k];
+      if (!Object.keys(wf.trigger).length) delete wf.trigger; };
+    const starts = { get event() { return trigger("event"); }, set event(v) { setTrigger("event", v); },
+      get schedule() { return trigger("schedule"); }, set schedule(v) { setTrigger("schedule", v); },
+      get start_check() { return trigger("start_check"); }, set start_check(v) { setTrigger("start_check", v); },
+      get start_note_check() { return trigger("start_note_check"); }, set start_note_check(v) { setTrigger("start_note_check", v); } };
+    const checks = [checkPick("Check a start with", starts, "start_check", "an action of the organization that may refuse a start and say why"),
+      checkPick("Say above the start form", starts, "start_note_check", "an action whose words are shown before starting; it refuses nothing")].filter(Boolean);
+    put(el("h2", { class: "sp-name" }, "How it starts"),
+      F.section(null, null, hint("Who may start it by hand: the workflow's Access tab."),
+        text("Or when this event happens", starts, "event", { placeholder: "e.g. order.received", offers: recordEvents,
+          help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
+        text("Or on a schedule", starts, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
+      checks.length ? F.more(!!(trigger("start_check") || trigger("start_note_check")), checks) : null,
+      F.section("Where a new record goes", null, F.two(
+        select("Enters in", st, "to", stateOptions(), { blank: "no state: it only runs its automations", rebuild: true,
+          help: "the state a new record starts in, and one the workflow starts on again" }),
+        text("Called", st, "label", { placeholder: "Filed", help: "what the record's history calls its arrival, e.g. Received by post" }))),
+      doChips(st, "First, Nova does", "Its automations run as the record enters."),
+      startGates(st),
+      fieldsEditor(wf, "input", "What the starter gives", "", notRead));
+    return { title: "Start", where: el("span", {}, "Start") };
+  }
+  function doChips(e, label, help) {  // the automations on the way, each a chip that opens one level in
+    return F.section(null, null, F.chips(label, "do", e.do.map((a) => ({ words: stepTitle(a),
+      open: () => pop.push(level({ type: "do", obj: a, owner: e })),
+      drop: () => { dropPart("do", a, e); changed(true); } })),
+      F.adds([["Add an automation", "bolt", () => addDo(e)]]), help));
   }
   function startGates(st) {  // what a record being made is asked
     const L = list(st.gates);
     return gateBox("What has to hold to make one", L, (g) => !lib.later.includes(g.id), () => { if (L.length) st.gates = L; else delete st.gates; },
       L.length ? el("small", {}, "Every gate below has to hold.") : null);
   }
+  const TONE_WORDS = [["", "Plain"], ["waiting", "Waiting"], ["active", "Being worked"], ["attention", "Needs attention"], ["done", "Done"], ["ended", "Ended"]];
   function statePanel(s) {
-    put(heading(null, "State"),
-      text("Name", s, "label", { help: "what the record page shows" }),
-      text("Id", s, "id", { onchange: (v) => renameState(s, v), help: "the value its record's state field takes: lower-case letters, digits and dashes" }),
-      select("Tone", s, "tone", [["waiting", "waiting"], ["active", "being worked"], ["attention", "needs attention"], ["done", "done"], ["ended", "ended"]],
-        { blank: "plain", help: "how the state reads at a glance" }),
-      text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" }),
-      text("Help", s, "help", { area: true, rows: 2, help: "shown on the record page" }),
-      bool("The work is finished here", s, "terminal", { help: "what waits for the record goes on, and lists count it as done. The state holds no "
-        + "work for anyone. Someone may pull a record back from it, if you add a way" }),
-      el("p", { class: "muted" }, automated(s) ? "Its work is automated, so the record leaves by the first way out whose condition holds."
-        : "Its work is a person's (an agent may do a task). A state is worked by people or automated, never both."),
-      el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addWork(s) }, "+ Work"), " ",
-        rests(s) ? el("button", { type: "button", class: "secondary", onclick: () => addPullBack(s) }, "+ Pull back")
-          : el("button", { type: "button", class: "secondary", onclick: () => addEdge(s) }, "+ Way out")),
-      removeButton("Remove state"));
+    const entry = sel, added = held.added && held.root.obj === s ? held.added : null;
+    const before = [...new Set(wf.edge.filter((e) => e.to === s.id && e.from !== s.id).map((e) => e.from))].map(stateById).filter(Boolean);
+    if (added && added.from && stateById(added.from)) before.push(stateById(added.from));
+    const after = [...new Set(outOf(s.id).map((e) => e.to))].map(stateById).filter(Boolean);
+    const where = [before.length ? before.map(loz) : el("span", {}, wf.start.to === s.id ? "Start" : "No way in yet"), setIcon("to"), loz(s),
+      after.length ? [setIcon("to"), after.map(loz)] : null].flat(2).filter(Boolean);
+    const people = s.work.some((w) => ["task", "gate"].includes(w.kind || "task")), auto = s.work.some((w) => w.kind === "automation" || w.kind === "wait");
+    const mixed = "A state is worked by people or automated, never both";
+    const over = s.terminal ? "A finished state holds no work for anyone" : null;
+    const busy = !s.terminal && s.work.some((w) => w.kind !== "wait");
+    const mark = (label, k, icon, help, off) => F.switchRow(label, s, k, { icon, help, disabled: off });
+    const rows = s.work.map((w) => {
+      const kind = kindOf("work", w), who = w.role ? roleName(w.role) : "";
+      return F.row(kindMark(kind), stepTitle(w), [(KINDS[kind] || [human(kind)])[0], who, timingOf(w)].filter(Boolean).join(", "),
+        () => pop.push(level({ type: "work", obj: w, owner: s })));
+    });
+    const ways = outOf(s.id).map((e) => {
+      const to = stateById(e.to), gates = list(e.gates);
+      return F.row(to ? loz(to) : el("span", { class: "loz" }, "?"), edgeName(e),
+        pullsBack(e) ? "Pull back" : gates.length ? "Only if: " + gates.map(gateSays).join("; ") : e.when ? "Only when " + said(e.when) : "Always open",
+        () => pop.push(level({ type: "edge", obj: e })));
+    });
+    put(F.name("Name", s, "label", { placeholder: "Name the state", after: added ? (v) => followName(s, v) : null }),
+      added && held.error ? el("p", { class: "sp-error", role: "alert" }, held.error) : null,
+      text("What people see here", s, "help", { area: true, rows: 2, placeholder: "Say in a sentence what is going on while a record is here",
+        help: "shown on the record page" }),
+      added ? F.section("How a record gets here", null, F.two(
+        select("From", added, "from", wf.state.filter((x) => x !== s).map((x) => [x.id, stateName(x.id)]), { blank: "no way in yet", rebuild: true }),
+        text("The button people press", added, "label", { placeholder: "e.g. Send for review" }))) : null,
+      F.section(null, null, F.choice("How it looks", "tone", s.tone || "", TONE_WORDS.map(([v, t]) => [v, t, "loz " + (TONES[v] || "default")]),
+        (v) => { if (v) s.tone = v; else delete s.tone; changed(true); }, { tags: true })),
+      F.section("While a record is here", null, F.two(
+        mark("It is finished", "terminal", "flag", busy ? "Remove the work here first" : "What waits for the record goes on, and lists count it as done", busy),
+        mark("It is locked", "locked", "lock", "People change nothing on it here"),
+        mark("It is in force", "in_force", "check", "This is the one to go by. One state of a workflow can say so"),
+        mark("It is put aside", "put_aside", "box", "Lists of the work leave it out"))),
+      F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
+        ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
+      rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
+        k !== "wait" && over ? over : (k === "task" || k === "gate") && auto ? mixed : (k === "automation" || k === "wait") && people ? mixed : null]))),
+      F.section("Ways out", "Where a record goes from here", ways,
+        F.adds([rests(s) ? ["Add a pull back", null, () => addPullBack(s)]
+          : ["Add a way out", null, () => inside("edge", makeEdge(s))]])),
+      F.more(!!s.phase,
+        text("Id", s, "id", { onchange: (v) => { if (added) added.ownId = true; renameState(s, v); },
+          help: added && !added.ownId ? "Follows the name until you change it" : "the value its record's state field takes: lower-case letters, digits and dashes" }),
+        text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" })));
+    return { title: added ? "New state" : "State " + stateName(s.id), where,
+      remove: added ? null : { label: "Remove state", run: () => removeIn(entry) } };
   }
   function edgePanel(e) {
-    const from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
-    put(heading(null, back ? "Pull back" : "Way out"),
-      back ? el("p", { class: "muted" }, "Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
+    const entry = sel, from = stateById(e.from), auto = !!from && automated(from), back = pullsBack(e);
+    const when = () => text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
+      help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
+        : "a condition on earlier work; without one it is always offered" });
+    put(back ? hint("Someone takes up a finished record again by hand. They say why, and pick who has the work it goes back to. "
         + "Leave this out where a record must never come back.") : null,
-      text("Label", e, "label", { help: "the button the person presses, and the history's word for the move" }),
-      text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" }),
-      select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }),
-      select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) }),
-      back && !e.when ? null : text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
-        help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
-          : "a condition on earlier work; without one it is always offered" }),
-      text("Help", e, "help", { area: true, rows: 2, help: "shown beside the button" }),
+      F.name("Label", e, "label", { placeholder: "Name the button", help: "The button the person presses, and the history's word for the move" }),
+      el("div", { class: "sp-route" }, select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }), setIcon("to"),
+        select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) })),
+      auto ? when() : null,
       auto || back ? null : screenAsked(e, "the name of a screen its record has: whoever takes this way fills it in"),
       edgeGates(e, auto),
-      back ? null : el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
-      removeButton(back ? "Remove pull back" : "Remove way out"));
+      back ? null : doChips(e, "On the way, Nova does"),
+      text("A word of help beside the button", e, "help", { area: true, rows: 2, placeholder: "Optional", help: "shown beside the button" }),
+      F.more(!auto && !!e.when, !auto && !(back && !e.when) ? when() : null,
+        text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" })));
+    return { title: (back ? "Pull back " : "Way out ") + edgeName(e), where: el("span", {}, back ? "Pull back" : "Way out"),
+      remove: { label: back ? "Remove pull back" : "Remove way out", run: () => removeIn(entry) } };
   }
   // ---- gates: what has to hold before a way out is taken, and who may take a piece of work. Each is picked from the library
   // (cat.gates, nova/web/gate_pages.py), set with controls, and said in words; nothing has to be typed that can be picked.
@@ -3969,20 +4101,17 @@ function editor(root, boot) {
         { blank: "no group", help: "needs a due time" }));
   }
   function stepPanel(s, owner) {
-    const type = sel.type, kind = kindOf(type, s);
+    const entry = sel, type = sel.type, kind = kindOf(type, s);
     const others = allSteps().filter((o) => o !== s);
     const roles = cat.roles.map((r) => [r.id, r.name]);
-    const ki = kind === "gate" ? ["gate", "D"] : kind === "task" ? ["task", "T"] : ["automation", "A"];
-    const where = type === "do" ? (owner === wf.start ? "On the way in" : `On the way "${edgeName(owner)}"`) : `Work in "${stateName(owner.id)}"`;
-    put(heading(ki, where),
-      text("Title", s, "title"),
-      text("Id", s, "id", { onchange: (v) => renameStep(s, v), help: "lower-case letters, digits and dashes; later work reads its answers by it" }),
-      type === "work" ? select("Kind", s, "kind", [["task", "Task: someone fills in a form"], ["gate", "Decision: someone signs which way out"],
-        ["automation", "Automation: a deterministic action"], ["wait", "Wait: until something holds, or for a time"]],
-        { rebuild: true, help: "a state is worked by people (tasks, decisions) or automated (automations, waits), never both",
-          after: () => { if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; } } }) : null,
-      text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
-        help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
+    const where = type === "do" ? [el("span", {}, owner === wf.start ? "On the way in" : `On the way "${edgeName(owner)}"`)]
+      : [el("span", {}, "Work in"), loz(owner)];
+    put(F.name("Title", s, "title", { placeholder: "Name the work" }),
+      type === "work" ? [F.choice("What kind", "kind", s.kind || "task", Object.entries(KINDS).map(([v, [words, icon]]) => [v, [setIcon(icon), words]]), (v) => {
+        s.kind = v;
+        if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; }
+        changed(true);
+      }), hint((KINDS[kind] || ["", "", ""])[2] + ". A state is worked by people (tasks, decisions) or automated (automations, waits), never both.")] : null);
     if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
     if (kind === "task" && type === "work") put(screenAsked(s, "the name of a screen its record has: whoever ends the work fills it in, whichever way it ends"));
     const blk = s.block && (cat.blocks || {})[s.block];
@@ -4069,7 +4198,12 @@ function editor(root, boot) {
           onchange: (ev) => { if (ev.target.checked) s.run_anyway = true; else delete s.run_anyway; changed(true); } }),
           "Run anyway when an earlier automation fails") : null));
     }
-    put(removeButton(type === "do" ? "Remove automation" : "Remove work"));
+    put(F.more(!!s.when,
+      text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
+        help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }),
+      text("Id", s, "id", { onchange: (v) => renameStep(s, v), help: "lower-case letters, digits and dashes; later work reads its answers by it" })));
+    return { title: (type === "do" ? "Automation " : "Work ") + stepTitle(s), where,
+      remove: { label: type === "do" ? "Remove automation" : "Remove work", run: () => removeIn(entry) } };
   }
   function notRead(name) {  // a start field was removed: no work reads it any more
     if (!name || (wf.input || []).some((f) => f.name === name)) return;
@@ -4083,50 +4217,27 @@ function editor(root, boot) {
     return { get within() { return get("within"); }, set within(v) { set("within", v); },
       get escalate_to() { return get("escalate_to"); }, set escalate_to(v) { set("escalate_to", v); } };
   }
-  function checkPick(label, k, help) {  // an action that may check a start: one that reads a record only where the workflow is about one of its types
+  function checkPick(label, from, k, help) {  // an action that may check a start: one that reads a record only where the workflow is about one of its types
     const offered = (cat.checks || []).filter((a) => a.types === null || a.types.includes(wf.record)).map((a) => [a.id, a.title]);
-    const now = wf.trigger[k];
+    const now = from[k];
     if (now && !offered.some(([v]) => v === now)) offered.push([now, now]);  // what it names is kept and shown
-    return offered.length ? select(label, wf.trigger, k, offered, { blank: "no action", help }) : null;
+    return offered.length ? select(label, from, k, offered, { blank: "no action", help }) : null;
   }
   function workflowPanel() {
-    wf.trigger = wf.trigger || {};
     const roles = cat.roles.map((r) => [r.id, r.name]);
-    put(el("h2", {}, "Workflow"),
-      text("Title", wf, "title"),
-      text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" }),
-      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
-      text("Summary", wf, "summary", { area: true, rows: 3 }),
-      el("fieldset", {}, el("legend", {}, "How it starts"),
-        el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
-        text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received", offers: recordEvents,
-          help: "an event of the record it is about, offered here, or one sent from outside. Nobody fills in the start form then: it takes the record's fields of the same name" }),
-        text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" }),
-        checkPick("Check a start with", "start_check", "an action of the organization that may refuse a start and say why"),
-        checkPick("Say above the start form", "start_note_check", "an action whose words are shown before starting; it refuses nothing")),
-      el("fieldset", {}, el("legend", {}, "Deadline"),
+    put(F.name("Title", wf, "title", { placeholder: "Name the workflow" }),
+      text("What it is for", wf, "summary", { area: true, rows: 3 }),
+      select("What it is about", wf, "record", aboutOptions(), { blank: "nothing in particular", after: followType, rebuild: true }), fromItsStates(),
+      F.section("Deadline", null, F.two(
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
-        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
-      fieldsEditor(wf, "input", "What the starter gives", "", notRead),
-      el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
+        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" }))),
+      F.more(false, text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" })));
+    return { title: "Workflow settings", where: el("span", {}, "Workflow settings") };
   }
 
   // ---- tabs, toolbar, keys, submit
-  function offer() {  // Add: what fits what is selected
-    const stage = sel && (sel.type === "state" ? sel.obj : sel.type === "work" ? sel.owner : null);
-    const way = sel && (sel.type === "edge" ? sel.obj : sel.type === "start" ? wf.start : sel.type === "do" ? sel.owner : null);
-    const items = !wf ? [] : [["A stage", addState],
-      ...(stage ? [[`Work in "${stateName(stage.id)}"`, () => addWork(stage)], rests(stage) ? [`A way to pull it back from "${stateName(stage.id)}"`, () => addPullBack(stage)]
-        : [`A way out of "${stateName(stage.id)}"`, () => addEdge(stage)]] : []),
-      ...(way && !(way.from && pullsBack(way)) ? [[way === wf.start ? "An automation on the way in" : `An automation on "${edgeName(way)}"`, () => addDo(way)]] : [])];
-    adder.querySelector("ul").replaceChildren(...items.map(([words, add]) => el("li", {},
-      el("button", { type: "button", class: "subtle", onclick: () => { adder.open = false; add(); } }, words))));
-  }
-  plus.addEventListener("click", offer);  // before it opens
-  adder.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && adder.open) { ev.preventDefault(); adder.open = false; plus.focus(); } });
-  adder.addEventListener("focusout", (ev) => { if (ev.relatedTarget && !adder.contains(ev.relatedTarget)) adder.open = false; });
-  document.addEventListener("pointerdown", (ev) => { byKey = false; if (!adder.contains(ev.target)) adder.open = false; }, true);
-  document.addEventListener("keydown", () => { byKey = true; }, true);
+  addB.addEventListener("click", () => { if (wf) addState(); });
+  settingsB.addEventListener("click", () => { if (wf) openAt([{ type: "workflow" }]); });
   undoB.addEventListener("click", () => step(-1));
   redoB.addEventListener("click", () => step(1));
   root.addEventListener("focusout", () => { typing = null; });  // typing in one box is one step; coming back is another
@@ -4176,11 +4287,11 @@ function editor(root, boot) {
         syncTabs(); return;
       }
       const had = !!wf;
-      wf = norm(res.data); sel = null; tab = "visual";
+      wf = norm(res.data); sel = null; tab = "visual"; toast.hide();
       const old = document.getElementById("wf-old"); if (old) old.hidden = true;
       say(""); syncTabs();
       if (graph) { graph.destroy(); graph = null; }  // the text may say something else altogether: a fresh view of it
-      showGraph(); renderPanel();
+      showGraph();
       if (had) record(); else restart();  // a changed text is one step, like any other
     }
     syncTabs();
@@ -4204,7 +4315,7 @@ function editor(root, boot) {
     dirty = false;
   });
   if (wf && !(boot.problems || []).length) followType();  // the organization's main record type may have states
-  showGraph(); renderPanel(); restart();
+  showGraph(); restart();
   if (boot.problems && boot.problems.length) {
     showProblems(boot.problems, null, boot.places, boot.unnamed, boot.warnings);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
