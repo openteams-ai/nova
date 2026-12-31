@@ -13349,11 +13349,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             s._fetched = partial(self._reads_fetched, wf)
         return wf
 
-    def _reads_fetched(self, wf: wfmod.Workflow, step) -> bool:
+    def _reads_fetched(self, wf: wfmod.Workflow, step, fetching: list[str] | None = None) -> bool:
         """Whether the step reads what a step of an action that fetches from the internet answered, or is shown what an action that says
-        ``outside`` works out: words strangers wrote."""
-        return (any(s.kind == "automation" and self.action_fetches(s.action) and web_access.reads(step, s.id) for s in wf.steps)
+        ``outside`` works out: words strangers wrote. ``fetching``: :meth:`_fetching_steps` of ``wf``, where the caller has it."""
+        if fetching is None:
+            fetching = self._fetching_steps(wf)
+        return (any(web_access.reads(step, sid) for sid in fetching)
                 or any(context_actions.outside_of(self, context_actions.key_in(c)) for c in context_actions.entries(step)))
+
+    def _fetching_steps(self, wf: wfmod.Workflow) -> list[str]:
+        """The ids of the automation steps of ``wf`` whose action fetches from the internet, in the versions in force now. Each action is
+        asked about once, however many steps name it."""
+        automations = [s for s in wf.steps if s.kind == "automation"]
+        said = {key: self.action_fetches(key) for key in dict.fromkeys(s.action for s in automations)}
+        return [s.id for s in automations if said[s.action]]
+
+    def steps_reading_fetched(self, wf: wfmod.Workflow) -> tuple[str, ...]:
+        """The ids of the steps of ``wf`` that read words strangers wrote (:meth:`_reads_fetched`): what ``Step.reads_fetched`` says of each,
+        with the actions asked about once for the whole workflow and not once for each step. A workflow no hub read says it of none."""
+        fetching = self._fetching_steps(wf)
+        return tuple(s.id for s in wf.steps if s._fetched is not None and self._reads_fetched(wf, s, fetching))
 
     def action_fetches(self, key: str | None) -> bool:
         """Whether the action a step names fetches from the internet, in its version in force."""

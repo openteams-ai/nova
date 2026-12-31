@@ -1159,6 +1159,11 @@ _CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside,
 
 
 def checked(hub, wf, web_roles=None) -> list[str]:
+    """:func:`work_problems` for a workflow of this hub, kept by everything the answer depends on: the workflow's text (or its steps),
+    the groups web agents hold, the groups declared for them, the providers whose text strangers wrote, the actions that may write
+    unread, the servers approved and asked for, the states of the record's type, and which steps read words strangers wrote. The last
+    is worked out here at every call, from the versions of the actions in force now (``Hub.steps_reading_fetched``): an action approved,
+    retired or brought by a module changes it at once, and no answer is kept of it."""
     pack = getattr(hub, "pack", None)
     roles = frozenset(web_roles if web_roles is not None else hub.web_roles())
     states = states_for(hub, wf, roles)   # a type's lifecycle changes by a reviewed version: it is part of the key
@@ -1166,7 +1171,7 @@ def checked(hub, wf, web_roles=None) -> list[str]:
                           + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack) | groups_for_agents(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
            tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(asked(pack))), tuple(sorted(states)),
-           tuple(s.id for s in wf.steps if s.reads_fetched))
+           hub.steps_reading_fetched(wf))
     got = _CHECKED.get(key)
     if got is None:
         if len(_CHECKED) > 500:
