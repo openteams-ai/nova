@@ -148,7 +148,9 @@ def test_an_upgrade_that_would_answer_otherwise_changes_nothing(old, monkeypatch
     assert versions(old) == n and not specifications.joined(old) and answers(old) == before
     assert old.records.read(*old.post.split("/"))["status"] == approved.IN_FORCE
     why, = events(old, specification_join.NOT_DONE)   # said once, however often it is tried
-    assert f"{old.shed} EquipmentLoan workflow would be answered otherwise" in why["data"]["differs"]
+    assert f"{old.shed.partition('/')[0]} EquipmentLoan workflow would be answered otherwise (3)" in why["data"]["differs"]
+    assert old.shed not in str(why["data"])   # others read the history than may open the space
+    assert specification_join.without_refs(["Space/a1 is limited", "Space/b-2 is limited", "it failed"]) == ["Space is limited (2)", "it failed"]
     assert not old.db.records.find({"type": RECORDS, "data.name": "Standard, By post"})
     assert old.may_create(M(old, "liam"), WORKFLOWS)   # the two kinds are worked with as before
     with pytest.raises(Invalid) as no:

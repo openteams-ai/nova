@@ -1605,7 +1605,7 @@ class Viewer:
         if key not in self._own:
             from . import agent_writes
             shut = [ref for ref, names in held.items() if not self.me or agent_writes._closed(self.hub, self.me, ref, names)]
-            self._own[key] = sorted({self.hub.lists_or_none(t) or t for t in (r.partition("/")[0] for r in shut)}) or None
+            self._own[key] = sorted({self.hub.context_class(t) or t for t in (r.partition("/")[0] for r in shut)}) or None
         return self._own[key]
 
     def own_words(self, missing: list[str]) -> str:

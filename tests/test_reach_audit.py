@@ -302,6 +302,14 @@ FUNCTIONS = {
     ("nova/permission_lines.py", "_write"): "a next version of Standard that is being written, rewritten by Nova as it was; only the lines in force come back",
     ("nova/permission_lines.py", "_noted"): "the version of Standard, which Nova notes; nothing comes back",
     ("nova/permission_lines.py", "_put_in_step"): "whether there is one yet, and its version: Nova keeps it in step with the access lists",
+    ("nova/specification_join.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is "
+                                              "told how many of which type, never which (``without_refs``)",
+    ("nova/specification_join.py", "_spaces"): "Nova's own, at its start: every space, to compare what each follows before and after; nobody is shown one",
+    ("nova/specification_join.py", "_apply"): "Nova's own, at its start: what the old specifications say, to put it into the record specifications",
+    ("nova/specification_join.py", "_plan"): "whether an address is free for a record specification that is to be made; nothing of it is read",
+    ("nova/specification_join.py", "_write"): "the record specification that takes the old ones in, written by Nova; whoever may read it read what it said",
+    ("nova/specification_join.py", "_draft"): "a draft of an old specification goes into the one draft it belongs to, by Nova; its writers stay its authors",
+    ("nova/specification_join.py", "_retire"): "the old specification is retired by Nova; nothing of it is told",
     ("nova/specifications.py", "to_come"): "whether Nova's own first specification is there yet, which every space may name; nothing comes back",
     ("nova/specifications.py", "read"): "the references of the specifications, as the hub: what those in force give a type decides how it works for "
                                         "everyone. One is named only to who may open it (``told``)",

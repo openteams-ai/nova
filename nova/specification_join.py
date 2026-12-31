@@ -16,6 +16,8 @@ one. Run where a hub opens (``CatalogMixin.keep_own_types``), so also for an org
 from __future__ import annotations
 
 import logging
+import re
+from collections import Counter
 
 from . import approved, limits, remarks, schema, space_panel
 from . import specification_effects as effects
@@ -71,8 +73,15 @@ def _say_why(hub, lines: list[str]) -> None:
     log.warning("The workflow and screen specifications were not put into the record specifications: %s", "; ".join(said))
     if hub.db.get_setting(SAID) != said:
         organization = hub.pack.organization or {}
-        hub.track.append(approved.HUB, NOT_DONE, f"organization:{organization.get('id', hub.pack.id)}", data={"differs": said})
+        hub.track.append(approved.HUB, NOT_DONE, f"organization:{organization.get('id', hub.pack.id)}", data={"differs": without_refs(said)})
         hub.db.set_setting(SAID, said)
+
+
+def without_refs(lines: list[str]) -> list[str]:
+    """The lines for the organization's history, which others read than may open each space: a record is its type there, and lines that are
+    then alike are one, with how many. The server's log has the addresses."""
+    said = Counter(re.sub(r"\b([A-Z]\w*)/[\w.-]+", r"\1", x) for x in lines)
+    return [x if n == 1 else f"{x} ({n})" for x, n in said.items()]
 
 
 def cannot(hub) -> list[str]:

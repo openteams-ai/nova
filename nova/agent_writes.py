@@ -168,7 +168,7 @@ def finished(engine, member: dict, item: dict, run: dict, step) -> None:
     if leads_into_force(engine, run, step):
         clear(hub, member, ref, "put it into force")
     elif (not found.get("words") and found["at"] <= str(item.get("step_started_at") or "")
-          and any(c.startswith("record:") and hub.lists_or_none(rec["resourceType"]) in step.gives(c[7:]) for c in step.context)):
+          and any(c.startswith("record:") and hub.context_class(rec["resourceType"]) in step.gives(c[7:]) for c in step.context)):
         clear(hub, member, ref, f"finished {step.title}")
 
 
