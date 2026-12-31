@@ -13,6 +13,7 @@ from specs import OLD, RECORDS, add_the_field, approve, draft, offers, space
 from test_permission_pages import may_now
 from test_permission_spec_link import name_records
 from test_record_spec_upgrade import add_the_fields as add_the_two
+from test_check_together import in_force
 from test_seed_export import cookie, exported, restore, target  # noqa: F401 (a fixture)
 
 STD = f"{RECORDS}/standard"
@@ -240,3 +241,19 @@ def test_a_move_between_spaces_that_shared_one_asks_no_more_than_before_while_th
         approved.put_again(old, by(old, here), {"lines": [{**rows[0], **dict.fromkeys(("view", "create", "edit", "move"), DESK)}, rows[1]]}, "Fewer may see loans here")
     with pytest.raises(actions.KeptApart, match="another permission specification"):
         automation_writes_a_note_there()
+
+
+BERTH = {"id": "Berth", "key": "BRTH", "label": "Berth", "plural": "Berths", "scheme": "spaces", "title": "{name}", "space": True,
+         "field": [{"name": "name", "type": "string", "required": True},
+                   {"name": OLD, "label": "Record specification", "type": "reference", "target": [RECORDS], "required": True}]}
+
+
+def test_a_type_of_spaces_with_no_field_for_a_permission_specification_goes_on_naming_its_record_specification(old):
+    in_force(old, ("type", BERTH))
+    berth = f"Berth/{old.create_record(M(old, 'rana'), 'Berth', {'name': 'North berth', OLD: {'reference': old.loans}})['id']}"
+    before = answers(old)
+    assert specification_pick.join(old) and specifications.picks_one(old) and answers(old) == before
+    assert schema.ref_of(held(old, berth)[OLD]) == old.loans and old.record_type("Berth").field(OLD) is not None
+    assert specifications.followed(old, RECORDS, held(old, berth)) == old.loans
+    assert specifications.followed(old, specifications.PERMISSIONS, held(old, berth)) == lines.STANDARD
+    assert old.record_type("Space").field(OLD) is None and not events(old, specification_pick.NOT_DONE)

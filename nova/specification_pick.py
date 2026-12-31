@@ -9,7 +9,9 @@ organization that was exported and is imported.
   none, for every type and act and every field that has lists of its own, beside what ``specification_join.table`` says of types, workflows,
   screens and the left panel. It is worked out before and after, inside the one transaction. Where one answer differs, all of it is undone,
   the policy owners are told, and spaces go on naming both as before (``specifications.followed``). The next start tries again.
-* **The field** that named a record specification is taken out of the types of spaces, and each space gets a version by Nova.
+* **The field** that named a record specification is taken out of the types of spaces, and each space gets a version by Nova. A type of
+  spaces with no field for a permission specification keeps it: its spaces go on following what they named, and the usual permission
+  specification says who may do what in them.
 """
 from __future__ import annotations
 
@@ -162,6 +164,8 @@ def _plan(hub, spaces) -> _Plan:
     names = {str(r["data"].get("name")) for r in hub.db.records.find({"type": permission_lines.TYPE}, fields=["data"])}
     for space_ref, space in spaces:
         rt = hub.record_type(space["resourceType"])
+        if specs.PERMISSIONS not in specs.fields_of(rt):   # it can name none: it goes on naming its record specification
+            continue
         permission = specs.followed(hub, specs.PERMISSIONS, space)
         record = specs.named(rt, space, specs.RECORDS) or specs.default(hub, specs.RECORDS)
         if permission_lines.linked(specs.says(hub, permission)) == record:
@@ -225,8 +229,10 @@ def _take_out_fields(hub) -> dict[str, list[dict]]:
     """The fields that name a record specification leave the types of spaces, and those above them that declare one. Returns, by type of
     spaces, those it had."""
     spaces = sorted(hub.space_types())
-    had = {t: [f for k, f in specs.fields_of(hub.record_type(t)).items() if k == specs.RECORDS] for t in spaces}
-    above = {*spaces, *(a for t in spaces for a in hub.record_type(t).ancestors)}
+    stay = {t for t in spaces if specs.PERMISSIONS not in specs.fields_of(hub.record_type(t))}   # (they can name no other)
+    had = {t: [f for k, f in specs.fields_of(hub.record_type(t)).items() if k == specs.RECORDS and t not in stay] for t in spaces}
+    lines_of = lambda types: {*types, *(a for t in types for a in hub.record_type(t).ancestors)}   # noqa: E731
+    above = lines_of([t for t in spaces if t not in stay]) - lines_of(stay)
     broken = set(hub.broken_types)
     table_, col = hub.KINDS["type"]
     for row in list(hub.db[table_].find({"status": "active"})):
@@ -234,10 +240,10 @@ def _take_out_fields(hub) -> dict[str, list[dict]]:
             continue
         doc = remarks.raw(row["source"])
         fields = doc.get("field") or []
-        stay = [f for f in fields if not _named_in(f)]
-        if len(stay) == len(fields):
+        kept = [f for f in fields if not _named_in(f)]
+        if len(kept) == len(fields):
             continue
-        doc["field"] = stay
+        doc["field"] = kept
         n = hub._put_version(approved.HUB, "type", row[col], remarks.dumps(doc), TAKE_OUT, row.get("module") or "", None, "type.upgraded")
         hub.db.type_versions.set(f"{row[col]}@{n}", {"author": row["author"]})   # the rest is still theirs
     hub._defs_reset()

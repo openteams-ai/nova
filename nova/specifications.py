@@ -366,9 +366,10 @@ def through_permissions(fields: dict) -> bool:
 
 
 def picks_one(hub) -> bool:
-    """Whether a space here names one specification, the permission specification: no type of spaces names a record specification. Not so
-    in an organization that is not upgraded (``nova/specification_pick.py``), which reads the space's own field as before."""
-    return not any(RECORDS in fields_of(hub.record_type(t)) for t in hub.space_types())
+    """Whether a space here names one specification, the permission specification: no type of spaces names a record specification beside it.
+    Not so in an organization that is not upgraded (``nova/specification_pick.py``), which reads the space's own field as before. A type
+    with no field for a permission specification names its record specification, and keeps it."""
+    return not any({RECORDS, PERMISSIONS} <= set(fields_of(hub.record_type(t))) for t in hub.space_types())
 
 
 OLD_FIELD = "record_specification"   # the field in which a space named one
