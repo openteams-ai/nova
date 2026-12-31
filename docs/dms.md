@@ -109,7 +109,7 @@ change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_doc
   while the template or the package it is in is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to
   change it.*). A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another are removed
   from the inside out.
-- It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
+- It is put aside, never erased (the `put_aside` mark of its workflow, `dms-folder`): it leaves the tree, the lists, the search, the
   places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
   history says who removed it and why, and nothing is kept in it or made from it again. An organization owner or a policy owner
   restores it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)), while what it was in is a draft.

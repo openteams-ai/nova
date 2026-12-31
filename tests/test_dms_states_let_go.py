@@ -34,7 +34,7 @@ def old_org(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
     orgs.build_dms(hub)
     hub.set_roles(M(hub, "rana"), "sam", ["document-author", "agent-sponsor"])
-    assert hub.module_version("dms") == "121"
+    assert hub.module_version("dms") == "124"
     return now
 
 

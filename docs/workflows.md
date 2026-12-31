@@ -302,6 +302,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   where a workflow marks nothing the type's counts, a lock or a putting aside the type says is never taken away, and a
   workflow's `in_force` must agree with the type's `in_use`. Code asks `Hub.marked(record, mark)` or
   `RecordType.is_marked(state, mark)`, never a state's name.
+- **Final** (`"final": true`) says that nothing changes a record there any more: not a person, an automation, an action or an
+  upgrade step. It is finished and locked, no way leads out of it, and a new version that takes the mark, or the state, away
+  while records are there is refused.
+- **A step inside a state** (`"within": "<state>"`): the record says the outer state while the work is in this one, one level
+  deep, and the marks are said on the outer state.
+- **A way only Nova takes** (`"by_automation": true` on an edge): only an automation makes the move; it is offered to nobody, a
+  person or an agent who asks for it is refused, and its `gates` and `when` are asked.
+- **A workflow with no work and no automation** starts no run: its records are moved by hand, or by others' automations.
 - **`"terminal": true`** on a state says that the work on its record is finished there (core contract 1.127). It is said, never
   worked out from the state's colour or its ways out. It does not say that nothing may change (that is `lifecycle.final` on the
   type), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new
@@ -320,7 +328,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   state with no way out asks for the tick, or for a way out, before the workflow can be proposed.
 - **Moves taken by hand** (core contract 1.308). An edge out of a state that holds no work and isn't marked `terminal` is
   taken by a person, on the record's page or on a board: a pipeline of `lead`, `quoted`, `won`, `lost` needs no tasks at all.
-  An edge out of a state that does hold work says `"by_hand": true`; it is no outcome of that work.
+  An edge out of a state that does hold work says `"by_hand": true`; it is no outcome of that work. The one way out of a state
+  whose work is one task for people may say `sign` itself: the move is then made on the record's page, with a signature.
   - Whoever takes it is on the type's Move list, and on the exit's own list where it has one. Its `gates` are asked, and it is
     offered only while its `when` holds of the record.
   - The work open on the record is closed. The edge's automations (`do`) then run.

@@ -128,11 +128,11 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.296",
+    "requires_core": "1.313",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "121",
+    "version": "124",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -235,7 +235,9 @@
       }
     },
     "changes": [
+      "124: the workflow editor finds the records its actions take by their key or title, offering only released templates where one is filled or made from. Workflows written before read as they did. No stored data changes. Needs core 1.313.",
       "121: the Collabora connector is installed with this module, by the same approval, whether or not a server is set: by an install, and by an upgrade from a version that did not name it. It is not installed where it is here already, where something else edits office files, or where the organization removed it. No stored data changes. Needs core 1.296.",
+      "122: **words** in what an agent or a person answers for a fill-in field are bold in the Word file, in a rich-text field; a plain-text field, a sheet and a slide show the words without the marks. package_fields.fill_file and fill_document take bold=True for such answers, off by default, so words from a fact or a record are written as they stand. dms.fill-document and dms.fill-template do it for an answer, not for values. No stored data changes.",
       "120: the checks of its types are gates of its workflows (#768): a draft with a mistake is saved, and is refused when it is sent on, in the same words. A watched page's address is checked by its field. Where a document is kept is Nova's own rule. The checks of moves no workflow has (discard, propose superseding, remove folder, read when overdue) stay on the move. Approve its gates before the workflows that name them, or together. No stored data changes. Needs core 1.293.",
       "119: editing office files is the Collabora connector's now, not this module's (#771). Where an organization has Collabora set on its server, the connector is installed with this version, by the same approval, and nothing changes for its people. Elsewhere it is added under Setup, Connectors; without one a file shows its name and a download. No stored data changes. Needs core 1.288.",
       "118: its workflows mark which state is in force, locked or puts a document aside (#768), and its code asks for the mark, whatever the state is called. Nothing it does changes, and no stored data. Needs core 1.281.",

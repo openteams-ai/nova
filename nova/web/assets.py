@@ -4394,7 +4394,8 @@ function editor(root, boot) {
         mark("It is finished", "terminal", "flag", busy ? "Remove the work here first." : "What waits goes on, and lists count it as done.", busy),
         mark("It is locked", "locked", "lock", "People change nothing on it here."),
         mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
-        mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."))),
+        mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."),
+        mark("It is final", "final", "lock", "Nothing changes it any more, not even Nova."))),
       F.section("Work", s.terminal ? "A finished state has none for anyone" : automated(s)
         ? "Its work is automated, so the record leaves by the first way out whose condition holds" : "What has to happen here",
       rows, F.adds(Object.entries(KINDS).map(([k, [words, icon]]) => [words, icon, () => addWork(s, k),
