@@ -224,6 +224,7 @@ def test_the_first_column_has_the_spaces_and_no_list_of_documents_and_the_docume
 def _makes(panel: str, name: str) -> set[tuple[str, str]]:
     """What the "+" on the line of a space or folder offers, with where each leads."""
     menu = panel.split(f'aria-label="Add to {name}"', 1)[1].split("</ul>", 1)[0]
+    menu = re.sub(r'<span class="from"><span class="visually-hidden">, from </span>[^<]*</span>', "", menu)   # (which module each comes from)
     return {(m.group(2), m.group(1)) for m in re.finditer(r'<a href="([^"]+)" data-modal>(New [^<]+)</a>', menu)}
 
 

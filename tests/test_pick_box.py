@@ -109,7 +109,7 @@ def test_the_agent_s_page_gives_its_skills_and_what_it_reads_to_the_search_and_k
     titles = firm.skill_choices()
     assert len(titles) >= 2
     for sid, title in titles.items():   # each is one row of the control, found by its title and its id, over the box that posts it
-        row = re.search(rf'<label [^>]*data-pick-row="{re.escape(html.escape(title))}" data-pick-about="{sid}">\s*<input [^>]*>', skills)
+        row = re.search(rf'<label [^>]*data-pick-row="{re.escape(html.escape(title))}" data-pick-about="{sid}"(?: data-from="[^"]*")?>\s*<input [^>]*>', skills)
         assert row and f'type="checkbox" class="opt-input" name="skills" value="{sid}"' in row[0]
         assert (" checked" in row[0]) == (sid in firm.member(AGENT)["profile"]["skills"])
     reads = page.split('data-pick-list="What it may look in"', 1)[1].split("</fieldset>", 1)[0]
