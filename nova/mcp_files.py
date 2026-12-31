@@ -62,11 +62,16 @@ def attach(hub, member: dict, a: dict, seq: int) -> dict:
             "_text": f"attached {name} to {ref}"}
 
 
-def _usual(rt, text: str) -> dict:
-    """The mapping the import page starts with, of the columns the list has."""
-    spec = remarks.raw(importer.template(rt))
-    header = next(csv.reader(io.StringIO(text.lstrip("\ufeff"))), [])
-    return {**spec, "columns": {k: v for k, v in (spec.get("columns") or {}).items() if v in header}}
+def _usual(hub, rt, text: str) -> dict:
+    """The mapping the import page starts with, its state's column too, of the columns the list has."""
+    spec = remarks.raw(importer.template(rt, hub, own_states=True))
+    header = [h.strip() for h in next(csv.reader(io.StringIO(text.lstrip("\ufeff"))), [])]
+    columns = {k: v for k, v in (spec.get("columns") or {}).items() if v in header}
+    keys = spec.get("match") or []
+    if not all(k == "id" and "id" in columns or k != "id" and rt.field(k)["path"] in columns
+               for k in ([keys] if isinstance(keys, str) else keys)):
+        spec = {k: v for k, v in spec.items() if k not in ("match", "on_match")}   # (as the page: no key, every row is new)
+    return {**spec, "columns": columns}
 
 
 def import_list(hub, member: dict, a: dict) -> dict:
@@ -74,7 +79,7 @@ def import_list(hub, member: dict, a: dict) -> dict:
     rt = hub.record_type(tid)
     if rt is None or not hub.may_read(member, tid):
         raise Invalid(f"there is no record type {tid} to import")
-    mapping, data = a.get("mapping") or _usual(rt, a["csv"]), a["csv"].encode()
+    mapping, data = a.get("mapping") or _usual(hub, rt, a["csv"]), a["csv"].encode()
     if not a.get("mapping") and not mapping["columns"]:   # not one heading is a field's
         raise Invalid("nothing is imported: " + importer.no_heading(hub, rt, a["csv"]))
     if importer.parse_mapping(hub, mapping, tid).format != "csv":
@@ -95,6 +100,12 @@ def import_list(hub, member: dict, a: dict) -> dict:
     if a.get("confirm") != mark:
         moves = [f"{x['rows']}: {x['title']} {' '.join(x['says'])}" for x in got["asks"]]
         ask = f"The {got['rows']} row(s) would give {words} of {schema.mid_sentence(rt.plural)}. Import them?"
+        if unread := got["unread"][:12]:   # said first: what the file says under it is in none of the records
+            one, noun = len(unread) == 1, schema.mid_sentence(rt.label if counts["created"] == 1 else rt.plural)
+            gives = f"{counts['created']} {noun} would be created" if words == f"{counts['created']} created" else \
+                f"The {got['rows']} row(s) would give {words} of {schema.mid_sentence(rt.plural)}"
+            ask = (f"The column{'' if one else 's'} {', '.join(map(repr, unread))} {'is' if one else 'are'} not read. "
+                   f"{gives} without {'it' if one else 'them'}. Import them?")
         note = [got["note"]] if got["note"] else []
         return {"done": False, "question": ask, **({"moves": moves} if moves else {}), **({"note": note[0]} if note else {}), "confirm": mark,
                 "_text": " ".join([ask, *note, *moves, f"Nothing is written yet. Ask the person; if they agree, call again with confirm {mark!r}."])}

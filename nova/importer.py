@@ -267,9 +267,10 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
     return m
 
 
-def template(rt, hub=None) -> str:
+def template(rt, hub=None, own_states: bool = False) -> str:
     """A mapping to start from: each field a person fills, from a column named as a list's export names it (its
-    label); its tables' columns, and how a row finds a record already there, as lines to keep or take out."""
+    label); its tables' columns, and how a row finds a record already there, as lines to keep or take out. ``own_states``: the column
+    of the state for a type with states of its own too, as the page's table offers it (the text a person starts from leaves it out)."""
     def q(s):
         return json.dumps(s, ensure_ascii=False)
     out = [f"type = {q(rt.id)}", 'format = "csv"']
@@ -285,8 +286,8 @@ def template(rt, hub=None) -> str:
     for f in schema.form_fields(rt, moves=True):  # an import brings a record in as it was, decisions and all
         if _unmappable(rt, f) is None:
             out.append(f"{f['name'] if f['path'] == f['name'] else q(f['path'])} = {q(f['label'])}")
-    if not rt.lifecycle and hub is not None and (path := state_path(hub, rt)):
-        out.append(f'{path} = "Status"  # the state, by its name; a blank cell is the first')
+    if hub is not None and (own_states or not rt.lifecycle) and (path := state_path(hub, rt)) and _unmappable(rt, field := _state_field(rt, path)) is None:
+        out.append(f'{q(path) if "." in path else path} = {q(field["label"])}  # the state, by its name; a blank cell is the first')
     cells = [c for c in rt.cells() if _unmappable(rt, c) is None]
     if cells:
         out.append("# a table's rows: one a row, the rows of one record sharing a column named by group")
@@ -315,7 +316,7 @@ def _unread_note(hub, m: Mapping, rows: list[tuple[str, dict]]) -> tuple[list[st
     unread = [h for h in heads if h not in m.header]
     if not unread:
         return [], ""
-    there = list(remarks.raw(template(m.rt, hub))["columns"].values())
+    there = list(remarks.raw(template(m.rt, hub, own_states=True))["columns"].values())
     note = (f"Nothing is read from the heading{'' if len(unread) == 1 else 's'} {', '.join(map(repr, unread[:12]))}. The headings "
             f"{schema.a_an(schema.mid_sentence(m.rt.label))} takes are {', '.join(map(repr, there))}.")
     if m.rt.owner:
@@ -644,14 +645,18 @@ def _state(hub, member: dict, m: Mapping, data: dict, there: dict | None, rows: 
         raise Invalid(f"status: the rows of the same {m.group} say {said[0][:40]!r} and {next(x for x in said if x != said[0])[:40]!r}")
     if there is not None:
         rt = hub.type_for(m.rt, there)
+        flow = (there.get("meta") or {}).get("workflow")
     else:   # (only what its importer may open says which workflow, and so which states, a refusal may name)
         data = hub.references_held(m.rt, data)
         rec = {"resourceType": m.rt.id, **hub.owner_follows_parent(m.rt, None, data)}
         hub._check_refs_readable(member, m.rt, rec, None)
-        rt = hub.type_for(m.rt, {**rec, "meta": {"workflow": hub._chosen_workflow(m.rt, rec)}})
+        flow = hub._chosen_workflow(m.rt, rec)
+        rt = hub.type_for(m.rt, {**rec, "meta": {"workflow": flow}})
     if not rt.lifecycle:
         raise Invalid(f"status: {schema.a_an(schema.mid_sentence(rt.label))} has no states here")
     want = fold(said[0])
+    if flow := flow or (rt.workflow or {}).get("id"):   # ``<workflow>/<state>``: a state of the workflow the record follows
+        want = want.removeprefix(fold(f"{flow}/"))
     states = rt.states()
     got = next((s for s in states if fold(s) == want), None) or next((s for s in states if fold(rt.state_label(s)) == want), None)
     if got is None:
