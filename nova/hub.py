@@ -4297,6 +4297,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(connector.id)
             if brought:
                 hooks.save_open(self)   # what people have open is a version before it goes on under the connector
+            was_joined = specifications.joined(self)
             handed: dict = {}
             if given:   # first: what is compared, proposed and checked below says the new names
                 before = self._who_may_now(given)
@@ -4331,6 +4332,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
             self.module_problems.pop(new.id, None)
             self._defs_reset()
+            if not was_joined and specifications.joined(self):   # what spaces name there would be left behind (nova/specification_join.py)
+                raise Invalid("this version takes the workflow and screen specifications out of spaces, and what they say is not in the "
+                              "record specifications yet: the track says why, and Nova puts it there when it next opens and can")
             self._scopes_ready()
             self._modules_changed()
             if given:
@@ -7581,6 +7585,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return self.definition_record_refusal(rt, what)
         if is_module_type(rt):
             return self.module_record_refusal(rt, what)
+        if rt.id in specifications.REPLACED and specifications.joined(self):
+            return f"a {schema.mid_sentence(rt.label)} is not {what}: {specifications.REPLACED_WHY}, and the old ones are kept for their history"
         if is_setup_type(rt):
             return self.setup_refusal(rt, what)
         return self.member_record_refusal(rt, what) if is_member_type(rt) else None

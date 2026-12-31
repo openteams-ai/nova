@@ -28,7 +28,7 @@ from . import reach as reachmod
 from . import screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
-from . import approved, permission_lines, setup_flow, specifications
+from . import approved, permission_lines, setup_flow, specification_join, specifications
 from . import state_moves, type_changes
 from . import views as viewmod
 from . import views_history, views_query, views_rows, web_access, who_changes
@@ -3111,6 +3111,8 @@ class CatalogMixin:
             kinds, spaces = specifications.keep(self, actor)
         for t in spaces if kinds else ():   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, t)
+        if kinds:   # what the workflow and screen specifications said goes into the record specifications (#785)
+            specification_join.join(self)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part

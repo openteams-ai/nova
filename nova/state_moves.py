@@ -121,7 +121,7 @@ def of_specification(hub, ref: str, data: dict) -> list[Group]:
         rt = hub.record_type(row["type"])
         owner = hub.direct_owner(row["data"], rt)
         if owner not in held:
-            held[owner] = specifications.followed(hub, specifications.WORKFLOWS, row["data"]) == ref
+            held[owner] = specifications.holding(hub, specifications.WORKFLOWS, row["data"]) == ref
         return held[owner]
 
     rows = [r for r in _rows(hub, {"type": {"$in": sorted(lines)}}) if r.get("workflow") and r["workflow"] != lines[r["type"]] and uses(r)]
@@ -348,7 +348,7 @@ def said_of(said: dict | None) -> dict:
 
 # ------------------------------------------------------------------------------------------------ a line of a specification
 def of_line_change(hub, actor: dict, ref: str, after: dict, old: str, to: str) -> tuple | None:
-    """A workflow specification that moves from ``old`` to ``to``, as ``after`` would be written: the records to move with their mapping
+    """A specification that says workflows, moving from ``old`` to ``to``, as ``after`` would be written: the records to move with their mapping
     when it comes into force so (else None). It is not sent on while nothing says what becomes of them."""
     from .hub import Invalid
     if to in (approved.DRAFT, approved.RETIRED):

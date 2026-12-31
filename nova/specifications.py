@@ -5,6 +5,11 @@ A specification says one thing about how a space works, for as many spaces as po
 on (a ``ScreenSpecification``), who may do what with each type (a ``PermissionSpecification``, ``nova/permission_lines.py``). Each kind is a type of its own and a row of :data:`KINDS`, and a space points at one of each, so a space may share one and differ in another. A kind that is added is a row there
 and a field on the space's type: nothing else here names one, and :func:`keep` gives it to the spaces there are.
 
+* **A record specification says, for each type, its workflow and its screens, and what the left panel lists** (#785). The workflow and
+  screen specifications said it before: they are still read where a type of spaces names them, which is an organization that is not
+  upgraded (``nova/specification_join.py``). :func:`joined` says which of the two it is, :func:`holding` which record says it for a
+  space, and :func:`said_for` what that record says.
+
 * **Which one a space uses** is answered in one place: :func:`followed`, for a space, for a record kept anywhere in one
   (:func:`space_of`), and for a record in no space, which follows the kind's default (:func:`default`). What that one says now is
   :func:`says`: the version that was approved, or None, and then whoever asks refuses rather than guesses.
@@ -39,6 +44,8 @@ EVERY, LISTED = "every", "listed"
 MAX_ROWS = 200
 RECORDS, WORKFLOWS, SCREENS = "RecordSpecification", "WorkflowSpecification", "ScreenSpecification"
 PERMISSIONS = permission_lines.TYPE
+REPLACED = (WORKFLOWS, SCREENS)   # the two a record specification says now: kept for their history, and for what is not upgraded
+REPLACED_WHY = "a record specification says this now"
 
 
 @dataclass(frozen=True)
@@ -96,7 +103,42 @@ def label(hub, tid: str) -> str:
     return rt.label if rt is not None else tid
 
 
-def _records_problems(hub, rec: dict) -> list[str]:
+def _records_standard(hub) -> dict:
+    """What Nova's own first record specification says."""
+    out = {"about": "Every type of record a space may hold.", "offers": EVERY}
+    return {**out, "panel": [dict(r) for r in space_panel.STANDARD]} if joined(hub) else out
+
+
+def _records_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
+    """Each type is one a space may hold, and each workflow, screen and line of the left panel is one that can be followed there."""
+    out = _types_problems(hub, rec)
+    if not joined(hub):
+        said = [f for f in (*WORKFLOW_FIELDS, *SCREEN_FIELDS) if rec.get(f["name"])]
+        return out + ([f"{said[0]['label']}: spaces here name a workflow specification and a screen specification, which say this"] if said else [])
+    return out + _not_offered(hub, rec) + _workflows_problems(hub, rec) + _screens_problems(hub, rec, writer)
+
+
+def offers_of(hub, rec: dict) -> set[str]:
+    """The types a record specification that says ``rec`` offers."""
+    listed = {r["type"] for r in _rows(rec, "types")}
+    return listed if rec.get("offers") == LISTED else listed | set(hub.kept_in_spaces())
+
+
+def _not_offered(hub, rec: dict) -> list[str]:
+    """A workflow or a screen is named for a type the specification offers. A line for another stays as it is where the version in force has
+    it for a type it does not offer either: the upgrade brought it, and records of that type that are there are shown by it."""
+    was = says(hub, f"{RECORDS}/{rec['id']}") if rec.get("id") else None
+    offered, before, kept = offers_of(hub, rec), offers_of(hub, was) if was else set(), set(hub.kept_in_spaces())
+    out = []
+    for field, what, keys in (("workflows", "a workflow", ("type", "workflow")), ("screens", "a screen", ("type", "action", "screen"))):
+        held = {tuple(r.get(k) for k in keys) for r in _rows(was, field)}
+        out += [f"{label(hub, r['type'])}: it is given {what} here, but the specification does not offer it: add it to the types, "
+                f"or take that line out" for r in _rows(rec, field)
+                if r["type"] in kept and r["type"] not in offered and (r["type"] in before or tuple(r.get(k) for k in keys) not in held)]
+    return list(dict.fromkeys(out))
+
+
+def _types_problems(hub, rec: dict) -> list[str]:
     """Each type is one a space may hold, and each can be kept somewhere: right in a space, or in a record of a type that is offered."""
     rows = _rows(rec, "types")
     out, kept = _twice(hub, rows), set(hub.kept_in_spaces())
@@ -161,34 +203,43 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
 
 
 ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page"}   # what a screen is shown for (``schema.OPS``)
+WORKFLOW_FIELDS = (
+    {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
+     "help": "a type that is not listed follows its usual workflow",
+     "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
+                {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
+    # what becomes of the records that are there, said by whoever changes a line (``nova/state_moves.py``)
+    {"name": "moves", "type": "table", "label": "Records that are there", "max_rows": MAX_ROWS,
+     "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True},
+                {"name": "from", "type": "string", "label": "From", "required": True, "max_length": 200},
+                {"name": "to", "type": "string", "label": "To", "max_length": 100}]},
+)
+SCREEN_FIELDS = (
+    {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
+     "help": "what is not listed is shown on the type's usual screen",
+     "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
+                {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
+                {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
+    space_panel.FIELD,
+)
 KINDS: dict[str, Kind] = {k.type: k for k in (
-    Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification", "Which types of record a space offers.", (
+    Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification",
+         "Which types of record a space offers, the workflow and the screens of each there, and what the left panel lists.", (
         {"name": "offers", "type": "choice", "label": "Offers", "required": True, "choices": [EVERY, LISTED], "default": LISTED,
          "labels": {EVERY: "Every type a space may hold", LISTED: "Only the types listed"}},
         {"name": "types", "type": "table", "label": "Types", "max_rows": MAX_ROWS,
          "help": "in the order they are offered; where it offers every type, those listed come first",
          "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True}]},
-    ), _records_problems, lambda hub: {"about": "Every type of record a space may hold.", "offers": EVERY}, 920, icon="offered"),
+        *WORKFLOW_FIELDS,
+        *SCREEN_FIELDS,
+    ), _records_problems, lambda hub: _records_standard(hub), 920, icon="offered", told=True),
     Kind(WORKFLOWS, ("WSPEC", "WSPC", "WSPX"), "Workflow specification", "Which workflow each type of record follows in a space.", (
-        {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
-         "help": "a type that is not listed follows its usual workflow",
-         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
-                    {"name": "workflow", "type": "choice", "label": "Workflow", "choices_from": "kept-workflows", "required": True}]},
-        # what becomes of the records that are there, said by whoever changes a line (``nova/state_moves.py``)
-        {"name": "moves", "type": "table", "label": "Records that are there", "max_rows": MAX_ROWS,
-         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True},
-                    {"name": "from", "type": "string", "label": "From", "required": True, "max_length": 200},
-                    {"name": "to", "type": "string", "label": "To", "max_length": 100}]},
+        *WORKFLOW_FIELDS,
     ), _workflows_problems, lambda hub: {"about": "Every type of record on its usual workflow."}, 921, "Every type on its usual workflow",
          "followed"),
     Kind(SCREENS, ("SSPEC", "SSPC", "SSPX"), "Screen specification",
          "Which screens each type of record is shown on in a space, and what the left panel lists inside it.", (
-        {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
-         "help": "what is not listed is shown on the type's usual screen",
-         "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
-                    {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
-                    {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
-        space_panel.FIELD,
+        *SCREEN_FIELDS,
     ), _screens_problems, lambda hub: {"about": "Every type of record on its usual screens.", "panel": [dict(r) for r in space_panel.STANDARD]}, 922,
          "Every type on its usual screens", "shown", told=True),
     Kind(PERMISSIONS, ("PSPEC", "PSPC", "PSPX"), "Permission specification", "Who may do what with each type of record.",
@@ -262,6 +313,27 @@ def followed(hub, kind: str, rec: dict | None) -> str:
     space = space_of(hub, rec)
     return (space is not None and named(hub.record_type(space["resourceType"]), space, kind)) or (
         permission_lines.usual_for(hub, rec["resourceType"]) if rec and kind == PERMISSIONS else default(hub, kind))
+
+
+def joined(hub) -> bool:
+    """Whether record specifications say workflows, screens and the left panel here: no type of spaces names the two that did."""
+    return not any(k in fields_of(hub.record_type(t)) for t in hub.space_types() for k in REPLACED)
+
+
+def kind_of(hub, part: str) -> str:
+    """The kind of specification that says ``part``, :data:`WORKFLOWS` (workflows, and what becomes of records) or :data:`SCREENS`
+    (screens and the left panel)."""
+    return RECORDS if joined(hub) else part
+
+
+def holding(hub, part: str, rec: dict | None) -> str:
+    """The specification that says ``part`` for ``rec``, by reference."""
+    return followed(hub, kind_of(hub, part), rec)
+
+
+def said_for(hub, part: str, rec: dict | None) -> dict:
+    """What holds for ``rec`` of ``part``: the rows ``workflows`` and ``moves``, or ``screens`` and ``panel``, of the record that says them."""
+    return says(hub, holding(hub, part, rec)) or {}
 
 
 def says(hub, ref: str) -> dict | None:
@@ -375,6 +447,8 @@ def problems(hub, rt, rec: dict, before: dict | None = None, member: dict | None
     if kind is not None:
         if kind.kept and member is not None and not permission_lines.holds(hub, member, "editor"):   # whoever else could write a record
             return ["only a policy owner says who may do what, in person"]
+        if kind.type in REPLACED and joined(hub):
+            return [f"{REPLACED_WHY}: this one is kept for its history"]
         state = rec.get(approved.STATUS)
         if state == approved.RETIRED and before and before.get(approved.STATUS) != state:
             why = in_use_words(hub, f"{rt.id}/{rec['id']}")
@@ -472,7 +546,7 @@ def workflow_of(hub, rt, rec: dict) -> str | None:
     a scope record chooses keeps to that choice."""
     if not rt.owner or schema.scope_of(rt):
         return None
-    said = says(hub, followed(hub, WORKFLOWS, rec)) or {}
+    said = said_for(hub, WORKFLOWS, rec)
     given = next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)
     return given if given and hub._active_workflow(given) is not None else None
 
@@ -482,13 +556,13 @@ def screen_of(hub, rt, name: str, rec: dict) -> str | None:
     name the type has one by (a move's, a piece of work's), or None: its usual one."""
     if not rt.owner or not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
         return None
-    said = says(hub, followed(hub, SCREENS, rec)) or {}
+    said = said_for(hub, SCREENS, rec)
     given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
     return given if given and hub.screen(given) is not None else None
 
 
 def names_given(hub, tid: str) -> dict[str, dict[str, str]]:
-    """What the screen specifications in force give a type under a name other than an action's: ``{by: {name: screen}}``. A move, a piece
+    """What the specifications in force give a type under a name other than an action's: ``{by: {name: screen}}``. A move, a piece
     of work and an automation ask for those (``CatalogMixin.flow_screen_problems``)."""
     out: dict[str, dict[str, str]] = {}
     for g in screens_given(hub):
@@ -562,15 +636,20 @@ def told(hub, reasons, member: dict | None) -> list[str]:
 
 
 def workflows_given(hub) -> list[dict]:
-    """Every row of the workflow specifications in force, whether or not a space uses one: ``{type, workflow, by}``, ``by`` its reference.
+    """Every workflow row of the specifications in force, whether or not a space uses one: ``{type, workflow, by}``, ``by`` its reference.
     A workflow, and a type, stay such that the two fit."""
-    return _given(hub, WORKFLOWS, "workflows", ("workflow",))
+    return _from_each(hub, WORKFLOWS, "workflows", ("workflow",))
 
 
 def screens_given(hub) -> list[dict]:
-    """Every row of the screen specifications in force, as ``workflows_given``: ``{type, action, screen, by}``. A screen, and a type, stay
+    """Every screen row of the specifications in force, as ``workflows_given``: ``{type, action, screen, by}``. A screen, and a type, stay
     such that the type can show it."""
-    return _given(hub, SCREENS, "screens", ("action", "screen"))
+    return _from_each(hub, SCREENS, "screens", ("action", "screen"))
+
+
+def _from_each(hub, part: str, field: str, keys: tuple[str, ...]) -> list[dict]:
+    """The rows of a field in the record specifications, and in those of ``part`` where they are read."""
+    return [*_given(hub, RECORDS, field, keys), *([] if joined(hub) else _given(hub, part, field, keys))]
 
 
 def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:

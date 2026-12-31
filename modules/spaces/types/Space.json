@@ -6,10 +6,10 @@
     "space: true is what tells the core that a record of this type is a space (Hub.space_types): its page is the outline of what it holds.",
     "Nothing here says who may see a private one: it is a space with a limit on seeing (nova/limits.py), as any record may have one, and the",
     "limit holds for everything kept in it, at any depth. Whoever edits a space sets one on its page, or in its form as they make it.",
-    "Its specifications (nova/specifications.py) say how it works: which types of record it offers, which workflow each follows, which",
-    "screens each is shown on and who may do what with each. Each is a record of its own that spaces share, and the core finds them by what",
-    "these fields point at. A space is not made without them. Whoever makes a space chooses who may do what there among the specifications",
-    "that were approved; nobody changes that choice by editing the space."
+    "Its specifications (nova/specifications.py) say how it works: the record specification which types of record it offers, which workflow and",
+    "screens each has there and what the left panel lists, the permission specification who may do what with each. Each is a record of its own",
+    "that spaces share, and the core finds them by what these fields point at. A space is not made without them. Whoever makes a space chooses who",
+    "may do what there among the specifications that were approved; nobody changes that choice by editing the space."
   ],
   "id": "Space",
   "extends": "Record",
@@ -41,23 +41,7 @@
       "type": "reference",
       "target": ["RecordSpecification"],
       "required": true,
-      "help": "which types of record the space offers"
-    },
-    {
-      "name": "workflow_specification",
-      "label": "Workflow specification",
-      "type": "reference",
-      "target": ["WorkflowSpecification"],
-      "required": true,
-      "help": "which workflow each type of record follows in the space"
-    },
-    {
-      "name": "screen_specification",
-      "label": "Screen specification",
-      "type": "reference",
-      "target": ["ScreenSpecification"],
-      "required": true,
-      "help": "which screens each type of record is shown on in the space"
+      "help": "which types of record the space offers, and the workflow and screens of each there"
     },
     {
       "name": "permission_specification",

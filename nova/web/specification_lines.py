@@ -41,6 +41,9 @@ class SpecificationLines:
                  # said in its own section of the page (``state_move_pages``): the form only keeps what is there
                  (specifications.WORKFLOWS, "moves"): ({"type", "from", "to"}, self._moves_kept, lambda me, f, rec: ""),
                  (specifications.SCREENS, space_panel.FIELD["name"]): ({c["name"] for c in space_panel.FIELD["column"]}, self._panel_form, self._panel_said)}
+        if rt.id == specifications.RECORDS and f["name"] in ("workflows", "moves", "screens", space_panel.FIELD["name"]) \
+                and not specifications.joined(self.hub):   # another specification says it here: neither the form nor the page has it
+            return (self._moves_kept, lambda me, f, rec: "")
         cols, form, said = known.get((rt.id, f["name"]), (None, None, None))
         return (form, said) if cols is not None and f["type"] == "table" and {c["name"] for c in f["columns"]} == cols else None
 

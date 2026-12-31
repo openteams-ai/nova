@@ -88,9 +88,14 @@ def names(rt) -> list[str]:
 
 
 def comes_to(hub, kind: str, said: dict | None) -> dict:
-    """What holds by a specification of ``kind`` that says ``said``, for each thing it decides."""
+    """What holds by a specification of ``kind`` that says ``said``, for each thing it decides. Of a record specification, beside the types
+    it offers: ``("workflow", type)``, ``("screen", type, name)`` and :data:`PANEL`."""
     if kind == specs.RECORDS:
-        return dict.fromkeys(offered(hub, said), True)
+        out = dict.fromkeys(offered(hub, said), True)
+        if specs.joined(hub):
+            out.update({("workflow", t): w for t, w in comes_to(hub, specs.WORKFLOWS, said).items()})
+            out.update({k if k == PANEL else ("screen", *k): v for k, v in comes_to(hub, specs.SCREENS, said).items()})
+        return out
     if kind == specs.WORKFLOWS:
         given = {r["type"]: r.get("workflow") for r in rows(said, "workflows")}
         return {t: given.get(t) or usual_workflow(hub.record_type(t)) for t in dict.fromkeys([*followers(hub), *given])}
@@ -104,8 +109,8 @@ def comes_to(hub, kind: str, said: dict | None) -> dict:
 
 
 def panel_usual(hub) -> list[dict]:
-    """The rows of the left panel where a screen specification says nothing of it: Standard's."""
-    return space_panel.rows_of(specs.says(hub, specs.default(hub, specs.SCREENS))) or [dict(r) for r in space_panel.STANDARD]
+    """The rows of the left panel where a specification says nothing of it: Standard's."""
+    return space_panel.rows_of(specs.says(hub, specs.default(hub, specs.kind_of(hub, specs.SCREENS)))) or [dict(r) for r in space_panel.STANDARD]
 
 
 # ------------------------------------------------------------------------------------------------ one beside another
@@ -135,9 +140,11 @@ def steps(hub, kind: str, was: dict | None, now: dict | None) -> list[tuple]:
     now)``; ``("panel", was, now)``, the sections of the left panel. Not of a permission specification (``permission_lines.compare``)."""
     a, b = comes_to(hub, kind, was), comes_to(hub, kind, now)
     if kind == specs.RECORDS:
-        out, new = [t for t in a if t not in b], [t for t in b if t not in a]
-        stay = [t for t in a if t in b] != [t for t in b if t in a]
-        return [("out", out)] * bool(out) + [("in", new)] * bool(new) + [("order", list(b))] * stay
+        old, new = ([k for k in x if isinstance(k, str) and k != PANEL] for x in (a, b))
+        out, more = [t for t in old if t not in new], [t for t in new if t not in old]
+        stay = [t for t in old if t in new] != [t for t in new if t in old]
+        got = [("out", out)] * bool(out) + [("in", more)] * bool(more) + [("order", new)] * stay
+        return got + (steps(hub, specs.WORKFLOWS, was, now) + steps(hub, specs.SCREENS, was, now) if specs.joined(hub) else [])
     keys = [k for k in dict.fromkeys([*a, *b]) if a.get(k) != b.get(k)]
     if kind == specs.WORKFLOWS:
         return [("workflow", t, a.get(t), b.get(t)) for t in keys]

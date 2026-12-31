@@ -107,8 +107,9 @@ def structure(hub, space: dict) -> tuple[Entry, ...]:
     from . import specifications as specs
     if hub.ruled_by_setup(f"{space['resourceType']}/{space['id']}"):
         return entries(SETUP)
-    ref, usual = specs.followed(hub, specs.SCREENS, space), specs.default(hub, specs.SCREENS)
-    said = [rows for r in dict.fromkeys((ref, usual)) if hub.record_type(specs.SCREENS) is not None and (rows := rows_of(specs.says(hub, r)))]
+    kind = specs.kind_of(hub, specs.SCREENS)
+    ref, usual = specs.followed(hub, kind, space), specs.default(hub, kind)
+    said = [rows for r in dict.fromkeys((ref, usual)) if hub.record_type(kind) is not None and (rows := rows_of(specs.says(hub, r)))]
     return entries(said[0] if said else STANDARD)
 
 
