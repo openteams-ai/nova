@@ -2,6 +2,8 @@
 Standard is changed (#510, ``Hub.lists_changed``). The open work of whoever may not finish it any more goes to the groups that do it then, and
 what somebody can't open any more to somebody who can, as in a move. In the boatyard with the module ``tasks`` (``tests/tasks_yard.py``): Una and
 Finn lead it and are its policy owners, Bo is a shipwright, Mel works in the dock office (all invented)."""
+import json
+
 import pytest
 
 from conftest import M, notices_told, private
@@ -244,3 +246,41 @@ def test_the_records_a_specification_holds_for_are_those_that_go_by_it(hub):
             assert {r["_id"] for r in hub.db.records.find(reach.going_by(ref), fields=["_id"])} == {r for r in rows if reach.follows(r) == ref}
         assert {reach.follows(r) for r in rows} == {lines.STANDARD, spec}
     assert specifications.followed(hub, lines.TYPE, hub.records.read(*other.split("/"))) == lines.STANDARD
+
+
+# ------------------------------------------------------------------------------------------------ what an action of one's own may carry
+def own_action(h, **says) -> None:
+    """One on tasks, in force: Finn writes it, Una approves it."""
+    doc = {"id": "tidy-up", "title": "Tidy up", "record": "Task", "code": "def run(input):\n    return {}\n", **says}
+    out = h.propose_action(M(h, "finn"), json.dumps(doc))
+    h.approve_action(M(h, "una"), out["action_id"], out["version"])
+
+
+def refused_from_now(h) -> list[str]:
+    return [words for title, words in told(h, "una") if title == "Some actions would be refused now"]
+
+
+def test_an_action_that_keeps_to_the_record_it_works_on_is_not_told_of(hub):
+    """A task stands in one place, so whoever may read what is written on it may read what was read of it, whatever its space follows."""
+    home = space(hub, "Website", who="una")
+    own_action(hub, reads=["title"], writes={"set": ["description"]})
+    follow(hub, home, specification(hub, "Shut", **SHUT))
+    assert refused_from_now(hub) == []
+
+
+def test_an_action_that_would_carry_from_one_task_into_another_s_space_is_told_of_once(hub):
+    """What it asks for may be a task of another space, where fewer read: that is refused from now on, and whoever approved the change is told."""
+    home = space(hub, "Website", who="una")
+    own_action(hub, asks={"Task": ["title"]}, writes={"set": ["description"]}, code="def run(input, nova):\n    return {}\n")
+    follow(hub, home, specification(hub, "Shut", **SHUT))
+    (words,) = refused_from_now(hub)
+    assert words.count("Tidy up would no longer be let to carry what tasks say into tasks.") == 1
+
+
+def test_an_action_that_would_carry_a_field_to_more_readers_on_the_same_task_is_told_of(hub):
+    """One record, two fields: the title is read by the leads alone from now on, and the action writes it where everybody reads."""
+    home = space(hub, "Website", who="una")
+    own_action(hub, reads=["title"], writes={"set": ["description"]})
+    follow(hub, home, specification(hub, "Titles", Task={**EVERY, "fields": {"Task": {"title": {"view": LEAD}}}}))
+    (words,) = refused_from_now(hub)
+    assert "Tidy up would no longer be let to carry what tasks say into tasks." in words

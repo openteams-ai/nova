@@ -99,13 +99,14 @@ def places(hub, rt) -> list[str]:
     return list(dict.fromkeys([permission_lines.usual_for(hub, rt.id), *elsewhere]))
 
 
-def between(hub, source, names, target, into=()) -> bool:
+def between(hub, source, names, target, into=(), *, one_record: bool = False) -> bool:
     """Whether by the specifications alone the fields ``names`` of the type ``source`` may go into the fields ``into`` of the type ``target``,
-    wherever each may stand. The limits on a record are asked at the write."""
+    wherever each may stand. The limits on a record are asked at the write. ``one_record``: what is read and what is written are of one
+    record, which stands in one place, as the write asks it (:func:`lets`): only its fields can then have other readers."""
     if source.abstract or target.abstract:   # (a base type has no records: the definition is refused for it)
         return False
     return all(within(readers(hub, target, there, into), readers(hub, source, here, names, certain=True))
-               for here in places(hub, source) for there in places(hub, target))
+               for here in places(hub, source) for there in ([here] if one_record else places(hub, target)))
 
 
 def in_words(source, target) -> str:
@@ -124,8 +125,8 @@ def held(hub) -> dict:
         a, _ = hub.action(aid)
         if (rt := hub.record_type(a.record)) is None:
             continue
-        out[aid] = (a.title, {(s.id, t.id): (s, t) for s, name, t, into in actions.flow_pairs(hub, a, rt)
-                              if between(hub, s, [name] if name else [], t, into)})
+        out[aid] = (a.title, {(s.id, name, t.id, into, one): (s, t) for s, name, t, into, one in actions.flow_pairs(hub, a, rt)
+                              if between(hub, s, [name] if name else [], t, into, one_record=one)})
     return out
 
 
@@ -145,8 +146,8 @@ def watched(hub, actor: dict, cause: int | None = None):
         if not lost or ref is None or not hub.may(hub.member(actor["id"]), "view", ref):
             continue
         where = where or f"/actions/{aid}"
-        said += [f"{title} would no longer be let to carry what {schema.mid_sentence(s.plural)} say into {schema.mid_sentence(t.plural)}. "
-                 for s, t in lost]
+        said += dict.fromkeys(f"{title} would no longer be let to carry what {schema.mid_sentence(s.plural)} say into "
+                              f"{schema.mid_sentence(t.plural)}. " for s, t in lost)
     if said:
         hub._tell_approvers(actor, cause, set(), "Some actions would be refused now", [*said, "What was written stays."],
                             where, to=[hub.member(actor["id"])], asker_too=True)

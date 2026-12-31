@@ -712,7 +712,7 @@ def class_flows(hub, a: Action, rt=None) -> dict:
             carried[flowsmod.in_words(stype, ttype)] = None
         else:
             kept.append(f"reads/writes: it {said}: a value kept in scheme {word(source)} goes only to {word(source)}")
-    pairs = [(s, t) for s, _, t, _ in flow_pairs(hub, a, rt) if not (s.abstract or t.abstract) and s.id != t.id]
+    pairs = [(s, t) for s, _, t, *_ in flow_pairs(hub, a, rt) if not (s.abstract or t.abstract) and s.id != t.id]
     if len({there for pair in pairs for x in pair for there in flowsmod.places(hub, x)}) > 1:
         listed_too = [ASKED_AT_EACH_WRITE]
     else:
@@ -725,16 +725,29 @@ ASKED_AT_EACH_WRITE = ("Where what it reads is under another permission specific
                        "may read what is written may read that too: asked at each write")
 
 
+def _reads(hub, a: Action, rt) -> list[tuple]:
+    """What the action reads of the record it works on, as ``(said, class, apart, type, field)``."""
+    return [(f"reads {n}", c, c != rt.scheme, rt, n) for n in a.reads if (f := rt.field(n)) for c in sorted(field_lines.guards(hub, rt, f))]
+
+
 def _sources(hub, a: Action, rt) -> list[tuple]:
-    """What the action reads, as ``(said, class, apart, type, field)``."""
-    return [*((f"reads {n}", c, c != rt.scheme, rt, n) for n in a.reads if (f := rt.field(n)) for c in sorted(field_lines.guards(hub, rt, f))),
-            *_asked(hub, a)]
+    """What the action reads, of the record it works on and of those it asks for, as :func:`_reads` says it."""
+    return [*_reads(hub, a, rt), *_asked(hub, a)]
+
+
+OTHER_RECORDS = ("create ", "change ", "comment on ", "move ")   # the targets (:func:`_targets`) that are not the record it works on
 
 
 def flow_pairs(hub, a: Action, rt) -> list[tuple]:
-    """Every way the action may carry something, as ``(source type, field or "", target type, fields)``."""
-    return list({(getattr(stype, "id", None), name, getattr(ttype, "id", None), tuple(into)): (stype, name, ttype, tuple(into)) for *_, stype, name in _sources(hub, a, rt)
-                 for *_, ttype, into in _targets(hub, a, rt).values()}.values())
+    """Every way the action may carry something, as ``(source type, field or "", target type, fields, one record)``. One record: from the
+    record it works on into that same record."""
+    out = {}
+    for sources, own in ((_reads(hub, a, rt), True), (_asked(hub, a), False)):
+        for *_, stype, name in sources:
+            for what, (*_, ttype, into) in _targets(hub, a, rt).items():
+                one = own and not what.startswith(OTHER_RECORDS)
+                out[getattr(stype, "id", None), name, getattr(ttype, "id", None), tuple(into), one] = (stype, name, ttype, tuple(into), one)
+    return list(out.values())
 
 
 def beyond_schemes(hub, a: Action) -> bool:
