@@ -269,6 +269,7 @@ from . import views_access
 from . import views_calendar
 from . import views_query
 from . import views_rows
+from . import views_words
 from .finished import Finished
 from .natural import natural_key
 from .workflows import DefinitionError
@@ -512,6 +513,12 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
             else:
                 cols.append({"label": c.get("label") or f"Days until {to.split('.')[-1].replace('_', ' ')}", "path": to,
                              "days_until": True, **({} if c.get("label") else {"made": True})})
+            continue
+        if isinstance(c, dict) and ("holder" in c or "cases" in c):
+            if src != "records" or kind not in ("table", "list", "board", "tree") or w.get("type") == schema.ROOT:
+                problems.append(f"{where}: holder and cases are for a column of a table, list, board or tree of records of a type")
+            elif got := views_words.column(c, len(cols), where, problems):
+                cols.append(got)
             continue
         if not isinstance(c, dict) or not c.get("path"):
             problems.append(f"{where}: every column needs a path")
@@ -2435,7 +2442,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 d["split"] = _sections(hub, member, w, d["rows"], ctx)
                 if w.get("sections_where"):  # a drop says which list it was on, so the place can be checked
                     d["offers"] = {"view": view.id, "widget": n, "of": ctx.get("ref") or ""}
-        d["value"] = value
+        d["value"] = value = views_words.values(hub, member, w, views_rows.table(hub, w),
+                                              d.get("rows") if "rows" in d else [r for v in d.get("groups", {}).values() for r in v],
+                                              value, left, scope(ctx)) if w["source"] == "records" and hub is not None else value
         if rank:
             d["rank"] = rank["name"]
         if w["source"] == "records" and w["kind"] != "chart":  # a chart shows counts; the rest show the records

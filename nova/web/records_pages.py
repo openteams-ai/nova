@@ -6231,6 +6231,8 @@ class RecordPages:
         change = None if c.get("days_until") else change   # (worked out: nothing to change)
         text = self._markdown_cell(w, c["path"], val) if not first else None
         text = keep_dates(self._cell_words(val)) if text is None else text
+        if tone := getattr(val, "tone", ""):   # words chosen by condition, in their tone
+            text = f'<span class="loz words {self.TONE_CLASS.get(tone, "default")}">{text}</span>'
         shown = (f'<a href="{e(self._view_href(w, r))}">{text or e(self.hub.title(r) if views_rows.LINE in r else r.get("id", ""))}</a>'
                  + (self._kind_badge(w["type"], r) if w.get("every_kind") else "") if first else text)
         return ((self._key_tag(w, r) if tag and first else "") + (change(r, c, shown, first, True) if change else shown)

@@ -2154,7 +2154,8 @@ def _pages(table, module: str | None, where: str) -> dict:
     page of the module's own at ``/pages/<module>/<name>`` (``nova/web/module_pages.py`` draws it). ``exists`` (default:
     always) is whether the organization has it at all (a page that does not is a 404); ``may`` (default: any person; an agent
     only where the module's own ``may`` lets it in) is who may use it (anyone else is refused, in words); ``list_of`` puts a link to it on the list page of that record type
-    and on a side panel that names it. Ids as ``TICKS``."""
+    and on a side panel that names it. ``moved``, in place of ``show`` and ``act``: the page is now at that address (a view, say), where its old
+    address and its links lead. Ids as ``TICKS``."""
     if not isinstance(table, dict):
         raise ValueError(f"{where}: PAGES is a table of \"<module>.<name>\" = {{\"title\": words, \"show\": fn, ...}}")
     out = {}
@@ -2167,15 +2168,18 @@ def _pages(table, module: str | None, where: str) -> dict:
         spec = spec if isinstance(spec, dict) else {}
         if not isinstance(spec.get("title"), str) or not spec["title"].strip():
             raise ValueError(f"{where}: PAGES {pid}: title is the words the page and its links carry")
+        moved = spec.get("moved")
+        if moved is not None and not (isinstance(moved, str) and moved.startswith("/") and not moved.startswith("//")):
+            raise ValueError(f"{where}: PAGES {pid}: moved is the address in Nova of what the page became (/views/...)")
         for name, what in (("show", "fn(hub, member, query)"), ("act", "fn(hub, member, verb, fields)")):
-            if not callable(spec.get(name)):
+            if not moved and not callable(spec.get(name)):
                 raise ValueError(f"{where}: PAGES {pid}: {name} is a function {what}")
         for name, what in (("exists", "fn(hub)"), ("may", "fn(hub, member)")):
             if spec.get(name) is not None and not callable(spec[name]):
                 raise ValueError(f"{where}: PAGES {pid}: {name} is a function {what}")
         if spec.get("list_of") is not None and not (isinstance(spec["list_of"], str) and spec["list_of"].strip()):
             raise ValueError(f"{where}: PAGES {pid}: list_of is the record type whose list page links to it")
-        out[pid] = {"title": spec["title"].strip(), "show": spec["show"], "act": spec["act"],
+        out[pid] = {"title": spec["title"].strip(), "show": spec.get("show"), "act": spec.get("act"), "moved": moved,
                     "exists": spec.get("exists") or (lambda hub: True),
                     "may": spec.get("may") or (lambda hub, member: member.get("kind") == "person"),
                     "list_of": (spec.get("list_of") or "").strip() or None}

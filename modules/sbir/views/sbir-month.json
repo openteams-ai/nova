@@ -1,0 +1,452 @@
+{
+  "id": "sbir-month",
+  "title": "SBIR topics and submissions",
+  "summary": "Which topics are open to the organization, when they close and what the review said, and where each submission stands and who has it now.",
+  "remark": "Each topic is here once: as its submission once it has one that its reader may see, and as an open topic until then.",
+  "roles": [
+    "sbir-lead",
+    "sbir-manager",
+    "sbir-sme"
+  ],
+  "widget": [
+    {
+      "kind": "count",
+      "title": "Submissions under way",
+      "type": "SbirPackage",
+      "where": "record is open and record.submitted_on == null",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      }
+    },
+    {
+      "kind": "count",
+      "title": "Late: their topic closed",
+      "type": "SbirPackage",
+      "where": "record is open and record.submitted_on == null and record.close_date < today",
+      "grid": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      }
+    },
+    {
+      "kind": "count",
+      "title": "Open topics",
+      "type": "SbirBatch",
+      "rows": "topics",
+      "where": "row.submission == null and (row.close_date == null or row.close_date >= today)",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      }
+    },
+    {
+      "kind": "count",
+      "title": "Open topics with no review",
+      "type": "SbirBatch",
+      "rows": "topics",
+      "where": "row.submission == null and (row.close_date == null or row.close_date >= today) and row.fit == null",
+      "grid": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Submissions under way",
+      "type": "SbirPackage",
+      "where": "record is open and record.submitted_on == null",
+      "sort": "close_date",
+      "limit": 1000,
+      "columns": [
+        "title",
+        {
+          "label": "Late",
+          "cases": [
+            {
+              "when": "record.close_date < today",
+              "say": "Late",
+              "tone": "ended"
+            }
+          ]
+        },
+        {
+          "path": "status",
+          "label": "Stage"
+        },
+        {
+          "path": "close_date",
+          "label": "Closes"
+        },
+        {
+          "label": "Days left",
+          "days_until": "close_date"
+        },
+        {
+          "label": "Who has it now",
+          "holder": true
+        },
+        {
+          "path": "sme",
+          "label": "Answers for it"
+        },
+        {
+          "label": "Review",
+          "cases": [
+            {
+              "when": "record.fit == 'strong'",
+              "say": "Strong fit"
+            },
+            {
+              "when": "record.fit == 'possible'",
+              "say": "Possible fit"
+            },
+            {
+              "when": "record.fit == 'weak'",
+              "say": "Weak fit"
+            },
+            {
+              "say": ""
+            }
+          ]
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 2,
+        "w": 12,
+        "h": 4
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Batches being reviewed (a topic is assigned when the lead accepts its batch)",
+      "type": "SbirBatch",
+      "where": "record is open",
+      "sort": "period",
+      "descending": true,
+      "limit": 1000,
+      "columns": [
+        "title",
+        {
+          "path": "status",
+          "label": "Stage"
+        },
+        {
+          "label": "Topics",
+          "cases": [
+            {
+              "when": "record.topic_count == null",
+              "say": "Topics not read yet"
+            },
+            {
+              "when": "record.topic_count == 1",
+              "say": "1 topic"
+            },
+            {
+              "say": "{record.topic_count} topics"
+            }
+          ]
+        },
+        {
+          "label": "Who has it now",
+          "holder": true
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Open topics, the soonest to close first (a topic with a submission here is not repeated)",
+      "type": "SbirBatch",
+      "rows": "topics",
+      "where": "row.submission == null and (row.close_date == null or row.close_date >= today)",
+      "sort": "row.close_date",
+      "limit": 1000,
+      "columns": [
+        {
+          "path": "row.topic_number",
+          "label": "Topic"
+        },
+        {
+          "path": "row.title",
+          "label": "Title"
+        },
+        {
+          "label": "Review",
+          "cases": [
+            {
+              "when": "row.fit == 'strong' and row.pursue == true",
+              "say": "Strong fit, recommended",
+              "tone": "done"
+            },
+            {
+              "when": "row.fit == 'strong' and row.pursue == false",
+              "say": "Strong fit, not recommended",
+              "tone": "waiting"
+            },
+            {
+              "when": "row.fit == 'strong'",
+              "say": "Strong fit",
+              "tone": "done"
+            },
+            {
+              "when": "row.fit == 'possible' and row.pursue == true",
+              "say": "Possible fit, recommended",
+              "tone": "active"
+            },
+            {
+              "when": "row.fit == 'possible' and row.pursue == false",
+              "say": "Possible fit, not recommended",
+              "tone": "waiting"
+            },
+            {
+              "when": "row.fit == 'possible'",
+              "say": "Possible fit",
+              "tone": "active"
+            },
+            {
+              "when": "row.fit == 'weak' and row.pursue == true",
+              "say": "Weak fit, recommended",
+              "tone": "waiting"
+            },
+            {
+              "when": "row.fit == 'weak' and row.pursue == false",
+              "say": "Weak fit, not recommended",
+              "tone": "waiting"
+            },
+            {
+              "when": "row.fit == 'weak'",
+              "say": "Weak fit",
+              "tone": "waiting"
+            },
+            {
+              "when": "count(record.topics.*, it.fit != null) > 0",
+              "say": "Not in the review",
+              "tone": "attention"
+            },
+            {
+              "when": "record.status == 'released'",
+              "say": "No review was kept",
+              "tone": "attention"
+            },
+            {
+              "say": "No review kept",
+              "tone": "attention"
+            }
+          ]
+        },
+        {
+          "path": "row.close_date",
+          "label": "Closes"
+        },
+        {
+          "label": "Days left",
+          "days_until": "row.close_date"
+        },
+        {
+          "label": "Assigned to",
+          "cases": [
+            {
+              "when": "row.assignee != null",
+              "say": "{row.assignee}"
+            },
+            {
+              "when": "record.status == 'released'",
+              "say": "Nobody was assigned"
+            },
+            {
+              "say": "Not assigned yet"
+            }
+          ]
+        },
+        {
+          "label": "Agency and program",
+          "cases": [
+            {
+              "when": "row.program == 'BOTH' and row.phase == 'BOTH'",
+              "say": "{row.agency} SBIR and STTR Phase I and II"
+            },
+            {
+              "when": "row.program == 'BOTH'",
+              "say": "{row.agency} SBIR and STTR {row.phase}"
+            },
+            {
+              "when": "row.phase == 'BOTH'",
+              "say": "{row.agency} {row.program} Phase I and II"
+            },
+            {
+              "say": "{row.agency} {row.program} {row.phase}"
+            }
+          ]
+        },
+        {
+          "path": "title",
+          "label": "Batch"
+        },
+        {
+          "path": "row.reason",
+          "label": "Why"
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 4
+      }
+    },
+    {
+      "kind": "table",
+      "title": "With the agency: whoever has it writes down the agency's answer",
+      "type": "SbirPackage",
+      "where": "record is open and record.submitted_on != null",
+      "sort": "close_date",
+      "limit": 1000,
+      "columns": [
+        "title",
+        {
+          "path": "submitted_on",
+          "label": "Submitted"
+        },
+        {
+          "label": "Who has it now",
+          "holder": true
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 4
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Ended",
+      "type": "SbirPackage",
+      "where": "record is finished and (record.close_date >= today - 30d or record.result_on >= today - 30d)",
+      "sort": "close_date",
+      "limit": 1000,
+      "columns": [
+        "title",
+        {
+          "label": "Stage",
+          "cases": [
+            {
+              "when": "record.result == 'selected'",
+              "say": "Selected for award",
+              "tone": "done"
+            },
+            {
+              "when": "record.result == 'not-selected'",
+              "say": "Not selected",
+              "tone": "waiting"
+            },
+            {
+              "when": "record.result == 'withdrawn'",
+              "say": "Withdrawn after it was submitted",
+              "tone": "waiting"
+            },
+            {
+              "when": "record.status == 'withdrawn'",
+              "say": "Withdrawn",
+              "tone": "waiting"
+            },
+            {
+              "say": "{record.status}",
+              "tone": "waiting"
+            }
+          ]
+        },
+        {
+          "path": "close_date",
+          "label": "Closes"
+        },
+        {
+          "label": "Days left",
+          "days_until": "close_date"
+        },
+        {
+          "path": "result_on",
+          "label": "Answered"
+        },
+        {
+          "path": "withdrawn_reason",
+          "label": "Why"
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 4
+      }
+    },
+    {
+      "kind": "count",
+      "title": "Ended more than a month ago: see the list of submissions",
+      "type": "SbirPackage",
+      "where": "record is finished and not (record.close_date >= today - 30d or record.result_on >= today - 30d)",
+      "grid": {
+        "x": 0,
+        "y": 22,
+        "w": 3,
+        "h": 2
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Closed topics",
+      "type": "SbirBatch",
+      "rows": "topics",
+      "where": "row.close_date < today",
+      "sort": "row.close_date",
+      "descending": true,
+      "limit": 1000,
+      "columns": [
+        {
+          "path": "row.topic_number",
+          "label": "Topic"
+        },
+        {
+          "path": "row.title",
+          "label": "Title"
+        },
+        {
+          "path": "row.close_date",
+          "label": "Closed"
+        },
+        {
+          "path": "title",
+          "label": "Batch"
+        }
+      ],
+      "empty": "None now.",
+      "grid": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 4
+      }
+    }
+  ]
+}

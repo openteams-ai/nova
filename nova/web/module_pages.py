@@ -92,7 +92,7 @@ class ModulePages:
             try:
                 if spec["exists"](self.hub) and spec["may"](self.hub, me):
                     mod, name = pid.split(".", 1)
-                    out.append({"href": f"/pages/{mod}/{name}", "text": spec["title"]})
+                    out.append({"href": spec.get("moved") or f"/pages/{mod}/{name}", "text": spec["title"]})
             except Exception:  # noqa: BLE001
                 continue
         return out
@@ -100,6 +100,9 @@ class ModulePages:
     # ------------------------------------------------------------------------------------------ the page
     def page_pack_page(self, req, mod, name, *, error=None, kept=None, said=None):
         pid, spec = self.pack_page(mod, name)
+        if spec.get("moved"):   # (what is there says who may see it)
+            from .server import Redirect
+            raise Redirect(spec["moved"])
         me = req["me"]
         why = self.pack_page_refused(me, spec)
         if why:
@@ -193,6 +196,9 @@ class ModulePages:
 
     def post_pack_page(self, req, mod, name):
         pid, spec = self.pack_page(mod, name)
+        if spec.get("moved"):   # (what is there says who may see it)
+            from .server import Redirect
+            raise Redirect(spec["moved"])
         me = req["me"]
         why = self.pack_page_refused(me, spec)
         if why:

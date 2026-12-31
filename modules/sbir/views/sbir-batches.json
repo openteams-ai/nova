@@ -10,7 +10,7 @@
       "links": [
         {
           "label": "Open topics and submissions by closing date",
-          "href": "/pages/sbir/month"
+          "href": "/views/sbir-month"
         }
       ],
       "grid": {

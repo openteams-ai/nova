@@ -3,6 +3,7 @@ export of the module says it or counts it, and what the module writes on a recor
 may see than that record. In the invented organization of ``test_sbir``: Priya leads, Sophie is a manager who is kept out (a policy owner too: what the
 track tells her is in tests/test_limits_everywhere.py)."""
 import json
+import re
 
 import pytest
 
@@ -54,7 +55,7 @@ class Firm:
 
 def pages(f: Firm, who: str) -> dict[str, tuple[int, str]]:
     app, refs = App(f.hub, dev=True), list(f.at.values())
-    urls = ["/", "/pages/sbir/month", "/pages/sbir/still-open", f"/pages/sbir/still-open?of={f.hub.key_of(f.at['open'])}", "/tasks", "/runs?all=1", "/board", "/records?all=1",
+    urls = ["/", "/views/sbir-month", "/pages/sbir/still-open", f"/pages/sbir/still-open?of={f.hub.key_of(f.at['open'])}", "/tasks", "/runs?all=1", "/board", "/records?all=1",
             f"/search?q={WORD}", f"/search/suggest?q={WORD}", "/records/SbirPackage", "/records/SbirPackage?group=status", "/records/SbirPackage/export?format=csv", "/records/SbirPackage/export?all=1&format=csv", "/api/places?type=Document"]
     urls += [f"/records/{r}{x}" for r in refs for x in ("", "/edit", "/history.csv", "/export", "?tab=links", "?tab=history", "?tab=documents")] + [f"/api/records/{r}" for r in refs]
     out = {u: asked(app, who, u) for u in urls} | tools_asked(f, who, refs, (WORD, "submission"))
@@ -78,10 +79,13 @@ def test_the_pages_of_the_module_leave_out_a_submission_under_a_limit_and_count_
     f.another(1)
     f.another(2)
     after = pages(f, "sophie")
+    for got in (before, after):
+        code, page = got["/views/sbir-month"]
+        got["/views/sbir-month"] = code, re.sub(r'data-view-tag="[^ >]*', "", page)
     assert (f.told(after), differs(before, after)) == ({}, {}), json.dumps(differs(before, after), indent=1)
-    assert "1 submission under way" in before["/pages/sbir/month"][1]
+    assert re.search(r"Submissions under way</h2>(?:<[^>]*>|\s)*1<", before["/views/sbir-month"][1])
     told = tells(f, pages(f, "priya"), (WORD, "submission"))
-    assert {"/pages/sbir/month", "/pages/sbir/still-open", "/records/SbirPackage", "/records/SbirPackage/export?format=csv", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
+    assert {"/views/sbir-month", "/pages/sbir/still-open", "/records/SbirPackage", "/records/SbirPackage/export?format=csv", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
 
 
 def test_the_page_of_what_is_still_open_answers_the_key_of_a_limited_submission_as_a_key_of_nothing(firm):   # noqa: F811
@@ -320,7 +324,8 @@ def test_a_new_template_in_a_limited_space_is_said_on_the_submission_with_no_nam
 ASKED = {  # every page, panel and provider of the modules, and the test that asks it as somebody a limit keeps out (or why none does)
     "test_limits_packages.py": {"dms.fields-to-fill", "dms.left-blank", "dms.left-blank-in-package", "dms.score", "dms.suggestions", "dms.open-changes", "dms-still-to-fill", "dms-package-left",
                                 "dms-next-to-fill", "dms-left-to-fill", "dms-left-blank", "dms-figures-drawn", "dms-package-score", "dms-template-undefined"},
-    "test_sbir_limits.py": {"sbir.month", "sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
+    "a page that is now a view, and shows nothing of its own": {"sbir.month"},
+    "test_sbir_limits.py": {"sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
     "of the run's own record alone": {"dms.page-watch", "dms-document-fields", "sbir-batch", "sbir-topic", "sbir-research-topics", "sbir-research-areas", "sbir-dossier", "sbir-dossier-notes", "sbir-solicitation"},
     "of the assessment of the run's own record, which leaves limited documents out as it is written": {"sbir-changes", "sbir-scoring-next", "sbir-left-to-score", "sbir-left-to-check"},
 }

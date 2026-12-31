@@ -3507,13 +3507,13 @@ def test_the_modules_views_are_there_for_their_groups_and_the_left_panel_lists_e
     assert "dms" in firm.installed_modules()      # the organization brings document control
     lee = firm.member("priya")
     written = lambda who: {v.title: v.id for v in firm.views_for(firm.member(who)) if not v.generated}   # noqa: E731
-    assert list(written("priya")) == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions"]
+    assert list(written("priya")) == ["Documents", "SBIR batches", "SBIR topics and submissions", "SBIR solicitation profiles", "SBIR submissions"]
     listed, tok = {v.id for v in firm.views_for(lee)}, token(firm, "priya")
     for generated in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):
         assert generated in listed and firm.view(generated).generated and call(web, "GET", f"/views/{generated}", tok)[0] == 200
     # someone in none of the SBIR groups has none of the views written for those: not among theirs, not by the address, not in Setup's list
     firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["document-controller"]})
-    for title in ("SBIR batches", "SBIR submissions"):
+    for title in ("SBIR batches", "SBIR submissions", "SBIR topics and submissions"):
         vid = written("priya")[title]
         assert title not in written("olivia2")
         for who, there in (("priya", True), ("olivia2", False)):

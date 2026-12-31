@@ -31,7 +31,7 @@ from . import shown as shownmod
 from . import approved, permission_lines, setup_flow, specification_join, specifications
 from . import state_moves, type_changes
 from . import views as viewmod
-from . import views_history, views_query, views_rows, who_changes
+from . import views_history, views_query, views_rows, views_words, who_changes
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .setup_flow import RULES
@@ -2701,6 +2701,8 @@ class CatalogMixin:
                          *([{"path": w["group_by"]}] if w["group_by"] and not worked and not hist else []),
                          *([{"path": w["lanes"]}] if w.get("lanes") else [])]
                 for c in plain:
+                    if views_words.computed(c):
+                        continue
                     if rt and person_paths.reaches(rt, c["path"]):
                         problems += [f"{where}: {why}" for why in [self._person_path_problem(rt, c["path"])] if why]
                     elif rt and c["path"].split(".")[0] not in names:
@@ -2730,6 +2732,7 @@ class CatalogMixin:
                             problems += [f"{where}: where: {why}"] if why else []
                 if rt:
                     problems += views_rows.problems(self.record_type, rt, w, where)
+                    problems += views_words.problems(rt, w, views_rows.table(self, w), where)
                 if rt and worked:
                     try:
                         views_query.columns_of(self.record_type, rt, w)

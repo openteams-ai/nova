@@ -324,6 +324,7 @@ color:var(--fg);vertical-align:middle;white-space:nowrap;border:0}
 overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;padding:0 4px;border:0;border-radius:var(--radius-sm);
 font-size:12px;line-height:16px;font-weight:700;text-transform:uppercase;background:var(--loz-default-bg);color:var(--loz-default-fg)}
 .loz.inprogress,.loz.prog{background:var(--loz-inprogress-bg);color:var(--loz-inprogress-fg)}
+.loz.words{white-space:normal;max-width:none;overflow:visible}
 .loz.success,.loz.done{background:var(--loz-success-bg);color:var(--loz-success-fg)}
 .loz.removed,.loz.bad{background:var(--loz-removed-bg);color:var(--loz-removed-fg)}
 .loz.moved,.loz.wait{background:var(--loz-moved-bg);color:var(--loz-moved-fg)}
@@ -8389,7 +8390,7 @@ function viewKind(c) {
     const cols = w.columns || [];
     const box = el("fieldset", { class: "dz-cols" }, el("legend", {}, w.kind === "board" ? "On each card" : "Columns"));
     const commit = () => { if (cols.length) w.columns = cols; else delete w.columns; changed(); drawPanel(); };
-    const nameOf = (c) => (c.days_until ? `Days until ${labelOf(w, c.days_until)}` : labelOf(w, c.path));
+    const nameOf = (c) => (c.days_until ? `Days until ${labelOf(w, c.days_until)}` : c.holder || c.cases ? c.label : labelOf(w, c.path));
     cols.forEach((c, i) => {
       const lab = input(c.label || "", (v) => { if (v) c.label = v; else delete c.label; changed(); },
         { placeholder: nameOf(c), "aria-label": `Heading of the column ${nameOf(c)}` });

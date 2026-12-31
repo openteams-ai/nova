@@ -449,6 +449,10 @@ CORE_CONTRACT = "1.313"  # 1.1: a decimal field (exact text) and a table field (
 #        to wait carries ``wait_until``.
 #        ``"groups": [...]`` in an action's definition lets ``nova.group(id)`` name the people and agents in those groups.
 #        A space an action makes may take the limits of the space it is made in, or of one in ``"limits_from"``: ``{"type", "data", "limits_from"}``.
+# 1.311: a column of a view's table, list, board or tree of records may be worked out for each line (#770, ``nova/views_words.py``):
+#        ``{"label": ..., "holder": true}``, who has the record's work now, or ``{"label": ..., "cases": [{"when", "say", "tone"}]}``, the words of the
+#        first condition that holds. A module's ``PAGES`` entry may say ``moved``, the address the page is at now. A module whose views or pages say one
+#        says ``requires_core`` "1.311".
 # 1.313: an action's parameter may be ``record`` (``of``, ``where``, ``offer``: one record, which the workflow editor finds by key or title; which are offered a part says in ``OFFERS``); the core's and the shipped modules' parameters that take one record are declared so; a definition written before reads and runs as it did
 NAMESPACE = "ca.nova.core"
 

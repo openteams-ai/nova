@@ -31,7 +31,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | G9 | An action moves another record's state (supersede a profile). No action moves a record. | The workflow's `record.update`, for each of a list an action gave | build (no new power) |
 | G10 | An action comments on another record, or tells a named person or group. It comments on its own record; a notice goes to whoever has it. | `writes` naming who is told | **owner** |
 | G11 | Work on a clock every minute, going on by itself (collection). | Done: `goes_on` and `nova.later`, a form in `fetches`, `nova.group`, `limits_from` (contract 1.310) | built |
-| G12 | A view shows the rows of a table field (a topic is a row of its batch), computed columns (days left, who has it) and sits on a record's page. | Views over table rows; a view as a record's panel; or viewports (phase 7) | build |
+| G12 | A card or page worked out from a record's documents (fields still to fill by who answers, a workbook's named cells, pages counted by the office editor, signatures missing, the score). Views show rows, days left, who has the work and words by case (core 1.311); they read no file. | An action that gives a record's panel or a page its rows, run as the person looking, with page counts and named cells for actions | build |
 | G13 | A type refuses a change with a rule that compares with the record before (`check` with `code`). A check with `code` names module code only. | `before` in a check's condition, or an action as check | build |
 | G14 | An organization declares an access scheme or a settings form in the browser. Only the overlay file can. | A page for both. The settings form is built (core 1.307, Setup > Settings pages); the access scheme is done with the permission specifications (#782, #785), not here | **owner** (schemes) |
 | G15 | An action asks who holds a group, or which agents could take a step, or how much a model reads (`active_holders`, `agents_that_could`, `skill_of`). | Who holds a group: done (`nova.group`). The other two: calls for them | build |
@@ -48,6 +48,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | workflow sbir-batch | 1101 | no | G1 to G8, G11 |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
 | view sbir-batches | 50 | no | workflow sbir-batch |
+| view sbir-month | 180 | yes, saved on its page | |
 | view sbir-submissions | 83 | yes, saved on its page | a chat cannot set whom a view is for |
 | view sbir-solicitations | 21 | yes, saved on its page | a chat cannot set whom a view is for |
 | skills (8) | 512 | yes | their answers are checked only with G6 |
@@ -108,8 +109,8 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | guard sbir-template | 13/17 | a `gates` condition or action | likely works today with an action as a gate |
 | guards sbir.start, sbir.start-note | 14, 76 | condition or action at the start | G7 |
 | gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | a gate with a condition, or an action as gate | G13 |
-| panel sbir.still-open, page sbir.still-open | screen.py 559 | a view and a record's panel | G12 |
-| page sbir.month | month.py 304 | a view | G12 |
+| panel sbir.still-open, page sbir.still-open | screen.py 559 | an action that draws a panel and a page | G12 |
+| page sbir.month | views/sbir-month.json | **view (done)** | works |
 | clock sbir.collect | collect.py `collect` | a workflow on a schedule | G11, G3, G1 |
 | upgrades (6) | 68 | not needed by an organization's own | nothing |
 | stand-ins (16) | about 500 | stay in the module or move to tests | the harness must give them to the own organization |
@@ -133,7 +134,7 @@ finished without them.
    - load-export: the sandbox reads no CSV, an export may be 20 MB and a run has 2 seconds, and while the tick stays `source.py` would be there twice.
    - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
      holds 64 KiB, fewer than the topics read page by page.
-2. **Views** (`month.py`, `screen.py`, views): the two pages and the panel. Waits G12; can start now.
+2. **Views** (`screen.py`): the panel and page of what is still open. Waits G12. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
 4. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):

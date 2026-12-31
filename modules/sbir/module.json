@@ -14,7 +14,7 @@
     "requires_core": "1.313",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "43",
+    "version": "44",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -123,6 +123,7 @@
       }
     },
     "changes": [
+      "44: the page of topics and submissions is a view, SBIR topics and submissions, made of columns any view may have; its old address leads there. The words of a submission line are its columns. No stored data changes. Needs core 1.311.",
       "43: the workflow editor finds the records its actions take by their key or title. Workflows written before read as they did. No stored data changes. Needs core 1.313.",
       "41: a released batch or submission stays released by its workflows, which have no way out that would undo it, in place of a check on its types; the submission's ways out ask the package's gates (#768). No stored data changes. Needs core 1.293.",
       "40: needs document control 119, whose office files are edited by a connector (#771). Nothing it does changes, and no stored data. Needs core 1.288.",

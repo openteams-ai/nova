@@ -25,7 +25,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from nova import clock, visibility
+from nova import clock, views_words, visibility
 from nova.hub import Invalid, NotFound
 
 TYPE, FLOW = "SbirPackage", "sbir-submission"
@@ -492,15 +492,14 @@ def _over_words(rec: dict) -> str:
 
 
 def _has(hub, at: dict) -> str:
-    """Who has the submission now, in the words of the page of topics and submissions (``month.Words.holder``), with what they have to do and
+    """Who has the submission now, in the words a view's column of who has the work says it, with what they have to do and
     by when. Empty when no work of it goes on, or the person looking may not see that work."""
-    month = _lb().month
     if at.get("stuck"):
-        return f"{month.STUCK}."
+        return f"{views_words.STUCK}."
     if at.get("item") is None:
-        return f"{month.NOVA}." if at.get("who") else ""
-    said = month.Words(hub).holder(at["run"], at["item"])
-    if said == month.STUCK:
+        return f"{views_words.NOVA}." if at.get("who") else ""
+    said = views_words.Holding(hub).said(at["run"], at["item"])
+    if said == views_words.STUCK:
         return f"{said}."
     return said + (f": {at['title']}" if at["title"] else "") + (f", due {at['due']}" if at["due"] else "") + "."
 

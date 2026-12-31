@@ -10,6 +10,7 @@ from nova.hub import Hub
 from nova.store import client_for
 from oldhub import pinned
 from test_sbir import firm, package_docs, read  # noqa: F401  (firm is a fixture)
+from test_sbir_month_screen import show as month
 from test_sbir_submission import accepted_defined, approve, documents_of, fill_by_hand, fill_loop, release, stage, submitted, to_review
 
 SAME = ("records", "record_versions", "runs", "items", "live_comments", "members", "tuples", "type_versions", "workflow_versions",
@@ -66,9 +67,9 @@ def test_its_two_pages_and_its_card_say_the_same_there(loaded):
     """Undo: leave the open work (``items``) out of what a seed saves, and the month page no longer says who has the submission."""
     h, two, ref = loaded
     for who in ("priya", "ethan", "daniel"):
-        for page in ("sbir.month", "sbir.still-open"):
-            here = h.pack.pages[page]["show"](h, h.member(who), {})
-            assert h.key_of(ref) in str(here) and two.pack.pages[page]["show"](two, two.member(who), {}) == here, (who, page)
+        for said in (lambda x: x.pack.pages["sbir.still-open"]["show"](x, x.member(who), {}), lambda x: month(x, who)):
+            here = said(h)
+            assert h.key_of(ref) in str(here) and said(two) == here, who
     for x in (h, two):   # two fields open again, so that the card has something to say: a file as its template gave it
         cert = package_docs(x, ref)["Certifications"].split("/", 1)
         was = x.db.record_versions.find({"type": cert[0], "id": cert[1]}, sort=[("version", 1)])[0]["data"]["file"]

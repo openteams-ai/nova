@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import expr, field_lines, person_paths, schema, views_rows, visibility
+from . import expr, field_lines, person_paths, schema, views_rows, views_words, visibility
 
 NOT_SHOWN = visibility.NOT_SHOWN  # what stands for a record the viewer can't open
 
@@ -245,7 +245,8 @@ def _dressed(asks: _Asks, kinds, rt, w: dict, ctx: dict | None) -> dict:
         # a column is there where any space of theirs shows the field: each row is as its record is told to them, empty where it is closed.
         # Over a table's rows: only where every space shows it
         listed = None if w.get("rows_of") else field_lines.SOMEWHERE
-        out["columns"] = [c for c in w["columns"] if not asks.path(kinds, rt, c["path"], rows, where=listed)]
+        out["columns"] = [c for c in w["columns"] if (views_words.readable(asks, kinds, c, rows) if views_words.computed(c)
+                                                      else not asks.path(kinds, rt, c["path"], rows, where=listed))]
     for k in ("sort", "lanes", "sections", *(("group_by",) if w.get("kind") == "timeline" else ())):
         if w.get(k) and asks.path(kinds, rt, w[k], rows):
             out[k] = None

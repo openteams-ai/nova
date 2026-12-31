@@ -19,6 +19,7 @@ PARTIAL = {
     "type SolicitationPage": ["instead_of"],
     "view sbir-solicitations": ["who it is for: saved on its page, not from a chat"],
     "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],
+    "view sbir-month": ["who it is for: saved on its page, not from a chat"],
 }
 
 

@@ -41,7 +41,7 @@ module's tests run on.
 | `sbir-researcher`, `sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is for agents only, is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `sbir-reviewer`, `sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
 | `sbir-batches`, `sbir-submissions` | The views of each |
-| SBIR topics and submissions (`/pages/sbir/month`) | A page of the module's own: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
+| SBIR topics and submissions (`/views/sbir-month`) | A view: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
 | The card "Ready in time?" on a submission, and the page `/pages/sbir/still-open` | What is still open in a submission ("What is still open", below) |
 | Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), under **Records** in Setup. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
@@ -521,24 +521,24 @@ A released submission is never withdrawn by hand outside its workflow: the check
 
 ## Topics and submissions by closing date
 
-The page **SBIR topics and submissions** (`/pages/sbir/month`, `modules/sbir/lib/month.py`) answers two questions: which topics are open to
+The view **SBIR topics and submissions** (`/views/sbir-month`, `modules/sbir/views/sbir-month.json`) answers two questions: which topics are open to
 the organization, when they close and what the review said; and where each submission stands and who has it. The views SBIR batches and SBIR
-submissions, and the list of submissions, link to it.
+submissions, and the list of submissions, link to it; the address it had as a page (`/pages/sbir/month`) leads there.
 
-It is one page so that a topic is on it once: as its submission once it has one, and as an open topic until then.
+A topic is in it once: as its submission once it has one, and as an open topic until then.
 
 | Part | Says |
 |---|---|
-| Submissions under way | Those not yet sent to the agency, the soonest to close first: the stage in the workflow's own words, the closing date with the days left, who has it now (a person or an agent by name, else the group it waits for, else that Nova is working on it), its SME when somebody else has it, and what the review said. **Late** when its topic closed before it was submitted, or when the step it is at is past due |
-| Batches being reviewed | Each batch the lead has not finished with, its stage and who has it |
-| Open topics | Every other topic whose closing date has not passed, the soonest first: the fit and whether the analyst recommended it, the start of the reason, and who it was assigned to. A topic says **Not reviewed yet** until the lead keeps the review, **No review was kept** when the lead dropped it, and **Not in the review** when the review left it out. A topic with no closing date says so and comes last |
+| The numbers | Submissions under way, those of them whose topic has closed, open topics, and open topics with no review |
+| Submissions under way | Those not yet sent to the agency, the soonest to close first: **Late** when its topic closed, the stage, the closing date with the days left, who has it now (and since when its step is past due), its SME and the fit |
+| Batches being reviewed | Each batch the lead has not finished with, its stage, how many topics and who has it |
+| Open topics | Every other topic whose closing date has not passed, the soonest first: the fit and whether the analyst recommended it, who it was assigned to, agency and program, its batch and the reason. A topic says **No review kept** while none is, **No review was kept** once its batch is released without one, and **Not in the review** when the review left it out |
 | With the agency | Those sent, with the day, and who writes down the answer |
 | Ended | Answered or withdrawn ones, until 30 days after the topic closed or the answer came; older ones are a number |
-| Closed topics | A line for each batch, with how many of its topics have closed |
+| Closed topics | Each topic whose closing date has passed, with its batch |
 
 Days are counted in the organization's time zone. A person sees what they may read and nothing of the rest, not even in a number: a topic
-whose submission they may not read is an open topic like any other, as its batch has it: the batch's row is theirs without the link to the
-submission. The page has no button, writes nothing and asks no agent. It reads the batches' own copy of the topics, never a Word file.
+whose submission they may not read is an open topic like any other. The view asks no agent. It reads the batches' own copy of the topics, never a Word file.
 
 ## Known limits
 
