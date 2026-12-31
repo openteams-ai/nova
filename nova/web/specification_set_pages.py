@@ -57,7 +57,7 @@ class SpecificationSetPages:
         body = (err + self._set_list(me, ref, all_, named) + self._set_who(me, named) + self._set_flows(me, named)
                 + (self.specification_over(me, hub.record_type(specifications.SPACE), ref, rec) if specifications.says(hub, ref) else "")
                 + self._set_acts(me, ref, all_))
-        title = f"{rec.get('name') or 'Space specification'}: approve all together"
+        title = f"{rec.get('name') or specifications.KINDS[specifications.SPACE].label}: approve all together"
         return self.layout(req, title, body, crumbs=[("/records", "Records"), (self.record_href(ref), str(rec.get("name"))), (None, "Approve all together")])
 
     def _set_list(self, me: dict, ref: str, all_: list[str], named: dict[str, str]) -> str:
