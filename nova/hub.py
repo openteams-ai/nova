@@ -13776,12 +13776,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return list((e["data"] or {}).get("limits_from") or ())
         return []
 
-    def spaces_in_words(self, refs: list[str]) -> str:
-        """Each space by name, and who may see it now."""
+    def spaces_in_words(self, refs: list[str], reader: dict) -> str:
+        """Each space by name, and who may see it now: to ``reader``, who is told nothing of one they may not open."""
         names = {r["id"]: r["name"] for r in self.roles()}
         out = []
         for ref in refs:
             rec = self.records.read(*ref.split("/", 1)) or {}
+            if not rec or not self.may(reader, "view", ref):
+                out.append(f"a space you can't see ({ref})")
+                continue
             see = [kept[limitsmod.SEE] for r in self.db.records.get_many(sorted(limitsmod.holding(self, ref))) if r
                    and (kept := r.get("limits") or {}).get(limitsmod.SEE)]
             who = " and also ".join(", ".join([*(names.get(g, g) for g in x["groups"]), *((self.member(p) or {}).get("name", p) for p in x["people"])])
@@ -13810,7 +13813,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and the places on the internet it may fetch from: {'; '.join(d.fetches_in_words())}" if d.fetches else "")
                     + (f"; and that {actionsmod.GOES_ON}" if d.goes_on else "")
                     + (f"; and that what it shows a step holds words from outside the organization: {d.outside}" if d.outside else "")
-                    + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces)}" if spaces else "")
+                    + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces, actor)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),

@@ -91,6 +91,16 @@ def test_it_takes_from_no_space_its_definition_does_not_name(hub):
 def test_the_approver_reads_whose_limits_and_each_is_written_as_a_space(hub):
     _world(hub)
     a_problem(problems(hub, making("Space/1", limits_from=["Bids"])), "limits_from")
-    a = actions.parse(making("Space/1", limits_from=["Space/1"]))
-    signs, said = hub._signs("action", {"version": 1, "action_id": "make", "source": a.source}, a)
-    assert "may take the limits of: Space/1" in signs and said["limits_from"] == ["Space/1"]
+    source = a_space(hub, "Bids", see=[M(hub, "liam")["id"]])
+    a = actions.parse(making(source, limits_from=[source]))
+    row = {"version": 1, "action_id": "make", "source": a.source}
+    signs, said = hub._signs("action", row, a, actor=M(hub, "liam"))
+    assert "may take the limits of: the space Bids (" in signs and "only these may see now: Liam" in signs and said["limits_from"] == [source]
+    assert f"may take the limits of: a space you can't see ({source})" in hub._signs("action", row, a, actor=M(hub, "jo"))[0]
+
+
+def test_a_space_is_named_only_to_who_may_open_it(hub):
+    _world(hub)
+    source = a_space(hub, "Bids", see=[M(hub, "liam")["id"]])
+    assert hub.spaces_in_words([source], M(hub, "liam")).startswith("the space Bids (")
+    assert hub.spaces_in_words([source], M(hub, "jo")) == f"a space you can't see ({source})"

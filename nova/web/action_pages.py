@@ -370,7 +370,7 @@ class ActionPages:
         limited = ""
         if a.limits_from:
             try:
-                meant = self.hub.spaces_in_words(self.hub.limits_from_kept(a.id, version) if version else self.hub._limits_from_settled(me, a))
+                meant = self.hub.spaces_in_words(self.hub.limits_from_kept(a.id, version) if version else self.hub._limits_from_settled(me, a), me)
             except Invalid as exc:
                 meant = "; ".join(exc.problems)
             limited = f"<p>A space it makes may take the limits of: {e(meant)}. Or of the space it is made in.</p>"
