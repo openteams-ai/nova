@@ -18,6 +18,7 @@ import zipfile
 from html import unescape
 
 from nova import agent_writes, filetext, keylinks, notices, schema
+from nova import workflows as wfmod
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -469,14 +470,14 @@ def fill_template(data: bytes, ext: str, values: dict, bold: bool = False) -> by
     return _fill_controls(doc, controls, {k: str(v) for k, v in values.items()}, bold)
 
 
-def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool = False) -> bytes:
+def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool | set = False) -> bytes:
     """``doc`` (a ``.docx``) with its controls filled from ``values`` (by tag); ``controls``: what Collabora's structure
     said of ``doc``. Collabora's fill drops a comment marked inside a field it writes, so a field that holds one is written
     by Nova, in every place its tag is, with the marks kept. And Collabora, saving a file, leaves only the first paragraph
     inside a field that holds several and puts the others after it, whether or not it wrote the field: a document with such
     a field has every field written by Nova. So does a document that shows a figure Nova drew, which Collabora would draw
-    again at a third of its size. Collabora writes plain words only, so with ``bold`` a field whose words have marks is
-    written by Nova too."""
+    again at a third of its size. Collabora writes plain words only, so a field whose words have marks that ``bold``
+    takes (:func:`_strong`) is written by Nova too."""
     cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
     todo = {c["index"]: values[c["tag"]] for c in controls
             if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
@@ -491,8 +492,8 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool = 
                for part in parts for c in wc.scan(part))
     if held or lib.word_figures.shows(xml):   # noqa: F821
         noted = asked   # Collabora would lose the paragraphs of such a field, or the print picture of a figure
-    if bold:
-        noted = noted | {c["tag"] for c in controls if c["index"] in todo and wc.plain_words(values[c["tag"]]) != str(values[c["tag"]])}
+    noted = noted | {c["tag"] for c in controls if c["index"] in todo and _strong(bold, c["tag"])
+                     and wc.plain_words(values[c["tag"]]) != str(values[c["tag"]])}
     blocks = {c.tag for c in wc.scan(xml) if c.tag in noted and c.block}
     todo = {c["index"]: todo[c["index"]] for c in controls if c["index"] in todo and c["tag"] not in noted}
     by_tag: dict[str, list] = {}
@@ -525,7 +526,7 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict, bold: bool = 
     return out
 
 
-def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool = False) -> bytes:
+def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool | set = False) -> bytes:
     """``doc`` with each field of ``values`` (``{tag: text}``) written by Nova, keeping the comment marks it holds;
     ``blocks``: the tags of the rich-text fields that were on a line of their own, which get a paragraph for each line."""
     wc, flat = lib.word_controls, lib.office_flip   # noqa: F821
@@ -537,12 +538,12 @@ def _fill_noted(doc: bytes, values: dict, blocks: set, bold: bool = False) -> by
             c = wc.scan(xml)[i]
             if c.tag not in values or not wc.is_field(c):
                 continue
-            text = values[c.tag]
-            said = wc.plain_words(text) if bold else text
+            text, strong = values[c.tag], _strong(bold, c.tag)
+            said = wc.plain_words(text) if strong else text
             choice = (next((v for w, v in wc.list_items(c) if said in (w, v)), None) if c.kind == "drop-down-list" else None)
             got = (wc.choose(xml, c, choice) if choice is not None else
-                   wc.fill_one(xml, c, text, bold) if c.tag in blocks else None)
-            xml = got or wc.set_text(xml, c, text, bold=bold) or xml
+                   wc.fill_one(xml, c, text, strong) if c.tag in blocks else None)
+            xml = got or wc.set_text(xml, c, text, bold=strong) or xml
         if xml != was:
             changed[part] = xml.encode("utf-8")
     return flat.rewrite(doc, changed) if changed else doc
@@ -778,9 +779,42 @@ def _words_of(text) -> str:
     return lib.word_controls.kept_lines(lib.word_controls.plain_words(text or "")).strip()   # noqa: F821
 
 
-def _unbolded(values: dict) -> dict:
-    """An answer's values for a sheet or a slide, which show no marks."""
-    return {k: lib.word_controls.plain_words(v) if isinstance(v, str) else v for k, v in values.items()}   # noqa: F821
+def _unbolded(values: dict, bold=True) -> dict:
+    """The values for a sheet or a slide, which show no marks: those that would be bold in a Word file lose them."""
+    return {k: lib.word_controls.plain_words(v) if isinstance(v, str) and _strong(bold, k) else v for k, v in values.items()}   # noqa: F821
+
+
+_NOT_STEPS = {"run", "record", "each", "each_record", "cancel", "inputs", "linked"}   # names a quote reads that are no step's answer
+
+
+def _bold_tags(hub, run, step, params: dict):
+    """Whose ``**words**`` are bold (dms 128): True for every field, of an ``answer``; else the tags of the ``values`` rows
+    that are one quote of what a task step answered (``{{write.what_won}}``), or words the workflow's author typed with no
+    quote in them. A row that quotes anything else (a record, an action's result), or mixes typed words with a quote, may
+    hold a stranger's words, which are written as they stand. Told from the step as the workflow says it (``step.params``),
+    never from the words."""
+    if params.get("answer") is not None:
+        return True
+    rows = (getattr(step, "params", None) or {}).get("values")
+    if not isinstance(rows, dict):   # one JSON text, or one quote of the whole object: plain, as before
+        return set()
+    typed, quoted = set(), {}
+    for tag, said in rows.items():
+        if not isinstance(said, str):
+            continue
+        if not (quote := wfmod.TEMPLATE.search(said)):
+            typed.add(tag)
+        elif quote.group(0) == said and not quote.group(2) and "." in quote.group(1):   # the whole row, no date arithmetic
+            quoted[tag] = quote.group(1).partition(".")[0]
+    if quoted:
+        tasks = {s.id for s in hub.workflow_of(run)[0].steps if s.kind == "task"} - _NOT_STEPS
+        typed |= {tag for tag, sid in quoted.items() if sid in tasks}
+    return typed
+
+
+def _strong(bold, tag) -> bool:
+    """Whether a field's words take their marks: ``bold`` is True (all of them), False, or the tags that do."""
+    return bold is True or bool(bold) and tag in bold
 
 
 def guard_values(values, ctx, hub=None) -> list[str]:
@@ -895,10 +929,10 @@ def act_fill(engine, run, step, params, actor):
         values, problems = _given(params, tags, partial=later)
     if problems:
         raise ValueError(" ".join(problems))
-    bold = params.get("answer") is not None   # only an answer's **words** are bold: ``values`` may hold words from anywhere
+    bold = _bold_tags(hub, run, step, params)   # only an answer's **words** are bold: other rows may hold words from anywhere
     words = any(str(v).strip() for v in values.values())
     if slides:
-        made = fill_slides(flipped, _unbolded(values) if bold else values) if words or not later else flipped
+        made = fill_slides(flipped, _unbolded(values, bold)) if words or not later else flipped
     else:
         made = _fill_controls(flipped, controls, values, bold) if words or not (figures or later) else flipped
         if figures:
@@ -1173,9 +1207,9 @@ def act_fill_document(engine, run, step, params, actor):
             left = [f["key"] for f in pf.file_fields(data, kind) or [] if f["state"] != "filled"]
             return {"reference": ref, "blob": doc["file"]["blob"], "left": left,
                     "summary": f"Nothing was written into {hub.short_title(doc)}." + (f" {clashed}" if clashed else "")}
-    bold = params.get("answer") is not None   # as in act_fill
-    if bold and (sheet or slides):
-        values = _unbolded(values)
+    bold = _bold_tags(hub, run, step, params)   # as in act_fill
+    if sheet or slides:
+        values = _unbolded(values, bold)
     if sheet:   # a workbook's cells are written by Nova itself; the file stays a workbook
         made = fill_sheet(data, values)
         left = [f["key"] for f in pf.file_fields(made, "xlsx") or [] if f["state"] != "filled"]
