@@ -644,8 +644,7 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:
-        out.append(f"{w}.type: {tid} names no workflow (\"workflow\": {{ \"id\": ... }}) to take in what is sent: nothing a "
-                   f"person sends may lie unread")
+        out.append(f"{w}.type: {tid} has no default workflow to take in what is sent: nothing a person sends may lie unread")
     elif _workflow(pack, wid) is None:
         out.append(f"{w}.type: {tid}'s workflow {wid!r} is not one of the pack's")
     return out
@@ -750,8 +749,7 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
     if not wid:
-        out.append(f"{w}.type: {tid} names no workflow (\"workflow\": {{ \"id\": ... }}) to take in what is sent: nothing a "
-                   f"person sends may lie unread")
+        out.append(f"{w}.type: {tid} has no default workflow to take in what is sent: nothing a person sends may lie unread")
     elif _workflow(pack, wid) is None:
         out.append(f"{w}.type: {tid}'s workflow {wid!r} is not one of the pack's")
     return out

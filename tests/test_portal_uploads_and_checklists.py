@@ -129,7 +129,7 @@ def test_a_bad_upload_is_refused_with_a_clear_problem(school, change, says):
 
 def test_an_upload_the_portal_s_member_may_not_make_or_whose_type_reads_nothing_is_refused(school, monkeypatch):
     """What a person sends is made as the portal's member, and its type's own workflow takes it in: a type the member
-    may not make a record of (it is on Edit, and not on Create), one that names no workflow, or one whose record sent would start none, is refused before anyone sends
+    may not make a record of (it is on Edit, and not on Create), one with no default workflow, or one whose record sent would start none, is refused before anyone sends
     a file."""
     access = copy.deepcopy(school.pack.access)
     papers = access["schemes"]["sail-papers"]
@@ -138,11 +138,11 @@ def test_an_upload_the_portal_s_member_may_not_make_or_whose_type_reads_nothing_
     problems = check_config(narrowed)
     assert any("uploads.certificates.type: sail-portal may not make a record of sail-papers (a Certificate's scheme)" in p
                for p in problems), problems
-    # a type that names no workflow takes nothing in: nothing a person sends may lie unread
+    # a type with no default workflow takes nothing in: nothing a person sends may lie unread
     doc = json.loads(school.pack.type_sources["Certificate"])
     del doc["workflow"]
     bare = dataclasses.replace(school.pack, type_sources={**school.pack.type_sources, "Certificate": json.dumps(doc)})
-    assert any("Certificate names no workflow (\"workflow\": { \"id\": ... }) to take in what is sent" in p
+    assert any("Certificate has no default workflow to take in what is sent" in p
                for p in check_config(bare))
     # a value that puts the record out of its workflow's ``when`` is well formed, but this hub's Certificate starts nothing
     pack = with_portal(school, lambda p: p["uploads"]["certificates"].update(values={"status": "filed", "source": "portal"}))

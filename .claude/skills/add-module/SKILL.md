@@ -176,9 +176,11 @@ suggested lines, by type: `"starts_with": {"lines": [{"types": [...], "view": [.
 - What must never change once done is a `final` state.
 - Rules every write keeps are `check` entries; rules on a move are `check` entries on a transition in `lifecycle`; who moved it and when
   is `stamp`.
-- A type walked by its workflow names it: `"workflow": {"id": "<id>-...", "when": "..."}`. Every state of that
-  workflow is a value of the type's state field, and every value the state field lists is reachable (the suite checks
-  this for every shipped type).
+- Which workflow a type's records follow is said by the workflow specification a space uses, not by the type. A
+  module's type may carry its usual one (`"workflow": {"id": "<id>-...", "when": "..."}`), which holds only where a
+  specification names none; a portal takes in only types that carry one. Every state of that workflow is a value of
+  the type's state field, and every value the state field lists is reachable (the suite checks this for every shipped
+  type).
 
 ## 5. Workflows: states and edges only
 
