@@ -923,19 +923,19 @@ class CatalogMixin:
         is in force, or it cannot be read)."""
         if version is None:
             wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
-                {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+                {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source", "status", "moves_after"]))
         else:
             wrow = self._row_once(("workflow row", wid, version), lambda: self.db.workflow_versions.find_one(
-                {"workflow_id": wid, "version": version}, fields=["_id", "version", "source"]))
+                {"workflow_id": wid, "version": version}, fields=["_id", "version", "source", "status", "moves_after"]))
         if not wrow:
             return None
         def work():
             try:
                 from . import workflows as wfmod
-                return self._with_takers(wfmod.parse(wrow["source"]))
+                return self._with_takers(wfmod.parse(wrow["source"], after=wfmod.moves_after(wrow)))
             except Exception:  # noqa: BLE001 - an unreadable workflow is named on its own page; the type stands
                 return None
-        return self._worked_out(("own workflow", wrow["_id"], self._sha(wrow["source"])), work)
+        return self._worked_out(("own workflow", wrow["_id"], self._sha(wrow["source"]), wrow.get("status"), wrow.get("moves_after")), work)
 
     def type_for(self, rt, rec: dict | None):
         """``rt`` as ``rec`` has it: with the moves of the workflow this record follows (the one it carries from when it
@@ -3710,7 +3710,8 @@ class CatalogMixin:
                     self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
                     self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
                                            "source": source, "author": "", "note": "", "created_at": utcnow(),
-                                           "approved_by": None, "approved_at": None, "module": ""})
+                                           "approved_by": None, "approved_at": None, "module": "",
+                                           **({"moves_after": True} if kind == "workflow" else {})})
                     # nothing sealed it: it is read as if the track had
                     self._sealed_ok.add((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
                 self._defs_reset()

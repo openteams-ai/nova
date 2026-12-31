@@ -512,7 +512,7 @@ class MovesMixin:
         ``record_digest`` the mover read). A move that is what the open step of the record's own workflow is for
         (its ``state``) does that step, with the step's fields taken from the move's values. ``_sole``: what an approval the
         organization's owner makes alone carries (``approve_record``)."""
-        from .hub import Denied, Invalid, NotFound
+        from .hub import Conflict, Denied, Invalid, NotFound
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         self.require_listed(actor, "view", ref, f"read {self.records_words(rtype)}")
@@ -574,6 +574,16 @@ class MovesMixin:
                                                 **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
+            if t.get("sign") and (opened := self.open_step(rt, ref)) and opened[2].held and self.step_makes_move(opened[2], to):
+                now = str((rec.get("meta") or {}).get("versionId", ""))
+                if expected_version is not None and str(expected_version) != now:
+                    raise Conflict(f"this record was changed while you were reading it (it is now version {now}). Nothing was "
+                                   f"signed: open it again, then sign what it says now")
+                write = [[rt.lifecycle["path"], to], *[[rt.field(n)["path"], schema.first(after, rt.field(n)["path"])]
+                                                       for n in {*values, *self.code_move_writes(rt, t, ref, after)}]]
+                self._hold_signed(actor, rt, t, after, opened, {"by": actor["id"], "seq": seq, "version": version, "at": at.isoformat(),
+                                                                "write": write, "comment": comment})
+                return self.redact(actor, self.records.read(rtype, rid))   # where the way's automations have left it
             going = None
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS):
                 going = state_moves.of_line_change(self, actor, ref, after, old, to)
@@ -598,6 +608,25 @@ class MovesMixin:
         opened = self.open_step(rt, ref)
         if not opened or not self.step_makes_move(opened[2], t["to"]):
             return False
+        names, answer = self._answer_by_move(rt, rec, t, opened)
+        run, wf, step, item = opened
+        run["steps"][step.id]["moved"] = True  # the record is where the step puts it: nothing more to move
+        run["steps"][step.id]["moved_in"] = self.record_version(ref)  # the move's own write: not the mover's revision
+        self.db.runs.set(run["id"], {"steps": run["steps"]})
+        self.engine.complete(member, item["id"], answer)
+        return True
+
+    def _hold_signed(self, member: dict, rt, t: dict, rec: dict, opened, signed: dict) -> None:
+        """A signed move of a task whose way has automations: the signature does the task now, and the run keeps the move
+        (``signed``) to make once they have run (``Engine._make_signed_move``)."""
+        _, answer = self._answer_by_move(rt, rec, t, opened)
+        run, _, step, item = opened
+        run["steps"][step.id]["signed"] = signed
+        self.db.runs.set(run["id"], {"steps": run["steps"]})
+        self.engine.complete(member, item["id"], answer)
+
+    def _answer_by_move(self, rt, rec: dict, t: dict, opened) -> tuple[set, dict]:
+        """``(the names of the open step's fields, its answer)`` when the move ``t`` does it, ``rec`` being the record as moved."""
         run, wf, step, item = opened
         names = {f["name"] for f in self.engine.fields_for(step, run)}
         answer = {k: v for k, v in self.engine.answer_for(run).items() if k in names and k != "outcome"}  # what the dialog asked for the step
@@ -607,11 +636,7 @@ class MovesMixin:
                 v = schema.first(rec, f["path"])
                 if v not in (None, "", [], {}):
                     answer[n] = v
-        run["steps"][step.id]["moved"] = True  # the record is where the step puts it: nothing more to move
-        run["steps"][step.id]["moved_in"] = self.record_version(ref)  # the move's own write: not the mover's revision
-        self.db.runs.set(run["id"], {"steps": run["steps"]})
-        self.engine.complete(member, item["id"], answer)
-        return True
+        return names, answer
 
     # ------------------------------------------------------------------ the transition screen
     def transition_screen(self, actor: dict, ref: str) -> dict:

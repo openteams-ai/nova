@@ -2611,6 +2611,10 @@ class Engine:
         if rec is None:
             raise ValueError(f"state: there is no {ref}")
         now = schema.first(rec, rt.lifecycle["path"])
+        held, signed = self._signed_for(run, step)
+        if signed:
+            self._make_signed_move(run, held, signed, ref, rec, cause, along)
+            now = step.state
         if now != step.state and self._outside_work_behind(run, step):
             # what an agent wrote from outside words is a draft until a person decides on it: its work moves the record
             # nowhere and copies none of its answer into it (``asks``), whatever the workflow says. The run goes on to
@@ -2655,6 +2659,40 @@ class Engine:
             hub.db.runs.set(run["id"], {"at": None, "came": None})
         return within
 
+    def _signed_for(self, run: dict, step):
+        """``(task, its signed move)`` when ``step`` is the move along a way whose task was signed before the way's automations
+        ran (``Hub._hold_signed``), else ``(None, None)``."""
+        from .states import ARRIVE
+        if step.kind != "automation" or not step.on_edge or step.id != ARRIVE.format(edge=step.on_edge):
+            return None, None
+        for sid in step.needs or []:
+            if signed := (run["steps"].get(sid) or {}).get("signed"):
+                return sid, signed
+        return None, None
+
+    def _make_signed_move(self, run: dict, task: str, signed: dict, ref: str, rec: dict, cause, along) -> None:
+        """The move a person signed, made as that person once the way's automations have run: what their dialog gave, the
+        state and their signature. Refused when the record has been changed by anybody else since they signed: they did not
+        sign what it says now."""
+        hub = self.hub
+        rtype, _, rid = ref.partition("/")
+        signer = hub.member(signed["by"])
+        rt = hub.type_for(hub.record_type(rtype), rec)
+        for v in hub.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gte": signed["version"]}}):
+            if v.get("run_id") != run["id"]:
+                raise ValueError(f"the record was changed after {signer.get('name') or signer['id']} signed this move: "
+                                 f"cancel this work, then read the record and sign the move again")
+        for path, value in signed["write"]:
+            rec = schema.put(rec, path, value)
+        before, self._doing = self._doing, (signer, ref)
+        try:
+            hub.update_record(signer, ref, rec, cause=cause, run_id=run["id"], comment=signed.get("comment"), _moved=True,
+                              _signature=signed["seq"], _stamp_at=datetime.fromisoformat(signed["at"]), _along=along)
+        finally:
+            self._doing = before
+        run["steps"][task]["moved_in"] = hub.record_version(ref)  # the move's own write: not the signer's revision
+        self._save(run)
+
     def _outside_work_behind(self, run: dict, step) -> bool:
         """Whether the move this step makes follows work an agent did from outside words (``_outside_marked``): the step
         itself, or, for the step that moves the record along an edge, any step it waits for."""
@@ -2684,7 +2722,7 @@ class Engine:
         """(record label, state label, meaning) when the move a step with ``state`` makes from where its record is
         now is a signed transition: only a person moving the record signs it, never the workflow finishing the step."""
         ref = run.get("record") or ""
-        if not step.state or "/" not in ref:
+        if not step.state or "/" not in ref or (run["steps"].get(step.id) or {}).get("signed"):
             return None
         rt = self.hub.record_type(ref.split("/", 1)[0])
         rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
@@ -2868,7 +2906,7 @@ class Engine:
     def _moves_due(self, run: dict, wf, cause) -> bool:
         """Move the record for each step with a ``state`` that people or a wait finished (an automation moves it as it
         runs). A move the record's lifecycle refuses is told to the organization's escalation role."""
-        due = [s for s in wf.steps if s.state and run["steps"][s.id]["state"] == "done"
+        due = [s for s in wf.steps if s.state and not s.held and run["steps"][s.id]["state"] == "done"
                and not run["steps"][s.id].get("moved")]
         for step in due:
             actor = self.automation_actor(run)
@@ -8405,7 +8443,8 @@ class Engine:
                                   once=all(str(p).startswith(ONCE) for p in found))
             self._require_exit(member, item, step, values.get("outcome"))
             self._ask_answer(member, item, run, wf, step, values)
-            refused = self._refused_move(run, step, values, member)
+            # (a move signed already was checked as it was signed)
+            refused = None if (run["steps"].get(step.id) or {}).get("signed") else self._refused_move(run, step, values, member)
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
             self._require_links(run, step)

@@ -3866,12 +3866,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         event)."""
         table, col = self.KINDS[kind]
         version = (self.db[table].max("version", {col: did}) or 0) + 1
+        was = self.db[table].find_one({col: did, "status": "active"}) or {}
         self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+        # new remarks change nothing it does, so the order of the one in force stays; any other text is a new version
+        order = {"moves_after": True} if kind == "workflow" and (action != "workflow.remarked" or was.get("moves_after")) else {}
         self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
                                "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
-                               "approved_by": actor["id"], "approved_at": utcnow(), "module": module})
+                               "approved_by": actor["id"], "approved_at": utcnow(), "module": module, **order})
         self.track.append(actor, action, f"{kind}:{did}", cause=cause,
-                          data={"version": version, "module": module, "note": note,
+                          data={"version": version, "module": module, "note": note, **order,
                                 "source_sha256": hashlib.sha256(source.encode()).hexdigest()})
         self._defs_reset()
         return version
@@ -4800,9 +4803,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                "author": installer["id"],
                                "note": "Installed" + (f" with the {module} module" if module else " with the organization"),
                                "created_at": utcnow(), "approved_by": installer["id"], "approved_at": utcnow(),
-                               "module": module})
+                               "module": module, **({"moves_after": True} if kind == "workflow" else {})})
         self.track.append(installer, f"{kind}.installed", f"{kind}:{did}", cause=root,
-                          data={"version": 1, "title": title, "module": module,
+                          data={"version": 1, "title": title, "module": module, **({"moves_after": True} if kind == "workflow" else {}),
                                 "source_sha256": hashlib.sha256(src.encode()).hexdigest(), **(extra or {})})
 
     def _install_types(self, installer: dict, parts: list, root: int, *, joins: bool = False) -> None:
@@ -13394,7 +13397,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if row["status"] in ("active", "retired"):
             self._require_sealed("workflow", row)
         try:
-            return self._parsed_workflow(row["source"]), row
+            return self._parsed_workflow(row["source"], wfmod.moves_after(row)), row
         except wfmod.DefinitionError as exc:
             # every version is read by today's rules: one a newer rule refuses is said so, in words, wherever it is
             # asked for (a page, a run of it), and ``workflows`` leaves it out
@@ -13461,10 +13464,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except (NotFound, Invalid):
             return False
 
-    def _parsed_workflow(self, source: str):
+    def _parsed_workflow(self, source: str, after: bool = True):
         """A workflow's text read by today's rules: each text once (``_defs``), as ``workflows`` reads them."""
-        return self._worked_out(("parsed workflow", hashlib.sha256(source.encode()).hexdigest()),
-                                lambda: self._with_takers(wfmod.parse(source)))
+        return self._worked_out(("parsed workflow", hashlib.sha256(source.encode()).hexdigest(), after),
+                                lambda: self._with_takers(wfmod.parse(source, after=after)))
 
     def workflows(self) -> list[dict]:
         """Each workflow in force: ``{workflow, row, proposed}`` (how many versions of it are proposed). This runs on
@@ -13480,12 +13483,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._require_sealed("workflow", r)
             except Invalid:
                 continue  # shown nowhere and started by nobody until restored; 'verify' names it
-            def work(source=r["source"]):
+            def work(source=r["source"], after=wfmod.moves_after(r)):
                 try:
-                    return self._with_takers(wfmod.parse(source))
+                    return self._with_takers(wfmod.parse(source, after=after))
                 except wfmod.DefinitionError as exc:
                     return exc
-            wf = self._worked_out(("workflow", r["_id"], hashlib.sha256(r["source"].encode()).hexdigest()), work)
+            wf = self._worked_out(("workflow", r["_id"], hashlib.sha256(r["source"].encode()).hexdigest(), wfmod.moves_after(r)), work)
             if isinstance(wf, wfmod.DefinitionError):  # one unreadable version must not take every page down with it
                 logging.getLogger(__name__).warning("workflow %s@%s is not readable: %s", r["workflow_id"],
                                                     r.get("version"), "; ".join(wf.problems))
@@ -14020,8 +14023,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"version {newer['version']} was approved after this was proposed: propose the change again "
                           f"from version {newer['version']}")
         self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+        order = {"moves_after": True} if kind == "workflow" else {}   # never in force before: the record moves after a way's automations
         n = self.db[table].update({col: did, "version": version, "status": "proposed"},
-                                  {"$set": {"status": "active", "approved_by": actor["id"], "approved_at": utcnow()}})
+                                  {"$set": {"status": "active", "approved_by": actor["id"], "approved_at": utcnow(), **order}})
         if n != 1:  # someone else approved, withdrew or declined it a moment ago
             raise Invalid(f"version {version} is no longer proposed")
         self._settle_approval(self._waits(kind, row))
@@ -14035,7 +14039,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         **({"together": earlier["together"]} if earlier.get("together") else {})})
         alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
-                          data={"version": version, "source_sha256": digest, **lines, **(extra or {}), **alone,
+                          data={"version": version, "source_sha256": digest, **lines, **(extra or {}), **alone, **order,
                                 **({"comment": row["_comment"]} if row.get("_comment") else {}),
                                 **({"together": together["id"]} if together else {})},
                           signed={kind: did, "version": version, "source_sha256": digest, **lines,

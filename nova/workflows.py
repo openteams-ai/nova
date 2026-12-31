@@ -480,6 +480,7 @@ class Step:
     on_edge: str | None = None
     edge_label: str | None = None    # the words of the one edge a task with one way on does: its button says them
     at_state: str | None = None
+    held: bool = False               # the move is signed as the task's, and made once its way's automations have run
     exits: list = field(default_factory=list)   # the edges out of its state (``access`` may list who takes each one)
     workflow: str = ""               # the id of the workflow it is a step of, set when the workflow is read
     outcome_when: dict = field(default_factory=dict)
@@ -624,7 +625,13 @@ def not_by_people(name: str) -> bool:
     return name in NOT_BY_PEOPLE or bool(NAMED_EDITORS.fullmatch(name) or NAMED_MEMBERS.fullmatch(name))
 
 
-def parse(source: str, catalog=None) -> Workflow:
+def moves_after(row: dict) -> bool:
+    """Whether a version row's workflow moves the record after a way's automations. A version that was never in force is
+    read so; one that was keeps the order it came into force with (``moves_after``, set then: nova/hub.py)."""
+    return row.get("status") not in ("active", "retired") or row.get("moves_after") is True
+
+
+def parse(source: str, catalog=None, after: bool = True) -> Workflow:
     """Parse and validate a workflow. ``catalog`` (a Pack) checks roles, skills, actions and record types. Every
     version is read by the same rules, whenever it was approved: one in force that a newer rule refuses is not read
     (``Hub.workflows`` leaves it out and says why) until a version that passes is approved."""
@@ -766,7 +773,7 @@ def parse(source: str, catalog=None) -> Workflow:
             "steps: a workflow is written as its record's states and the edges between them ([start], [[state]], "
             "[[edge]]), not as a list of [[steps]]. See \"States and edges\" in docs/workflows.md."])
     from .states import compile_states
-    doc["steps"], shape = compile_states(doc, problems)
+    doc["steps"], shape = compile_states(doc, problems, after)
     if not doc["steps"] and not problems:
         problems.append("state: a workflow written as states and edges needs at least one state with its work")
     steps: list[Step] = []
@@ -818,7 +825,7 @@ def parse(source: str, catalog=None) -> Workflow:
             until=raw.get("until") or None, wait_for=raw.get("for") or None, at=raw.get("at") or None,
             timeout=raw.get("timeout") or None, state=raw.get("state") or None,
             moves=list(raw.get("moves") or []) if isinstance(raw.get("moves") or [], list) else [None],
-            needs=raw.get("needs"), on_edge=raw.get("on_edge"), edge_label=raw.get("edge_label") or None, at_state=raw.get("at_state"),
+            needs=raw.get("needs"), on_edge=raw.get("on_edge"), edge_label=raw.get("edge_label") or None, at_state=raw.get("at_state"), held=raw.get("held") is True,
             exits=[str(x) for x in raw.get("exits") or []] if isinstance(raw.get("exits") or [], list) else [],
             outcome_when=dict(raw.get("outcome_when") or {}), outcome_labels=dict(raw.get("outcome_labels") or {}),
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],

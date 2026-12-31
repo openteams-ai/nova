@@ -344,7 +344,7 @@ def came_along(shape: dict, stop: str) -> str | None:
 
 
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
-WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels", "answers", "follows")
+WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels", "answers", "follows", "held")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
@@ -410,8 +410,9 @@ def _reads(step: dict, sid: str) -> bool:
 
 def _may_divert(edge: dict) -> bool:
     """Whether an edge's automations may send the record elsewhere than its ``to``: a diversion (``to``), one
-    that says where the record goes if it fails (``on_fail``), or one that may refuse the move (``refuses``). Such an edge's
-    move waits for them, so a task on its one edge out does not move the record by itself (it would be at the edge's ``to`` before they ran)."""
+    that says where the record goes if it fails (``on_fail``), or one that may refuse the move (``refuses``). In a version that
+    came into force before every way's automations ran first (``compile_states``, ``after``), only such an edge's move waits
+    for them."""
     return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail") or a.get("refuses")) for a in edge["do"])
 
 
@@ -886,7 +887,15 @@ def _plain_id(what: str, sid, problems: list[str]) -> None:
                         f"itself)")
 
 
-def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
+def moved_first(wf) -> set:
+    """The ways out whose automations run after the record has moved: the order of a version that was in force before the
+    record moved once they had run. Every other way with automations moves the record after them."""
+    edges = (wf.shape or {}).get("edges") or []
+    return {e["id"] for s in wf.steps if s.state and s.at_state and not s.held for e in edges
+            if e["from"] == s.at_state and e.get("steps") and (s.on_edge == e["id"] or e["to"] == s.state)}
+
+
+def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[list[dict], dict]:
     """The steps a states-and-edges workflow runs as, and its shape for its page:
     ``{"start": edge, "states": [state], "edges": [edge]}``, each edge with ``steps`` (its automations' ids) and
     ``lands`` (the states it can end in)."""
@@ -1065,6 +1074,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     all_out: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
 
+    def waits(e: dict) -> bool:
+        """Whether the record moves along ``e`` only once its automations have run."""
+        return bool(e["do"]) if after else _may_divert(e)
+
     def state_said(sid: str) -> str:   # a problem names its state by its title ("Review"), by its id only when it has none
         return f"state {names[sid]}" if names.get(sid) and names[sid] != sid else f"state {sid}"
     # where a walk of the graph begins: the entry's state and the states its automations divert to; a start that
@@ -1204,7 +1217,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"{where}: a decision chooses between edges; this state has "
                                 f"{'one' if outs else 'none'}")
             elif alone and outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
-                    and not _may_divert(outs[0]):
+                    and not waits(outs[0]):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
             w["exits"] = [e["id"] for e in outs]   # the edges out of its state: who takes them is the organization's ``access``
@@ -1216,9 +1229,11 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if in_order and compiled:   # it waits for the piece before it, and for the script that keeps that one's answer
                 w["follows"] = [compiled[-1].get("id"), *[a.get("id") for a in scripts.get(sid, []) if a["answers"] == compiled[-1].get("id")]]
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
-                    and not _may_divert(outs[0]):
+                    and (not waits(outs[0]) or after and outs[0].get("sign")):
                 # one way on: the task is that move, so moving the record along it on its page does the task
                 w["state"], w["on_edge"] = outs[0]["to"], outs[0]["id"]
+                if after and outs[0]["do"]:   # signed there, and made once the way's automations have run
+                    w["held"] = True
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
             w["place"] = ("work", state_at[si], wi)
