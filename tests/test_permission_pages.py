@@ -312,7 +312,7 @@ def test_its_pages_fit_a_phone(two):  # noqa: F811
     spec = draft(h)
     give(h, spec, "Quote", view=DESK, create=DESK)
     other = approve(h, draft(h, name="Shop work"))
-    h.propose_space_permissions(M(h, "amara"), yard, other)
+    h.propose_space_permissions(M(h, "amara"), yard, space_specification(h, permission_specification={"reference": other}))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(h, dev=True)))   # (dev: the cookie says who)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:

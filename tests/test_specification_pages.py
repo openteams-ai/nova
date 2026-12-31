@@ -63,7 +63,8 @@ def test_what_a_specification_says_is_for_who_may_open_it(yard):
     only = {k: ["workshop-manager"] for k in ("view", "create", "edit", "delete", "move")}
     say_access(yard, specifications.SCHEME, only)
     assert "Record specification you may not open" in said("noor") and "Every type" not in said("noor")
-    assert said("noor").count("Standard") == 1 and "Permission specification:</b> Standard" in said("noor")   # the name of that one alone is for everybody
+    # the names of those two alone are for everybody: which the space picks, and who may do what in it
+    assert said("noor").count("Standard") == 2 and "Permission specification:</b> Standard" in said("noor") and "Space specification:</b> Standard" in said("noor")
     assert "Every type a space may hold" in said("rana")
 
 
@@ -114,12 +115,15 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
     words = passphrase(hub, "amara")
     moved("liam", approved.REVIEW)
     signed()
+    standard = f"{specifications.SPACE}/{specifications.STANDARD}"
+    both = approve(hub, draft(hub, specifications.SPACE, "rana", record_specification={"reference": f"{RECORDS}/standard"},
+                              permission_specification={"reference": f"{specifications.PERMISSIONS}/standard"},
+                              workflow_specification={"reference": flows}), "amara", "rana")
     homes = []
     for name in ("Yard", "Shed"):
         page = _get(hub, "rana", "/records/Space/new")
-        assert re.search(rf'name="permission_specification" value="{specifications.PERMISSIONS}/standard"[^>]* checked', page)   # Standard is chosen already
-        homes.append(sent(hub, "rana", "/records/Space", name=name, permission_specification=f"{specifications.PERMISSIONS}/standard",
-                          workflow_specification=flows).removeprefix("/records/"))
+        assert re.search(rf'name="space_specification" value="{standard}"[^>]* checked', page)   # Standard is chosen already
+        homes.append(sent(hub, "rana", "/records/Space", name=name, space_specification=both).removeprefix("/records/"))
     assert [carried(hub, lend(hub, h)) for h in homes] == [POST] * 2
     moved("liam", approved.DRAFT)
     send(hub, "liam", f"/records/{flows}/edit", {**row(f"/records/{flows}?edit=1", "equipment-loan"), "name": "By hand"})
@@ -133,4 +137,4 @@ def test_one_is_written_approved_chosen_for_two_spaces_and_changed_for_both_in_t
 def test_a_space_is_refused_in_the_browser_without_one(yard):
     code, _, said = _post(yard, "rana", "/records/Space", name="Shed")
     wrong = said[said.find('role="alert"'):].partition("</ul>")[0]
-    assert code == 422 and "Permission specification" in wrong, wrong
+    assert code == 422 and "Space specification" in wrong, wrong
