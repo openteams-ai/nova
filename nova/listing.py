@@ -103,8 +103,17 @@ def _kin(hub, rt) -> list[str]:
 def filterable(hub, member, rt) -> list[dict]:
     """The fields of ``rt`` a reader may filter by: a plain field they may read, in the type and any type under it, and whom every
     record names (its assignee, its reporter)."""
+    rt = _viewed(hub, rt)
     return [f for f in (*rt.fields, *every(rt)) if f["type"] in FILTER_TYPES and "*" not in f["path"] and f.get("show", True) is not False
             and not _hidden(hub, member, rt, f)]
+
+
+def _viewed(hub, rt):
+    """``rt``, with a field for its records' state where no field of it says it (``state_keys.viewed``)."""
+    top = (rt.lifecycle or {}).get("path", schema.STATE_KEY).split(".")[0]
+    if not getattr(rt, "id", "") or any(f["path"].split(".")[0] == top for f in rt.fields):
+        return rt
+    return state_keys.viewed(hub, rt.id) or rt
 
 
 def sortable(hub, member, rt) -> list[dict]:
@@ -474,6 +483,7 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
     first is refused, in words (``hub.Invalid``)."""
     from .hub import Invalid
     out = Listing()
+    rt = _viewed(hub, rt)
     cols = Columns(hub, member, rt)
     today = hub.engine.now().date().isoformat()
     conds = []
@@ -522,7 +532,8 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
             skip(f"You may not read {f['label']}, so the list is not sorted by it.")
         else:
             out.sort = (f, desc)
-            out.order = cols.order(f, desc)
+            staged = rt.lifecycle and f["path"] == rt.lifecycle["path"] and not f.get("choices")
+            out.order = cols.order({**f, "choices": state_keys.all_keys(hub, rt)} if staged else f, desc)
     return out
 
 

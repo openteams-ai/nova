@@ -2686,6 +2686,7 @@ class RecordPages:
         several values, ``!`` and the rest); none for a field with no list, or too many records to show."""
         from .. import views as viewmod
         opts: list[tuple[str, str]] = []
+        rt = state_keys.viewed(self.hub, rt.id) if f["type"] == "choice" and not f.get("choices") and not rt.lifecycle else rt
         if f["type"] == "reference":
             options, many = self._ref_options(f, [], me)
             if many or not options or len(options) > 100:
@@ -5506,11 +5507,11 @@ class RecordPages:
         from .server import Rendered
         me, hub = req["me"], self.hub
         rtype, _, rid = ref.partition("/")
-        if not rt.lifecycle:
-            raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
         rec = hub.read_record(me, ref, stored=True)
         hub.require_told(me, hub.records.read(rtype, rid) or rec)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
+        if not rt.lifecycle:
+            raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
         st, to = rt.state_of(rec), f.get("to", "")
         to = to.removeprefix(f"{(rec.get('meta') or {}).get('workflow')}/")   # a board's column names a workflow's own state by its key
         t = rt.transition(st, to)

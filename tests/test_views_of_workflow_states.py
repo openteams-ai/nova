@@ -1,4 +1,5 @@
 """A view over a type that lists no states reads the states of the workflows its records follow, or will follow (#768)."""
+import html
 import json
 import re
 
@@ -125,6 +126,8 @@ def test_two_spaces_with_different_workflows_in_one_view(shop):
     deal(hub, at["Dock"], "Gagnon")
     chart, board = widgets(hub, "rana", CHART, BOARD)
     assert said(chart) == [("Won (Sell)", 1), ("Asked", 1), ("Won (Serve)", 1)]
+    summed, = widgets(hub, "rana", {"kind": "chart", "group_by": "status", "measure": "sum(value)"})
+    assert list(summed["counts"].items()) == [("Won (Sell)", 10), ("Asked", 10), ("Won (Serve)", 10)]
     assert columns(board) == ["Lead", "Qualified", "Proposal", "Won (Sell)", "Lost", "Asked", "Doing", "Won (Serve)"]
     asked, = widgets(hub, "rana", {"kind": "count", "where": "record.status == 'won'"})
     assert "more than one workflow has a state 'won'" in asked["note"]
@@ -167,3 +170,35 @@ def test_the_view_builder_offers_state_and_saves_it(shop, server):
     assert code == 303 and hub.view("pipeline").widgets[0]["group_by"] == "status"
     code, page = call(server, "GET", "/views/pipeline", token(hub, "rana"))
     assert code == 200 and "Qualified" in page and "sales-flow/qualified</" not in page
+
+
+def test_a_card_moves_only_along_its_own_workflow(shop, server):
+    hub, at = shop
+    ref = deal(hub, at["Dock"], "Tremblay")
+    hub.save_view(M(hub, "rana"), json.dumps({"id": "pipeline", "title": "Pipeline", "widget": [
+        {"kind": "board", "type": "Deal", "group_by": "status"}]}), "")
+    send = browser(server, f"nova_session={hub.start_session(M(hub, 'rana'))}")
+    code, page = send("GET", "/views/pipeline")
+    offered = json.loads(html.unescape(re.search(r"data-moves=['\"](\{.*?\})['\"]", page).group(1)))
+    assert code == 200 and offered and all(k.startswith("service-flow/") for k in offered)   # where a drop is taken
+    code, page = send("POST", f"/records/{ref}/move", {"to": "sales-flow/qualified", "_back": "/views/pipeline", "_ask": "1"})
+    assert code == 422 and "moves only along the states of its own workflow" in page
+    assert hub.records.read(*ref.split("/", 1))["status"] == "asked"
+
+
+def test_the_list_of_the_type_filters_and_sorts_by_its_state(shop, server):
+    hub, at = shop
+    refs = [deal(hub, at["Yard"], "Roy", "qualified"), deal(hub, at["Yard"], "Tremblay"), deal(hub, at["Dock"], "Gagnon")]
+    rana = token(hub, "rana")
+
+    def listed(query: str) -> list[str]:
+        """The deals the list at ``query`` links to, in the order it does."""
+        code, page = call(server, "GET", f"/records/Deal{query}", rana)
+        assert code == 200
+        main = page[page.index("<main"):]
+        return sorted((r for r in refs if f'href="/records/{r}"' in main), key=lambda r: main.index(f'href="/records/{r}"'))
+
+    code, page = call(server, "GET", "/records/Deal", rana)
+    assert re.search(r'<option value="sales-flow/qualified"[^>]*>Qualified<', page)
+    assert listed("?f.status=Qualified") == [refs[0]]
+    assert listed("?sort=status") == [refs[1], refs[0], refs[2]]   # each workflow's own order

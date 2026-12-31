@@ -469,8 +469,6 @@ class MovesMixin:
         from .hub import Denied, Invalid, NotFound
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        if not rt.lifecycle:
-            raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} has no states to move through")
         self.require_listed(actor, "view", ref, f"read {self.records_words(rtype)}")
         values = dict(values or {})
         with self.db:
@@ -478,6 +476,11 @@ class MovesMixin:
             if not rec:
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
+            if not rt.lifecycle:
+                raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} has no states to move through")
+            to = to.removeprefix(f"{(rec.get('meta') or {}).get('workflow')}/")  # a board's column names a workflow's own state by its key
+            if "/" in to:
+                raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} moves only along the states of its own workflow")
             old = rt.state_of(rec)
             t = rt.transition(old, to)
             if t is None or old == to or t.get("entry"):  # a workflow's entry is where a run puts it, not a person
