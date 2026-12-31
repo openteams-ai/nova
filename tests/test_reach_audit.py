@@ -405,8 +405,6 @@ FUNCTIONS = {
     ("nova/specification_split.py", "_draft"): "a change that waits goes into the draft it belongs to, by Nova; its writers stay its authors",
     ("nova/specification_split.py", "_strip"): "the record specification without what is said elsewhere from now on, written by Nova",
     ("nova/flows.py", "lets"): "answers yes or no to the engine's own write check, and nothing of the record: only whether it is kept from somebody",
-    ("nova/web/specification_lines.py", "written_for_it"): "the specifications written for one record specification, to put them in the order of their "
-                                                          "names: those the reader may not open are only counted",
 }
 
 
