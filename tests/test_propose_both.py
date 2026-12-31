@@ -14,6 +14,7 @@ from nova.web.server import App
 from test_check_together import FLOW, LOAN, in_force, kept
 from test_propose_together import statuses
 from test_web import call, server, token  # noqa: F401 - server is a fixture
+from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 from test_workflow_editor_in_browser import READY, editing
 
 BARE = {k: v for k, v in LOAN.items() if k != "workflow"}   # a type that names no workflow
