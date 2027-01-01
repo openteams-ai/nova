@@ -4,8 +4,11 @@ Through an action (``through``), the step may name file fields of the run's own 
 instead of into a document's own, and ``keep_as``, where the same words are kept too, as Markdown, in the same write.
 
 ``how: anew`` makes the file again, from a released template found by its title in the run's space, or from the words alone under the title.
-``how: append`` adds a part under a heading at the end of the file there is, once. The record is the run's, or the draft document the step
-names. What is open in the office editor is saved first.
+``how: append`` adds a part under a heading at the end of the file there is, once, and ``how: after-note`` right after its note. ``how: fill``
+gives each field of the file there is that nobody has filled its ``values``; what a field holds stays. ``how: note`` puts the words (one
+paragraph a line) in place of the words of the note at the start; the rest of the file is as it was. ``fill``, ``note`` and ``after-note`` take a
+person's words and the organization's own only: an agent's words go in by ``anew`` and ``append``, under the note that says so. The record is
+the run's, or the draft document the step names. What is open in the office editor is saved first.
 
 An agent's words are held to what the agent really had, here, whoever worked them out: an address it did not open at that work is taken out, a
 ``[[link]]`` to a document it was not shown becomes its words, and pictures and raw HTML go. Nova says who wrote them and writes the note that
@@ -196,7 +199,7 @@ def own_fields(engine, run: dict, params: dict, writing) -> tuple[str, str, str]
 def words_kept(how: str, heading: str, words: str, places: dict, values: dict) -> str:
     """The words of one write as Markdown, as they went into the Word file: the heading of a part that was added, the words, each longer
     text and each value of a template."""
-    top = f"# {cites.escaped(heading)}" if how == "append" and heading else ""
+    top = f"# {cites.escaped(heading)}" if how in ("append", "after-note") and heading else ""
     return "\n\n".join(x for x in (top, words, *places.values(), *values.values()) if x and x.strip())
 
 
@@ -240,8 +243,8 @@ def act_write_words(engine, run, step, params, actor):
     how many addresses and links were taken out."""
     hub = engine.hub
     how = str(params.get("how") or "anew")
-    if how not in ("anew", "append"):
-        raise KeptApart("how: anew or append")
+    if how not in ("anew", "append", "after-note", "fill", "note"):
+        raise KeptApart("how: anew, append, after-note, fill or note")
     writing = engine.writing_unread()
     run_ref, into, keep_as = own_fields(engine, run, params, writing)
     slot = into or "file"
@@ -278,6 +281,9 @@ def act_write_words(engine, run, step, params, actor):
     outside = bool(writing and writing.outside) or any(isinstance(got := ((run.get("ctx") or {}).get(sid) or {}).get("outside"), dict)
                                                       and got.get("kind") for sid in works)
     known = str(params.get("known_in") or "")
+    if how in ("fill", "note", "after-note") and (writing or not person):
+        # (a note says who wrote the file and a field may be a person's to answer: an agent's words change neither)
+        raise KeptApart(f"how: {how} takes a person's own words, not an agent's: nothing was written")
     held = None if person else Held(engine, run, works, known_from(hub, run, known) if known else ())
     clean = held or (lambda text: cites.lines(text, MAX_WORDS))
 
@@ -320,6 +326,22 @@ def act_write_words(engine, run, step, params, actor):
             data = word.document(words, title=title, note=note, link=link)
         comment = ("Wrote the words into the document." if person else f"Words {handed} handed in, written into the document." if handed else
                    f"{by}'s words, written into the document: no person has checked them yet.") + used
+    elif how in ("fill", "note"):
+        if data is None:
+            raise KeptApart("the document has no Word file to write in: nothing was written")
+        if how == "fill":
+            given = {k: v for k, v in values.items() if v}
+            if not given:
+                raise KeptApart("there are no values to fill: nothing was written")
+            data, filled, _ = lib.package_fields.fill_file(data, "docx", given)   # noqa: F821 - only what nobody has filled
+            if not filled:
+                return {**out, "already": True, "summary": "No field of the file was left to fill, so nothing was written."}
+            comment = "Filled fields of the document."
+        else:
+            if not words:
+                raise KeptApart("there are no words for the note: nothing was written")
+            data = word.put_note(data, words.split("\n"))
+            comment = "Wrote the note at the start of the document."
     else:
         heading = _one(clean(params.get("heading")))[:200]
         if not heading or not words:
@@ -331,9 +353,11 @@ def act_write_words(engine, run, step, params, actor):
             note = [theirs or f"{by[:1].upper() + by[1:]} wrote this part on {today}. No person has checked it.", *note]
         # (a heading of the part's own words never starts another part of the document)
         body = "\n\n".join([top, *(f"**{cites.escaped(line)}**" for line in note), re.sub(r"(?m)^([ \t]*)#(?=[ \t])", r"\1##", words)])
-        data = appended(data, body, link=link) if data is not None else word.document(f"# {cites.escaped(title)}\n\n{body}", title=title,
-                                                                                    link=link)
-        comment = ("Added a part at the end of the document." if person else f"Words {handed} handed in, added at the end of the document." if handed else
+        add = word.insert_after_note if how == "after-note" else appended
+        data = add(data, body, link=link) if data is not None else word.document(f"# {cites.escaped(title)}\n\n{body}", title=title,
+                                                                                link=link)
+        comment = ("Added a part after the note of the document." if how == "after-note" else
+                   "Added a part at the end of the document." if person else f"Words {handed} handed in, added at the end of the document." if handed else
                    f"{by}'s words, added at the end of the document: no person has checked them.")
     new = hub.add_file(actor, ref.partition("/")[0], data, file_name(title), word.DOCX)
     sets = {slot: new}
