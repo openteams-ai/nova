@@ -500,7 +500,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.on_begin.append(self._transaction_begun)
         self.db.on_raised.append(self._counters_raised)
         if database is None:   # (a copy an upgrade is tried on is not the organization this process runs)
-            convert.editor_is_asked(lambda: hooks.converter_address(self) if self.pack else "")
+            open_here = weakref.ref(self)   # what is asked for the process's life holds no organization open (its folder goes with it)
+            convert.editor_is_asked(lambda: hooks.converter_address(hub) if (hub := open_here()) is not None and hub.pack else "")
         self._subjects()
         if self.pack and pack is None:
             try:
