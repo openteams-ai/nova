@@ -1,0 +1,14 @@
+{
+  "remark": [
+    "The provider sbir-topic as an action of an organization's own (#770): a submission's steps name it, context: [\"action:own.topic\"]. The module does not run it yet."
+  ],
+  "id": "sbir.topic",
+  "title": "The submission's topic",
+  "summary": "The submission's own topic and solicitation in full, as the agency published them.",
+  "record": "SbirPackage",
+  "reads": ["title", "topic_number", "solicitation_number", "batch"],
+  "asks": {
+    "SbirBatch": ["snapshot"]
+  },
+  "outside": "the title and description of one solicitation topic and its solicitation, written by the agency"
+}

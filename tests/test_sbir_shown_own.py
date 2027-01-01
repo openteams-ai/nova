@@ -89,3 +89,18 @@ def test_the_researcher_may_not_open_the_batch_and_is_given_none_of_it(team):  #
     with pytest.raises(ProviderMissing):
         context_actions.shown(team.engine, run_of(team, ref, BATCH), team.workflow(BATCH)[0].step("research"), team.member(research.BOT),
                               "action:own.research-topics")
+
+
+# ============================================================================================================ a submission
+def test_the_submission_s_topic_is_given_as_the_module_gives_it_and_says_when_it_is_gone(firm):  # noqa: F811
+    subs = sub_tests.accepted(firm)
+    own_action(firm, "topic")
+    for ref in subs.values():
+        want = theirs(firm, "sbir-topic", ref, "fill", WF)
+        got = mine(firm, "topic", ref, "fill", wf=WF)["sections"][0]["text"]
+        assert want["found"] and framed(got) == want["topic"]
+    ref = subs["DEMO-C01-01"]
+    firm.db.records.update({"_id": read(firm, ref)["batch"]["reference"]}, {"$unset": {"data.snapshot": ""}})
+    want = theirs(firm, "sbir-topic", ref, "fill", WF)
+    got = mine(firm, "topic", ref, "fill", wf=WF)["sections"][0]["text"]
+    assert not want["found"] and framed(got) == want["topic"]
