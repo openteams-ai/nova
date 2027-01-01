@@ -1,9 +1,12 @@
 """NOVA_SHARD: the parts of a run together run every test once, each part loads only its own files, and none is given far more."""
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import conftest
 import pytest
 from conftest import _divide, _measured, _times
 
@@ -38,6 +41,26 @@ def test_parts_are_even_in_time_where_the_files_were_measured(tmp_path, monkeypa
     assert _measured() == {}   # not there: the tests are counted, as they always were
     (tmp_path / "times.json").write_text('{"unit": {"tests/test_slow.py": 200}}')
     assert _measured()["unit"] == {"tests/test_slow.py": 200}
+
+
+@pytest.mark.parametrize("integration, first", [(True, ["test_a.py"]), (False, ["test_a.py", "test_c.py"])])
+def test_a_run_of_both_kinds_is_cut_by_the_times_kept_for_it(tmp_path, monkeypatch, integration, first):
+    for k in "abc":
+        (tmp_path / f"test_{k}.py").write_text("".join(f"def test_{i}(): pass\n" for i in range(3)))
+    at = lambda k: os.path.relpath(tmp_path / f"test_{k}.py", ROOT)   # noqa: E731
+    (tmp_path / "times.json").write_text(json.dumps({"all": {at("a"): 10, at("b"): 5, at("c"): 5}}))
+    monkeypatch.setenv("NOVA_TEST_TIMES", str(tmp_path / "times.json"))
+    monkeypatch.setenv("NOVA_SHARD", "0/2")
+    monkeypatch.setattr(conftest, "_PIECES", {})   # (this run may be in parts itself)
+    config = SimpleNamespace(stash=pytest.Stash(), args=[str(tmp_path)], option=SimpleNamespace(markexpr=""),
+                             getoption=lambda name, default=None: integration if name == "--integration" else default)
+    conftest.pytest_collection(SimpleNamespace(config=config))
+    assert sorted(os.path.basename(f) for f in config.args) == first
+
+
+def test_the_times_kept_for_a_night_name_files_of_the_suite():
+    took = json.loads((ROOT / "tests" / "times.json").read_text())["all"]
+    assert len(took) > 900 and all(f.startswith("tests/test_") and s >= 0 for f, s in took.items())
 
 
 def _run(tmp_path, args, n):

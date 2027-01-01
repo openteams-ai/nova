@@ -147,6 +147,8 @@ jobs:
         run: |
           . .venv/bin/activate
           chosen=""
+          # every test: the parts are cut by what each file took (scripts/test-times.py), not by how many tests it has
+          if [ "$EVERY" = true ]; then export NOVA_TEST_TIMES="$PWD/tests/times.json"; fi
           if [ "$EVERY" != true ]; then
             chosen=--critical
             # a push to main: "changed" is since the commit before it. All zeros, or a commit this clone lacks: the critical ones alone

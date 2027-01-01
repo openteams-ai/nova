@@ -1665,8 +1665,10 @@ def pytest_collection(session):
     if critical:
         files = {f: n for f, n in files.items() if os.path.relpath(f, uses.ROOT) in critical}
     if shard:
-        kind = "integration" if session.config.option.markexpr == "integration" else "unit"
-        weights = files if choice else _times(files, kind, _measured())   # (of a choice only some tests of a file run: they are counted)
+        measured = _measured()
+        kind = "integration" if session.config.option.markexpr == "integration" else \
+            "all" if "all" in measured and session.config.getoption("--integration", False) else "unit"   # both kinds: tests/times.json
+        weights = files if choice else _times(files, kind, measured)   # (of a choice only some tests of a file run: they are counted)
         _PIECES.update((files and _divide(weights, shard[1], files)[shard[0]]) or {a_file: (set(), 1)})  # nothing for this part: a file, and none of its tests
         files = _PIECES
     session.config.args = list(files) or [a_file]

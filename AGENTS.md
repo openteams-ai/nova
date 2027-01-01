@@ -416,7 +416,8 @@ Which run when: while building, your own tests. Before a merge, `pytest --critic
 the test files your branch added or changed. GitHub Actions (`.github/workflows/tests.yml`) runs that on every pull
 request and push to main, and every test every night. A failure of the night is mended first the next morning, before
 anything new is merged; the run puts it in an issue labelled `nightly`, with the parts that did not finish and how far they
-got (`scripts/ci-issue.sh`: names of tests and numbers only).
+got (`scripts/ci-issue.sh`: names of tests and numbers only). Its parts are cut by the seconds of each file in `tests/times.json`
+(`scripts/test-times.py` writes it from a night's record).
 
 A new test is a unit test unless what it does needs a real server's own behaviour (locks between processes, index builds, a
 subprocess that opens the database), a browser, Collabora, docker or helm. Then mark it, with what it needs in a comment beside the

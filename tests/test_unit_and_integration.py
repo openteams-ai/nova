@@ -133,6 +133,7 @@ def test_github_runs_the_critical_tests_of_a_change_and_every_test_each_night():
     assert jobs == [f"{' ' if i else ''}{i}" for i in range(16)] and f"JOBS: {len(jobs)} " in said
     assert "SHARDS_PER_JOB: 4    #" in said and 'scripts/ci-issue.sh logs "$JOBS" "$SHARDS_PER_JOB"' in said and "SHARDS_PER_JOB: 4\n" in said
     assert "&& 90 || 40 }}" in said
+    assert 'if [ "$EVERY" = true ]; then export NOVA_TEST_TIMES="$PWD/tests/times.json"; fi' in said
     # a job cut off at its time limit is neither a success nor a failure: its logs are kept all the same
     assert "- name: Keep the logs\n        if: always()\n" in said and "/logs/shard-*.ran" in said
 
