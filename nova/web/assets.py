@@ -6103,7 +6103,8 @@ function redrawOnSave() {
     const now = parts(document), next = parts(fresh);
     left.forEach((i) => {
       const a = now[i], b = next[i];
-      if (!a || !b || a.dataset.live) { left.delete(i); return; }
+      // (a part that holds a frame of a file itself, as a screen's viewer widget puts one in a tab, would load it anew)
+      if (!a || !b || a.dataset.live || a.querySelector("iframe.doc-office")) { left.delete(i); return; }
       if (a.contains(document.activeElement) || typed(a) || a.querySelector("[data-live]")) return;
       const open = new Map([...a.querySelectorAll("details")].map((d) => [words(d), d.open]));
       b.querySelectorAll("details").forEach((d) => { if (open.has(words(d))) d.open = open.get(words(d)); });

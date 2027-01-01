@@ -122,6 +122,11 @@ def viewers(pack) -> dict:
     return dict(getattr(pack, "viewers", None) or {})
 
 
+def viewer_parts(pack) -> list[str]:
+    """The ids of the parts that show files here: those a screen's ``<part>.viewer`` widget can name."""
+    return sorted({part_of(key) for key in viewers(pack)})
+
+
 def part_of(key: str) -> str:
     """The id of the part an entry of one of these tables is (``<part>.<name>``)."""
     return key.partition(".")[0]
@@ -307,9 +312,11 @@ def record_routes(pack, path: str):
                 yield method, spec, (m.group(1), m.group(2), m.group(4) or "")
 
 
-def _viewer_entry(pack, name: str, content_type: str) -> tuple[str, dict, str] | None:
+def _viewer_entry(pack, name: str, content_type: str, part: str = "") -> tuple[str, dict, str] | None:
     found = []
     for key, spec in viewers(pack).items():
+        if part and part_of(key) != part:
+            continue
         ext = ask(spec, "extension", "", name, content_type, kind=str) if spec.get("extension") else _suffix(name)
         if ext and ext in spec["extensions"]:
             found.append((key, spec, ext))
@@ -319,9 +326,10 @@ def _viewer_entry(pack, name: str, content_type: str) -> tuple[str, dict, str] |
     return found[0] if found else None
 
 
-def viewer_for(pack, name: str, content_type: str = "") -> tuple[dict, str] | None:
-    """``(viewer, extension)`` for the viewer that shows a file of this name and content type, else None."""
-    found = _viewer_entry(pack, name, content_type)
+def viewer_for(pack, name: str, content_type: str = "", part: str = "") -> tuple[dict, str] | None:
+    """``(viewer, extension)`` for the viewer that shows a file of this name and content type, else None. ``part``: that part's
+    viewer and no other's."""
+    found = _viewer_entry(pack, name, content_type, part)
     return (found[1], found[2]) if found else None
 
 

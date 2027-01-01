@@ -123,11 +123,12 @@ def as_shown(rt, name: str, sc: Screen) -> Screen:
     return replace(sc, tabs=tabs)
 
 
-def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
+def page_tabs(sc: Screen | None, hidden=(), unread=()) -> list[dict]:
     """The tabs a record's page has from its view screen, beside its own (History, Work): ``{"id", "label", "fields"}`` each, with the
     fields its reader may read (``hidden``: the names of those they may not); one with none of them is not there. The ``id`` is what
     the address calls it (``?tab=screen-dates``): from its label, so it stays when the tabs are put in another order. The first of
-    them is the page's Details. [] for a screen of one tab, whose fields are Details."""
+    them is the page's Details. [] for a screen of one tab, whose fields are Details. ``unread``: the fields the reader may not
+    read, for a viewer widget, whose file is among ``hidden`` because it is not a row of the page."""
     if sc is None or len(sc.tabs) < 2:
         return []
     out, taken = [], set()
@@ -139,7 +140,8 @@ def page_tabs(sc: Screen | None, hidden=()) -> list[dict]:
             n += 1
             tid = f"{base}-{n}"
         taken.add(tid)
-        mine = schema.tab_of(t, [n for n in t["fields"] if n not in hidden], inside=lambda n: None if n in hidden else n)
+        mine = schema.tab_of(t, [n for n in t["fields"] if n not in hidden], inside=lambda n: None if n in hidden else n,
+                             file=lambda n: None if n in unread else n)
         if schema.screen_items(mine):
             out.append({"id": tid, **mine, "label": label})
     return out
@@ -171,6 +173,10 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
     if name and name != "view" and any("widgets" in t for t in sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it holds a widget, which only a record's page "
                    f"can: a form asks")
+    for n in sorted(schema.viewed(sc.tabs)):
+        if (own := rt.own_field_name(n)) is not None and rt.field(own)["type"] != "attachment":
+            out.append(f"{rt.label}: {whose} shows {rt.field(own)['label']} in a document viewer, which only a field that holds a "
+                       f"file can be in")
     if name == "create":
         out += [f"{n} is required on {rt.label}, so its create screen, {sc.title}, shows it"
                 for n in schema.left_off_create(rt.fields, rt.lifecycle, set(shown))]

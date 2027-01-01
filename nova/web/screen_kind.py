@@ -7,7 +7,8 @@ in the palette; one the screen has is said to be there, without its name (``~0``
 
 The canvas holds it as ``{"screen": the text without its tabs, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a
 tab that places its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. A
-block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. A widget is a block too,
+block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. A viewer widget is
+``{"widget": "collabora.viewer", "title", "of": as written, "shows": the type's own name, ...}``. A widget is a block too,
 ``{"widget", "title", "fields": as written, "names": {written: the type's own}, "tab", "width" or "grid"}``; a list, a board or a
 number has ``said`` (what it says of the records it shows) in place of the fields. The script is
 ``screen_assets.py``.
@@ -19,7 +20,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import remarks, schema, screen_widgets, specifications, views_query, visibility
+from .. import hooks, remarks, schema, screen_widgets, specifications, views_query, visibility
 from .. import screens as screensmod
 from ..workflows import DefinitionError
 from .picker import option
@@ -52,7 +53,9 @@ def _entry(block: dict, placed: bool):
     if "widget" in block:
         name = str(block["widget"])
         says = screen_widgets.SAYS.get(name)
-        if says is None:
+        if schema.viewer_part(name):
+            out = {**(was or {}), "widget": name, "of": str(block["of"])}
+        elif says is None:
             out = {**(was or {}), "widget": name, "fields": [str(n) for n in block["fields"]]}
         else:   # a list, a board or a number: what it says, without what was emptied
             said = block.get("said") or {}
@@ -81,6 +84,9 @@ def _blocks(entries: list, tab: int, own_name, more: dict) -> list[dict]:
         if _is_widget(x) and x["widget"] in screen_widgets.KINDS:
             said = {k: x[k] for k in screen_widgets.SAYS[x["widget"]] if k in x}
             b = {"widget": x["widget"], "title": str(x.get("title") or ""), "said": said, "tab": tab, **more}
+        elif _is_widget(x) and schema.viewer_part(x["widget"]):
+            of = str(x.get("of") or "")
+            b = {"widget": x["widget"], "title": str(x.get("title") or ""), "of": of, "shows": own_name(of), "tab": tab, **more}
         elif _is_widget(x):
             names = [str(n) for n in x.get("fields") or []]
             b = {"widget": x["widget"], "title": str(x.get("title") or ""), "fields": names, "names": {n: own_name(n) for n in names},
@@ -127,6 +133,8 @@ def _renamed(sc: dict, names: dict, conditions: dict | None = None) -> dict:
         if _is_widget(x) and isinstance(x.get("where"), str):
             x = {**x, "where": OF.sub(lambda m: f"of.{of.get(m.group(1), m.group(1))}", x["where"])}
         if _is_widget(x):
+            if "of" in x:
+                return {**x, "of": names.get(x["of"], x["of"])}
             return {**x, "fields": [names.get(n, n) for n in x["fields"]]} if "fields" in x else x
         if isinstance(x, str):
             return names.get(x, x)
@@ -215,7 +223,7 @@ class ScreenKind(CanvasKind):
         meta, tabs, blocks = dict(sc), [], []
         for t in meta.pop("tab", []):
             for b in _blocks(t.get("fields", []), len(tabs), self.own_name, {}):
-                if b.get("field") in self.seen_as:
+                if b.get("field") in self.seen_as or b.get("of") in self.seen_as:
                     b["locked"] = f"{UNSEEN}: it stays as it is."
                 blocks.append(b)
             tabs.append({**t, **({"fields": []} if "fields" in t else {})})
@@ -269,7 +277,9 @@ class ScreenKind(CanvasKind):
         there = {self.own_name(schema.entry_name(x)) for t in sc["tab"] for x in t.get("fields") or [] if not _is_widget(x)}
         for i, t in enumerate(remarks.raw(self.base).get("tab") or []):
             for x in t.get("fields") or []:
-                if _is_widget(x):
+                if _is_widget(x) and "of" in x:
+                    self._kept_viewer(sc, i, t.get("label", ""), x)
+                elif _is_widget(x):
                     self._kept_in_widget(sc, i, t.get("label", ""), x)
                 elif (own := self.own_name(schema.entry_name(x))) in self.unseen and own not in there:
                     if not sc["tab"]:
@@ -277,6 +287,22 @@ class ScreenKind(CanvasKind):
                     into = sc["tab"][min(i, len(sc["tab"]) - 1)]
                     into["fields"] = [*(into.get("fields") or []), x]
         return sc
+
+    def _kept_viewer(self, sc: dict, at_tab: int, label: str, was: dict) -> None:
+        """A viewer of a file the person may not read stays on its tab."""
+        own = self.own_name(was["of"])
+        if own not in self.unseen or any(_is_widget(x) and "of" in x and self.own_name(x["of"]) == own
+                                         for t in sc["tab"] for x in t.get("fields") or []):
+            return
+        if not sc["tab"]:
+            sc["tab"].append({"label": label})
+        tab = sc["tab"][min(at_tab, len(sc["tab"]) - 1)]
+        entries = tab.get("fields") or []
+        new = {k: v for k, v in was.items() if k != "at"}
+        if places := [x["at"] for x in entries if isinstance(x, dict) and "at" in x]:   # a placed tab: under what is there
+            new.pop("width", None)
+            new["at"] = {"x": 0, "y": max(p["y"] + p["h"] for p in places), "w": schema.SCREEN_COLUMNS, "h": 2}
+        tab["fields"] = [*entries, new]
 
     def _kept_in_widget(self, sc: dict, at_tab: int, label: str, was: dict) -> None:
         """The fields of a widget that the person may not read stay in it: in the one sent that is most like it, else in one of
@@ -349,7 +375,8 @@ class ScreenKind(CanvasKind):
         sc = remarks.raw(source) if source else {}
         page = self.is_page(sc)
         sid = str(sc.get("id") or self.sid)
-        return [self._listing(req, b, sid) if b.get("widget") in screen_widgets.KINDS else self._widget(b) if "widget" in b else self._block(str(b.get("field") or ""), page) for b in blocks]
+        return [self._listing(req, b, sid) if b.get("widget") in screen_widgets.KINDS else self._viewer(b) if "of" in b
+                else self._widget(b) if "widget" in b else self._block(str(b.get("field") or ""), page) for b in blocks]
 
     def is_page(self, sc: dict) -> bool:
         """Whether the screen is drawn as a record's page: it says it is shown, or, written before it could, is used as one."""
@@ -375,6 +402,32 @@ class ScreenKind(CanvasKind):
         if f["name"] in self.unseen:   # (written into the text by name: said no more of than one that was there)
             return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
         return {"html": said + (self._on_page(f) if page else self._on_form(f)) + self._said_of(f, page), "bad": bool(notes)}
+
+    def _viewer(self, block: dict) -> dict:
+        """A viewer widget as a box that says whose file is shown there: the file is a record's, and this is no record."""
+        name, app = str(block.get("of") or ""), self.app
+        if name in self.seen_as:
+            return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
+        f = self.rt.field(self.own_name(name))
+        if f is not None and f["name"] in self.unseen:
+            return {"html": f'<p class="muted">{e(UNSEEN)}</p>'}
+        about = [p for p in self.said if "viewer" in p] + self._about(name)
+        said = "".join(f"<li>{e(p)}</li>" for p in dict.fromkeys(about))
+        said = f'<ul class="dz-wp">{said}</ul>' if said else ""
+        if f is None:
+            return {"html": said or f'<ul class="dz-wp"><li>The record type has no field {e(name)}.</li></ul>', "bad": True}
+        part = schema.viewer_part(block.get("widget"))
+        how = "is shown here" if part in hooks.viewer_parts(app.hub.pack) else \
+            "has its name and a download here, until the connector that shows it is installed"
+        title = f'<h3 class="det-title">{e(block["title"])}</h3>' if str(block.get("title") or "").strip() else ""
+        return {"html": f'{said}{title}<p class="muted">The file in {e(f["label"])} {how}.</p>', "bad": bool(about)}
+
+    def viewers(self) -> list[dict]:
+        """The viewer widgets the palette offers: one for each part that shows files here, under its name."""
+        parts = hooks.viewer_parts(self.hub.pack)
+        named = {m.id: m.name for m in self.hub.pack.modules}
+        return [{"id": f"{p}.viewer", "label": "Document viewer" if len(parts) == 1 else f"Document viewer ({named.get(p, p)})"}
+                for p in parts]
 
     def _widget(self, block: dict) -> dict:
         """A widget as the page draws it, for a record that holds nothing."""
@@ -588,7 +641,8 @@ class ScreenPages:
         boot = {"doc": held, "fields": kind.fields(), "problems": problems or [], "new": not did, "for": kind.rt.label,
                 "page": kind.is_page(held["screen"]), "draft": "/api/define/screen-draft",
                 "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun},
-                "lists": kind.lists(), "subject": tid in self.hub.subject_types(), "gives": list_actions.offered(self.hub, tid)}
+                "lists": kind.lists(), "subject": tid in self.hub.subject_types(), "gives": list_actions.offered(self.hub, tid),
+                "viewers": kind.viewers()}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         name = self._name_of("screen", did, self.hub.definition_versions("screen", did)) if did else ""

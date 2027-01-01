@@ -1120,6 +1120,19 @@ its `email` field is narrowed here: write only what changes):
   20 lines at most (a board: 20 in each column), then **All of them** where a list's filters can say which they are. A reader
   sees only the records they may open and the fields they may read, in the counts and totals too.
   A `list` may instead name [an action that gives a list](#an-action-that-gives-a-list).
+- **Document viewer**, on a page only: a file of the record, shown where the screen puts it and not at the top of the page. The
+  palette offers it while a connector that shows files is installed (Collabora) and the record type has a field that holds a
+  file; its settings are a title (or none) and which field. In the text it is the connector's name with `.viewer`, and `of`, the
+  field:
+
+  ```json
+  {"widget": "collabora.viewer", "of": "file", "width": 12}
+  ```
+
+  Any record type with a file field can use it, whichever module the type is from. Who may open, change and comment on the file
+  is the record's to say, as everywhere, and a reader who may not read the field sees nothing of it. While the connector isn't
+  installed, its place has the file's name and a download, and the screen stays as it is. A create or edit screen with one is
+  refused.
 - **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
 
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each

@@ -3382,6 +3382,20 @@ ENTRY = 'a name, or {"field": "client", "width": 6}'
 # and a list, a board or a number of other records, said as a view's widget says it (``nova/screen_widgets.py``)
 SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number"}   # name -> what it is called
 WIDGET_KEYS = {"widget", "title", "width", "at", "remark"}   # of every widget; ``details`` has ``fields``, the others what they say
+# and a file of the record in a part's own viewer (#771): {"widget": "collabora.viewer", "of": "file"}. The name is that of the part
+# whose viewer it is, installed here or not, so that a screen outlives the connector it names
+VIEWER_WIDGET = re.compile(r"([a-z][a-z0-9-]*)\.viewer")
+
+
+def viewer_part(name) -> str:
+    """The part whose viewer the widget of this name is (``collabora`` of ``collabora.viewer``), else ""."""
+    got = VIEWER_WIDGET.fullmatch(name) if isinstance(name, str) else None
+    return got.group(1) if got else ""
+
+
+def viewed(tabs) -> set[str]:
+    """The names of the file fields that tabs which have been read show in a viewer widget."""
+    return {w["of"] for t in tabs for w in (t.get("widgets") or {}).values() if "of" in w}
 
 
 def entry_name(entry) -> str:
@@ -3394,7 +3408,10 @@ def entry_names(fields) -> list[str]:
     them through this."""
     out = []
     for x in fields or []:
-        out += x.get("fields") or [] if isinstance(x, dict) and "widget" in x else [entry_name(x)]
+        if isinstance(x, dict) and "widget" in x:
+            out += [x["of"]] if viewer_part(x["widget"]) and x.get("of") else x.get("fields") or []
+        else:
+            out.append(entry_name(x))
     return list(dict.fromkeys(str(n) for n in out))
 
 
@@ -3406,23 +3423,25 @@ def screen_items(tab: dict) -> list:
 
 def tab_names(tab: dict) -> list[str]:
     """Every field a tab that has been read shows, those in a widget too, each once, in its order."""
-    return list(dict.fromkeys(n for x in screen_items(tab) for n in (x.get("fields", []) if isinstance(x, dict) else [x])))
+    return list(dict.fromkeys(n for x in screen_items(tab) for n in (
+        [x["of"]] if isinstance(x, dict) and "of" in x else x.get("fields", []) if isinstance(x, dict) else [x])))
 
 
-def tab_of(tab: dict, names: list, was: dict | None = None, inside=None) -> dict:
+def tab_of(tab: dict, names: list, was: dict | None = None, inside=None, file=None) -> dict:
     """A tab that has been read, with these of its fields: its label, and how each of them is laid out (``widths``: name to columns,
     ``at``: name to its place). A field left out takes its layout with it, so a tab never names one its reader does not get.
     ``was``: the name a field has in ``tab``, for one that is renamed. ``inside``: a name in a widget to the name it has here, or
-    None to leave it out; a widget with nothing left is not there, and without ``inside`` (a form) none is."""
+    None to leave it out; a widget with nothing left is not there, and without ``inside`` (a form) none is. ``file``: the same for
+    the field a viewer widget shows (else ``inside``)."""
     out = {"label": tab["label"], "fields": names}
     for key in ("widths", "at"):
         if said := tab.get(key):
             if kept := {n: said[(was or {}).get(n, n)] for n in names if (was or {}).get(n, n) in said}:
                 out[key] = kept
     if inside is not None and (widgets := tab.get("widgets")):
-        left = {k: {**w, "fields": list(dict.fromkeys(m for n in w["fields"] if (m := inside(n)) is not None))} if "fields" in w else w
-                for k, w in widgets.items()}
-        if left := {k: w for k, w in left.items() if w.get("fields", True)}:
+        left = {k: {**w, "fields": list(dict.fromkeys(m for n in w["fields"] if (m := inside(n)) is not None))} if "fields" in w
+                else {**w, "of": (file or inside)(w["of"])} if "of" in w else w for k, w in widgets.items()}
+        if left := {k: w for k, w in left.items() if w.get("fields", True) and w.get("of", True)}:
             now = {(was or {}).get(n, n): n for n in names}
             out["widgets"] = left
             out["order"] = [n if n in left else now[n] for n in tab["order"] if n in left or n in now]
@@ -3471,12 +3490,14 @@ def _overlaps(a: dict, b: dict) -> bool:
 def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
     """One widget of a tab's ``fields``, read: ``{"widget", "title", "fields"}`` with ``width`` or ``at``; None when it cannot be."""
     name = x.get("widget")
-    if not isinstance(name, str) or name not in SCREEN_WIDGETS:
-        problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)})")
+    viewer = viewer_part(name)
+    if not isinstance(name, str) or name not in SCREEN_WIDGETS and not viewer:
+        problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)}, and the viewer a "
+                        f"connector gives, as collabora.viewer)")
         return None
     what = f"{where}: the {name} widget"
     from . import screen_widgets   # it stands on the views, which read this module as they load
-    keys = WIDGET_KEYS | set(screen_widgets.SAYS.get(name, ("fields",)))
+    keys = WIDGET_KEYS | set(("of",) if viewer else screen_widgets.SAYS.get(name, ("fields",)))
     problems += [f"{what} has no key {k!r} (it has: {', '.join(sorted(keys))})" for k in x if k not in keys]
     title, said = x.get("title", ""), x.get("fields")
     if not isinstance(title, str):
@@ -3487,6 +3508,16 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
         _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
         out = screen_widgets.read(x, what, problems)
         return {**out, **({"width": width} if width else {}), **({"at": at} if at else {})}
+    if viewer:
+        of = x.get("of")
+        if not isinstance(of, str) or not of:
+            problems.append(f'{what}: say which field holds the file it shows ("of": "file")')
+            return None
+        if (r := resolve(of)) is None:
+            problems.append(f"{where}: there is no field {of!r}")
+            return None
+        _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
+        return {"widget": name, "title": title.strip(), "of": r, **({"width": width} if width else {}), **({"at": at} if at else {})}
     if not said or not isinstance(said, list) or not all(isinstance(n, str) and n for n in said):
         problems.append(f'{what} shows at least one field: "fields" is a list of field names')
         return None

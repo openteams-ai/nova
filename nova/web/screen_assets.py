@@ -69,6 +69,18 @@ window.PH.canvas(root, (c) => {
     }
     panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Fields"), el("ul", {}, rows)));
   }
+  // a viewer of a file: which field's file it shows, of those the type holds files in
+  const isViewer = (w) => w.widget !== undefined && w.of !== undefined;
+  const files = () => Object.entries(F).filter(([, f]) => f.type === "attachment").map(([n, f]) => [n, f.label]);
+  const viewerName = (w) => ((boot.viewers || []).find((v) => v.id === w.widget) || { label: "Document viewer" }).label;
+  const shownOf = (w) => (F[w.shows] ? F[w.shows].label : "A field you can't see");
+  function viewerPanel(panel, w) {
+    if (w.locked) { panel.append(note(w.added ? w.locked + ": it is changed there." : w.locked)); return; }
+    panel.append(title("Title", "dz-w-title", w.title, (v) => { w.title = v; c.drawCanvas(); c.changed(); }));
+    const s = c.choose(files(), w.shows, (v) => { w.of = v; w.shows = v; c.drawCanvas(); c.drawPanel(); c.changed(true); });
+    s.id = "dz-w-of";
+    panel.append(field("Shows the file in", s, "Who may open, change or comment on the file is decided by the record, as everywhere."));
+  }
   // a list, a board or a number: which records, those of them, and what of each
   const LISTS = { list: ["List", "Records as short lines", "☰"], board: ["Board", "A column per value, a card per record", "▥"],
     number: ["Number", "How many, or a total", "#"] };
@@ -135,19 +147,22 @@ window.PH.canvas(root, (c) => {
     mayPlace: page,   // only a page places its fields
     tabName: (t, i) => t.label || (c.doc.tabs.length > 1 ? "Tab " + (i + 1) : "Details"),
     palette: () => [...(page() ? [...Object.entries(LISTS).map(([k, [label, about, glyph]]) => ({ id: "widget:" + k, label, about, glyph,
-      group: "Lists and numbers" })), { id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤", group: "Fields" }] : []),
+      group: "Lists and numbers" })), ...(files().length ? (boot.viewers || []).map((v) => ({ id: "widget:" + v.id, label: v.label,
+        about: "A file of the record, to read or edit", glyph: "⎙", group: "Files" })) : []),
+      { id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤", group: "Fields" }] : []),
       ...Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
         .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph, group: page() ? "Fields" : undefined }))],
     make: (id) => {
       if (!id.startsWith("widget:")) return { field: id, is: id };
       const k = id.slice(7);
       if (k === "details") return { widget: k, title: "", fields: [], names: {} };
+      if ((boot.viewers || []).some((v) => v.id === k)) return { widget: k, title: "", of: files()[0][0], shows: files()[0][0] };
       const first = boot.lists.find((t) => t.points) || null;
       return { widget: k, title: "", said: fresh(k, first && first.id) };
     },
     of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
-    label: (w) => (LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
-    title: (w) => (LISTS[w.widget] ? w.title || (given(w.said.action) || ofType(w.said.type) || { title: LISTS[w.widget][0] })[w.said.action ? "title" : "label"] || LISTS[w.widget][0]
+    label: (w) => (isViewer(w) ? viewerName(w) : LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
+    title: (w) => (isViewer(w) ? w.title || shownOf(w) : LISTS[w.widget] ? w.title || (given(w.said.action) || ofType(w.said.type) || { title: LISTS[w.widget][0] })[w.said.action ? "title" : "label"] || LISTS[w.widget][0]
       : w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
       : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
@@ -164,6 +179,7 @@ window.PH.canvas(root, (c) => {
       if (ordered) panel.append(el("p", { class: "muted small", role: "status" }, ordered));
     },
     panelBlock: (panel, w) => {
+      if (isViewer(w)) { viewerPanel(panel, w); return; }
       if (LISTS[w.widget]) { listPanel(panel, w); return; }
       if (w.widget) { detailsPanel(panel, w); return; }
       const f = of(w);
