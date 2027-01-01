@@ -115,6 +115,16 @@ def _the_clock(standing):
     standing.setattr(clock, "real", _CLOCK.read)
 
 
+@pytest.fixture(autouse=True)
+def _module_standins(standing):
+    """A module ships no stand-in answers (#770): the stand-in model is given document control's from the tests, and one a
+    pack declares still goes first."""
+    from builders import dms_standins
+    from nova.models import ModelGateway
+    declared = ModelGateway.standins
+    standing.setattr(ModelGateway, "standins", lambda self: {**dms_standins.STANDINS, **declared(self)})
+
+
 @pytest.fixture
 def frozen_clock(monkeypatch):
     """The clock stopped at a mid-day instant (13:00 in the test organization, ``FROZEN_AT``): no time passes while the

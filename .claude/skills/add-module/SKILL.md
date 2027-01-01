@@ -213,7 +213,8 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 - A skill whose work is in no trade's words says `"organization_rules": false`, so the organization's own rules for its
   agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it.
 - Every skill an agent may do needs a `STANDINS` entry: the suite runs on stand-ins
-  (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
+  (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person. (Document control ships
+  none: its two are the tests', `tests/builders/dms_standins.py`.)
 - A module ships no members (an overlay brings its agents, and its people come from Tapas). A test's agent is made by its builder: a sponsor (an active person), the
   narrowest group (one a test overlay names, never the module), `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
   `NOVA_DEFAULT_MODEL`).

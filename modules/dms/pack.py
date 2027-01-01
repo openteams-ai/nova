@@ -1334,7 +1334,6 @@ ACTIONS.update(lib.suggestion_changes.ACTIONS)   # noqa: F821 - a package's sugg
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
-STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}   # noqa: F821 - which records an action's parameter offers
 ACTION_CHECKS = lib.templates.ACTION_CHECKS   # noqa: F821 - what a proposed step would be refused for
 ACTION_SAID = {**lib.templates.ACTION_SAID, **lib.suggestion_changes.ACTION_SAID}   # noqa: F821 - what a step does, in words

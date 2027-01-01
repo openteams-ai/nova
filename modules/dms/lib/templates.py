@@ -1,7 +1,7 @@
 """Document control, templates: a released Word document with fill-in fields (content controls) is filled through
 Collabora and filed as a new draft document. This file holds what the dms-template-fill workflow runs: the start
 guard, the action that reads the template's fields, the guard on the values a person or an agent gives, the action
-that fills the file and files the draft, and the stand-in answer.
+that fills the file and files the draft.
 
 A document made from a template (a package's copy) is filled where it stands: the dms-document-fill
 workflow reads the draft's own fields, a person or an agent holding document-author gives their values, and
@@ -1718,22 +1718,6 @@ def fill_told(hub, member, ref: str, values: dict, write: bool) -> dict:
     return {"changes": changes, "left": made["left"]}
 
 
-def standin_values(ctx) -> dict:
-    """The stand-in model's values: a short line for each field, from its name, field by field when the step asks each on
-    its own, else as one JSON object. A person or a model writes the real ones."""
-    shown = _shown_fields(ctx)
-    fields = shown.get("fields") if isinstance(shown, dict) else None
-    if not fields:
-        return {"answer": {}, "escalate": True, "reason": "the template's fields were not read"}
-    asked = {f.get("name") for f in ctx.get("fields") or []}
-    if "values" not in asked and asked:
-        asked -= {f.get("name") for f in ctx.get("fields") or [] if f.get("group")}   # what already holds words is left as it is
-        return {"answer": {f["name"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields if f.get("name") in asked},
-                "reason": "a line for each field of the template"}
-    values = {f["tag"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields}
-    return {"answer": {"values": json.dumps(values, ensure_ascii=False)}, "reason": "a line for each field of the template"}
-
-
 def _fillable(hub, member, ref: str) -> bool:
     """Whether a workflow's editor offers ``ref`` as a template to fill: the test filling it makes."""
     return not template_problems(hub, _document(hub, ref))
@@ -1798,4 +1782,3 @@ GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_valu
           "dms.template-start": start_guard, "dms.fill-document-start": fill_start_guard}
 ACTION_CHECKS = {"dms.fill-template": check_fill}
 PROVIDERS = {"dms-document-fields": provide_document_fields}
-STANDINS = {"dms-template-values": standin_values, "dms-document-values": standin_values}
