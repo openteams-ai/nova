@@ -1452,8 +1452,10 @@ People open the file as before, and an agent that may not open the file is given
 
 `run(input)` takes no `nova`. `input` has `file` (`name`, `content_type`), `record` (the fields in `reads`), `organization` (the settings it names) and `sheets`: each
 visible sheet of an Excel file as `{"name", "rows": [[row number, [cells]]]}`, or `None` for any other file and one that cannot be read. It returns `{"sheets": None}` when
-the file is not its business, else `{"sheets": {sheet: {"row number": {"column number": words}}}}`: only the sheets and rows named are given, a row's columns named
-have the words given in their place, and the others their own. The agent is told it was given a part.
+the file is not its business, else `{"sheets": {sheet: {"row number": {"column number": words}}}}`: a sheet named is given only in the rows named, a row's columns
+named have the words given in their place and the others their own, and **a sheet not named is given whole**. The agent is told which sheets it was given in part, and
+their rows are not numbered. An action that works for an agent is given the same part by `nova.text`, `nova.blocks` and `nova.table`, and none of the file's bytes, cells,
+pages, fields or comments.
 
 Where it fails, answers anything else, or goes by a field the agent may not read, the agent gets none of the file. The action changes nothing and asks nothing: no `writes`,
 `asks`, `fetches`, `goes_on`, `groups` or required parameter. There is one such action for a type and a field, none for a file whose words are written into another field

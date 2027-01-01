@@ -27,7 +27,8 @@ and for one that cannot be read), and answers ``{"sheets": None}``, not its busi
 {"column": words}}}}`` as above. It asks Nova nothing. Where it fails, answers anything else, or names a field the agent
 may not read, none of the file is given. A module's rule for the same file holds too, and its words for a cell win.
 An agent that may not open the file itself
-(``Hub.may_read_file``) is given nothing of the answer. A version in force counts until another is approved.
+(``Hub.may_read_file``) is given nothing of the answer. An action that asks for the file's words or rows for an agent is given the same part, where
+own rules alone have a say (``nova/asks.py``). A version in force counts until another is approved.
 
 A sheet given in part says so in the same words whatever is in it (:data:`NOTE`), and its rows carry no numbers: a gap in them
 would count the rows left out, and new numbers would send a person to the wrong ones."""
@@ -53,8 +54,9 @@ class Part:
     """The part of one file agents are given. ``sheets``: what each module that has a say answered; all of them hold.
     ``nothing``: none of the file."""
 
-    def __init__(self, sheets: list[dict], nothing: bool = False):
-        self.sheets, self.nothing = sheets, nothing
+    def __init__(self, sheets: list[dict], nothing: bool = False, own: bool = False):
+        """``own``: the organization's own actions alone said what it holds."""
+        self.sheets, self.nothing, self.own = sheets, nothing, own
         self.digest = hashlib.sha256(json.dumps([nothing, sheets], sort_keys=True).encode()).hexdigest()
 
     def partly(self, sheet: str) -> bool:
@@ -159,16 +161,17 @@ def of(hub, member: dict | None, ref: str, file: dict, data=None, rec: dict | No
     # own rules first: where a module's has words for the same cell, its words are the ones given
     rules = [(f"own.{r[0]}", functools.partial(_own, hub, member, ref, file, data, rec, r)) for r in own]
     rules += [(key, functools.partial(fn, hub, rec, file, data or (lambda: hub.db.get_file(file["blob"])[0]))) for key, fn in sorted(asked.items())]
-    said = []
+    said, modules = [], False
     for key, ask in rules:
         try:
             got = ask()
             if got is not None:
                 said.append(_checked(got))
+                modules = modules or not key.startswith("own.")
         except Exception as exc:  # noqa: BLE001 - code of a module or of the organization: what it could not tell apart is not given
             log.warning("%s could not say what agents are given of a file of %s, so they are given none of it: %s", key, ref, type(exc).__name__)
             return Part([], nothing=True)
-    return Part(said) if said else None
+    return Part(said, own=not modules) if said else None
 
 
 def _checked(got) -> dict:

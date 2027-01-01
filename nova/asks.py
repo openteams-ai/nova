@@ -310,12 +310,13 @@ class Asks:
         face = self._read(member, rt, rid)
         if self._give(face, [f["name"]]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
-        self._whole_for_doer(f"{face['resourceType']}/{face['id']}", held)
+        at = f"{face['resourceType']}/{face['id']}"
+        part = self._part(member, at, held)
         if member.get("kind") == "automation":
             got = self.hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
-        else:
-            got = self.hub.read_file(member, f"{face['resourceType']}/{face['id']}", held["blob"])
-        return self.hub.file_words(held["blob"], got[0], held.get("name") or "", held.get("contentType") or "", read=read) if got else None
+        else:   # (``within``: asked as ever who may open it; for a part, what is made of the bytes here is the part)
+            got = self.hub.read_file(member, at, held["blob"], within=part is not None)
+        return agent_reads.words(self.hub, part, held["blob"], got[0], held.get("name") or "", held.get("contentType") or "", read) if got else None
 
     def file(self, member: dict, ref=None, field=None) -> dict | None:
         """The bytes of the file in a field, as whoever set it going would get them opening it on the record's page."""
@@ -335,16 +336,23 @@ class Asks:
             raise Refused("start is the row it wants the first of, from 0")
         if count is not None and (not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= CSV_ROWS):
             raise Refused(f"count is how many rows it wants, from 1 to {CSV_ROWS}")
-        if (got := self._file(member, ref, field, self.tables)) is None:
+        if (got := self._file(member, ref, field, self.tables, rows=True)) is None:
             return None
         held, data = got
         name = held.get("name") or ""
         csv = filetext.extension(name) == "csv" or str(held.get("contentType") or "").partition(";")[0] == filetext.CSV
+        part = self._part(member, str(ref), held)
+        if part is not None and filetext.extension(name) not in filetext.XLSX:   # only a workbook is given in part
+            raise Refused(agent_reads.NOT_WHOLE)
         if (key := (held["blob"], 1 if csv else n)) not in self.tables:
             if data is None:   # (another sheet of a file read before)
                 data = self.hub.db.get_file(held["blob"])[0]
             try:
-                self.tables[key] = filetext.csv_table(data) if csv else filetext.table_of(data, name, n)
+                if part is None:
+                    self.tables[key] = filetext.csv_table(data) if csv else filetext.table_of(data, name, n)
+                else:
+                    sheets = filetext.numbered_sheets(data)
+                    self.tables[key] = [cells for _, cells in part.rows(*sheets[n - 1])[0]] if n <= len(sheets) else None
             except ValueError as exc:
                 raise Refused(str(exc)) from None
         rows = self.tables[key]
@@ -396,7 +404,7 @@ class Asks:
             self.opened[key] = make(data, held.get("name") or "")
         return self.opened[key]
 
-    def _file(self, member: dict, ref, field, had: dict = {}) -> tuple[dict, bytes | None] | None:
+    def _file(self, member: dict, ref, field, had: dict = {}, rows: bool = False) -> tuple[dict, bytes | None] | None:
         """``(what the record says of it, its bytes)`` of the file in a field, counted against what one run reads. ``had``: the tables read
         already, by ``(blob, n)``: for a file there, everything is asked again and no bytes are read."""
         hub, name = self.hub, str(field or "")
@@ -413,7 +421,10 @@ class Asks:
         face = self._read(member, rt, rid)
         if self._give(face, [name]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
-        self._whole_for_doer(f"{face['resourceType']}/{face['id']}", held)
+        at = f"{face['resourceType']}/{face['id']}"
+        part = self._part(member, at, held) if rows else None   # its rows may be a part; every other reading of the bytes is whole
+        if not rows:
+            self._whole_for_doer(at, held)
         if any(blob == held["blob"] for blob, _ in had):
             return held, None
         size = (hub.db.file_meta(held["blob"]) or {}).get("size") or 0
@@ -424,7 +435,7 @@ class Asks:
         if member.get("kind") == "automation":
             got = hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
         else:
-            got = hub.read_file(member, f"{face['resourceType']}/{face['id']}", held["blob"])
+            got = hub.read_file(member, at, held["blob"], within=part is not None)
         if not got:
             return None
         self.read += len(got[0])
@@ -434,6 +445,16 @@ class Asks:
         """Refused where it is worked out for an agent (``Shows.doer``, read as the workflow) that is given the file only in part."""
         if (doer := getattr(self, "doer", None)) is not None and agent_reads.of(self.hub, doer, ref, held) is not None:
             raise Refused(agent_reads.NOT_WHOLE)
+
+    def _part(self, member: dict, ref: str, held: dict):
+        """What the agent it is for (``Shows.doer``, where it reads as the workflow, else ``member``) is given of the file, asked for its words or
+        rows: None, all of it. A part said by the organization's own actions alone is what it is given here, as on every other road; refused where
+        a module has a say, or none of it is given."""
+        reader = getattr(self, "doer", None) or member
+        part = agent_reads.of(self.hub, reader, ref, held)
+        if part is not None and (part.nothing or not part.own or not self.hub.may_read_file(reader, ref, held["blob"])):
+            raise Refused(agent_reads.NOT_WHOLE)
+        return part
 
     def _reads(self, member: dict, rt) -> None:
         if not self.hub.may_read(member, rt.id):

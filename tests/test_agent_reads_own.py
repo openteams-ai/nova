@@ -162,24 +162,6 @@ def test_an_agent_is_not_offered_the_edit_of_the_file_nor_a_thread_that_quotes_i
     assert mentions.file_thread(agent, ref, row, rec) is None
 
 
-def test_an_action_that_shows_the_agent_s_step_as_the_workflow_does_not_read_the_file_for_it(typed):
-    ref, att = dossier(typed)
-    a = actions.parse(json.dumps({"id": "show", "title": "Show", "record": "Dossier", "reads": ["file"], "asks": {"Dossier": ["file"]},
-                                  "code": "def run(input, nova):\n    return {}\n"}))
-    block = actions.OwnBlock(a, 1)
-    block.follows, block.beyond = typed.reach(None).follows(ref), actions.beyond_schemes(typed, a)
-    block.limits, block.given, block.given_limits = set(), [], set()
-
-    def words(doer=None):
-        return asks.Shows(typed, block, ref, M(typed, "amara"), doer=M(typed, doer) if doer else None)("text", {"ref": ref, "field": "file"})
-
-    assert "Paint" in words(AGENT)
-    approved(typed, rule())
-    with pytest.raises(sandbox.Refused, match="only in part"):
-        words(AGENT)
-    assert "Paint" in words()
-
-
 def test_a_rule_that_cannot_be_read_as_it_was_approved_gives_an_agent_none_of_the_file(typed):
     ref, att = dossier(typed)
     approved(typed, rule())
@@ -233,3 +215,37 @@ def test_a_file_whose_words_are_written_into_a_field_has_no_rule(typed):
     with pytest.raises((DefinitionError, Invalid)) as e:
         typed.propose_action(M(typed, "jo"), rule())
     assert "from_file" in str(getattr(e.value, "problems", e.value))
+
+
+# ------------------------------------------------------------------------------------------ what an action asks for the agent
+def shows(hub, ref, doer=None, who="amara"):
+    """What an action that shows a step asks: for ``who``, or for the agent ``doer`` where it reads as the workflow."""
+    a = actions.parse(json.dumps({"id": "show", "title": "Show", "record": "Dossier", "reads": ["file"], "asks": {"Dossier": ["file"]},
+                                  "code": "def run(input, nova):\n    return {}\n"}))
+    block = actions.OwnBlock(a, 1)
+    block.follows, block.beyond = hub.reach(None).follows(ref), actions.beyond_schemes(hub, a)
+    block.limits, block.given, block.given_limits = set(), [], set()
+    asked = asks.Shows(hub, block, ref, M(hub, who), doer=M(hub, doer) if doer else None)
+    return lambda what, **given: asked(what, {"ref": ref, "field": "file", **given})
+
+
+def test_an_action_asking_for_an_agent_is_given_the_words_and_rows_the_file_s_own_rule_gives_and_nothing_else_of_it(typed):
+    ref, att = dossier(typed)
+    approved(typed, rule())
+    for ask in (shows(typed, ref, who=AGENT), shows(typed, ref, doer=AGENT)):
+        assert "Paint" not in ask("text") and "Brushes" in ask("text")
+        assert "Paint" not in json.dumps(ask("blocks")) and "Brushes" in json.dumps(ask("blocks"))
+        assert [r[0] for r in ask("table", n=1)] == ["Item", "Brushes", "TRUE"]
+        for what in ("file", "cells", "pages", "fields", "comments"):
+            with pytest.raises((sandbox.Refused, Denied), match="only in part"):
+                ask(what)
+    assert [r[0] for r in shows(typed, ref)("table", n=1)] == ["Item", "Paint", "Brushes", "TRUE"]
+
+
+def test_where_a_module_has_a_say_an_action_asking_for_an_agent_is_refused_as_before(typed, monkeypatch):
+    ref, att = dossier(typed)
+    approved(typed, rule())
+    monkeypatch.setattr(typed.pack, "agent_reads", {"desk.rota": lambda hub, record, file, data: {"Budget": {1: {}}}})
+    for what, given in (("text", {}), ("blocks", {}), ("table", {"n": 1})):
+        with pytest.raises(sandbox.Refused, match="only in part"):
+            shows(typed, ref, doer=AGENT)(what, **given)
