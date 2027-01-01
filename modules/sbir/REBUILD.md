@@ -69,6 +69,7 @@ here plans to loosen it.
 ### What would be noticed
 
 - open-batch: the templates space is made by hand (SBIR Templates, limited to the lead, manager, SME and analyst groups), as the space SBIR is (every SBIR group).
+- open-batch: an empty lead group is said before the month's batches are looked for, so that Nova may tell the words. In the one case of a month that has its batch and a lead group nobody is in, the clock's run now says the group is empty where the module says nothing was made.
 - Records say again that nobody has read them after a person kept a draft; a release refuses a document nobody has read.
 - Comments are the lead's or a person's, not Nova's, and some are in the document instead of on the submission; with no lead, none.
 - Where nobody can do the research, pick-research waits for the lead instead of saying no search is set up.

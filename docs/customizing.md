@@ -1601,6 +1601,11 @@ when the person who answered can put it right (a name missing from a table). The
 whoever may read what the action read. Answering this without saying `refuses` is an error. On a way out of somebody's work the work is
 open again ([workflows](workflows.md)); elsewhere it is a failed step with those words.
 
+Where the action is given what not everybody may read who reads the record it works on, its words of why it stopped (a refusal or an error it raises) are not
+kept: the step says so instead. Before there is a record (a step that makes it, `start.makes`), such words are kept only where Nova had given the action nothing
+of any record: no record or file asked for (also where the answer was that there is none), no group that holds somebody, and nothing from a step's answer or
+the start's form. The organization's settings it declares don't count.
+
 All an answer writes is written in one transaction, which the database ends after its time (a minute, as MongoDB comes). One that is not done
 by then keeps nothing and is not run again, and whoever asked for it reads that it was too much for one go. Where the action ran in a job
 on a way out of somebody's work, that work is open again as after a refusal.

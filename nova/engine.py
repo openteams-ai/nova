@@ -4973,6 +4973,8 @@ class Engine:
         block.given_limits = limits.holding(hub, *block.given)
         block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
+        block.from_run = any(m.group(1) not in ("run.started_by", "run.started_by_kind")
+                             for m in wfmod.TEMPLATE.finditer(json.dumps(step.params or {}, default=decimals.jsonable)))
         block.asks.run = run
         block.asks.saves = True   # (a step of a run: nothing shown, checked or tried is worked out here)
         block.asks.steered = bool(step.as_workflow) and agent_writes.steered(self, run, step)
@@ -5240,7 +5242,8 @@ class Engine:
             if block.asks is not None:
                 block.asks.keep_it(run["id"], utcnow())
         except actionsmod.Refusal as exc:
-            refused = actionsmod.Refusal(str(exc) if told else actionsmod.NOT_SAID, actionsmod.details_of(block, log=log))
+            words = told or block.asks.given_nothing()
+            refused = actionsmod.Refusal(str(exc) if words else actionsmod.NOT_SAID, actionsmod.details_of(block, log=log))
             refused.outside = outside
             raise refused from None
         except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details

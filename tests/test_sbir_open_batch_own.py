@@ -248,3 +248,19 @@ def test_the_start_form_says_no_agency_is_chosen_and_which_templates_space_to_ma
     assert said() == ""
     firm.db.set_setting("organization_local", {"sbir": {**said_of, "templates_space": "Forms"}})
     assert "There is no space named Forms that you may open" in said()
+
+
+@pytest.mark.parametrize("how", ["module", "own"])
+def test_with_nobody_in_the_lead_group_the_stopped_run_says_so(firm, how, monkeypatch):
+    h = firm
+    source(h)
+    if how == "own":
+        own_in_force(h)
+    real = h.active_holders
+    monkeypatch.setattr(h, "active_holders", lambda group, *a, **k: [] if group == "sbir-lead" else real(group, *a, **k))
+    try:
+        said = open_month(h, how, who=None).get("error", "")
+    except Exception as exc:  # noqa: BLE001 - a start that makes nothing is refused in the step's words
+        said = str(exc)
+    assert "nobody is in the SBIR lead group" in said, said
+    nothing_made(h)

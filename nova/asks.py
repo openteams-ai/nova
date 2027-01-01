@@ -102,6 +102,7 @@ class Asks:
         self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
         self.asked = 0
+        self.took = False   # it was given something of a record, or told there is none (``given_nothing``)
         self.not_read: set[str] = set()   # the types it asked for that whoever it reads as may not read, for who is told why it stopped
         self.given: list[str] = []   # the records it was given, besides the one it works on
         self.read_for: dict[str, set[str]] = {}   # each record it was given, with the fields of it, for who is then given its answer
@@ -121,6 +122,8 @@ class Asks:
     def __call__(self, what: str, given: dict):
         from .hub import HubError
         self.asked += 1
+        if what != "group" or self.asked > MAX_ASKS:   # (``group`` says itself whether it held anybody)
+            self.took = True
         if self.asked > MAX_ASKS:
             raise Refused(f"it asked more than {MAX_ASKS} things of Nova in one run")
         fn = CALLS.get(what)
@@ -255,6 +258,13 @@ class Asks:
         if self.ref:
             sources[self.ref] = {*sources.get(self.ref, ()), *self.a.reads}
         return flows.lets(self.hub, sources, self.ref, **self.block.when_read(self.ref))
+
+    def given_nothing(self) -> bool:
+        """Whether the run has no record yet and this was given nothing of any: it asked for nothing (an ask of records that answered
+        none says there are none; a group that holds nobody gave nobody), and its parameters take nothing from a step's answer or the
+        start's form. Its own words of why it refuses can then say nothing of a record: only what its code and the organization's
+        settings hold."""
+        return not (self.ref or self.took or self.block.given or self.block.quoted or self.block.from_run)
 
     # ------------------------------------------------------------------------------------------------ the calls
     def one(self, member: dict, ref=None) -> dict | None:
@@ -757,12 +767,14 @@ class Asks:
         """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
         (the clock: every one). Their name and which they are, and nothing else of them. It gives nobody work."""
         hub = self.hub
+        was, self.took = self.took, True   # (in doubt, and when asking fails, it was told something)
         if id not in self.a.groups:
             raise Refused(f"it asks who is in {str(id)[:48]!r}, which its definition does not name (groups)")
+        holders = [m for m in hub.active_holders(id) if m["kind"] in ("person", "agent")]
+        if not holders:
+            self.took = was   # (nobody is in it: no member's record was looked at, which one whose members they may not see is not)
         out = []
-        for m in hub.active_holders(id):
-            if m["kind"] not in ("person", "agent"):
-                continue
+        for m in holders:
             if member.get("kind") != "automation" and m["id"] != member["id"]:
                 kind, _, rid = hub.member_ref_of(m).partition("/")
                 try:

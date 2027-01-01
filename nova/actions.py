@@ -1052,6 +1052,7 @@ class OwnBlock:
         self.given_limits: set[str] = set()
         self.given_under: dict[str, str] = {}   # the permission specification that held for each of those then
         self.asks = None  # what answers it while it runs (``asks.Asks``)
+        self.from_run = True  # whether a parameter takes anything from the run but who set it going (``Asks.given_nothing``)
         self.quoted: dict[str, set[str]] = {}   # what the steps it quotes read that not everybody reads who reads the run's record
         self.beyond = False  # it carries a value out of its access scheme: each write asks who may read what (``flows.lets``)
         self.files = 0    # the bytes of files that may pass between it and Nova, for one that names a file field
@@ -1096,7 +1097,9 @@ class OwnEngine:
             return run_sandboxed(block.code, inputs, answer=block.asks, files=block.files)
         except ActionRefused as exc:
             if block.asks is not None and not block.asks.kept():
-                raise ActionRefused(NOT_SAID, details_of(block)) from None
+                if not block.asks.given_nothing():
+                    raise ActionRefused(NOT_SAID, details_of(block)) from None
+                raise ActionRefused(str(exc), details_of(block)) from None   # (its words alone: not what it printed)
             raise ActionRefused(str(exc), {**details_of(block), **exc.details}) from None
 
 

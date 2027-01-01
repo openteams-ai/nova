@@ -38,6 +38,10 @@ def run(input, nova):
     name = words(cfg.get("name"))[:40] or "SBIR"
     period = input["today"][:7]
     month_words = f"{MONTHS[int(period[5:]) - 1]} {period[:4]}"
+    leads = [m["id"] for m in nova.group("sbir-lead") if m["kind"] == "person"]
+    if not leads:   # before anything is looked for: Nova tells these words only while it has given the action nothing
+        raise ValueError("The month's batch is not opened: nobody is in the SBIR lead group, so there is no one to review the month's topics: "
+                         "a member admin adds someone to it (an owner is told, and tries the month again from the work's page)")
     have = every(nova, "SbirBatch", {"period": period})
     by_person = input["params"].get("started_by_kind") == "person"
     if have and not by_person:
@@ -46,15 +50,11 @@ def run(input, nova):
     number = max(len(runs), *runs) + 1 if runs else 0
     label = f"{month_words}-{number}" if number else month_words
 
-    leads = [m["id"] for m in nova.group("sbir-lead") if m["kind"] == "person"]
     lead, started = words(cfg.get("lead")), input["params"].get("started_by")
     owner = lead if lead in leads else leads[0] if len(leads) == 1 else started if started in leads else None
     if owner is None:
-        raise ValueError("The month's batch is not opened: " + (
-            "nobody is in the SBIR lead group, so there is no one to review the month's topics: a member admin adds someone "
-            "to it (an owner is told, and tries the month again from the work's page)" if not leads else
-            "more than one person is in the SBIR lead group and the settings name none of them: a policy owner names one as the "
-            "Default owner under Settings, then tries the month again from the work's page"))
+        raise ValueError("The month's batch is not opened: more than one person is in the SBIR lead group and the settings name none of them: "
+                         "a policy owner names one as the Default owner under Settings, then tries the month again from the work's page")
 
     def space_named(wanted):
         """The space of that name, read by name: what the action reads is what it may then say, so no other space is read."""
