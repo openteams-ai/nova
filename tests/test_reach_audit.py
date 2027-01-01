@@ -438,6 +438,8 @@ FUNCTIONS = {
     ("nova/finished.py", "_asked_alone"): "the same, by the references of the ones in a state their workflow has no longer: no record is read, only which",
     ("nova/pull_back.py", "take_back_offer"): "asked by the record's own page and by its page to take it back, once either has read it as the "
                                               "member; nothing for anyone but who sent it on",
+    ("nova/pictures.py", "_spaces_with_a_tab"): "reads the records of views for which pictures are on them, and says only a space one of whose such views "
+                                                "the reader may open (views_open_to); nothing else of a record is told",
     ("nova/pictures.py", "_version"): "reads the picture only for what it is kept in, once the reader may read its type and it is not closed to them "
                                       "(``views_access.closed``); what comes back is a version they are told of (``_told_through``)",
     ("nova/people.py", "_keep_member_record"): "Nova's own bookkeeping, as the hub: reads the member's record only to put it in step with "

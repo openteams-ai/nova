@@ -2234,8 +2234,11 @@ network, no page, no storage. No library's styles, pictures or pointer events wo
 - **In a view's text.** Whoever may read a view and not open a picture on it reads *a picture that is not open to you* in its place, with
   neither its address nor its version, in the view's text, its history and its editor. Whoever may change the view may put the picture elsewhere on
   it or take it off, and a view that is saved keeps it otherwise.
-- **Moved to another space.** The picture draws that space's records from then on. The question before the move says who will see its title,
-  the words it was asked for in and its code. An approved drawing is approved for the whole organization, so it runs there at once.
+- **Moved to another space.** A picture is moved by changing where it is kept, on its form (or through the API, a chat or an import), and
+  draws that space's records from then on. The question before the move says who will see its title, the words it was asked for in and its
+  code, and who can open it then. It also names the other spaces that list it, which go on showing it to those who may open it where it goes,
+  and those that have it on a tab, which show it only while they list it; a space that whoever moves it may not open is not named. An
+  approved drawing is approved for the whole organization, so it runs there at once.
 
 #### Asking for a picture in words
 

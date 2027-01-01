@@ -4,6 +4,7 @@ import pytest
 
 from conftest import M, private
 from nova import drawings, move_words, pictures
+from nova.hub import MoveAsks
 from test_picture_tab import DOCS, tabs  # noqa: F401 - a fixture
 from test_pictures import CODE
 from yard_world import at
@@ -72,3 +73,39 @@ def test_a_type_answers_for_its_own_records_and_one_that_has_nothing_to_say_does
     assert asked(tabs, doc) == []
     monkeypatch.setitem(move_words.ANSWERS, "Document", lambda hub, member, recs, space: [f"{hub.title(r)} to {hub.title(space)} by {member['id']}." for r in recs])
     assert asked(tabs, tabs.picture(), doc) == [f"{SEES}.", HERE, "Write the pages to Spring fair by amara."]
+
+
+def said_at_the_move(tabs, ref, space) -> list[str]:  # noqa: F811
+    """The question as the move asks it, when the record is there already."""
+    with pytest.raises(MoveAsks) as ask:
+        tabs.hub.update_record(M(tabs.hub, "amara"), ref, {"owned_by": at(space)})
+    return ask.value.ask["says"]
+
+
+def test_each_other_space_that_lists_it_or_has_it_on_a_tab_is_said_to_who_may_open_that_space(tabs):  # noqa: F811
+    hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
+    summer = tabs.make("Space", **hub.space_defaults("Space"), name="Summer")
+    tabs.tab(ref)
+    hub.add_to_space(amara, ref, tabs.fair)
+    said = said_at_the_move(tabs, ref, summer)
+    assert said[-2:] == ["“Spring fair” lists it too, and goes on showing it, to those alone who may open it in Summer.",
+                       "It is on a tab of “Website”, which shows it only while “Website” lists it."]
+    hub.update_record(amara, ref, {"owned_by": at(summer)}, agreed=True)   # and it is so
+    assert tabs.own("amara", tabs.website) == []
+    hub.add_to_space(amara, ref, tabs.website)
+    assert tabs.own("amara", tabs.website) == ["written"]
+    assert said_at_the_move(tabs, ref, tabs.fair)[-1] == "“Website” lists it too, and goes on showing it, to those alone who may open it in Spring fair."
+
+
+def test_a_space_that_whoever_moves_it_may_not_open_is_not_named(tabs):  # noqa: F811
+    """Neither as one that lists it nor as one that has it on a tab."""
+    hub, amara, ref = tabs.hub, M(tabs.hub, "amara"), tabs.picture()
+    shut = private(hub, tabs.make("Space", **hub.space_defaults("Space"), name="Quiet plans"), ["amara"])
+    hub.add_to_space(amara, ref, shut)
+    assert tabs.tab(ref, name="Between us", space=shut)[0] == 303
+    assert "Quiet plans" not in " ".join(asked(tabs, ref, who="rana"))
+    assert "“Quiet plans” lists it too" in " ".join(said_at_the_move(tabs, ref, tabs.fair))
+    hub.take_out_of_space(amara, ref, shut)
+    theirs = " ".join(asked(tabs, ref, who="rana"))
+    assert "Quiet plans" not in theirs and "on a tab" not in theirs
+    assert "“Quiet plans”, which shows it only while" in " ".join(said_at_the_move(tabs, ref, tabs.fair))

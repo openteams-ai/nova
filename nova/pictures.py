@@ -171,7 +171,36 @@ def on_a_move(hub, member: dict, recs: list[dict], space: dict) -> list[str]:
     if waits:
         out.append(f"{'The' if len(waits) == len(codes) else 'The other'} code is not approved: until a policy owner approves it, only its writer has the drawing, "
                    "and others see the data alone.")
+    return [*out, *(said for r in recs for said in _shown_elsewhere(hub, member, r, there, "It" if one else f"“{hub.title(r)}”"))]
+
+
+def _shown_elsewhere(hub, member: dict, rec: dict, there: str, it: str) -> list[str]:
+    """What the question says of the spaces that show a picture it is not kept in: each that lists it goes on doing so, and each other one
+    that has it on a tab (the one it leaves, as a rule) shows it there only while it lists it. Only spaces ``member`` may open are named."""
+    from .hub import _and
+    ref, what = f"{rec['resourceType']}/{rec['id']}", "it" if it == "It" else it
+    listed = hub.spaces_listing(member, ref)[0]
+    listing = {f"{x['space']['resourceType']}/{x['space']['id']}": x["space"] for x in listed}
+    own = home(hub.record_type(rec["resourceType"]), hub.records.read(rec["resourceType"], rec["id"]))
+    out = []
+    if listing:
+        named = _and([f"“{hub.title(s)}”" for s in listing.values()])
+        out.append(f"{named} {'lists' if len(listing) == 1 else 'list'} {what} too, and {'goes' if len(listing) == 1 else 'go'} "
+                   f"on showing it, to those alone who may open it in {there}.")
+    for space in sorted(_spaces_with_a_tab(hub, member, ref) - {own, *listing}):
+        named = f"“{hub.title(hub.face_of(member, hub.records.read(*space.split('/', 1))))}”"
+        out.append(f"{it} is on a tab of {named}, which shows it only while {named} lists it.")
     return out
+
+
+def _spaces_with_a_tab(hub, member: dict, ref: str) -> set[str]:
+    """The spaces ``member`` may open one of whose views, one they may open too, has the picture on it."""
+    found = {}
+    for row in hub.db.records.find({"view_in": {"$ne": None}, "data.meta.deleted": None}, fields=["data", "view_in"]):
+        rec = hub._view_in_force(row["data"])
+        if rec and any(_keeps(w) and w["picture"] == ref for w in rec.get("widgets") or []):
+            found.setdefault(row["view_in"], []).append(hub._def_of_row("view", hub._view_row_of(rec)))
+    return {space for space, views in found.items() if hub.views_open_to(member, views)}
 
 
 def _asks_here(rec: dict) -> bool:
