@@ -193,3 +193,59 @@ def test_a_modules_upgrade_says_what_it_does_to_a_kind_on_its_own(tmp_path, monk
     manifest.write_text(json.dumps(doc))
     review = h.upgrade_impact(h.module_looked_at("dms"), ["workflow dms-package"])
     assert HANDED in review["workflow dms-package"], review
+
+
+# ---------------------------------------------------------------- the module's type put back, beside an organization's own workflows
+PACKAGES = ("DocumentPackage", "Template", "SbirPackage", "Handover", "BlankForm")
+
+
+def held(h) -> dict:
+    return {tid: (h.record_type(tid).package["signed"], sorted(h.record_type(tid).package["sign_before"])) for tid in PACKAGES}
+
+
+def test_putting_the_modules_type_back_keeps_what_the_signature_over_a_package_covers(tmp_path, monkeypatch):
+    now = packmod.MODULES_DIR
+    shutil.copytree(now, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
+    changed = as_before(tmp_path / "modules")
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
+    org = tmp_path / "covering-before"
+    shutil.copytree(Path(ORG), org)
+    h = firm_of(monkeypatch, str(org))
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+
+    def put(doc):
+        try:
+            h.approve(h.member(owners[-1]), "type", doc["id"], h.propose("type", h.member(owners[0]), json.dumps(doc))["version"])
+        except Invalid as x:
+            raise AssertionError((doc["id"], x.problems)) from None
+
+    for tid, parent, key in (("Handover", "DocumentPackage", "HND"), ("BlankForm", "Template", "BLF")):
+        put({"id": tid, "extends": parent, "label": tid, "plural": f"{tid}s", "key": key})
+    for tid in ("DocumentPackage", "Template", "SbirPackage"):   # the organization's own versions of the modules' types
+        doc = remarks.loads(h._active_row("type", tid)["source"])
+        put({**doc, "label": f"Our {doc['label']}"})
+    for wid in ("dms-package", "dms-template", "sbir-submission"):   # and its own copies of their workflows, from before
+        flow = remarks.loads(h.workflow(wid)[1]["source"])
+        approve_flow(h, owners, wid, {**flow, "title": flow["title"] + " (ours)"})
+    was, signing = held(h), said(h)
+    assert all(signed and before for signed, before in was.values()), was
+    for module in SAID:
+        for name in (x for x in changed if x.startswith(f"{module}/")):
+            shutil.copy(now / name, tmp_path / "modules" / name)
+        path = tmp_path / "modules" / module / "module.json"
+        manifest = json.loads(path.read_text())
+        manifest["module"]["version"] = str(int(manifest["module"]["version"]) + 1)
+        path.write_text(json.dumps(manifest))
+        h.upgrade_module(h.member(reviewed_by(h, module)), module)
+    assert held(h) == was
+    for tid in ("DocumentPackage", "Template", "SbirPackage"):
+        for row in list(h.db.type_versions.find({"type_id": tid, "status": "proposed"})):
+            h.withdraw(h.member(owners[0]), "type", tid, row["version"], "kept ours")
+        version = h.propose_default(h.member(owners[0]), "type", tid)["type_id"]
+        row = h.db.type_versions.find_one({"type_id": tid, "status": "proposed"})
+        h.approve(h.member(owners[-1]), "type", version, row["version"])
+        assert h.record_type(tid).doc["label"][:4] != "Our " and "signed" not in h.record_type(tid).doc.get("package", {}), tid
+        assert held(h) == was, tid
+        assert {t: x for t, x in said(h).items() if x != signing.get(t)} == {}, tid
+    put({"id": "LaterHandover", "extends": "DocumentPackage", "label": "Later handover", "plural": "Later handovers", "key": "LHND"})
+    assert h.record_type("LaterHandover").package["signed"] == RELEASE   # one only lent is not refused

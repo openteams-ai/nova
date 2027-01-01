@@ -101,10 +101,11 @@ def _former(hub, tid: str, key: str, inside: str | None = None) -> dict | None:
 
 
 def modules_text(hub, tid: str, row: dict) -> bool:
-    """Whether the stored version ``row`` of the type ``tid`` says what a module's version does: it is one, or is the module's
-    text proposed again (going back to what came with the module)."""
+    """Whether the stored version ``row`` of the type ``tid`` says what a module's version does: it is one, or is a module's text
+    proposed again (going back to what came with the module). A module's version counts also where it never came in: one that
+    waits, or was withdrawn, beside the organization's own."""
     return bool(row.get("module")) or any(x.get("module") and remarks.same_meaning(x["source"], row["source"])
-                                          for x in hub._type_history().get(tid, []))
+                                          for x in hub.db.type_versions.find({"type_id": tid}, fields=["module", "source"]))
 
 
 def _doc(row: dict) -> dict:
