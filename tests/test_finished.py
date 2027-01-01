@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M
 from dmstree import decide, doc, ref, space, status
-from nova import schema, sources
+from nova import schema, sources, state_moves
 from nova.web import outline
 from nova.web.server import App
 from test_advance import _chore, _go, _run, chores  # noqa: F401
@@ -26,7 +26,9 @@ def _colours(hub, wid, tones: dict) -> None:
         if s["id"] in tones:
             assert was[s["id"]] != tones[s["id"]]
             s["tone"] = tones[s["id"]]
-    hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), json.dumps(doc), "other colours")["version"])
+    version = hub.propose_workflow(M(hub, "rana"), json.dumps(doc), "other colours")["version"]
+    state_moves.say_for_version(hub, M(hub, "rana"), wid, version, False, {})   # (the records stay as they are)
+    hub.approve_workflow(M(hub, "amara"), wid, version)
 
 
 def _open(hub, iid) -> bool:

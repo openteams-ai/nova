@@ -240,7 +240,8 @@ def test_a_record_starts_on_the_workflow_its_space_gives_and_keeps_it_until_it_g
     assert followed(hub, posted).state_label("posted") == "In the post"
     hub.update_record(M(hub, "amara"), usual, {"owned_by": {"reference": shed}}, agreed=True)   # to a space with another workflow: it has not begun
     assert carried(hub, usual) == POST and sorted(runs(hub, usual)) == [(HAND, "cancelled"), (POST, "running")]
-    approve(hub, change(hub, named(hub, shed, WORKFLOWS), workflows=[]))   # the space gives none now: its usual one, for new records
+    left = [{"type": "EquipmentLoan", "from": "leave", "to": ""}]   # what whoever changes the line says of the records that are there
+    approve(hub, change(hub, named(hub, shed, WORKFLOWS), workflows=[], moves=left))   # the space gives none now: its usual one, for new records
     assert carried(hub, lend(hub, shed)) == HAND and carried(hub, posted) == POST
 
 

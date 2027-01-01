@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nova import export, mcp, naming, query, schema, views as viewmod
+from nova import export, mcp, naming, query, schema, state_moves, views as viewmod
 from nova.hub import Invalid
 from nova.web.server import App
 
@@ -354,10 +354,15 @@ def test_the_stop_the_work_on_a_draft_waits_at_is_not_said_to_who_is_not_shown_i
                         "work": [{"id": "check", "title": "Check the document", "kind": "gate", "meaning": "I checked the document"}]})
     wf["edge"] += [{"id": "checked", "label": "Checked", "from": "checking", "to": "released"},
                    {"id": "unchecked", "label": "Failed the check", "from": "checking", "to": "draft"}]
-    h.approve_workflow(M(h, "amara"), "dms-document", _accepted(h.propose_workflow, M(h, "rana"), json.dumps(wf), "a check")["version"])
-    h.db.runs.c.update_many({"record": d, "workflow_id": "dms-document", "status": "running"}, {"$set": {"at": "checking"}})
+    version = _accepted(h.propose_workflow, M(h, "rana"), json.dumps(wf), "a check")["version"]
+    state_moves.say_for_version(h, M(h, "rana"), "dms-document", version, True, {"draft": "draft", "released": "released"})   # (the draft under way goes by it too)
+    row = h.db.workflow_versions.find_one({"workflow_id": "dms-document", "version": version})
+    h.approve_workflow(M(h, "amara"), "dms-document", version, records_seen=state_moves.seen_of(row))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
     raw = [read(h, d)]
-    assert h.stops_of(M(h, "sam"), raw)[d]["at"] == "checking"
+    assert raw[0]["status"] == "checking"
     assert h.stops_of(M(h, "liam"), raw) == {}
+    assert h.read_record(M(h, "liam"), d)["status"] == "released"   # (the revision in force: where the draft waits is not theirs)
     assert "Being checked" not in "".join(_listed(server, h, "liam", "f.status=released"))
     assert _widget(h, "liam", kind="board", group_by="status", columns=["title", "status"])["counts"] == {"released": 1}

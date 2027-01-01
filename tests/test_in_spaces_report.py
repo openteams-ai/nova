@@ -10,7 +10,7 @@ from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
 from test_by_space import space as spec_space, specification
 from test_web import token
 
-from nova import actions, approved, asks, limits, space_starts, workflows
+from nova import actions, approved, asks, limits, space_starts, state_moves, workflows
 from nova.web.server import App
 
 CLOCK = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
@@ -76,7 +76,9 @@ def org(hub, fake):
 
 
 def put_in_force(hub, template: str) -> None:
-    hub.approve_workflow(M(hub, "amara"), "report-monday", propose(hub, flow(template)))
+    version = propose(hub, flow(template))
+    state_moves.say_for_version(hub, M(hub, "rana"), "report-monday", version, False, {})   # (reports made so far stay as they are)
+    hub.approve_workflow(M(hub, "amara"), "report-monday", version)
 
 
 def reports(hub, but: str) -> dict:
