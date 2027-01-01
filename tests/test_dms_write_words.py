@@ -273,3 +273,54 @@ def test_work_that_reads_nothing_on_the_web_has_no_pages_to_give(sheets):
     with pytest.raises(Invalid) as e:
         hub.propose_workflow(M(hub, "jo"), opening(internet=[]), "x")
     assert any("reads nothing on the web" in p for p in e.value.problems), e.value.problems
+
+
+# ------------------------------------------------------------------------------------- what an agent kept, whoever finishes its work
+KEPT = ("import json\n\ndef run(input):\n    p = input['params']\n    kept = [x['parts']['note'] for x in json.loads(p['kept'])]\n"
+        "    return {'output': {'document': p['doc'], 'words': '\\n\\n'.join([p['body'], *kept])}}\n")
+
+
+def finished_by_a_person(h, refs, letter, monkeypatch, note: str, body: str):
+    """The agent at the write keeps ``note`` (none: nothing) and gives the work up; a person finishes it: ``(the run, the step)``."""
+    reading(h, monkeypatch)
+    approved(h, work_out(output=OUTPUT, code=KEPT, params=[{"name": "body", "type": "string"}, {"name": "doc", "type": "string"},
+                                                           {"name": "kept", "type": "text", "max_length": 100000}]))
+    step = writing(letter)
+    step["through"]["params"]["kept"] = "{{write.kept}}"
+    source = json.loads(drafting(step))
+    source["state"][0]["work"][0]["scratch"] = {}
+    world.in_force(h, json.dumps(source))
+    people, agent = M(h, "amara")["roles"], M(h, AGENT)["roles"]
+    set_access(h, WID, start=people, exits={"to-check": [*agent, *people], "finish": people})
+    run = h.engine.start(M(h, "rana"), WID, record=refs["run"])
+    item = world.item(h, run, "write")["_id"]
+    h.engine.claim(M(h, AGENT), item)
+    if note:
+        got = h.engine.scratch(M(h, AGENT), item, "scratch_write", {"section": "stock", "part": "note", "text": note})
+        assert not got.get("error"), got
+    h.engine.release(M(h, AGENT), item)
+    h.engine.claim(M(h, "amara"), item)
+    h.engine.complete(M(h, "amara"), item, {"body": body})
+    run = h.engine.run(run["id"])
+    return run, run["steps"]["keep"]
+
+
+def test_what_the_agent_kept_is_the_agent_s_words_though_a_person_finished_its_work(world_, monkeypatch):
+    h, refs, letter = world_
+    run, st = finished_by_a_person(h, refs, letter, monkeypatch, "The tide table is at https://example.org/never.", "I looked too.")
+    assert st["state"] == "done", st
+    text = words_of(h, letter)
+    assert "The tide table" in text and "example.org/never" not in xml_of(h, letter) and "I looked too." in text
+    name = M(h, AGENT)["name"]
+    assert f"Drafted by {name} on " in text and agent_writes.mark_of(read(h, letter))["by"] == name
+
+
+def test_only_a_person_s_words_into_a_record_an_agent_wrote_name_the_person(world_, monkeypatch):
+    h, refs, letter = world_
+    agent_writes.mark(h, refs["run"], by="Stock agent", step="earlier", run="run-earlier", fields=[], words=True)
+    monkeypatch.setattr(agent_writes, "carried", lambda hub, given: {"by": "Stock agent"})
+    run, st = finished_by_a_person(h, refs, letter, monkeypatch, "", "The brooms are counted.")
+    assert st["state"] == "done", st
+    text, person = words_of(h, letter), M(h, "amara")["name"]
+    assert f"{person} handed this in on " in text and "Stock agent's words that no person has checked" in text and "Drafted by" not in text
+    assert f"Words {person} handed in" in history(h, letter)

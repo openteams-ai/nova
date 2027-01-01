@@ -169,6 +169,7 @@ class Writing:
     members: tuple = ()   # who chose what is written where: each must be able to open a record it goes into
     around: str = ""   # as the workflow (``as``): only the record the run works on, those it belongs to and those belonging to it, instead
     agent: bool = True   # an agent answered, or nobody is known to have: what only a person answers is not written
+    handed: str = ""   # people, where only their words are written into a record that holds ``by``'s words nobody has read
     written: dict = dataclasses.field(default_factory=dict)   # ref -> (the limits that held before, the unread mark it had)
     saved: set = dataclasses.field(default_factory=set)   # the track's events of what people had open, saved before the write
 
@@ -290,21 +291,25 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
     except Exception:  # noqa: BLE001
         raise not_worked_out(block) from None
     block.beyond = True   # every write is asked who may read the document against who may read what it was made of
-    by = agent_writes.author(engine, run_, s, cause)
+    own = by = agent_writes.author(engine, run_, s, cause)
     taken = agent_writes.given_to(hub, run_, block)
     if found := agent_writes.carried(hub, taken):
         by = by or found["by"]
+    quoted = agent_writes.of_an_agent(engine, run_, s)
     answered = _answers(run_, s)
     params = engine._render(step.params, {**live, HEAD: answer["output"]})
     if name := spec.get("answered_by"):   # (who answered is Nova's to say, never the action's: what an agent may not do hangs on it)
-        params[name] = next((got["by"] for got in answered if got.get("by")), "")
-    outside = block.asks.outside or any(isinstance(got.get("outside"), dict) and got["outside"].get("kind") for got in answered)
+        params[name] = quoted[1] if quoted else next((got["by"] for got in answered if got.get("by")), "")
+    outside = block.asks.outside or bool(quoted and quoted[2]) or any(isinstance(got.get("outside"), dict) and got["outside"].get("kind") for got in answered)
     going = set_going_by(hub, cause)
     choosers = {got.get("by") for got in answered} | ({going["actor"]} if going else set())
     who = [got.get("by") for got in answered]
+    # every answer a person's and nothing of an agent's quoted: where the record already holds an agent's words, who handed these in is said too
+    people = [m for c in who if (m := hub.db.members.get(c or "")) and m.get("kind") == "person"]
+    handed = ", ".join(dict.fromkeys(m.get("name") or m["id"] for m in people)) if by and not own and who and len(people) == len(who) else ""
     writing = Writing(engine, run_["id"], title, by, outside, tuple(m for c in choosers if c and (m := hub.db.members.get(c))),
                       str(run_.get("record") or "") if s.as_workflow else "",
-                      agent=not who or any((hub.db.members.get(c or "") or {}).get("kind") != "person" for c in who))
+                      agent=bool(quoted) or not who or len(people) != len(who), handed=handed)
     head = hub.track.head()["_id"]
     before, engine._local.writing = getattr(engine._local, "writing", None), writing
     try:

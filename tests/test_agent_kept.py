@@ -241,3 +241,29 @@ def test_the_action_between_says_nothing_to_anybody(made_):
     with pytest.raises(Invalid) as e:
         h.propose_workflow(M(h, "jo"), fill_drafting(filling(letter)), "x")
     a_problem(e.value.problems, "so it may not have comments")
+
+
+def test_a_person_finishing_the_work_leaves_what_the_agent_kept_the_agent_s(made):
+    hub, refs = made
+    approved(hub, keep())
+    world.in_force(hub, drafting())
+    people, agent = M(hub, "amara")["roles"], M(hub, AGENT)["roles"]
+    set_access(hub, "drafting", start=people, exits={"to-check": [*agent, *people], "finish": people})
+    run = hub.engine.start(M(hub, "rana"), "drafting", record=refs["sheet"])
+    item = world.item(hub, run, "write")["_id"]
+    hub.engine.claim(M(hub, AGENT), item)
+    hub.engine.scratch(M(hub, AGENT), item, "scratch_write", {"section": "stock", "part": "note", "text": SECRET})
+    hub.engine.release(M(hub, AGENT), item)
+    hub.engine.claim(M(hub, "amara"), item)
+    hub.engine.complete(M(hub, "amara"), item, {"body": "Order the brooms"})
+    run = hub.engine.run(run["id"])
+    assert run["steps"]["keep"]["state"] == "done", run["steps"]["keep"]
+    assert agent_writes.mark_of(rec(hub, refs["sheet"]))["by"] == M(hub, AGENT)["name"]
+    # what asks whether a step's values quote an agent agrees
+    step = SimpleNamespace(params={"values": "{{write.kept}}"}, for_each=None, through=None)
+    hub.engine._local.quoting = (run, step)
+    try:
+        wf = hub.workflow_of(run)[0]
+        assert agent_writes.of_an_agent(hub.engine, run, step) and hub.engine.quotes_an_agent(("values",)), wf.id
+    finally:
+        hub.engine._local.quoting = None

@@ -105,8 +105,7 @@ def run(input, nova):
         raise ValueError("the analyst's draft has no text to write")
     rows = fields.get("topics") or []
     ids = row_ids(rows)
-    # what a person finishing the agent's work finds of its notes would go in unchecked, so only what they wrote does
-    sections = [] if params.get("by_kind") == "person" else sections_of(params.get("kept"), rows, ids)
+    sections = sections_of(params.get("kept"), rows, ids)    # what the agent noted is written also when a person finished its work
     notes = notes_of(sections, params.get("assessments"))
     text = review(params, sections, notes, ids)
     title = one(fields.get("title")) or "SBIR batch"

@@ -29,10 +29,6 @@
       "name": "kept",
       "type": "text",
       "max_length": 500000
-    },
-    {
-      "name": "by_kind",
-      "type": "string"
     }
   ],
   "output": [

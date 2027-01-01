@@ -128,10 +128,36 @@ def unread_in_force(hub, ref: str) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------------------ G5: written unread
-def author(engine, run: dict, step, cause) -> str | None:
-    """Who wrote what the step's parameters carry: the agent that did the step they quote, or a model that answered it for a person.
-    None: a person did it by hand, so their own words are written."""
+def of_an_agent(engine, run: dict, step) -> tuple[str, str, bool] | None:
+    """The agent whose own work the step's parameters quote (``.kept``, ``.shown``, ``.opened``), or None: ``(its name, its id, whether it
+    read the web there)``. What it kept, was shown or opened is its own, whoever finished the work."""
     hub = engine.hub
+    for sid, names in kept_of(hub.workflow_of(run)[0], step).items():
+        item = ((run.get("steps") or {}).get(sid) or {}).get("item")
+        if not item:
+            continue
+        opened = cited.opened_addresses(engine, run, sid)
+        who = []
+        if KEPT in names:
+            from . import scratch
+            who = [p.get("by") for sec in scratch.get(hub, item).get("sections", {}).values() for p in sec["parts"].values() if p.get("step") == sid]
+        if SHOWN in names and engine.sources_shown(run, sid) or OPENED in names and opened:
+            from . import sources
+            who += [e.get("actor") for e in hub.db.events.find({"subject": f"item:{item}", "action": {"$in": [sources.TALK, "agent.internet"]}},
+                                                               sort=[("_id", 1)]) if (e.get("data") or {}).get("step") == sid]
+        for mid in who:
+            member = hub.db.members.get(mid) if isinstance(mid, str) else None
+            if member and member.get("kind") == "agent":
+                return member.get("name") or mid, mid, bool(opened)
+    return None
+
+
+def author(engine, run: dict, step, cause) -> str | None:
+    """Who wrote what the step's parameters carry: the agent whose own work they quote (:func:`of_an_agent`), the agent that did the step
+    they quote, or a model that answered it for a person. None: a person did it by hand, so their own words are written."""
+    hub = engine.hub
+    if found := of_an_agent(engine, run, step):
+        return found[0]
     ids = {s.id for s in hub.workflow_of(run)[0].steps}
     quoted = [m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(step.params or {}, default=str))]
     for sid in dict.fromkeys(quoted):

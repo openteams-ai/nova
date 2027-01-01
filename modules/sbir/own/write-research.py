@@ -54,8 +54,7 @@ def run(input):
         kept = json.loads(params.get("kept") or "[]")
     except ValueError:
         kept = []
-    # what a person finishing the agent's work finds of its notes would go in unchecked, so only what they wrote does
-    held = {} if params.get("by_kind") == "person" else {one(s.get("section")).casefold(): s.get("parts") or {} for s in kept}
+    held = {one(s.get("section")).casefold(): s.get("parts") or {} for s in kept}
     found, over = picked(rows)
     sections, done = [], set()
     for ident, row in found:
@@ -73,7 +72,7 @@ def run(input):
     overview, gaps = (plain(str(params.get(k) or "")[:MAX_WORDS]) for k in ("overview", "gaps"))
     if not sections and not overview:
         return {"output": {"words": ""}}
-    text = [] if params.get("by_kind") == "person" else [
+    text = [] if params.get("by_kind") == "person" and not sections else [
         "**The agent was given only what the agencies published and knows nothing of the company, so nothing here says what the company has done "
         "or can do. Open a source before you rely on it.**"]
     text += [overview] if overview else []

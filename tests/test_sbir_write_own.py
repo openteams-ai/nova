@@ -20,7 +20,7 @@ def through(step, work, params, body):
     return {"action": "dms.write-words", "through": way, "params": body}
 
 
-DRAFT = ("title", "body", "assessments", "gaps", "kept", "by_kind")
+DRAFT = ("title", "body", "assessments", "gaps", "kept")
 RESEARCH = ("overview", "gaps", "kept", "by_kind")
 
 
@@ -88,18 +88,17 @@ def test_the_research_is_added_under_a_note_with_each_topic_s_parts_and_unopened
     assert part.count("A heading of its own") and not [b for b in theirs.blocks_of(team, ref) if b.get("level") and b["text"] == "A heading of its own"]
 
 
-def test_when_a_person_goes_on_for_the_agent_what_it_had_noted_is_not_written_unchecked(team, monkeypatch):
+def test_when_a_person_goes_on_for_the_agent_what_it_had_noted_is_written_as_the_agent_s(team, monkeypatch):
     monkeypatch.setitem(team.pack.standins, "sbir-research", lambda ctx: {"answer": {}, "escalate": True, "reason": "too little was found"})
     ref = to_research(team)
     agents(team)
     assert theirs.held(team, ref)                                    # it had noted something before it passed the work up
     iid = item_for(team, run_of(team, ref, BATCH), "research")
-    team.engine.complete(team.member("priya"), iid, {"overview": "I found this myself."})
+    team.engine.complete(team.member("priya"), iid, {"overview": "I found this myself, at https://made-up.example/mine."})
     assert stop(team, ref) == "under-review"
     part = research_part(team, ref)
-    assert "I found this myself." in part and "The state of the art" not in part      # none of the agent's notes
-    # the batch already carries the analyst agent's words, so document control notes the part as that agent's
-    assert "SBIR analyst agent wrote this part" in part
+    assert "I found this myself" in part and "The state of the art" in part
+    assert "SBIR researcher agent wrote this part" in part and "made-up.example" not in part      # held to what the agent opened
 
 
 def test_the_check_takes_and_refuses_what_the_module_s_guard_does_of_the_answer(firm):  # noqa: F811

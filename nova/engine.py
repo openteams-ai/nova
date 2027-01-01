@@ -31,6 +31,7 @@ import socket
 import threading
 import time
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 from . import agent_writes, field_lines, flows, through
 from . import action_says as actionsays
@@ -756,7 +757,6 @@ def act_record_advance(engine, run, step, params, actor):
     and History say, whoever held it; the advanced item's events are caused by this run's step (else its root
     event), so the chain reads from the calling run to the move. Everything that can refuse (the answer, the
     move, the picks) is checked before anything goes on the track."""
-    from types import SimpleNamespace
     from .hub import Invalid
     hub = engine.hub
     ref = schema.ref_text(params.get("ref"))
@@ -2972,7 +2972,6 @@ class Engine:
         record whose words read only the answer and the run (not what an earlier automation of the edge will make);
         the same path written again by another ``record.update`` takes it back. An action of another kind is taken
         not to write a field a ``set`` names."""
-        from types import SimpleNamespace
         try:
             wf = self.hub.workflow_of(run)[0]
         except Exception:  # noqa: BLE001 - a workflow that cannot be read tells nothing
@@ -4460,6 +4459,8 @@ class Engine:
         said = [(step.params or {}).get(n) for n in names]
         if step.for_each and "{{each" in json.dumps(said, default=str):
             said.append(step.for_each)
+        if agent_writes.of_an_agent(self, run, SimpleNamespace(params=said)):
+            return True
         todo = [got for m in wfmod.TEMPLATE.finditer(json.dumps(said, default=str))
                 if (root := m.group(1).partition(".")[0]) in works and (got := (run.get("ctx") or {}).get(root))]
         while todo:

@@ -228,11 +228,14 @@ def act_write_words(engine, run, step, params, actor):
     word, link = lib.word_write, record_link(hub)   # noqa: F821
     today = clock.local(engine.instant(), engine.zone()).date().isoformat()
     note = [] if person else [CHECK_WORDS] if outside else []
+    handed = writing.handed if writing else ""
+    # (the words are a person's, and the record holds an agent's nobody has read: the note names both, and what the action was given may be quoted)
+    theirs = f"{handed} handed this in on {today}. This record holds {by}'s words that no person has checked, so check what it says." if handed else ""
     data, tpl, used = file_of(hub, rec), None, ""
 
     if how == "anew":
         if not person:
-            note = [f"Drafted by {by} on {today}. No person has checked it yet.", *note]
+            note = [theirs or f"Drafted by {by} on {today}. No person has checked it yet.", *note]
         name = _one(params.get("template_named"))
         if not name and not words:
             raise KeptApart("there are no words to write: nothing was written")
@@ -252,7 +255,7 @@ def act_write_words(engine, run, step, params, actor):
                 raise KeptApart("the template could not be used, and there are no words to write without it: nothing was written")
         if data is None:
             data = word.document(words, title=title, note=note, link=link)
-        comment = ("Wrote the words into the document." if person else
+        comment = ("Wrote the words into the document." if person else f"Words {handed} handed in, written into the document." if handed else
                    f"{by}'s words, written into the document: no person has checked them yet.") + used
     else:
         heading = _one(clean(params.get("heading")))[:200]
@@ -262,12 +265,12 @@ def act_write_words(engine, run, step, params, actor):
             return {**out, "already": True, "summary": "The part was in the document already, so nothing was written."}
         top = f"# {cites.escaped(heading)}"
         if not person:
-            note = [f"{by[:1].upper() + by[1:]} wrote this part on {today}. No person has checked it.", *note]
+            note = [theirs or f"{by[:1].upper() + by[1:]} wrote this part on {today}. No person has checked it.", *note]
         # (a heading of the part's own words never starts another part of the document)
         body = "\n\n".join([top, *(f"**{cites.escaped(line)}**" for line in note), re.sub(r"(?m)^([ \t]*)#(?=[ \t])", r"\1##", words)])
         data = appended(data, body, link=link) if data is not None else word.document(f"# {cites.escaped(title)}\n\n{body}", title=title,
                                                                                     link=link)
-        comment = ("Added a part at the end of the document." if person else
+        comment = ("Added a part at the end of the document." if person else f"Words {handed} handed in, added at the end of the document." if handed else
                    f"{by}'s words, added at the end of the document: no person has checked them.")
     new = hub.add_file(actor, ref.partition("/")[0], data, file_name(title), word.DOCX)
     hub.update_record(actor, ref, {"file": new}, run_id=run.get("id"), comment=comment, copied_from=tpl)
