@@ -31,6 +31,7 @@ def switch(hub, monkeypatch) -> None:
     collect = hub._lib.collect.collect
     own.REFUSED.clear()
     own.PARTIAL.clear()
+    own.agencies_field(hub, monkeypatch)   # (the switch brings it with the module's settings form)
     own._source_space(hub)
     own._access(hub)
     own._profiles_for_agents(hub)
