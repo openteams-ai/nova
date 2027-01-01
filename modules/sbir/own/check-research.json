@@ -1,0 +1,7 @@
+{
+  "remark": "The guard sbir-research as an action of an organization's own (#770): the check of the answer to a step with that skill (the skill says check: own.check-research). The module does not run it yet.",
+  "id": "sbir.check-research",
+  "title": "Check the researcher's answer",
+  "summary": "Takes the researcher agent's overview and gaps only when they are short plain words and name only pages it opened.",
+  "record": "SbirBatch"
+}
