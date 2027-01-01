@@ -478,3 +478,14 @@ def test_a_step_not_yet_run_fetches_too_and_a_place_can_still_be_stopped(tmp_pat
     hub.approve_policy(M(hub, "kai"), "internet", stop["key"], stop["version"])
     run = finish(hub, run)
     assert site.hits == [] and run["steps"]["greet"]["state"] != "waiting"
+
+
+def test_what_an_approver_compares_leaves_out_only_what_is_said_twice():
+    from nova import remarks
+    from nova.web.action_pages import _comparable
+    short = {"id": "a", "writes": {"create": {"Note": ["text"]}}}
+    long = {**short, "params": [], "refuses": False, "writes": {**short["writes"], "set": []}}
+    then, now = _comparable(remarks.dumps(short), remarks.dumps(long))
+    assert then == now
+    then, now = _comparable(remarks.dumps(short), remarks.dumps({**long, "writes": {"create": {"Note": ["text"], "Report": []}}}))
+    assert '"Report"' in now and '"Report"' not in then   # one more type it may make, with no field of it named

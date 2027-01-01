@@ -185,10 +185,9 @@ def _comparable(then: str, now: str) -> tuple[str, str]:
             for d in (x, y):
                 if key in d and d[key] in ([], {}, False, ""):
                     del d[key]
-        for key in x.keys() & y.keys():
-            if isinstance(x[key], dict) and isinstance(y[key], dict):
-                level(x[key], y[key])
     level(a, b)
+    if isinstance(a.get("writes"), dict) and isinstance(b.get("writes"), dict):
+        level(a["writes"], b["writes"])   # (and no deeper: below it stand types, and one named with no field is one more it writes)
     return remarks.dumps(a), remarks.dumps(b)
 
 
