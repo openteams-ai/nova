@@ -305,6 +305,31 @@ def use_standin(hub) -> None:
         _own_standins(hub)
 
 
+def _as_the_module_shows(standin):
+    """The module's stand-in, given what an organization's own submission workflow shows a step under the names the module's has."""
+    def told(ctx):
+        got = dict(ctx.get("context") or {})
+        if "action:own.topic" in got:
+            got["provider:sbir-topic"] = {"topic": "\n".join(str(x.get("text") or "") for x in got["action:own.topic"].get("sections") or [])}
+        for ours, theirs in (("provider:dms-scoring", "provider:sbir-scoring-next"), ("provider:dms-changes", "provider:sbir-changes")):
+            if ours in got:
+                got[theirs] = got[ours]
+        element = got.get("element")
+        if isinstance(element, dict) and str(element.get("ref") or "").startswith("dossier: "):
+            got["element"] = _element(element)
+        return standin({**ctx, "context": got})
+    return told
+
+
+def _element(part: dict) -> dict:
+    """A part of ``own.research-areas`` as the module's area is: its name, the questions and the topic's words."""
+    text = str(part.get("text") or "")
+    under = lambda head: text.split(head, 1)[1].split("\n\n", 1)[0] if head in text else ""  # noqa: E731
+    name = next((x.removeprefix("Area: ") for x in text.splitlines() if x.startswith("Area: ")), part["ref"])
+    return {**part, "area": name, "topic": text,
+            "questions": [x.removeprefix("- ") for x in under("Questions to start from:\n").splitlines() if x.startswith("- ")]}
+
+
 def _own_standins(hub) -> None:
     """On the organization without the module: the module's own answers for its skills (a model is the test's, not the organization's),
     the feed above for what ``own.collect`` fetches, and a tick of the clock where a test calls the module's collection."""
@@ -314,7 +339,9 @@ def _own_standins(hub) -> None:
 
     from nova import asks, clock, internet, outside
 
-    hub.models._standins = {**_files_of_the_module_standins(), **hub.pack.standins}
+    for name, fn in _files_of_the_module_standins().items():   # where a test looks for one to change it
+        hub.pack.standins.setdefault(name, _as_the_module_shows(fn))
+    hub.models._standins = hub.pack.standins
 
     def site(address, send, most):
         cfg = {"site": f"https://{urlsplit(address).netloc}"}

@@ -434,3 +434,23 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 - the research in full: given at the step called `fill`; the areas are chosen by the document's and fields' titles alone, not by the words around the fields or their definitions;
 - the check of a filled part: it reads the form's lines, not the template's definitions; a field only a person answers is refused as one not shown; a figure is checked for its shape, and what draws it says the rest as it is written;
 - the check of the deep research: a page counts as opened when it was read in this visit of the step, or the areas shown name it.
+
+## The submission's workflow as an organization's own (`own/sbir-submission.json`, 2027-01-01)
+
+The module does not run it. On it so far: the forward road, from a submission made to its release, with the deep research, the fill,
+the score, the round of changes and the second score, and the two ways a gate or the SME needs beside it (send back, return, score
+again). Not yet: a template that is missing, the other failures, withdrawing, and what follows the release (pieces 2 to 4).
+`tests/test_sbir_submission_own.py` compares it with the module's on one invented submission and bid workbook,
+with `own/facts-agent` standing for the bid workbook. It differs, beside what each action's line above says:
+
+- a person says they have read what the analyst wrote into the documents before the release takes them (the module asks nothing);
+- the research areas are the parts of `own/research-areas`, keyed by their section; under the research's title are document
+  control's note and words;
+- `sbir.start-scoring` is two steps (`own/start-scoring`, `dms.start-score`); the check of what the submission says of the company
+  is not made (`dms.save-score`);
+- when the organization's profiles are read by the SBIR groups, **the analyst and reviewer agents' groups must be among them**
+  (`own/use-template`, `own/start-scoring` and what a step is shown read as whoever set them going, or as whoever does the step).
+  Its agents can then open Agency, SbirSolicitation and SolicitationPage records, which the module's agents can't: the module's
+  code reads them for them. Narrower first: batches, submissions and documents for the SBIR groups with the agents', and
+  agencies and profiles for exactly the same groups; where the test organization opens them to everyone, it adds the two groups.
+- `own/facts-shown` says its words are from outside (it reads a document's file, which may hold them).

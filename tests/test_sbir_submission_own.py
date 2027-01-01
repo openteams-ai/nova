@@ -1,0 +1,203 @@
+"""The submission's workflow as an organization's own (#770, ``modules/sbir/own/sbir-submission.json``): the forward road from an accepted
+topic to its release, with the round of scoring and changes, on the same invented submission and bid workbook as the module's."""
+import io
+import json
+import re
+import zipfile
+
+from builders.sbir import _as_the_module_shows
+from builders.sbir_own import APPROVER, PROFILE_AGENTS, SUBMISSION
+from conftest import quiet, say_access
+from nova import acting
+from nova.agents.runner import run_all_local
+from test_dms_templates import fake  # noqa: F401 - fake is a fixture
+from test_sbir import company_documents, firm, firm_of, package_docs, read, run_of, web  # noqa: F401 - firm is a fixture
+from test_sbir_dossier import team, words_of as research_of  # noqa: F401 - team is a fixture
+from test_sbir_rw_fill import facts_workbook
+from test_sbir_scores import REVIEWER, _build, dms
+from test_sbir_setup_own import ALONE, OWN, own_action
+from test_sbir_submission import WF, accepted, comments_on, decide, fill_loop, signed_meanings, stage, to_review
+
+NUMBER = "DEMO-C01-01"
+STATEMENTS = "What the submission says of the company"
+NOTES = ("An agent wrote it after reading words", "Drafted by SBIR analyst agent", "Researched by SBIR analyst agent")
+NO_RESEARCH = "No deep research was made: web search is not set up."
+
+
+def own_in_force(h):
+    boss = h.member(APPROVER)
+    for name in SUBMISSION:
+        own_action(h, name)
+    source = (OWN / f"{WF}.json").read_text(encoding="utf-8")
+    try:
+        got = h.propose_workflow(boss, source)
+    except Exception as exc:
+        raise AssertionError(getattr(exc, "problems", exc)) from None
+    h.approve_workflow(boss, WF, got["version"], alone=ALONE)
+
+
+def made(monkeypatch, how, h=None):
+    h = h or firm_of(monkeypatch)
+    say_access(h, "sbir", {"view": ["everyone", *PROFILE_AGENTS]}, by="priya", approver=APPROVER)   # (REBUILD.md says the choice)
+    if how == "own":
+        group = next(g for p in h.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
+        monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long", "help": ""}])
+        monkeypatch.delitem(h.pack.agent_reads, "sbir.bid-workbook")
+        own_in_force(h)   # (own/facts-agent is approved before there is a workbook for an agent to open)
+        standins = {k: _as_the_module_shows(fn) for k, fn in h.pack.standins.items()}
+        monkeypatch.setattr(h.models, "_standins", standins)
+    return h
+
+
+def shown_to_the_fill(h, monkeypatch):
+    """What the analyst is shown at each part of the fill, as text."""
+    standins = h.models._standins or h.pack.standins
+    seen, inner = [], standins["sbir-fill"]
+    monkeypatch.setitem(standins, "sbir-fill", lambda ctx: seen.append(json.dumps(ctx["context"], default=str)) or inner(ctx))
+    return seen
+
+
+def only_rows_that_may_be_cited(seen):
+    told = " ".join(seen)
+    assert "Dock survey" in told and not [x for x in ("Gap project", "Unverified project", "Blank project") if x in told]
+
+
+def walk(h):
+    ref = accepted(h, (NUMBER,), fielded=True)[NUMBER]
+    fill_loop(h, ref)
+    return ref
+
+
+def asked(h, ref):
+    """Every piece of work a person or an agent was given, in the order it was done: the step, whose, who did it. The one task of the
+    run keeps it."""
+    run = run_of(h, ref, WF)
+    rows = h.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}}, sort=[("n", 1)])
+    return [[*((x["step"], x["kind"], x.get("assignee") or "", x.get("by") or "") for x in row.get("history") or [] if x["kind"] != "automation"),
+             ("now", row["step_id"], row.get("assignee") or "", row["status"])] for row in rows]
+
+
+def happened(h, ref):
+    """What was done to the submission and its documents, in order: by a person, an agent or Nova."""
+    kinds = ("record.created", "record.updated", "record.transitioned", "comment.added", "signature.added", "record.signed")
+    names = {ref: "submission", **{did: title for title, did in package_docs(h, ref).items()}}
+    rows = h.db.events.find({"subject": {"$in": list(names)}, "action": {"$in": list(kinds)}}, sort=[("seq", 1)])
+    return [(names[e["subject"]], e["action"], e["actor_kind"]) for e in rows]
+
+
+def words(data):
+    """What a Word or Excel file says, part by part."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        parts = sorted(n for n in z.namelist() if n.startswith(("word/document", "word/comments", "xl/worksheets/", "xl/sharedStrings", "xl/comments"))
+                       and n.endswith(".xml"))
+        return {n: re.sub(r"<[^>]+>", " ", z.read(n).decode("utf-8")).split() for n in parts}
+
+
+def left(h, ref):
+    """A submission as the road leaves it: where it is, what it says, and its documents' fields."""
+    p = read(h, ref)
+    docs = {}
+    for title, did in package_docs(h, ref).items():
+        rec = read(h, did)
+        docs[title] = (rec.get("status"), bool((rec.get("meta") or {}).get("unread")),
+                       words(h.db.get_file(rec["file"]["blob"])[0]))
+    return {"stage": stage(h, ref), "status": p.get("status"), "manager": p.get("manager"), "returned_because": p.get("returned_because") or "",
+            "documents": docs}
+
+
+def said_read(h, ref):
+    """The one thing more an organization's own road asks of a person: what ``dms.fill-document`` wrote says nobody has read it, until a
+    person says they have (stricter than the module; REBUILD.md)."""
+    sme = h.member(read(h, ref)["sme"])
+    docs = [d for d in package_docs(h, ref).values() if (read(h, d).get("meta") or {}).get("unread")]
+    assert docs
+    for doc in docs:
+        with acting.at_a_page(sme):
+            h.mark_read(sme, doc)
+
+
+def to_release(h, ref, how):
+    if how == "own":
+        said_read(h, ref)
+    to_review(h, ref, manager="daniel")
+    decide(h, "daniel", ref, WF, "manage", "approve", assign={"control": "priya"}, comment="Fine for the agency.")
+    decide(h, "priya", ref, WF, "control", "approve-release", comment="Released.")
+    run_all_local(h, log=quiet)
+
+
+def test_an_accepted_topic_is_researched_filled_and_released_as_the_module_releases_it(monkeypatch, fake):
+    fake()
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how)
+            company_documents(h)   # (first: they are loaded only while no document is released)
+            facts_workbook(h)
+            seen = shown_to_the_fill(h, m)
+            ref = walk(h)
+            assert stage(h, ref) == "drafting"
+            drafted = asked(h, ref)
+            only_rows_that_may_be_cited(seen)
+            to_release(h, ref, how)
+            got[how] = {"to the SME": drafted, "in all": asked(h, ref), "left": left(h, ref), "signed": signed_meanings(h, ref), "history": happened(h, ref), "said": [(c.get("by"), c.get("body")) for c in comments_on(h, ref)]}
+    module, own = got["module"], got["own"]
+    # the road stops at the release: the module's task for what follows (the portal, the agency's answer) is not on it yet
+    assert module["in all"][0][-2:] == [("submit", "task", "priya", ""), ("now", "submit", "priya", "open")]
+    assert own["in all"][0][:-1] == module["in all"][0][:-2] and own["in all"][1:] == module["in all"][1:]
+    assert own["to the SME"] == module["to the SME"]
+    assert own["signed"] == module["signed"] and own["left"] == module["left"]
+    assert own["left"]["stage"] == "released" and [s[0] for s in own["signed"]] == ["daniel", "priya"]
+    # the same writes and moves in the same order; the comments differ as REBUILD.md says
+    writes = lambda x: [e for e in x["history"] if e[1] != "comment.added"]  # noqa: E731
+    assert writes(own) == writes(module)
+    assert [body for _, body in own["said"] if body != NO_RESEARCH] == [body for _, body in module["said"]]
+    assert {by for by, _ in own["said"]} == {"priya"}   # written as the lead's, where the module's are Nova's
+
+
+def suggesting_a_change(h, ref, monkeypatch):
+    """The stand-in reviewer, whose first score names words the analyst wrote: something for the analyst agent to change."""
+    standins = h.models._standins or h.pack.standins   # (the organization's own has them under the module's names: made)
+    key, inner = h.key_of(package_docs(h, ref)["Cover sheet"]), standins["sbir-reviewer"]
+
+    def reviewer(ctx):
+        out = inner(ctx)
+        if "score" in out["answer"]:
+            out["answer"]["suggestions"] = [f"{key} | abstract | better | some | agent | Name a second lead."]
+        return out
+    monkeypatch.setitem(standins, "sbir-reviewer", reviewer)
+
+
+def test_with_web_research_and_a_reviewer_it_is_researched_scored_changed_and_scored_again_as_the_module_does_it(monkeypatch, fake):
+    fake()
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how, team.__wrapped__(firm.__wrapped__(m), m))
+            company_documents(h)   # (first: they are loaded only while no document is released)
+            facts_workbook(h)
+            seen = shown_to_the_fill(h, m)
+            ref = _build(h)
+            suggesting_a_change(h, ref, m)
+            fill_loop(h, ref)
+            only_rows_that_may_be_cited(seen)
+            run = run_of(h, ref, WF)
+            card = dms(h).scores.assessment_of(read(h, ref))
+            got[how] = {"stage": stage(h, ref), "ran": sorted(k for k in ("dossier", "score", "verify", "improve", "rescore") if run["steps"][k]["state"] == "done"),
+                        "research": sorted(line for line in research_of(h, ref).splitlines() if line),
+                        "rounds": [([(c["name"], c.get("score")) for c in r.get("criteria") or []], [c.get("title") for c in r.get("checks") or []])
+                                   for r in card["rounds"]],
+                        "suggestions": [(x.get("n"), x.get("state"), x.get("who")) for x in card["suggestions"]],
+                        "asked": asked(h, ref)}
+    module, own = got["module"], got["own"]
+    assert module["ran"] == ["dossier", "improve", "rescore", "score", "verify"] and len(module["rounds"]) == 2
+    # What the module checks of the company's statements, document control's score does not (REBUILD.md): one check and its work fewer.
+    for rounds in module["rounds"]:
+        if STATEMENTS in rounds[1]:
+            rounds[1].remove(STATEMENTS)
+    check = ("verify", "task", "", REVIEWER)
+    module["asked"][0].remove(check)
+    module["asked"].remove([check, ("now", "verify", "", "done")])
+    # the note under the research's title is document control's, and says who wrote it in other words
+    for side in (module, own):
+        side["research"] = [x for x in side["research"] if not x.startswith(NOTES)]
+    assert own == module

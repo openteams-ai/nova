@@ -8,6 +8,7 @@
   "title": "The facts of the bid workbook",
   "summary": "The facts of the organization's bid workbook that a fill may use, with the rows that may not be cited left out.",
   "record": "SbirPackage",
+  "outside": "rows of the bid workbook: a document's file, which may hold words from outside",
   "reads": ["sme"],
   "organization": ["dms.facts_workbook"],
   "asks": {

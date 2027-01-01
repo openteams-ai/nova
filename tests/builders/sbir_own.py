@@ -93,24 +93,35 @@ def own_solicitation(doc: dict, context: bool = True, supersede: bool = True) ->
 def _workflows() -> dict[str, str]:
     out = _files("workflows")
     out["sbir-solicitation"] = remarks.dumps(own_solicitation(remarks.raw(out["sbir-solicitation"])))
-    out["sbir-batch"] = (MODULE / "own" / "sbir-batch.json").read_text(encoding="utf-8")   # written as the organization's own
+    for wid in ("sbir-batch", "sbir-submission"):
+        out[wid] = (MODULE / "own" / f"{wid}.json").read_text(encoding="utf-8")   # written as the organization's own
     return out
 
 
 # the actions the month's workflow (modules/sbir/own/sbir-batch.json) and its skill's check name
 BATCH = ("start-check", "open-batch", "collect", "load-export", "batch-topics", "check-review", "keep-review", "write-draft",
          "pick-research", "research-topics", "write-research", "accept-batch", "write-summary")
+# the actions the submission's workflow (modules/sbir/own/sbir-submission.json) names, and the checks of its skills
+SUBMISSION = ("facts-agent", "use-template", "new-template", "tell", "check-dossier", "without-dossier", "write-dossier", "research-areas", "dossier-shown",
+              "topic", "asks-shown", "kept-review", "facts-shown", "fill-document", "person-fields", "close-fill", "start-scoring",
+              "scoring-solicitation", "pick-changes", "check-deep-research", "check-fill", "check-score", "check-improve")
+CHECKS = {"sbir-dossier": "check-deep-research", "sbir-fill": "check-fill", "sbir-reviewer": "check-score", "sbir-improve": "check-improve"}
+# the agents' groups whose work in a submission reads a solicitation's profile: the module's code reads it for them
+PROFILE_AGENTS = ("sbir-analyst", "sbir-reviewer")
 SOURCE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst")
 
 
 def _own_parts(hub) -> None:
     """The actions of ``modules/sbir/own`` that stand for pack.py's code, and the skills that name one as their check."""
-    for name in (*PROFILE, *BATCH):
+    for name in (*PROFILE, *BATCH, *SUBMISSION):
         _until_stuck({f"action {name}": (name, own_action(name).replace(f'"sbir.{name}"', f'"{name}"'))}, lambda x: _action(hub, x))
     skill = (MODULE / "skills" / "sbir-solicitation.md").read_text(encoding="utf-8").replace("\nid: sbir-solicitation\n", "\nid: sbir-solicitation\ncheck: check-profile\n")
     _until_stuck({"skill sbir-solicitation": ("sbir-solicitation", skill)}, lambda x: _skill(hub, x))
     skill = (MODULE / "skills" / "sbir-review.md").read_text(encoding="utf-8").replace("\nid: sbir-review\n", "\nid: sbir-review\ncheck: check-review\n")
     _until_stuck({"skill sbir-review": ("sbir-review", skill)}, lambda x: _skill(hub, x))
+    for sid, check in CHECKS.items():
+        skill = (MODULE / "skills" / f"{sid}.md").read_text(encoding="utf-8").replace(f"\nid: {sid}\n", f"\nid: {sid}\ncheck: {check}\n")
+        _until_stuck({f"skill {sid}": (sid, skill)}, lambda x: _skill(hub, x))
 
 
 def _places(hub) -> None:
@@ -129,6 +140,12 @@ def _access(hub) -> None:
     may open the batch may open those: this organization opens the three types to everyone (REBUILD.md says the choice)."""
     from conftest import say_access
     say_access(hub, "sbir", {"view": ["everyone"]}, by="priya", approver=APPROVER)
+
+
+def _profiles_for_agents(hub) -> None:
+    """The submission's own actions read a solicitation's profile as whoever does the step, or set the step going: the agents too."""
+    from conftest import say_access
+    say_access(hub, "sbir", {"view": ["everyone", *PROFILE_AGENTS]}, by="priya", approver=APPROVER)
 
 
 def _source_space(hub) -> None:
@@ -273,6 +290,7 @@ def make_own(hub) -> None:
             for key in types:
                 REFUSED.pop(key, None)
     _access(hub)
+    _profiles_for_agents(hub)
     for key, text in _actions().items():
         _until_stuck({f"action {key}": (key, text)}, lambda x: _action(hub, x))
     _own_parts(hub)
@@ -283,6 +301,8 @@ def make_own(hub) -> None:
     supersede = own_action("supersede-profile").replace('"sbir.supersede-profile"', '"supersede-profile"')
     # again: its search names the status the workflow has just given the type
     _until_stuck({"action supersede-profile": ("supersede-profile", supersede)}, lambda x: _action(hub, x))
+    for name in ("asks-shown", "research-areas"):   # likewise: they search the profiles in force
+        _until_stuck({f"action {name}": (name, own_action(name).replace(f'"sbir.{name}"', f'"{name}"'))}, lambda x: _action(hub, x))
     _until_stuck({f"workflow {i}": ("workflow", i, t) for i, t in _workflows().items()},
                  lambda x: _through_chat(hub, [x]))
     for tid, text in _files("types").items():   # a type whose workflow has gone in names it now, in a second change
