@@ -815,7 +815,7 @@ The states form moves that record:
   says ([moving a record](spaces.md#moving-a-record-to-another-space)).
 - **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new
   version of a workflow with states of its own, and a line of a workflow specification that chooses another workflow
-  for a type (for the spaces that use it). Where records are there, whoever makes the change says what happens to
+  for a type, or that is taken out, which leaves the type its usual one (for the spaces that use it). Where records are there, whoever makes the change says what happens to
   them: *move them*, with a state of the new workflow for each state they are in, or *leave them on what they follow*
   (a state a new version dropped is then kept, with what was said of it, and another line reaches only new records).
   Nothing is chosen beforehand and nothing is matched by name; a state of the same name is only offered first. It is

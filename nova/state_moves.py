@@ -99,14 +99,21 @@ def of_version(hub, wid: str, wf) -> list[Group]:
 
 def changed_lines(hub, ref: str, data: dict) -> dict[str, str]:
     """The types that ``data``, as the next version of the specification ``ref``, gives another workflow than the one in force does,
-    each with that workflow."""
+    each with that workflow: by a line, or by a line taken out, which leaves the type its usual one."""
     said = specifications.says(hub, ref) or {}
     before = {r["type"]: r.get("workflow") for r in said.get("workflows") or [] if r.get("type")}
+    now = {r["type"]: r.get("workflow") for r in data.get("workflows") or [] if r.get("type")}
+    # (a record specification that no longer says workflows keeps the lines it had, which nothing follows)
+    if ref.partition("/")[0] != specifications.kind_of(hub, specifications.WORKFLOWS):
+        before = {}
     out = {}
-    for r in data.get("workflows") or []:
-        t, wid = r.get("type"), r.get("workflow")
-        rt = hub.record_type(t) if t else None
-        if rt is not None and wid and wid != (before.get(t) or (rt.workflow or {}).get("id")):
+    for t in dict.fromkeys([*now, *before]):
+        rt = hub.record_type(t)
+        if rt is None:
+            continue
+        usual = (rt.workflow or {}).get("id")
+        wid = now.get(t) or usual
+        if wid and wid != (before.get(t) or usual):
             out[t] = wid
     return out
 

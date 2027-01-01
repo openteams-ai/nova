@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 import pytest
 
 from conftest import M, item_for
-from nova import approved, state_moves
+from nova import approved, specifications, state_moves
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from specs import WORKFLOWS, approve, change, draft, follows, held, send, text, use
@@ -300,3 +300,19 @@ def test_an_edit_of_a_specification_keeps_what_it_says_of_the_records(yard):
     assert said and 'name="moves' not in form
     app = App(hub, dev=True)
     assert app._from_form(hub.record_type(WORKFLOWS), {"name": "Office"}, partial=True, before=hub.read_record(M(hub, "liam"), spec)).get("moves") is None
+
+
+def test_a_line_taken_out_asks_where_the_records_go_on_the_usual_workflow(yard):
+    hub, there, _ = yard
+    one = waiting(hub, there)
+    spec = f"{WORKFLOWS}/" + next(s.partition("/")[2] for s in specifications.in_force_of(hub, WORKFLOWS) if not s.endswith("/standard"))
+    change(hub, spec, workflows=[])
+    with pytest.raises(Invalid, match="say first"):
+        hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
+    keys = re.findall(r'<select name="to:([^"]+)"', page(hub, f"/records/{spec}", "liam"))
+    assert keys == ["Document|yard-flow/waiting"]
+    post(hub, "liam", f"/records/{spec}/records-there", records="move", **{f"to:{keys[0]}": "draft"})
+    hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
+    hub.approve_record(M(hub, "amara"), spec, approved.IN_FORCE)
+    rec = held(hub, one)
+    assert rec["status"] == "draft" and rec["meta"]["workflow"] == "dms-document"
