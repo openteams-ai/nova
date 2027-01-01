@@ -4926,6 +4926,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             hidden = {f["path"] for f in hub.fields_not_named(me, rt)}
             out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
                            **({"list": True} if f.get("list") else {}),
+                           **({"agents": True} if f.get("agents") else {}),
                            **({"choices": f["choices"], "labels": f.get("labels") or {}} if f.get("choices") else {}),
                            **({"target": f["target"]} if f.get("target") else {})}
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]

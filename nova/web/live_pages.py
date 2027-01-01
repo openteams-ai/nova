@@ -629,11 +629,16 @@ class LivePages:
         """``GET /api/choices?of=Crate,Parcel&q=...``: the records a field may be set to, for its picker (``picker``'s ``find``), of these
         types and those under them (``of`` left out: any), found as the link box finds them. Each is ``{"target", "words", "about"}``:
         what the field's box is given (``ref_text``), what it is called, and its type where there may be several. Only records the member may
-        read, and the list is on the track as any search is. What a field's own rule leaves out is refused when it is saved."""
+        read, and the list is on the track as any search is. What a field's own rule leaves out is refused when it is saved. ``held``:
+        an address already written in a definition, answered as for a parameter (``_param_choices``)."""
         me, hub = req["me"], self.hub
         q = " ".join(str(req["query"].get("q") or "").split())[:100]
         if req["query"].get("for"):
             return self._param_choices(me, q, req["query"])
+        if held := str(req["query"].get("held") or ""):
+            rec, state = self._held(me, held)
+            hub.note_list(me, [rec] if rec is not None else [], how="search", what="choices", text="")
+            return {"records": [], "held": {"target": held, "state": state} if rec is None else self._param_choice(rec) | {"target": held}}
         asked = str(req["query"].get("of") or "")
         types = [t for t in hub.concrete(asked.split(",")) if hub.record_type(t) and hub.may_read(me, t)] if asked else []
         out, shown = [], []

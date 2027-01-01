@@ -3787,28 +3787,34 @@ function editor(root, boot) {
       return withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v)));
     const wrap = el("div", { class: "obj-rows" });
     // ``data`` is for the type the step names (nothing when it is read from the run); the other tables are the run's record's
-    const of = f.name === "data" ? s.params.type : wf.record;
+    const of = f.name === "data" ? s.params.type : s.params.ref !== undefined ? typeNamed(s.params.ref) : wf.record;
     const theirs = ["set", "data", "decrement", "append"].includes(f.name);   // its names are a record's fields
     const known = theirs ? (cat.record_fields || {})[of] || [] : [];
     const kinds = Object.fromEntries(known.map((k) => [k.name, k.type]));
-    const listId = "keys-" + f.name + "-" + (s.id || "");
-    const datalist = ["set", "data"].includes(f.name) && known.length
-      ? el("datalist", { id: listId }, known.map((k) => el("option", { value: k.name }, k.label))) : null;
+    // the fields it can be about: an amount comes off a number, an entry is added to a list
+    const fits = known.filter((k) => (f.name === "decrement" ? !k.list && /^(number|integer|decimal|money)$/.test(k.type)
+      : f.name === "append" ? k.list || k.type === "list" || k.type === "table" : true));
     const shown = (v) => v === null || typeof v === "object" ? JSON.stringify(v) : String(v);
     const value = (key, raw, was) => {  // what was there when the text is as it was; else typed as it was, or as the field is
       if (raw === shown(was)) return was;
       if (raw.includes("{{")) return raw;
       if (typeof was !== "string") { try { return JSON.parse(raw); } catch (e) { return raw; } }
-      if (["number", "decimal"].includes(kinds[key]) && raw.trim() !== "" && !isNaN(Number(raw))) return kinds[key] === "decimal" ? raw.trim() : Number(raw);
+      if (["number", "decimal"].includes(kinds[key]) && raw.trim() !== "" && !isNaN(Number(raw)))   // (an amount to take off is a number)
+        return kinds[key] === "decimal" && f.name !== "decrement" ? raw.trim() : Number(raw);
       if (kinds[key] === "boolean" && (raw === "true" || raw === "false")) return raw === "true";
       return raw;
     };
-    const picked = ["set", "data"].includes(f.name) && known.length > 0;  // a name is then picked from the type's fields, by label
+    const picked = theirs && fits.length > 0;  // a name is then picked from the type's fields, by label
     // the control of a value: the field's own kind where it can hold what is there, else a text box
     function control(key, was) {
       const field = known.find((k) => k.name === key), kind = field && field.type, now = shown(was);
       const write = (ev) => { s.params[f.name][key] = value(key, ev.target.value, was); changed(false); };
       const attrs = { "aria-label": "value of " + key };
+      // one person or one record is picked (an entry added to a list of them is one too)
+      if (field && (f.name === "append" || !field.list) && (was === "" || typeof asReference(was) === "string")) {
+        if (field.type === "member" && (typeof was === "string")) return personValue(field, was, write, attrs);
+        if (field.type === "reference" && field.target) return recordValue(field, key, was);
+      }
       const choices = kind === "boolean" ? [["true", "yes"], ["false", "no"]]
         : field && field.choices && !field.list ? field.choices.map((c) => [String(c), (field.labels || {})[c] || human(String(c))]) : null;
       if (choices && (now === "" || choices.some(([v]) => v === now))) return el("select", Object.assign({ onchange: write }, attrs),
@@ -3816,6 +3822,44 @@ function editor(root, boot) {
       const type = kind === "date" && /^(\d{4}-\d{2}-\d{2})?$/.test(now) ? "date"
         : /^(number|integer|decimal|money)$/.test(kind || "") && /^(-?\d+(\.\d+)?)?$/.test(now) ? "number" : "text";
       return el("input", Object.assign({ type, value: now, step: type === "number" ? "any" : null, oninput: write }, attrs));
+    }
+    function personValue(field, was, write, attrs) {
+      const people = new Set(cat.persons || []);
+      const options = (cat.members || []).filter(([id]) => field.agents || people.has(id))
+        .map(([id, name, what]) => [id, what ? `${name} (${what})` : name]);
+      if (was && !options.some(([v]) => v === was)) {  // written some other way, or from the run: kept, and said as it is
+        const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(was), ref = path && runRefs(s).find(([v]) => v === path[1]);
+        const who = (cat.members || []).find(([id]) => "member:" + id === was);
+        options.push([was, ref ? refWords(ref) : who ? who[1] : was]);
+      }
+      return el("select", Object.assign({ onchange: write }, attrs), el("option", { value: "" }, "not set"),
+        options.map(([v, t]) => el("option", { value: v, selected: v === was ? "selected" : null }, t)));
+    }
+    function recordValue(field, key, was) {  // found by key or title, as a form's own record field finds one
+      const held = asReference(was);
+      const put = (v) => { s.params[f.name][key] = v; changed(false); };
+      const address = /^[A-Za-z][A-Za-z0-9_]*\/[A-Za-z0-9_.\-]+$/.test(held);
+      if (held && !address) {  // from the run, or words written by hand: kept as it is
+        const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(held), ref = path && runRefs(s).find(([v]) => v === path[1]);
+        return el("div", { class: "with-ref" }, runChip(ref ? refWords(ref) : path ? held : "Written by hand: " + held,
+          () => { put(""); draw(); }));
+      }
+      const id = "set-record-" + (++pickedN);
+      const types = field.target.includes("*") ? "" : "of=" + encodeURIComponent(field.target.join(","));
+      const input = el("input", { type: "text", "data-picker": true, "data-find": "/api/choices" + (types ? "?" + types : ""), "data-only": true,
+        list: id, "aria-label": "value of " + key, placeholder: "Search by key or title", autocomplete: "off" });
+      const options = el("datalist", { id }), box = el("span", { class: "rec-box" }, input, options);
+      if (held) {  // its name, where the reader may open it
+        input.value = held;
+        fetch("/api/choices?held=" + encodeURIComponent(held), { credentials: "same-origin" })
+          .then((r) => (r.ok ? r.json() : Promise.reject()))
+          .then((got) => { const h = got.held; if (!h) return;
+            options.append(el("option", { value: held }, h.state ? RECORD_STATES[h.state] : h.words)); input.value = held; })
+          .catch(() => {});
+      }
+      pickerFor(input);
+      input.addEventListener("change", () => { if (input.value !== held) put(input.value); });
+      return box;
     }
     function draw() {
       wrap.textContent = "";
@@ -3829,9 +3873,9 @@ function editor(root, boot) {
           key = to;  // the row's other controls, pressed before it is drawn again, are about the new name
           changed(false); whenLetGo(draw); };
         const name = picked ? el("select", { "aria-label": "name", onchange: rename },
-          kept(known.map((k) => [k.name, k.label]), key).map(([v, t]) => el("option",
+          kept(fits.map((k) => [k.name, k.label]), key).map(([v, t]) => el("option",
             { value: v, selected: v === key ? "selected" : null, disabled: v !== key && v in obj }, t)))
-          : el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: rename });
+          : el("input", { type: "text", "aria-label": "name", value: key, onchange: rename });
         const val = control(key, was);
         const field = known.find((k) => k.name === key);
         const want = field && !field.list ? wantedKind(field.choices ? "choice" : field.type) : "";
@@ -3849,12 +3893,63 @@ function editor(root, boot) {
       }
       wrap.append(el("button", { type: "button", class: "secondary", onclick: () => {
         const o = s.params[f.name] = s.params[f.name] || {};
-        const free = picked && known.find((k) => !(k.name in o) && !(f.skip || []).includes(k.name));
+        const free = picked && fits.find((k) => !(k.name in o) && !(f.skip || []).includes(k.name));
         let n = free ? free.name : "", i = 1; while (n === "" || n in o) n = "name" + (i++);
         o[n] = ""; changed(false); draw(); } }, "+ Add"));
     }
     draw();
-    return el("div", {}, wrap, datalist);
+    return el("div", {}, wrap);
+  }
+  // record.update's ``increment``: fields each up by one (a list, as it is written), or by an amount (a table of field = amount)
+  const amountsFit = (v) => v === undefined || (Array.isArray(v) ? v.every((x) => typeof x === "string") && new Set(v).size === v.length
+    : isTable(v) && Object.values(v).every((x) => typeof x === "string" || typeof x === "number"));
+  function increaseControl(s, f) {
+    const of = s.params.ref !== undefined ? typeNamed(s.params.ref) : wf.record;
+    const numbers = ((cat.record_fields || {})[of] || []).filter((k) => !k.list && /^(number|integer|decimal|money)$/.test(k.type))
+      .map((k) => [k.name, k.label]);
+    const box = el("div", { class: "obj-rows pick-param", role: "group", "aria-label": f.label || f.name });
+    const names = () => { const v = s.params[f.name]; return v === undefined ? [] : Array.isArray(v) ? v : Object.keys(v); };
+    const write = (v) => {
+      if (Array.isArray(v) ? v.length : Object.keys(v).length) s.params[f.name] = v; else delete s.params[f.name];
+      changed(false);
+    };
+    const amount = (raw) => (raw === "" ? 1 : /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw);
+    function rename(from, to) {
+      const v = s.params[f.name];
+      if (!to || to === from || names().includes(to)) return draw();
+      write(Array.isArray(v) ? v.map((x) => (x === from ? to : x)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k === from ? to : k, x])));
+      draw();
+    }
+    function draw() {
+      const now = names(), table = !Array.isArray(s.params[f.name]);
+      box.replaceChildren(el("span", {}, f.label || f.name), ...now.map((key) => {
+        const held = table ? s.params[f.name][key] : undefined, text = held === undefined ? "" : String(held);
+        const name = numbers.length ? el("select", { "aria-label": "field to increase", onchange: (ev) => rename(key, ev.target.value) },
+          kept(numbers, key).map(([v, t]) => el("option", { value: v, selected: v === key ? "selected" : null, disabled: v !== key && now.includes(v) }, t)))
+          : el("input", { type: "text", "aria-label": "field to increase", value: key, onchange: (ev) => rename(key, ev.target.value.trim()) });
+        const by = el("input", { type: "text", value: text, placeholder: "by 1", "aria-label": "amount for " + key, oninput: (ev) => {
+          const raw = ev.target.value.trim(), v = s.params[f.name];
+          if (Array.isArray(v) && raw === "") return;
+          const to = Array.isArray(v) ? Object.fromEntries(v.map((k) => [k, 1])) : v;
+          to[key] = held !== undefined && raw === text ? held : amount(raw);
+          write(to);
+        } });
+        return el("div", { class: "obj-row" }, name, by,
+          fromRun(s, (t) => { by.value = t; by.dispatchEvent(new Event("input", { bubbles: true })); }),
+          el("button", { type: "button", class: "subtle", "aria-label": "Remove " + key, title: "Remove", onclick: () => {
+            const v = s.params[f.name];
+            write(Array.isArray(v) ? v.filter((x) => x !== key) : Object.fromEntries(Object.entries(v).filter(([k]) => k !== key)));
+            draw(); } }, "×"));
+      }), el("button", { type: "button", class: "secondary", disabled: numbers.length && numbers.every(([v]) => now.includes(v)) ? true : null,
+        onclick: () => {
+          const v = s.params[f.name], free = numbers.find(([n]) => !now.includes(n));
+          let name = free ? free[0] : "field", i = 1; while (now.includes(name)) name = "field" + (i++);
+          write(v === undefined ? [name] : Array.isArray(v) ? v.concat(name) : Object.assign({}, v, { [name]: 1 }));
+          draw();
+        } }, "Add a field"));
+    }
+    draw();
+    return box;
   }
   // ---- a parameter that is one record: found by its key or title (api_choices), and only what the person may open is named
   const recordsSeen = new Map();  // what the server answered, by parameter and the address written
@@ -4087,6 +4182,7 @@ function editor(root, boot) {
     const cur = s.params[f.name], t = f.type || "string", want = f.list ? "" : wantedKind(t);
     if (s.action === "notice.send" && f.name === "to" && (cur === undefined || typeof cur === "string" || Array.isArray(cur)))
       return toldControl(s, f);
+    if (s.action === "record.update" && f.name === "increment" && amountsFit(cur)) return increaseControl(s, f);
     const put = (v) => { setParam(s, f.name, v); renderPanel();
       const to = panel.querySelector(`[data-param="${CSS.escape(f.name)}"] .run-chip button, [data-param="${CSS.escape(f.name)}"] input, [data-param="${CSS.escape(f.name)}"] select`);
       if (to) to.focus(); };
