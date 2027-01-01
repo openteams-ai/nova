@@ -334,6 +334,16 @@ run it. Beside the module's workflow: the start names `own.open-batch` and `trig
 research, and `own.research-topics` on its way out says which topics; each write of the module's is an own action that works out the
 words and document control's `dms.write-words` or `dms.write-table`; `own.accept-batch` stands for reading the assignees and accepting.
 
+Today (2027-01-01), the module's test files (not `*_own`) on the own organization: 334 pass and 594 fail or stop of 928 (244 of 832
+before the workflow was written). Most of what fails waits for `own/sbir-submission.json`. Tests that call something of the module by
+name, or build their own organization on the module, are left out by name in `builders/sbir_own_on.py`. Differences the month's
+tests show that are by design:
+
+- a refusal at accept, at loading an export or at the settings is a step that stands failed, said on the batch and to whoever looks
+  after it, where the module refuses the move itself;
+- the collection comes a minute after the month is opened and asks an agency at a time, and an export attached meanwhile stops it;
+- the topics are picked for research on the way to a stop the module does not have.
+
 ### Who may read the agencies and solicitation profiles: the organization's owner chooses
 
 `own/collect`, `own/load-export` and `own/accept-batch` read Agency records (accept-batch the solicitation profiles too) and write
