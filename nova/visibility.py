@@ -222,12 +222,12 @@ def without_limited(hub, rt, rec: dict, reach) -> dict:
     if rt is None or not reach.limited_somewhere():
         return rec
     references_ahead(hub, [rec], reach)
-    return _less_referring(rt, rec, reach.limit_kept_from)
+    return _less_referring(hub, rt, rec, reach.limit_kept_from)
 
 
-def _less_referring(rt, rec: dict, shut) -> dict:
+def _less_referring(hub, rt, rec: dict, shut) -> dict:
     """``rec`` without what its reference fields and tables say of a record that is ``shut``."""
-    for path, f in _referring(rt):
+    for path, f in _referring(hub, rt):
         value = schema.first(rec, path)
         told = _less(f, value, shut)
         if told is _GONE:
@@ -237,12 +237,12 @@ def _less_referring(rt, rec: dict, shut) -> dict:
     return rec
 
 
-def _referring(rt) -> list[tuple[str, dict]]:
+def _referring(hub, rt) -> list[tuple[str, dict]]:
     """Where a record of the type refers to others: the path of each value that holds a reference, or lists of them however deep, with its field.
     Not what a picture asks for: the place each request names is told, and the request is there (:func:`_places_told`)."""
     from . import places_told
     out, apart = {}, places_told.held_in(rt)
-    for f in sorted((f for f in rt.fields if f["type"] in ("table", "reference")), key=lambda f: f["type"] != "table"):
+    for f in sorted((f for f in field_lines.with_gone(hub, rt) if f["type"] in ("table", "reference")), key=lambda f: f["type"] != "table"):
         path = f["path"].split(".")[0] if f.get("with") else f["path"].partition(".*")[0]
         if path != apart and not any(path == p or path.startswith(f"{p}.") for p in out):
             out[path] = f
@@ -326,7 +326,7 @@ def _told(hub, v, shut, rt=None):
     if not isinstance(v, dict):
         return v
     if (own := hub.record_type_for_reading(str(v.get("resourceType") or ""))) is not None:
-        v, rt = _less_referring(own, v, shut), own
+        v, rt = _less_referring(hub, own, v, shut), own
     elif ref := _named(v):
         if shut(ref):
             return _GONE
@@ -368,7 +368,7 @@ def put_back(hub, member: dict | None, rt, before: dict, after: dict, names=(), 
         return after
     reach = _memo(hub, member, None)
     shut, held, done = shut_to(hub, member, reach), {}, set()
-    for path, f in _referring(rt) if only is None else [(p, f) for p, f in _referring(rt) if p.partition(".")[0] == only]:
+    for path, f in _referring(hub, rt) if only is None else [(p, f) for p, f in _referring(hub, rt) if p.partition(".")[0] == only]:
         whole, item = _as_seen(hub, member, rt, before, path, lambda v: v if (v := _less(f, v, shut)) is _GONE else _told(hub, v, shut, rt),   # noqa: B023
                                lambda x: x if (x := _less_item(f, x, shut)) is _GONE else _told_item(hub, x, shut, rt))   # noqa: B023 - called at once
         was, sent = schema.first(before, path), schema.first(after, path)
@@ -662,7 +662,7 @@ def less_of(rt, reach, text: str) -> list[str]:
     from . import places_told
     some = [f["path"] for f in _noted(rt)] + ([at] if (at := places_told.held_in(rt)) else [])
     if rt is not None and reach.limited_somewhere():
-        some += [path for path, f in _referring(rt) if f["type"] == "table" or _ID.search(text)]
+        some += [path for path, f in _referring(reach.hub, rt) if f["type"] == "table" or _ID.search(text)]
     return list(dict.fromkeys(some))
 
 

@@ -107,7 +107,21 @@ def gone(hub, rt) -> list[dict]:
     if not had:
         return []
     here = {f["name"] for f in rt.fields}
-    return [{**f, "data_class": f["data_class"] if f["data_class"] != rt.data_class else None} for name, f in had.items() if name not in here]
+    return [{**f, "columns": list(f.get("columns", {}).values()), "data_class": f["data_class"] if f["data_class"] != rt.data_class else None}
+            for name, f in had.items() if name not in here]
+
+
+def with_gone(hub, rt) -> list[dict]:
+    """The fields of ``rt`` and those it had (:func:`gone`), each table with the columns it had too: what a record can refer to another by.
+    A column has no readers of its own, but the record it names can keep its row, or the cell, from somebody."""
+    had = hub._worked_out(("fields had", rt.id, rt.ancestors), lambda: _had(hub, rt))
+    out = []
+    for f in rt.fields:
+        columns = (had.get(f["name"]) or {}).get("columns") or {}
+        here = {c["name"] for c in f.get("columns") or []}
+        more = [c for name, c in columns.items() if name not in here] if f["type"] == "table" else []
+        out.append({**f, "columns": [*f["columns"], *more]} if more else f)
+    return [*out, *gone(hub, rt)]
 
 
 def _versions(hub, tid: str) -> list[dict | None]:
@@ -141,10 +155,16 @@ def _had(hub, rt) -> dict[str, dict]:
                 out[""] = {"name": "", "path": "", "label": "", "data_class": None, "unread": True}
                 continue
             for f in doc.get("field") or []:
-                if (name := f.get("name")) and name not in out:
+                if not (name := f.get("name")):
+                    continue
+                if name not in out:
                     out[name] = {"name": name, "path": f.get("path") or name, "label": f.get("label") or schema.default_label(name),
                                  "type": f.get("type") or "string", "rel": f.get("rel"), "list": bool(f.get("list")), "show": True,
-                                 "from_file": f.get("from_file"), "data_class": f.get("scheme") or None}
+                                 "from_file": f.get("from_file"), "data_class": f.get("scheme") or None, "columns": {}}
+                for c in f.get("column") or []:
+                    if c.get("name"):
+                        out[name]["columns"].setdefault(c["name"], {"name": c["name"], "path": c["name"], "type": c.get("type") or "string",
+                                                                    "row_link": c.get("row_link") is True})
     return out
 
 
