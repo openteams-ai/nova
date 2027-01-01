@@ -2063,24 +2063,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             there = self.records.read(rtype, new_id)
             if bool(there) != bool(into):
                 raise Invalid(f"there is {schema.a_an(new_ref)} already" if there else f"there is no {new_ref}")
-            for r, x in ((before, self.record_type_for_reading(old_type)), (there, rt)):
+            # both kinds as a record follows them: a type with no states of its own has those of the workflow the record is given
+            old_as = self.type_for(old_rt, before) if old_rt is not None else None
+            unmade = {"resourceType": rtype, **{k: v for k, v in data.items() if k not in ("resourceType", "meta")}}
+            follows = self._workflow_as_converted(rt, old_rt, before, unmade, into)
+            new_as = self._followed_as(rt, there or {"resourceType": rtype, "meta": {"workflow": follows}})
+            data = self._plain_word_dropped(old_as, new_as, before, data) if not carry else data
+            for r, x in ((before, old_as), (there, new_as)):
                 st = schema.first(r, x.lifecycle["path"]) if r and x and x.lifecycle else None
                 if x and schema.sealed(x, st):  # nothing changes it: not a person, a workflow nor an upgrade
                     raise Invalid(f"{r['resourceType']}/{r['id']} is {schema.mid_sentence(x.state_label(st))}: nothing changes "
                                   f"it, so it keeps its type and is not converted")
-            body = schema.exact(rt, limitsmod.not_said_in(rt, {k: v for k, v in data.items() if k not in ("resourceType", "meta")}))
+            body = schema.exact(new_as, limitsmod.not_said_in(new_as, {k: v for k, v in data.items() if k not in ("resourceType", "meta")}))
             body = self.references_held(rt, body)
             body["id"] = new_id
             if numbered:  # moved within its family: the same series, so the same number
                 body = schema.put(body, rt.number["path"], numbered)
                 self._check_number_kept(rt, before, body)
-            self._check_record(rt, {"resourceType": rtype, **body}, member=actor)
-            if rt.lifecycle:
-                was = schema.first(before, old_rt.lifecycle["path"]) if old_rt and old_rt.lifecycle else None
-                state = schema.first(body, rt.lifecycle["path"])
+            self._check_record(new_as, {"resourceType": rtype, **body}, member=actor)
+            if new_as.lifecycle:
+                was = schema.first(before, old_as.lifecycle["path"]) if old_as and old_as.lifecycle else None
+                state = schema.first(body, new_as.lifecycle["path"])
                 if state is not None and state != was:
-                    self._no_model_into_force(rt, was, state)
-                    if why := agent_writes.force_refusal(self, member, rt, before, state, by_hand=False):
+                    self._no_model_into_force(new_as, was, state)
+                    if why := agent_writes.force_refusal(self, member, new_as, before, state, by_hand=False):
                         raise Invalid(why)
             key = (before.get("meta") or {}).get("key")
             code = self.scope_code(rt, body) if rt.key_from else rt.key
@@ -2091,7 +2097,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.records.delete({"_id": ref})  # first: what the new record keeps (its id, key, number) is free
             if not into:
                 self._check_id_free(rt, new_id, actor)
-            follows = self._workflow_as_converted(rt, old_rt, before, {"resourceType": rtype, **body}, into)
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {}),  # the mark stays
                    **({"assignee": self.assignee_of(before)} if self.assignee_of(before) else {}),
@@ -2116,7 +2121,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 rec = self.records.read(rtype, new_id)
                 if kept_links:
                     self.db.records.set(new_ref, {"links_kept": [{k: new_ref if x == ref else x for k, x in link.items()} for link in kept_links]})
-            self._write_version(rt, rec, actor, None, limits=False)
+            self._write_version(self.type_for(rt, rec), rec, actor, None, limits=False)
 
             def swap(v):
                 if isinstance(v, str):
@@ -2226,18 +2231,43 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         old = self.record_type_for_reading(rtype)
         if not before or old is None:
             raise NotFound(f"there is no {ref}")
-        out = []
+        out, old_as = [], self.type_for(old, before)
         for tid in self.concrete([self.root_of(old)]):
             rt = self.record_type(tid)
             if tid == rtype or rt is None or self.root_of(rt) != self.root_of(old) or not self.may(member, "edit", tid, at=before) \
-                    or schema.made_only_by_workflow(rt) or not self._same_lifecycle(old, rt):
+                    or schema.made_only_by_workflow(rt):
                 continue
-            top = rt.top_keys()
+            new_as = self._kind_as_followed(rt, old, before)
+            if not self._same_lifecycle(old_as, new_as):
+                continue
+            top = new_as.top_keys()
             out.append({"id": tid, "label": rt.label,
                         "needs": [f["path"] for f in rt.fields if f.get("required") and "." not in f["path"]
                                   and before.get(f["path"]) in (None, "", [])],
                         "drops": sorted(k for k in before if k not in top and k not in ("id", "meta", "resourceType"))})
         return out
+
+    def _followed_as(self, rt, rec: dict):
+        """``rt`` as ``rec``, which may be one not written yet, follows it."""
+        return self.type_for(rt, rec) if (rec.get("meta") or {}).get("workflow") or rec.get("id") else rt
+
+    def _kind_as_followed(self, new, old, before: dict, data: dict | None = None):
+        """The kind ``new`` as the record ``before`` of the kind ``old`` would follow it, were it changed to it."""
+        after = {**{k: v for k, v in before.items() if k != "meta"}, **(data or {}), "resourceType": new.id}
+        return self._followed_as(new, {"resourceType": new.id, "meta": {"workflow": self._workflow_as_converted(new, old, before, after, None)}})
+
+    @staticmethod
+    def _plain_word_dropped(old_as, new_as, before: dict, data: dict) -> dict:
+        """Where two types are merged, a state that Nova's "plain" workflow gave the record is not carried into a type that has no such
+        state: it is then a record with no state."""
+        if (before.get("meta") or {}).get("workflow") != plain.ID or old_as is None or not old_as.lifecycle:
+            return data
+        path = old_as.lifecycle["path"]
+        st = data.get(path)
+        if st is None or new_as.field(path) is not None and not new_as.lifecycle or new_as.lifecycle and new_as.lifecycle["path"] == path \
+                and st in new_as.states():
+            return data
+        return {k: v for k, v in data.items() if k != path}
 
     @staticmethod
     def _same_lifecycle(a: schema.RecordType, b: schema.RecordType) -> bool:
@@ -2289,10 +2319,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{new.label} is of another")
         if schema.made_only_by_workflow(new):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(new.label))} is made only by a workflow")
-        if not self._same_lifecycle(old, new):
+        before = self.records.read(old_type, rid)
+        if not before:
+            raise NotFound(f"there is no {ref}")
+        old_as, new_as = self.type_for(old, before), self._kind_as_followed(new, old, before, data)
+        if not self._same_lifecycle(old_as, new_as):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} and {schema.a_an(schema.mid_sentence(new.label))} "
-                          f"go through different stages ({', '.join(old.state_label(x) for x in old.states()) or 'none'} "
-                          f"and {', '.join(new.state_label(x) for x in new.states()) or 'none'}): a record does not "
+                          f"go through different stages ({', '.join(old_as.state_label(x) for x in old_as.states()) or 'none'} "
+                          f"and {', '.join(new_as.state_label(x) for x in new_as.states()) or 'none'}): a record does not "
                           f"change between them")
         if member.get("kind") != "automation":
             self.require_writer(member, ref, f"change {self.records_words(old_type)}")
@@ -2303,6 +2337,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise NotFound(f"there is no {ref}")
             self._check_reach_before(member, old, ref, before)
             self.refuse_deleted(before)
+            new_as = self._kind_as_followed(new, old, before, data)
             old = self.type_for(old, before)
             why = self.kind_change_refusal(member, old, ref, before)
             if why is not None:
@@ -2312,12 +2347,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if st in old.lifecycle.get("locked", []):
                     raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} that is {schema.mid_sentence(old.state_label(st))} is not edited, and "
                                   f"keeps its kind")
-            top = new.top_keys()
+            top = new_as.top_keys()
             dropped = {k: v for k, v in before.items() if k not in top and k not in ("id", "meta", "resourceType")}
             body = {k: v for k, v in before.items() if k in top and k not in ("id", "meta", "resourceType")}
             body.update({k: v for k, v in (data or {}).items() if k not in ("resourceType", "id", "meta")})
             body = {k: v for k, v in body.items() if v is not None}
-            if old.lifecycle and schema.first(body, new.lifecycle["path"]) != st:   # no way round what a move asks
+            if old.lifecycle and schema.first(body, new_as.lifecycle["path"]) != st:   # no way round what a move asks
                 raise Invalid(f"changing the kind of {schema.with_article(schema.mid_sentence(old.label))} does not move it: move it "
                               f"before or after")
             return self.convert_record(member, ref, rtype, body, carry=True, track_extra={
@@ -11511,7 +11546,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         carried = (before.get("meta") or {}).get("workflow")
         same = old_rt is not None and not schema.scope_of(old_rt) and (old_rt.workflow or {}).get("id") == (rt.workflow or {}).get("id")
-        return carried if carried and same else self._chosen_workflow(rt, after)
+        given = self._chosen_workflow(rt, after)
+        if same and not rt.workflow:   # neither names one: the same only where both would be given the same
+            same = self._chosen_workflow(old_rt, before) == given
+        return carried if carried and same else given
 
     def give_workflows(self, tid: str | None = None) -> int:
         """Give each record that holds no workflow the one its type names now, which it follows already: those made before

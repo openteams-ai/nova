@@ -2816,7 +2816,9 @@ def test_a_converted_record_is_one_of_the_other_type_and_what_pointed_at_it_poin
 
     # a prospect becomes a client with the same id
     made = hub.convert_record(by, a_old, "Client", fields(avery))
-    assert (made["resourceType"], made["id"]) == ("Client", avery["id"]) and fields(made) == fields(avery)
+    # (a Prospect is on Nova's "plain" workflow and a Client, which a workflow is about, is on none: the state it said is not carried)
+    assert avery["status"] == "active" and "status" not in made
+    assert (made["resourceType"], made["id"]) == ("Client", avery["id"]) and fields(made) == {k: v for k, v in fields(avery).items() if k != "status"}
     assert hub.records.read("Client", avery["id"]) == made and hub.records.read("Prospect", avery["id"]) is None
     assert [v["actor"] for v in hub.record_history(kim, a_new)] == ["hub"]  # the client's history starts here
     assert [v["actor"] for v in hub.record_history(kim, a_old)] == ["kim"]  # and what it was before is kept
