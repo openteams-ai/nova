@@ -365,6 +365,8 @@
         "<li>",
         "<a href=\"/records/NovaConnector#add-connector\" aria-label=\"Add connector\">Connector</a></li>",
         "<li>",
+        "<a href=\"/define/files\">Bring in files</a></li>",
+        "<li>",
         "<a href=\"/define/views/new\" aria-label=\"Add view\">View</a></li></ul></details>",
         "<details class=\"menu-pop rec-menu\"><summary class=\"btn secondary\" aria-label=\"More actions\" title=\"More actions\">…</summary>",
         "<ul class=\"plain toc\">",
