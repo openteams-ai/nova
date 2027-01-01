@@ -197,15 +197,16 @@ class SpecificationLines:
         return str(said.get("name")) + (f" ({DRAFT_MARK})" if written_for.unborn(self.hub, ref) else "")
 
     def _standard_screens(self, me: dict, seed: dict) -> list[dict]:
-        """Standard's lines for screens, of the types the record specification of ``seed`` has: what a new one starts with, to keep,
-        change or take out. None for a reader who may not open Standard."""
+        """Standard's lines for screens, of the types the record specification of ``seed`` has and a space may hold: what a new one starts
+        with, to keep, change or take out. None for a reader who may not open Standard."""
         hub = self.hub
         standard = f"{specifications.kind_of(hub, specifications.SCREENS)}/{specifications.STANDARD}"
         if self._record_closed(me, standard):
             return []
         records = written_for.said(hub, written_for.linked(seed)) if written_for.linked(seed) else None
         left = written_for.unlisted(hub, records) if records else lambda t: False
-        return [dict(r) for r in effects.rows(specifications.says(hub, standard), "screens") if not left(r["type"])]
+        may = specifications.screened(hub)
+        return [dict(r) for r in effects.rows(specifications.says(hub, standard), "screens") if may(r["type"]) and not left(r["type"])]
 
     def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else

@@ -213,18 +213,23 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
     return out
 
 
+def screened(hub):
+    """Asks of a type whether a screen specification of spaces may have a line for it: one a space may hold, or that only a workflow makes,
+    which is held in spaces too though no space is set up with it. Standard also holds where no space does, and may have one for any."""
+    kept = set(hub.kept_in_spaces())
+    return lambda t: t in kept or bool(getattr(hub.record_type(t), "made_by", None))
+
+
 def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     """Each row gives a type a space may hold a shared screen in force that the type can show for that action, or under a name the type
     has one by, and then whatever asks for that name there gets what it needs (``CatalogMixin.given_screen_problems``). And what the left
     panel lists in a space can be drawn (``nova/space_panel.py``)."""
     rows = _rows(rec, "screens")
-    pairs, kept = [(r["type"], r.get("action")) for r in rows], set(hub.kept_in_spaces())
+    pairs, may = [(r["type"], r.get("action")) for r in rows], screened(hub)
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
     for r in rows:
         t, sc = r["type"], hub.screen(r["screen"]) if r.get("screen") else None
-        rt = hub.record_type(t)
-        # (one that only a workflow makes is held in spaces too, though no space is set up with it; Standard also holds where none does)
-        if t not in kept and not (rt is not None and (rt.made_by or rec.get("id") == STANDARD)):
+        if not may(t) and not (rec.get("id") == STANDARD and hub.record_type(t) is not None):
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")

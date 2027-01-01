@@ -46,6 +46,17 @@ def saved(hub, kind: str, name: str, records: str) -> str:
     return urllib.parse.unquote(send(hub, "liam", f"/records/{kind}", {**fields, "name": name}).removeprefix("/records/")).partition("?")[0]
 
 
+def test_a_new_screen_specification_or_a_copy_of_standard_has_no_line_for_a_type_no_space_holds(yard):
+    standard = f"{SCREENS}/{specifications.STANDARD}"
+    rows = specifications.says(yard, standard)["screens"]
+    may = specifications.screened(yard)
+    assert [r for r in rows if not may(r["type"])]   # (Standard has some)
+    for more in ("", f"&copy={urllib.parse.quote(standard, safe='')}"):
+        fields = browser_form(yard, "liam", new(SCREENS, f"{RECORDS}/{specifications.STANDARD}", more))
+        ref = urllib.parse.unquote(send(yard, "liam", f"/records/{SCREENS}", {**fields, "name": f"Mine{len(more)}"}).removeprefix("/records/"))
+        assert all(may(r["type"]) for r in held(yard, ref.partition("?")[0]).get("screens") or [])
+
+
 @pytest.mark.parametrize("kind", [WORKFLOWS, SCREENS])
 def test_a_new_one_shows_the_types_of_its_record_specification_in_its_order(yard, kind):
     text = page(yard, new(kind, yard.loans))

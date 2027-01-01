@@ -135,8 +135,8 @@ def copied(hub, kind: str, like: str, records: str | None) -> dict:
     from . import specifications
     records_said = said(hub, records)
     left = unlisted(hub, records_said) if records_said else lambda t: False
-    was, out = specifications.says(hub, like) or {}, {}
-    for f in ("workflows", "screens", "panel"):
-        if rows := [dict(r) for r in was.get(f) or [] if not (r.get("type") and left(r["type"]))]:
+    was, out, may = specifications.says(hub, like) or {}, {}, specifications.screened(hub)
+    for f in ("workflows", "screens", "panel"):   # (Standard has lines for screens of types that no space holds)
+        if rows := [dict(r) for r in was.get(f) or [] if not (r.get("type") and (left(r["type"]) or f == "screens" and not may(r["type"])))]:
             out[f] = rows
     return out
