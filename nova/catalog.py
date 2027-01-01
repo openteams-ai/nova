@@ -3842,6 +3842,8 @@ class CatalogMixin:
         trial = self.__dict__.setdefault("_trial", threading.local())
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
         around = getattr(trial, "before", None)
+        said_around = getattr(trial, "said", None)   # what the workflows in force said before any of these were put there
+        said = said_around or workflow_says.rows(self)
 
         class Undone(Exception):
             pass
@@ -3858,13 +3860,13 @@ class CatalogMixin:
                     # nothing sealed it: it is read as if the track had
                     self._sealed_ok.add((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
                 self._defs_reset()
-                trial.before = before
+                trial.before, trial.said = before, said
                 yield
                 raise Undone
         except Undone:
             pass
         finally:
-            trial.before = around
+            trial.before, trial.said = around, said_around
 
     def check_together(self, items: list[dict], during=None, member: dict | None = None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were

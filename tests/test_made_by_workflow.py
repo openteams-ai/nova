@@ -92,3 +92,20 @@ def test_of_two_drafts_that_say_it_only_one_is_approved(hub):
     with pytest.raises(Invalid) as refused:
         hub.approve_workflow(M(hub, "amara"), "other-flow", second)
     assert "the count-flow workflow already says" in " ".join(refused.value.problems)
+
+
+def test_a_set_that_moves_the_line_to_another_workflow_says_nothing_of_people(hub):
+    _org(hub, SAYING)
+    other = FLOW.replace("count-flow", "other-flow")
+    _declare(hub, "workflow", "other-flow", other)
+    told = hub.check_together([{"kind": "workflow", "id": "count-flow", "source": FLOW},
+                               {"kind": "workflow", "id": "other-flow", "source": SAYING.replace("count-flow", "other-flow")}])
+    assert [x["problems"] for x in told] == [[], []]
+    assert [line for x in told for line in x["impact"] if "by hand" in line] == []
+
+
+def test_a_set_that_newly_says_it_is_read_against_what_was_in_force(hub):
+    _org(hub, FLOW)
+    told = hub.check_together([{"kind": "workflow", "id": "count-flow", "source": SAYING}])
+    assert [line for x in told for line in x["impact"] if "by hand" in line] == [
+        "Nobody makes counts by hand any more: only this workflow does."]

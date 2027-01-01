@@ -30,7 +30,8 @@ def _said_in(row: dict, key: str) -> dict:
     return said if isinstance(said, dict) else {}
 
 
-def _rows(hub) -> list[dict]:
+def rows(hub) -> list[dict]:
+    """Every version of a workflow that is or was in force, as far as what it says of types goes."""
     return hub._worked_out(("workflow says", "rows"), lambda: list(hub.db.workflow_versions.find(
         {"status": {"$in": ["active", "retired"]}}, fields=["workflow_id", "version", "status", "source"])))
 
@@ -53,7 +54,7 @@ def _said_by(rows, key: str) -> tuple[dict, frozenset]:
 
 
 def _by_type(hub, key: str) -> tuple[dict, frozenset]:
-    return hub._worked_out(("workflows say", key), lambda: _said_by(_rows(hub), key))
+    return hub._worked_out(("workflows say", key), lambda: _said_by(rows(hub), key))
 
 
 def _stands_in(hub) -> tuple[dict, frozenset]:
@@ -61,7 +62,7 @@ def _stands_in(hub) -> tuple[dict, frozenset]:
     versions in force: a workflow that is not runs in the place of none."""
     def work():
         now, ever = {}, set()
-        for row in sorted(_rows(hub), key=lambda r: r["workflow_id"]):
+        for row in sorted(rows(hub), key=lambda r: r["workflow_id"]):
             wid, said = row["workflow_id"], _said_in(row, "stands_in")
             ever |= {(wid, t, str(old)) for t, old in said.items()}
             if row["status"] == "active":
@@ -179,23 +180,34 @@ def told(hub, old, new) -> list[str]:
     return _told_makes(hub, old, new) + _told_kinds(hub, old, new)
 
 
+def _telling(hub, new, key: str):
+    """For what an approver reads of ``key``: ``(said before, ever said before, said by the others now)``. "Before" is what was
+    in force before this version, and before any that is proposed with it (``Hub._as_if_in_force``), so that a set which only
+    moves a line from one workflow to another says nothing."""
+    now = rows(hub)
+    was = getattr(hub.__dict__.get("_trial"), "said", None) or now
+    said, ever = _said_by(was, key)
+    return said, {t for _, t in ever}, _said_by((r for r in now if r["workflow_id"] != new.id), key)[0]
+
+
 def _told_kinds(hub, old, new) -> list[str]:
     was, says = old.change_kind_by if old is not None else {}, new.change_kind_by
     changed = [t for t in {**was, **says} if was.get(t) != says.get(t)]
     if not changed:
         return []
-    rows = _rows(hub)
-    others = _said_by((r for r in rows if r["workflow_id"] != new.id), "change_kind_by")[0]
-    ever = {t for r in rows if r["workflow_id"] != new.id or r["status"] == "retired" for t in _said_in(r, "change_kind_by")} | set(was)
+    said, ever, others = _telling(hub, new, "change_kind_by")
     out = []
     for rt in sorted(hub.record_types().values(), key=lambda r: (r.id not in changed, r.id)):
         chain = _chain(rt)
-        if rt.abstract or not set(chain) & set(changed) or rt.doc.get("change_kind_by") or any(t in others for t in chain):
+        if rt.abstract or not set(chain) & set(changed) or rt.doc.get("change_kind_by"):
             continue
-        before = next((was[t] for t in chain if t in was), None)
+        before = next((said[t][1] for t in chain if t in said), None)
+        lent = None
         if before is None and not ever & set(chain):
-            before = next((got for t in chain if (got := _former(hub, t, "change_kind_by"))), None)
-        after = next((says[t] for t in chain if t in says), None)
+            lent = before = next((got for t in chain if (got := _former(hub, t, "change_kind_by"))), None)
+        after = next((says[t] for t in chain if t in says), next((others[t][1] for t in chain if t in others), None))
+        if after is None and not set(chain) & set(was):
+            after = lent
         before, after = (None if x is None else _keepers(rt, x) for x in (before, after))
         if before == after:
             continue
@@ -213,19 +225,15 @@ def _told_makes(hub, old, new) -> list[str]:
     changed = [t for t in says if t not in was] + [t for t in was if t not in says]
     if not changed:
         return []
-    rows = _rows(hub)
-    others = _said_by((r for r in rows if r["workflow_id"] != new.id), "only_makes")[0]
-    gone = {t for r in rows if r["workflow_id"] == new.id and r["status"] == "retired" for t in _said_in(r, "only_makes")}
-    ever = {t for r in rows if r["workflow_id"] != new.id for t in _said_in(r, "only_makes")} | gone | set(was)
+    said, ever, others = _telling(hub, new, "only_makes")
     added, freed = [], []
     for rt in sorted(hub.record_types().values(), key=lambda r: (r.id not in changed, r.id)):
         chain = _chain(rt)
-        if rt.abstract or not set(chain) & set(changed):
+        if rt.abstract or not set(chain) & set(changed) or rt.doc.get("made_by"):
             continue
-        elsewise = bool(rt.doc.get("made_by")) or any(t in others for t in chain)
-        before = elsewise or any(t in was for t in chain) or (
-            not ever & set(chain) and any(_former(hub, t, "made_by") for t in chain))
-        after = elsewise or any(t in says for t in chain) or (before and not any(t in was for t in chain))
+        lent = not ever & set(chain) and any(_former(hub, t, "made_by") for t in chain)
+        before = lent or any(t in said for t in chain)
+        after = any(t in says or t in others for t in chain) or (lent and not set(chain) & set(was))
         name = schema.mid_sentence(rt.plural)
         if after and not before:
             added.append(name)
