@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.367",
+    "requires_core": "1.368",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "146",
+    "version": "147",
     "requires": ["spaces"],
     "hand_over": [
       {
