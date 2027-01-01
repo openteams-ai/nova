@@ -3739,7 +3739,8 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
     dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
                         r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
-    assert dialog == [("past", w) for w in ("Draft", "Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
+    # (Draft only holds the steps it went through there: it is no stage beside them)
+    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
 
 
 def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):
