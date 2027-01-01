@@ -27,6 +27,7 @@ from .. import type_changes
 from .. import type_keys
 from .. import view_files
 from .. import workflow_naming
+from .. import workflow_says
 from ..definition_records import type_of
 from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
@@ -854,6 +855,13 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 f'<input name="reason" required></label><button class="danger">Propose stopping it</button>'
                 f'</form></div>')
 
+    def _signers_without(self, workflows: list) -> str:
+        """For whoever approves that ``workflows`` are not used here: who may sign what once they are gone, where that changes.
+        (A proposal to retire one changes nobody's: a workflow that records follow, or the usual one of a type, is not retired.)"""
+        lines = workflow_says.signing_changes(self.hub, [("workflow", d, None) for d in workflows]) if workflows else []
+        return (f'<div class="flash warning"><p>Once approved:</p><ul>{"".join(f"<li>{e(x)}</li>" for x in lines)}</ul></div>'
+                if lines else "")
+
     # ------------------------------------------------------------------------------------------ not used here
     @staticmethod
     def _not_used_form(kind: str, did: str, back: str, out: bool, hint: str = "") -> str:
@@ -886,8 +894,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/withdraw" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="secondary">Withdraw the proposal'
                      f'</button></form>')
+        gone = [d for k, d in [(ask["kind"], ask["id"]), *(ask.get("with") or [])] if k == "workflow"] if ask["mode"] == "leave" else []
         return (f'<p><b>Waiting for {"a second policy owner" if two else "a policy owner"}:</b> {self.who(ask["by"])} proposed {what} {e(names)} here: '
-                f'{e(ask["reason"])}</p><div class="filters">{btns}</div>')
+                f'{e(ask["reason"])}</p>{self._signers_without(gone)}<div class="filters">{btns}</div>')
 
     def not_used_section(self, req, kind: str, did: str) -> str:
         """The part of a module's workflow, record type or view that says whether this organization uses it: not used here

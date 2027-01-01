@@ -318,6 +318,12 @@ class UpgradesMixin:
                         out[f"{kind} {did}"] += self.state_from_field_words(old, new, p.workflow_sources)
             except wfmod.DefinitionError as exc:   # it needs something else of the version: said when it is put into force
                 out[f"{kind} {did}"] = [f"It cannot be read by itself: {exc}"]
+        # who may sign what, with all of the version in force together: what no definition of it says by itself
+        texts = [(kind, did, src) for kind, did, src in self._module_definitions(p)
+                 if f"{kind} {did}" in out and kind in ("type", "workflow")]
+        if texts:
+            said = {line for lines in out.values() for line in lines}
+            out[f"{texts[0][0]} {texts[0][1]}"] += [x for x in workflow_says.signing_changes(self, texts, shipped=True) if x not in said]
         return out
 
     def state_from_field_words(self, old, new, workflows: dict) -> list[str]:

@@ -3752,6 +3752,8 @@ class CatalogMixin:
                     if "type" in changes.changed[n]:
                         notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
                 notes += who_changes.of_fields(old, new)
+                if new.source:
+                    notes += workflow_says.signing_changes(self, [("type", did, new.source)], shipped=coming is not None)
                 notes += self._screens_impact(old, new)
                 if given:
                     notes.append("It no longer says states or moves: its workflow says them. Each record keeps the state it is in, and it "
@@ -3997,7 +3999,7 @@ class CatalogMixin:
     @contextlib.contextmanager
     def _as_if_in_force(self, texts, shipped: bool = False):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
-        of its definition: all are put there in one transaction that is always undone. Another thread that reads the
+        of its definition (one whose source is None: gone): all are put there in one transaction that is always undone. Another thread that reads the
         database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
         (``_definitions_apart``) and dropped. A check that compares a type with the one in force finds that one in
         ``_trial.before``. ``shipped``: the texts are a module's, so each is read as a module's version (what a module's version of a
@@ -4007,6 +4009,7 @@ class CatalogMixin:
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
         around = getattr(trial, "before", None)
         said_around = getattr(trial, "said", None)   # what the workflows in force said before any of these were put there
+        signers_around = getattr(trial, "signers", None)
         said = said_around or workflow_says.rows(self)
 
         class Undone(Exception):
@@ -4018,6 +4021,8 @@ class CatalogMixin:
                     version = (self.db[table].max("version", {col: did}) or 0) + 1
                     module = ((self.db[table].find_one({col: did, "status": "active"}) or {}).get("module") or "module") if shipped else ""
                     self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+                    if source is None:
+                        continue
                     self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
                                            "source": source, "author": "", "note": "", "created_at": utcnow(),
                                            "approved_by": None, "approved_at": None, "module": module,
@@ -4031,7 +4036,7 @@ class CatalogMixin:
         except Undone:
             pass
         finally:
-            trial.before, trial.said = around, said_around
+            trial.before, trial.said, trial.signers = around, said_around, signers_around
 
     def check_together(self, items: list[dict], during=None, member: dict | None = None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
@@ -4095,7 +4100,11 @@ class CatalogMixin:
         flows = {did for kind, did in given if kind == "workflow"}
         before = {n: in_force(*n) for n in given}
         held = {n: self._workflows_broken_by(*n, flows) for n in given}
+        trial = self.__dict__.setdefault("_trial", threading.local())
+        # (who may sign is compared with what it is before any of these are in force: ``workflow_says.signing_changes``)
+        signed_before = workflow_says.signers_now(self, tuple(flows)) if flows or types else None
         with self._as_if_in_force([(*n, out[n]["source"]) for n in given]):
+            trial.signers = signed_before
             unread = {did: ps for did in types if (ps := problems_of(lambda: self._def_get("type", did)))}
             unread.update({did: got["problems"] for (kind, did), got in out.items() if kind == "type" and got["problems"]})
             for did, ps in unread.items():

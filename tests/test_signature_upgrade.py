@@ -65,15 +65,8 @@ def approve_flow(h, owners, wid, doc):
     h.approve_workflow(h.member(owners[-1]), wid, version)
 
 
-@pytest.mark.parametrize("own", [False, True], ids=["the module's workflows", "its own copy of one"])
-def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, own):
-    now = packmod.MODULES_DIR
-    shutil.copytree(now, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
-    changed = as_before(tmp_path / "modules")
-    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
-    h = firm_of(monkeypatch, str(ORG))
-    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
-    # a kind of its own, on a workflow of its own, which lists the meaning and says nothing of who
+def own_kind(h, owners):
+    """A kind of its own, on a workflow of its own, which lists the meaning and says nothing of who."""
     def handover(**more):
         h.approve(h.member(owners[-1]), "type", "Handover",
                   h.propose("type", h.member(owners[0]), json.dumps({**KIND, **more}))["version"])
@@ -84,9 +77,22 @@ def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, o
     for state in flow["state"]:
         state.pop("work", None)   # (who takes its work is no matter here)
         if "signatures" in state:
-            state["signatures"] = [*state["signatures"], "I take these over"]
+            state["signatures"] = [*(x if isinstance(x, str) else x["meaning"] for x in state["signatures"]), "I take these over"]
     approve_flow(h, owners, "ours", {**flow, "id": "ours", "record": "Handover", "title": "Handovers, our way"})
     handover(workflow="ours")
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["the module's workflows", "its own copy of one"])
+def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, own):
+    now = packmod.MODULES_DIR
+    shutil.copytree(now, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
+    changed = as_before(tmp_path / "modules")
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
+    org = tmp_path / "signing-before"   # (a name of its own: a firm is copied by its folder's name, and this one is of old modules)
+    shutil.copytree(Path(ORG), org)
+    h = firm_of(monkeypatch, str(org))
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+    own_kind(h, owners)
     if own:
         flow = remarks.loads(h.workflow("dms-package")[1]["source"])
         approve_flow(h, owners, "dms-package", {**flow, "title": flow["title"] + " (ours)"})
@@ -122,3 +128,62 @@ def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, o
             state["signatures"] = [x if isinstance(x, str) else x["meaning"] for x in state["signatures"]]
     approve_flow(h, owners, "dms-template", {**flow, "title": flow["title"] + " (bare)"})
     assert {t: x for t, x in said(h).items() if x != was.get(t)} == {}
+
+
+# ---------------------------------------------------------------- whoever approves reads every type whose signers change
+MANAGERS = [{"meaning": RELEASE, "by": ["sbir-manager", "sbir-sme"], "not_by": []}]
+HANDED = (f"“{RELEASE}” on a handover: SBIR manager group or SBIR subject-matter expert group may sign it while in review (until now: Document controller "
+          f"group may sign it while in review; not whoever wrote or changed it).")
+
+
+def firm_with_a_kind(monkeypatch):
+    h = firm_of(monkeypatch, str(ORG))
+    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
+    own_kind(h, owners)
+    return h, owners
+
+
+def who_releases(h) -> list[str]:
+    typ = h.signing_type("Handover", {"resourceType": "Handover", "meta": {"workflow": "ours"}})
+    return sorted(typ.signature(RELEASE)["roles"])
+
+
+def releasing(flow: dict, signatures: list) -> dict:
+    next(s for s in flow["state"] if s["id"] == "review")["signatures"] = signatures
+    return flow
+
+
+def test_a_new_version_of_the_usual_workflow_above_says_what_it_does_to_a_kind_on_its_own(monkeypatch):
+    h, owners = firm_with_a_kind(monkeypatch)
+    assert who_releases(h) == ["document-controller"]
+    flow = releasing(remarks.loads(h.workflow("dms-package")[1]["source"]), MANAGERS)
+    version = h.propose_workflow(h.member(owners[0]), json.dumps(flow))["version"]
+    assert HANDED in h.agent_impact("dms-package", version)
+    assert who_releases(h) == ["document-controller"]   # reading it changes nothing
+    approve_flow(h, owners, "dms-package", flow)
+    assert who_releases(h) == ["sbir-manager", "sbir-sme"]
+
+
+def test_a_new_version_of_the_type_above_that_says_it_again_says_what_it_does_to_the_kind(monkeypatch):
+    h, owners = firm_with_a_kind(monkeypatch)
+    kind = remarks.loads(h._active_row("type", "DocumentPackage")["source"])
+    kind["signature"] = [{"meaning": RELEASE, "roles": ["sbir-manager", "sbir-sme"]}]
+    version = h.propose("type", h.member(owners[0]), json.dumps(kind))["version"]
+    told = h.impact("type", "DocumentPackage", version)
+    assert [x for x in told if "on a handover" in x and "SBIR manager group or SBIR subject-matter expert group" in x], told
+    h.approve(h.member(owners[-1]), "type", "DocumentPackage", version)
+    assert who_releases(h) == ["sbir-manager", "sbir-sme"]
+
+
+def test_a_modules_upgrade_says_what_it_does_to_a_kind_on_its_own(tmp_path, monkeypatch):
+    shutil.copytree(packmod.MODULES_DIR, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
+    h, owners = firm_with_a_kind(monkeypatch)
+    path = tmp_path / "modules" / "dms" / "workflows" / "dms-package.json"
+    path.write_text(json.dumps(releasing(remarks.loads(path.read_text()), MANAGERS)))
+    manifest = tmp_path / "modules" / "dms" / "module.json"
+    doc = json.loads(manifest.read_text())
+    doc["module"]["version"] = str(int(doc["module"]["version"]) + 1)
+    manifest.write_text(json.dumps(doc))
+    review = h.upgrade_impact(h.module_looked_at("dms"), ["workflow dms-package"])
+    assert HANDED in review["workflow dms-package"], review

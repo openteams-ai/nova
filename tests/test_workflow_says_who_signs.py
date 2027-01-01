@@ -1,6 +1,7 @@
 """Who may sign what is the workflow's to say (#783): a state's ``signatures`` says the groups and who of the record's people may
 not. A record that follows a workflow that says so is signed as it says; one whose workflow says nothing, as its type's usual one
 says or as its type does."""
+import html
 import json
 
 import pytest
@@ -36,6 +37,11 @@ def copy_of(hub, wid: str, said: str, **says) -> dict:
 def signing(flow: dict, signatures: list) -> dict:
     next(s for s in flow["state"] if s["id"] == approved.IN_FORCE or s.get("in_force"))["signatures"] = signatures
     return flow
+
+
+def remarks_of(hub, kind: str, did: str) -> dict:
+    from nova import remarks
+    return remarks.loads(hub._active_row(kind, did)["source"])
 
 
 def approve(hub, flow: dict) -> list[str]:
@@ -132,7 +138,7 @@ def test_whoever_approves_reads_first_that_more_people_may_sign(docs):
 SEEN = "I have seen it"
 
 
-def leases(hub, *states_say, readers: bool = False, signed: bool = True):
+def leases(hub, *states_say, readers: bool = False, signed: bool = True, named: bool = True):
     """A type whose signatures are two groups', under a workflow of its own whose written state lists ``states_say``, and one lease."""
     kind = {"id": "Lease", "extends": "Page", "owner": ["Space"], "key": "LEASE", "label": "Lease", "plural": "Leases",
             "scheme": "documents", "field": [{"name": "status", "type": "choice", "choices": ["written", "agreed"]}],
@@ -141,6 +147,8 @@ def leases(hub, *states_say, readers: bool = False, signed: bool = True):
                           *([{"meaning": SEEN, "readers": True}] if readers else [])]}
     if not signed:
         del kind["signature"]
+    if not named:   # (which workflow new leases follow is then the usual mark's alone to say)
+        del kind["workflow"]
     flow = {"id": "lease-flow", "title": "Lease", "record": "Lease", "usual": True, "summary": "A lease, written and agreed.",
             "start": {"to": "written"}, "state": [{"id": "written", "label": "Written"}, {"id": "agreed", "label": "Agreed", "terminal": True}],
             "edge": [{"id": "agree", "from": "written", "to": "agreed", "label": "Agree", "sign": "released"}]}
@@ -326,3 +334,82 @@ def test_a_pack_installs_whose_kind_says_its_own_signature_beside_one_a_workflow
     station = Hub(None, pack="tests/packs/station")
     station.install("tests/packs/station")
     assert sorted(who_signs(station, "SitePack")) == ["I approve these documents for release", "I approve this pack"]
+
+
+def entry(*groups) -> dict:
+    return {"meaning": CHECKED, "by": list(groups)}
+
+
+def written(flow: dict, signatures: list, **says) -> dict:
+    return {**flow, "state": [{**flow["state"][0], "signatures": signatures}, flow["state"][1]], **says}
+
+
+def two_leases(hub) -> tuple[dict, str]:
+    """A lease type that says no signature, its usual workflow that says who signs, and a lease on another that says nothing."""
+    flow = leases(hub, entry("document-controller"), signed=False, named=False)
+    approve(hub, other_flow(flow))
+    return flow, followed(hub, "other-flow")
+
+
+def controllers(hub, ref: str) -> list[str]:
+    return sorted(hub.signing_type("Lease", hub.records.read(*ref.split("/"))).signature(CHECKED)["roles"])
+
+
+WAS = "Document controller group may sign it while written"
+BOTH = "Document controller group or Document author group may sign it while written"
+
+
+def test_records_on_another_workflow_that_says_nothing_are_named_with_the_change(docs):
+    hub = docs
+    flow, ref = two_leases(hub)
+    told = approve(hub, written(flow, [entry("document-controller", "document-author")]))
+    assert told[0] == f"“{CHECKED}” on a lease and those on Lease, another way: {BOTH} (until now: {WAS}).", told
+    assert controllers(hub, ref) == ["document-author", "document-controller"]
+
+
+def passing(flow: dict) -> tuple[dict, dict]:
+    """``flow`` no longer the usual one, and a second that is (the mark passes between two versions approved together)."""
+    gone = written(flow, [entry("document-controller")])
+    del gone["usual"]
+    return gone, written({**flow, "id": "lease-two", "title": "Lease, the new way"}, [entry("document-author")])
+
+
+def items(*flows) -> list[dict]:
+    return [{"kind": "workflow", "id": x["id"], "source": json.dumps(x)} for x in flows]
+
+
+def together(hub, *flows):
+    hub.approve_together(M(hub, "amara"), hub.propose_together(M(hub, "rana"), items(*flows))["together"])
+
+
+def test_the_usual_mark_passing_to_another_workflow_says_what_it_does_to_the_others(docs):
+    hub = docs
+    flow, ref = two_leases(hub)
+    gone, newer = passing(flow)
+    told = [line for x in hub.check_together(items(gone, newer), member=M(hub, "amara")) for line in x["impact"]]
+    assert any(x.startswith(f"“{CHECKED}” on a lease and those on Lease, another way: Document author group may sign it")
+               for x in told), told
+    assert controllers(hub, ref) == ["document-controller"]
+    together(hub, gone, newer)
+    assert controllers(hub, ref) == ["document-author"]
+
+
+@pytest.mark.parametrize("now", [[], [{"meaning": "released", "by": ["document-author"]}]], ids=["says none", "drops the meaning"])
+def test_a_usual_workflow_that_takes_a_signature_away_says_so_of_the_records_that_say_nothing(docs, now):
+    hub = docs
+    flow, ref = two_leases(hub)
+    told = approve(hub, written(flow, now))
+    assert any(x.startswith(f"“{CHECKED}” on a lease and those on Lease, another way: nobody may sign it") for x in told), told
+    assert hub.signing_type("Lease", hub.records.read(*ref.split("/"))).signature(CHECKED)["states"] == [None]
+
+
+def test_whoever_approves_that_a_workflow_is_not_used_here_reads_who_then_signs(docs):
+    hub = docs
+    hub.propose_leave_out(M(hub, "rana"), "workflow", "dms-template", "Templates are kept elsewhere")
+    app = App(hub, dev=True)
+    page = app.handle("GET", "/workflows/dms-template", {"cookie": "nova_as=amara", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+    assert ("Once approved:" in page and f"“{RELEASE_TEMPLATE}” on a template: Document controller group may sign it in any state; "
+            f"not whoever wrote or changed it (until now: Document controller group may sign it while in review;" in html.unescape(page))
+    assert hub.record_type("Template").signature(RELEASE_TEMPLATE)["states"] == ["review"]   # reading it changes nothing
+    hub.approve_leave_out(M(hub, "amara"), "workflow", "dms-template")
+    assert hub.record_type("Template").signature(RELEASE_TEMPLATE)["states"] in ([], [None])

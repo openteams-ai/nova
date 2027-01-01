@@ -348,7 +348,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   one), and keeps the ones its module's earlier versions said. What an organization's own type says of who signs counts
   against a module's workflow, until a workflow of the organization's own says it. A signature a type gives a power to (`power`), that moves the record
   (`moves_to`) or asks its readers (`readers`) stays the type's alone to say. Whoever approves the workflow reads who may
-  sign what, in which states, and what changes. A signature given stays given.
+  sign what, in which states, and what changes. Because a type under another, or a record on a second workflow, may go by
+  words said elsewhere, the review of a workflow's version, of a type's, of a module's upgrade and of a workflow not used here
+  names every type and workflow whose signers change. A signature given stays given.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
   meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
   included.
