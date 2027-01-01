@@ -17,6 +17,7 @@ from test_own_actions import approved
 
 AGENT = "service-admin-agent"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+BOOK = small_xlsx()   # made once: a zip is stamped with the time, and two of them differ across a second
 CODE = """def run(input):
     if input['record']['fields']['title'] != 'Costs':
         return {'sheets': None}
@@ -31,7 +32,7 @@ def rule(code=CODE, **over):
 
 def dossier(hub, title="Costs"):
     amara = M(hub, "amara")
-    att = hub.add_file(amara, "Dossier", small_xlsx(), "budget.xlsx", XLSX)
+    att = hub.add_file(amara, "Dossier", BOOK, "budget.xlsx", XLSX)
     return f"Dossier/{hub.create_record(amara, 'Dossier', {'title': title, 'file': att})['id']}", att
 
 
@@ -56,7 +57,7 @@ def test_an_agent_that_may_not_open_the_file_is_given_nothing_of_what_the_action
     agent = M(typed, AGENT)
     assert not typed.may_read_file(agent, ref, att["blob"])
     part = agent_reads.of(typed, agent, ref, att)
-    assert part.nothing and agent_reads.words(typed, part, att["blob"], small_xlsx(), att["name"], XLSX, filetext.text_of) is None
+    assert part.nothing and agent_reads.words(typed, part, att["blob"], BOOK, att["name"], XLSX, filetext.text_of) is None
     assert read_by(typed, ref, att, AGENT)["available"] is False
 
 
@@ -77,12 +78,12 @@ def test_the_approver_reads_which_file_and_by_whom(typed):
 def test_an_agent_is_not_handed_the_file_an_action_stands_for_and_a_person_is(typed):
     ref, att = dossier(typed)
     other, o_att = dossier(typed, "Notes")
-    assert typed.read_file(M(typed, AGENT), ref, att["blob"])[0] == small_xlsx()
+    assert typed.read_file(M(typed, AGENT), ref, att["blob"])[0] == BOOK
     approved(typed, rule())
     with pytest.raises(Denied, match="only in part"):
         typed.read_file(M(typed, AGENT), ref, att["blob"])
-    assert typed.read_file(M(typed, "amara"), ref, att["blob"])[0] == small_xlsx()
-    assert typed.read_file(M(typed, AGENT), other, o_att["blob"])[0] == small_xlsx()   # not its business
+    assert typed.read_file(M(typed, "amara"), ref, att["blob"])[0] == BOOK
+    assert typed.read_file(M(typed, AGENT), other, o_att["blob"])[0] == BOOK   # not its business
 
 
 def test_the_words_an_agent_is_given_are_what_the_action_answers_and_a_person_s_are_whole(typed):
