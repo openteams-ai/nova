@@ -138,7 +138,7 @@ def unlike_standard(hub, kind: str, said: dict | None) -> set:
     if kind == specs.SCREENS or kind == specs.RECORDS and specs.joined(hub):
         # a move's or a piece of work's screen that a specification leaves out is looked up in Standard (``specs.screen_of``)
         named = {(r["type"], r.get("action")) for r in rows(said, "screens")}
-        said = {**(said or {}), "screens": [*rows(said, "screens"), *(r for r in rows(standard, "screens") if r.get("action") not in schema.OPS
+        said = {**(said or {}), "screens": [*rows(said, "screens"), *(r for r in rows(standard, "screens") if r.get("action") not in (*schema.OPS, schema.BESIDE)
                                                                      and (r["type"], r.get("action")) not in named)]}
     return unlike(hub, kind, standard, said)
 

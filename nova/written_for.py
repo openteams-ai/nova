@@ -94,7 +94,7 @@ def unlisted(hub, said: dict):
     types, live = hub.record_types_for_reading(), hub.record_types()
     above = lambda ids: {x for i in ids if i in types for x in (i, *types[i].ancestors)}   # noqa: E731
     used, chosen = above(specifications.offers_of(hub, said)), above(hub.kept_in_spaces()) - above(hub.space_types())
-    return lambda t: t not in used and (t in chosen or t not in live)
+    return lambda t: t != schema.ROOT and t not in used and (t in chosen or t not in live)
 
 
 def newly_unlisted(hub, records: str, named: list, before: set) -> list[str]:

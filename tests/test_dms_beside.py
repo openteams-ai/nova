@@ -6,10 +6,12 @@ import pytest
 
 from builders import org as orgs
 from conftest import M
+from nova.hub import Invalid
 from dmstree import decide, doc, ref, revise_document, space
-from nova import list_actions
+from nova import list_actions, specifications
 from nova import pack as packmod
 from test_dms_packages_let_go import BEFORE
+from specs import RECORDS, SCREENS, approve, browser_form, draft, offers, send
 from test_screen_rows import own_specification
 from test_dms_required_fields import dms  # noqa: F401 - a fixture
 from test_dms_states_let_go import module_files
@@ -83,6 +85,55 @@ def test_the_card_s_action_is_asked_for_on_a_draft_alone(dms):  # noqa: F811
     assert not asked("sam") and not asked("liam")
     revise_document(dms, mine)
     assert asked("sam") and not asked("liam")   # the draft of the next revision is nothing to who is shown the one in force
+
+
+def edit(hub, ref_: str, slot_of: tuple, screen: str) -> None:
+    """The specification's own form, with the screen of one line chosen anew, sent as a browser sends it."""
+    fields = browser_form(hub, "liam", f"/records/{ref_}?edit=1")
+    at = next(k for k, v in fields.items() if k.endswith(".action") and v == [slot_of[1]]
+              and fields[k.replace(".action", ".type")] == [slot_of[0]]).removesuffix(".action")
+    send(hub, "liam", f"/records/{ref_}/edit", {**fields, f"{at}.screen": screen})
+
+
+def test_the_line_of_every_record_can_be_kept_and_taken_out_of_any_screen_specification(dms):  # noqa: F811
+    own = own_specification(dms)
+    approved_lines = [{"type": "Record", "action": "beside", "screen": "dms-beside"}, {"type": "Document", "action": "beside", "screen": "dms-document-beside"}]
+    dms.move_record(M(dms, "liam"), own, "draft")
+    assert "Every record" in _get(dms, "liam", f"/records/{own}?edit=1")
+    dms.update_record(M(dms, "liam"), own, {"screens": approved_lines})
+    approve(dms, own)
+    assert "Every record" in _get(dms, "liam", f"/records/{own}")
+    assert any("Every record" in x for x in specifications.in_words(dms, own.split("/")[0], dms.records.read(*own.split("/"))))
+    dms.move_record(M(dms, "liam"), own, "draft")
+    edit(dms, own, LINE[:2], "")
+    approve(dms, own)
+    assert lines(dms, own) == [EVERY]
+    dms.move_record(M(dms, "liam"), own, "draft")
+    edit(dms, own, EVERY[:2], "")   # a person takes it out
+    approve(dms, own)
+    dms.keep_own_types()   # what a start does
+    assert lines(dms, own) == []
+    dms.move_record(M(dms, "liam"), own, "draft")
+    edit(dms, own, EVERY[:2], "dms-beside")   # and puts it back
+    approve(dms, own)
+    assert lines(dms, own) == [EVERY]
+
+
+def test_the_line_of_every_record_is_one_of_a_specification_that_lists_its_types(dms):  # noqa: F811
+    records = approve(dms, draft(dms, RECORDS, name="Only documents", offers="listed", types=offers("Document")))
+    ref_ = approve(dms, draft(dms, SCREENS, name="Only documents", record_specification={"reference": records},
+                              screens=[{"type": "Record", "action": "beside", "screen": "dms-beside"}]))
+    assert lines(dms, ref_) == [EVERY]
+
+
+def test_the_line_of_every_record_takes_only_a_screen_for_any_record_beside_its_page(dms):  # noqa: F811
+    own = own_specification(dms)
+    dms.move_record(M(dms, "liam"), own, "draft")
+    for row in ({"action": "view", "screen": "dms-beside"}, {"action": "beside", "screen": "dms-document-beside"}):
+        with pytest.raises(Invalid) as no:
+            dms.update_record(M(dms, "liam"), own, {"screens": [{"type": "Record", **row}]})
+            dms.move_record(M(dms, "liam"), own, "review")
+        assert "Every record: only beside its page" in "; ".join(no.value.problems)
 
 
 @pytest.mark.integration   # a browser

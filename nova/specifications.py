@@ -116,7 +116,12 @@ def _twice(hub, rows: list[dict]) -> list[str]:
     return [f"{label(hub, t)} is listed twice" for t in dict.fromkeys(ids) if ids.count(t) > 1]
 
 
+EVERY_RECORD = "Every record"   # the line of a screen specification for ``schema.ROOT``, which is no type that is read
+
+
 def label(hub, tid: str) -> str:
+    if tid == schema.ROOT:
+        return EVERY_RECORD
     rt = hub.record_type(tid)
     return rt.label if rt is not None else tid
 
@@ -215,15 +220,17 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
 
 def screened(hub):
     """Asks of a type whether a screen specification of spaces may have a line for it: one a space may hold, or that only a workflow makes,
-    which is held in spaces too though no space is set up with it. Standard also holds where no space does, and may have one for any."""
+    which is held in spaces too though no space is set up with it; and every record. Standard also holds where no space does, and may have
+    one for any."""
     kept = set(hub.kept_in_spaces())
-    return lambda t: t in kept or bool(getattr(hub.record_type(t), "made_by", None))
+    return lambda t: t == schema.ROOT or t in kept or bool(getattr(hub.record_type(t), "made_by", None))
 
 
 def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     """Each row gives a type a space may hold a shared screen in force that the type can show for that action, or under a name the type
     has one by, and then whatever asks for that name there gets what it needs (``CatalogMixin.given_screen_problems``). And what the left
     panel lists in a space can be drawn (``nova/space_panel.py``)."""
+    from . import screen_widgets   # (which reads views, and those what a specification says)
     rows = _rows(rec, "screens")
     pairs, may = [(r["type"], r.get("action")) for r in rows], screened(hub)
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
@@ -233,6 +240,9 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
+        elif t == schema.ROOT:
+            if r.get("action") != schema.BESIDE or not screen_widgets.any_record(sc):
+                out.append(f"{label(hub, t)}: only beside its page, and only a screen made to stand beside any record, not {sc.title}")
         elif (name := r.get("action")) not in (*schema.OPS, schema.BESIDE) and name not in (names := hub.screen_names(hub.record_type(t))):
             named = [n for n in names if n not in schema.OPS]
             out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))

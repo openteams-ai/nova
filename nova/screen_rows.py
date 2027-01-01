@@ -131,7 +131,7 @@ def add_to(hub, actor: dict, refs: list[str], sources: dict[str, str], new: list
 def _into(hub, ref: str, rows: dict[str, dict], why: str) -> None:
     """:func:`add` for a specification that is not Standard, noting which lines Nova wrote there, so that they go with their module."""
     got, may = approved.in_force(hub, ref), specs.screened(hub)   # (a line for a type that no space holds is only Standard's)
-    lacking = _lacking(got[0]["data"], [r for r in rows.values() if may(r["type"]) or r["type"] == schema.ROOT]) if got else []
+    lacking = _lacking(got[0]["data"], [r for r in rows.values() if may(r["type"])]) if got else []
     if lacking:
         add(hub, ref, lacking, why)
         hub.db.set_setting(SETTING, sorted({*(hub.db.get_setting(SETTING) or ()),

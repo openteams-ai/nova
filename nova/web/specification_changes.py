@@ -159,7 +159,7 @@ class SpecificationChanges:
         if what == "screen":
             t, name, was, now = more
             rt = self.hub.record_type(t)
-            usual = self._usual_screen(me, rt, name) if rt is not None else "the usual one"
+            usual = self._usual_screen(me, rt, name) if rt is not None else "nothing" if t == schema.ROOT else "the usual one"
             if now is None and name not in schema.OPS and rt is not None and not rt.shared_screens.get(name) and rt.own_screen(name) is None:
                 standard = f"{ref.partition('/')[0]}/{specifications.STANDARD}"
                 rows = (specifications.says(self.hub, standard) or {}).get("screens") or () if ref != standard else ()
@@ -168,7 +168,8 @@ class SpecificationChanges:
                     return (f"<b>{e(rt.plural)}, {e(name)}:</b> the screen “{e(name)}” is then missing for {e(schema.mid_sentence(rt.label))}. "
                             f"A way out that asks it asks only what it names itself.")
             called = lambda sid: f"<b>{e(self._screen_called(me, sid))}</b>" if sid else e(f"the one {usual}" if usual.startswith("built") else usual)   # noqa: E731
-            return (f"<b>{e(rt.plural if rt is not None else t)}, {e(schema.mid_sentence(SLOTS.get(name, name)))}:</b> shown on {called(now)} instead of {called(was)}"
+            many = rt.plural if rt is not None else specifications.label(self.hub, t)
+            return (f"<b>{e(many)}, {e(schema.mid_sentence(SLOTS.get(name, name)))}:</b> shown on {called(now)} instead of {called(was)}"
                     f"{', also those there now' if used and name != 'create' else ''}.")
         gone, new = ([self._entry_words(me, x) for x in space_panel.every(more[i]) if x not in space_panel.every(more[1 - i])] for i in (0, 1))
         said = ([f"no longer lists {e(self._listed_words(gone))}"] if gone else []) + ([f"lists {e(self._listed_words(new))} from then on"] if new else [])

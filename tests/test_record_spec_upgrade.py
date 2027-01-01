@@ -211,6 +211,20 @@ def test_lines_only_standard_may_have_are_taken_out_of_another_that_was_given_th
     assert old.records.read(*old.mail.split("/"))["status"] == approved.REVIEW
 
 
+def test_the_line_of_every_record_is_taken_in_once_and_left_there(old):
+    line = {"type": "Record", "action": "beside", "screen": "dms-beside"}
+    for ref in (f"{SCREENS}/standard", old.short):
+        approved.put_again(old, ref, {"screens": [*(said(old, ref).get("screens") or []), line]}, "as a module brought it")
+    assert specification_join.join(old)
+    old.keep_own_types()
+    for name in ("yard", "pier"):
+        ref = specifications.followed(old, specifications.RECORDS, old.records.read(*getattr(old, name).split("/")))
+        assert said(old, ref)["screens"].count(line) == 1
+    n = versions(old)
+    old.keep_own_types()
+    assert versions(old) == n
+
+
 def test_a_change_of_a_record_specification_that_waits_still_waits(old):
     specs.change(old, old.mail, name="Mail room, both doors")
     assert specification_join.join(old)

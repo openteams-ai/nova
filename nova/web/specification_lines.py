@@ -297,6 +297,9 @@ class SpecificationLines:
     def _type_what(self, tid: str, also: str = "", anywhere: bool = False) -> str:
         """A type at the head of its line: its icon, its name, and one line on what it is."""
         rt = self.hub.record_type(tid)
+        if tid == schema.ROOT:
+            return (f'<span class="spec-what"><span><b>{e(specifications.EVERY_RECORD)}</b>'
+                    f'<small>What stands beside the page of any record.</small>{also}</span></span>')
         if rt is None:
             return f'<span class="spec-what"><span><b>{e(tid)}</b><small>No type of record any more</small></span></span>'
         gone = "" if anywhere or tid in self.hub.kept_in_spaces() else "Not a type of record a space may hold. "
@@ -327,7 +330,7 @@ class SpecificationLines:
 
     def _named_types(self, types, many: bool = False) -> str:
         """Types by their names, in a sentence."""
-        return self._listed_words([schema.mid_sentence(rt.plural if many else rt.label) if (rt := self.hub.record_type(t)) else t for t in types])
+        return self._listed_words([schema.mid_sentence(rt.plural if many else rt.label) if (rt := self.hub.record_type(t)) else schema.mid_sentence(specifications.label(self.hub, t)) for t in types])
 
     @staticmethod
     def _listed_words(words: list[str]) -> str:

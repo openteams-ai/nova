@@ -1288,7 +1288,8 @@ def prov_screen_types(engine, run, step, member):
 
     def work():
         types = hub.record_types()
-        return [{"value": t, "label": label, "about": types[t].summary} for t, label in hub.screen_types().items()]
+        return [{"value": t, "label": label, "about": types[t].summary if t in types else "What stands beside the page of any record."}
+                for t, label in hub.screen_types().items()]
     return hub._worked_out(("screen types provided",), work)
 
 

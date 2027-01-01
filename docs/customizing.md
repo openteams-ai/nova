@@ -1377,6 +1377,7 @@ Document control ships one for documents, with **Fields still to fill**.
 
 A screen whose `for` is `Record` stands beside the page of every record whose kind has no line of its own (so a kind's own screen names
 the card too where it is to keep it). It holds no fields, only lists that actions reading no field give, and it is changed as text.
+In a screen specification that line is **Every record**: it is kept, changed and taken out as any other, in Standard or not.
 
 #### An action that gives a list
 

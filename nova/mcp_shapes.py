@@ -139,7 +139,8 @@ _SPEC = {
     specifications.WORKFLOWS: ["workflows [{type, workflow}]: the workflow each type follows in the space; one not named follows its own.",
                               "A workflow is approved before the next version of a specification names it: the two do not go in one call. Where "
                               "records of the type are there already, what becomes of them is said by a person on the specification's page."],
-    specifications.SCREENS: ["panel: what the space's left panel lists, [{shows: heading, text}, {shows: views}, {shows: outline}, {shows: kinds}]."]}
+    specifications.SCREENS: ["panel: what the space's left panel lists, [{shows: heading, text}, {shows: views}, {shows: outline}, {shows: kinds}].",
+                            "screens [{type, action, screen}]: a line of the type Record, action beside, is a card beside the page of every record."]}
 
 
 def _named(hub, value):

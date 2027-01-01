@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import schema, space_panel, specifications, written_for
+from .. import schema, screen_widgets, space_panel, specifications, written_for
 from .. import screens as screensmod
 from .. import screen_rows
 from .. import specification_effects as effects
@@ -123,16 +123,22 @@ class SpecificationScreens:
         types, unused = self._shown_types(me, rec, (r["type"] for r in given)) or (self._screen_types(given), set())
         if self._is_standard(rec):   # which also holds where no space holds the type
             types = [*types, *(t for t, rt in ((t, self.hub.record_type(t)) for t in self.hub.screen_types())
-                               if t not in types and self.hub.may_read(me, t))]
+                               if rt is not None and t not in types and self.hub.may_read(me, t))]
         return types, unused
 
     @staticmethod
     def _is_standard(rec: dict) -> bool:
         return rec.get("id") == specifications.STANDARD
 
+    def _beside_any(self) -> list[str]:
+        """The screens in force that can stand beside the page of any record."""
+        return [c["value"] for c in self.hub.kept_screens() if screen_widgets.any_record(self.hub.screen(c["value"]))]
+
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
         # (a name that is only the id of a screen in the type's text is no screen anybody is shown, so it has no line unless one gives it)
         names = [n for n in effects.names(self.hub, rt) if not screen_rows.only_an_id(self.hub, rt, n)] if rt is not None else []
+        if tid == schema.ROOT:
+            names = [schema.BESIDE]
         return list(dict.fromkeys([*names, *(r.get("action") for r in given if r["type"] == tid)]))
 
     def _screen_places(self, me: dict, f: dict, rec: dict):
@@ -159,6 +165,8 @@ class SpecificationScreens:
     def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
         place = self._screen_places(me, f, rec)
         types, unused = self._screen_lines(me, rec, f)
+        if schema.ROOT not in types and self._beside_any():
+            types = [*types, schema.ROOT]
         lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), self._is_standard(rec))}{place(t)}</li>'
                         for t in types)
         return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
@@ -173,12 +181,15 @@ class SpecificationScreens:
         """The screen of one type under one name: a choice between the usual one and the shared screens that the type can show there. Where
         there is no other, only what the usual one is."""
         hub, usual = self.hub, rt.shared_screens.get(name) if rt is not None else None
-        words = f"As usual: {self._usual_screen(me, rt, name)}" if rt is not None else "As usual"
+        words = f"As usual: {self._usual_screen(me, rt, name)}" if rt is not None else "Nothing" if tid == schema.ROOT else "As usual"
         ways = [("", usual, words if usual or rt is None else "As usual: its own" if rt.own_screen(name) is not None else "As usual: its fields")]   # (short: a list is narrow)
+        any_record = self._beside_any() if tid == schema.ROOT else []
         for c in hub.kept_screens():
             sid = c["value"]
-            if sid != usual and rt is not None and not self._shut_definition(me, "screen", sid) and not screensmod.misfits(rt, name, hub.screen(sid)) \
-                    and (name != "view" or hub.can_be_page(hub.screen(sid))):
+            if sid == usual or self._shut_definition(me, "screen", sid):
+                continue
+            if (tid == schema.ROOT and sid in any_record) or (rt is not None and not screensmod.misfits(rt, name, hub.screen(sid))
+                                                              and (name != "view" or hub.can_be_page(hub.screen(sid)))):
                 ways.append((sid, sid, c["label"]))
         if held and held not in [v for v, *_ in ways]:
             ways.append((f"{self.KEPT}{at.rpartition('.')[2]}" if self._shut_definition(me, "screen", held) else held, held,

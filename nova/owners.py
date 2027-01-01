@@ -812,7 +812,8 @@ class OwnersMixin:
 
     def screen_types(self) -> dict[str, str]:
         """The types a screen specification may be asked to name: those a space may hold, then every other type of record, which only
-        Standard names where no space holds it. Nova's own (definitions, specifications, Setup) are left out."""
+        Standard names where no space holds it, then every record (``schema.ROOT``), which is no type that is read. Nova's own
+        (definitions, specifications, Setup) are left out."""
         return self._chosen_types()[1]
 
     def _chosen_types(self) -> tuple[dict[str, str], dict[str, str]]:
@@ -824,7 +825,7 @@ class OwnersMixin:
             ours = {*map(type_of, self._kinds_kept()), *specifications.KINDS, MODULE_TYPE, CONNECTOR_TYPE, SETUP_TYPE}
             more = sorted((t for t, rt in types.items() if t not in kept and not rt.abstract and t not in ours),
                           key=lambda t: types[t].label.casefold())
-            return kept, {**kept, **{t: types[t].label for t in more}}
+            return kept, {**kept, **{t: types[t].label for t in more}, schema.ROOT: specifications.EVERY_RECORD}
         return self._worked_out(("chosen types",), work)
 
     def side_tree_types(self) -> frozenset:
