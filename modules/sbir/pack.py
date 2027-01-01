@@ -241,6 +241,42 @@ def _provide_research_topics(engine, run, step, member):
     return lib.research.provide_topics(engine, run, step, member)   # noqa: F821
 
 
+# What each provider gives, of which records, and whether it asks if its reader may open them: whoever approves a workflow that names
+# one reads it (nova/context_actions.py). Written from what the code does: change it with the code.
+PROVIDER_GIVES = {
+    "sbir-batch": {"of": ["SbirBatch"], "asks": False,
+        "gives": "the published text of every topic of the batch (its number, title, description, subtopics, solicitation, dates and link), and nothing of how it was rated or of the company"},
+    "sbir-topic": {"of": ["SbirPackage", "SbirBatch"], "asks": False,
+        "gives": "the published text of the submission's topic and solicitation, from the batch's copy, or the submission's title where that no longer holds it"},
+    "sbir-kept-review": {"of": ["SbirBatch"], "asks": False,
+        "gives": "what the batch's kept review says of the submission's topic (its summary of the month, the topic's section, fit, recommendation, reason and web research), or the whole review, every topic's section, where the topic's is not found; nothing where a limit keeps the batch from more people than the submission"},
+    "sbir-research-topics": {"of": ["SbirBatch"], "asks": False,
+        "gives": "the published text of the topics the kept review rated strong or possible, without the rating, the reason or the company's match"},
+    "sbir-changes": {"of": ["SbirPackage", "Document"], "asks": False,
+        "gives": "the reviewer agent's open suggestions and the words of the fields they are about, from the submission's documents, but for a document that a limit keeps from more people than the submission"},
+    "sbir-research-areas": {"of": ["SbirPackage", "SbirBatch", "SbirSolicitation", "Document"], "asks": False,
+        "gives": "for each research area: the topic, the short brief from the month's review, what the solicitation's approved profile requires, the titles of the submission's fields still to fill with what goes in each, and the pages opened for earlier areas"},
+    "sbir-dossier": {"of": ["SbirPackage"], "asks": False,
+        "gives": "the submission's saved deep research in short: its overall summary, each area's summary and what was not finished"},
+    "sbir-dossier-notes": {"of": ["SbirPackage"], "asks": False,
+        "gives": "the saved research notes in full of the areas that best match the fields being filled"},
+    "sbir-facts": {"of": ["Document"], "asks": False,
+        "gives": "the released facts workbook's company profile, compliance, checked past performance and capability statements, as far as the submission's SME (not whoever does the step) may read it"},
+    "sbir-scoring-documents": {"of": ["SbirPackage", "Document", "SbirSolicitation"], "asks": False,
+        "gives": "the words of the submission's documents, the topic, what the solicitation's approved profile asks and what each score means, but for a document left blank or one that a limit keeps from more people than the submission"},
+    "sbir-scoring-next": {"of": ["SbirPackage", "Document", "SbirSolicitation"], "asks": False,
+        "gives": "the criterion or check to do next and, for a check, the statements agents wrote with the company documents they cite, what is left blank and why, what is over a limit and the words of the submission's documents, but for one that a limit keeps from more people than the submission"},
+    "sbir-left-to-score": {"of": ["SbirPackage"], "asks": False,
+        "gives": "the names of the criteria of the submission still to score"},
+    "sbir-left-to-check": {"of": ["SbirPackage"], "asks": False,
+        "gives": "the titles of the checks of the submission still to make"},
+    "sbir-before-approval": {"of": ["SbirPackage", "Document"], "asks": True,
+        "gives": "which documents are left blank and why, the reviewer agent's score in short and the captions of the figures Nova drew, naming only what its reader may open"},
+    "sbir-solicitation": {"of": ["SbirSolicitation"], "asks": False,
+        "gives": "the words of the solicitation file of the record the step is about, as many as the model reading them can hold"},
+    "sbir-asks": {"of": ["SbirSolicitation"], "asks": False,
+        "gives": "what the solicitation's approved profile asks of the submission's phase: its sections, portal parts, options and page limits"},
+}
 PROVIDER_WORDS = {
     "sbir-batch": "the topics of this batch",
     "sbir-topic": "the submission's topic and solicitation",

@@ -2982,6 +2982,13 @@ about, one each (a package's documents still to fill). It refuses nothing and is
 provider that is not running, or fails, is said as what could not be checked. A step whose provider returns nothing shows
 nothing.
 
+**What the approver reads of a provider.** A module says of each of its providers, in a literal table in its `pack.py`
+(`PROVIDER_GIVES`), what it gives, of which record types, and whether it asks if its reader may open them:
+`{"sbir-batch": {"of": ["SbirBatch"], "asks": False, "gives": "the published text of every topic of the batch"}}`. Whoever approves
+a workflow reads it for each step that names one in its `context`, `warn`, `in_parts.over`, `subtasks` or `fields_from`
+("The step “Research” is given …"). Where the provider does not ask, the groups that take the step and may not view those types
+are named too. A provider with no sentence is said as "what its module's code works out".
+
 ## Risk
 
 An agent may take work only if its `risk` is within the agent's `max_risk`.

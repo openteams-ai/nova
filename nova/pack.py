@@ -127,6 +127,8 @@ class Pack:
     standins: dict = field(default_factory=dict)
     guards: dict = field(default_factory=dict)
     provider_words: dict = field(default_factory=dict)  # PROVIDER_WORDS: provider id -> what it shows, in a few words (core 1.313)
+    # PROVIDER_GIVES: provider id -> {"gives", "of": [types], "asks": bool}, what whoever approves a workflow naming it reads (nova/context_actions.py)
+    provider_gives: dict = field(default_factory=dict)
     # what a proposed step would be refused for when it runs, per action: fn(hub, member, params) -> [(parameter, words)]
     action_checks: dict = field(default_factory=dict)
     # ACTION_SAID: what a step of an action does, in words, from its parameters (core 1.345): fn(hub, params) -> str, "" for the usual words
@@ -1663,16 +1665,18 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
     params_read, params_built = read_action_params(code)
     outputs_read, outputs_built = read_action_params(code, "ACTION_OUTPUT")
+    gives_read, gives_built = read_action_params(code, "PROVIDER_GIVES")
     # (not read_actions: a pack.py also adds actions to ACTIONS in code, from lib/, so its literal is not all of them; with
     # the code not run, the actions it names are checked once it runs, here and in add_module)
     check_action_params(params_read, set(getattr(mod, "ACTIONS", {})) if mod is not None else None,
                         f"the {kind} {pack_dir.name}")
     check_action_params(outputs_read, set(getattr(mod, "ACTIONS", {})) if mod is not None else None,
                         f"the {kind} {pack_dir.name}", "ACTION_OUTPUT")
+    check_provider_gives(gives_read, set(getattr(mod, "PROVIDERS", {})) if mod is not None else None, f"the {kind} {pack_dir.name}")
     unread_not_own(declared["UNREAD"], set(getattr(mod, "ACTIONS", {})) if mod is not None else read_actions(code),
                    f"the {kind} {pack_dir.name}")
     pack.outside_read, pack.unread_read = declared["OUTSIDE"], declared["UNREAD"]
-    pack.action_params, pack.action_outputs = params_read, outputs_read
+    pack.action_params, pack.action_outputs, pack.provider_gives = params_read, outputs_read, gives_read
     if mod is not None and getattr(mod, "ACTION_PARAMS", {}) != params_read:
         raise ValueError(f"the {kind} {pack_dir.name}: ACTION_PARAMS as pack.py runs it is not the literal table it declares. "
                          f"Write it out as a literal table and change it nowhere else, so what the editor and the checks "
@@ -1680,8 +1684,12 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if mod is not None and getattr(mod, "ACTION_OUTPUT", {}) != outputs_read:
         raise ValueError(f"the {kind} {pack_dir.name}: ACTION_OUTPUT as pack.py runs it is not the literal table it declares. "
                          f"Write it out as a literal table and change it nowhere else")
+    if mod is not None and getattr(mod, "PROVIDER_GIVES", {}) != gives_read:
+        raise ValueError(f"the {kind} {pack_dir.name}: PROVIDER_GIVES as pack.py runs it is not the literal table it declares. "
+                         f"Write it out as a literal table and change it nowhere else")
     if mod is None:
-        pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else []), *(["ACTION_OUTPUT"] if outputs_built else [])]]
+        pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else []), *(["ACTION_OUTPUT"] if outputs_built else []),
+                                                  *(["PROVIDER_GIVES"] if gives_built else [])]]
     if mod is not None:
         pack.actions = dict(getattr(mod, "ACTIONS", {}))
         sneaky = sorted(a for a in pack.actions if str(a).startswith("own."))
@@ -2541,6 +2549,17 @@ def needs_words(m: Pack) -> list[str]:
     return [f"{r} {m.requires_version[r]} or later" if r in m.requires_version else r for r in m.requires]
 
 
+def check_provider_gives(table: dict, own: set | None, where: str) -> None:
+    """Refuse (``ValueError``, in words) a ``PROVIDER_GIVES`` that says of a provider its own part does not give, or says it otherwise than
+    ``{"gives": words, "of": [record types], "asks": bool}``."""
+    if own is not None and (bad := sorted(set(table) - own)):
+        raise ValueError(f"{where}: PROVIDER_GIVES names {', '.join(map(str, bad))}, which this part does not give (PROVIDERS)")
+    for name, said in table.items():
+        if not (isinstance(said, dict) and set(said) == {"gives", "of", "asks"} and isinstance(said["gives"], str) and said["gives"].strip()
+                and isinstance(said["of"], list) and all(isinstance(t, str) for t in said["of"]) and isinstance(said["asks"], bool)):
+            raise ValueError(f"{where}: PROVIDER_GIVES {name}: it says gives (words), of (a list of record types) and asks (true or false)")
+
+
 def too_old(m: Pack, versions: dict) -> list[str]:
     """Of what ``m`` builds on, those installed at a version older than it needs (``versions``: id → version), each
     as "dms 23 (needs 24 or later)"."""
@@ -2552,7 +2571,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "provider_words", "standins", "guards", "offers", "action_checks", "action_said", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
                "upgrades", "routes", "viewers", "editing", "agent_reads", "file_fields", "file_answers", "file_fill", "selfchecks", "env")
-READ_TABLES = ("outside_read", "unread_read", "action_params", "action_outputs")  # declared in a pack.py and read, not run: never what is dispatched
+READ_TABLES = ("outside_read", "unread_read", "action_params", "action_outputs", "provider_gives")  # declared in a pack.py and read, not run: never what is dispatched
 
 
 def add_module(pack: Pack, m: Pack) -> None:

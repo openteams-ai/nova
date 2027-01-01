@@ -739,6 +739,36 @@ def provide_left_to_fill(engine, run, step, member) -> list[str]:
     return lib.package_fields.left_to_fill(hub, ref)   # noqa: F821
 
 
+# What each provider gives, of which records, and whether it asks if its reader may open them: whoever approves a workflow that names
+# one reads it (nova/context_actions.py). Written from what the code does: change it with the code.
+PROVIDER_GIVES = {
+    "dms-still-to-fill": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "what would hold back or colour an approval: the documents with fields still to fill or that nobody has read, what is over a limit, what is left blank and why, and the captions of the figures Nova drew, naming only what its reader may be told of and saying only that there are others"},
+    "dms-left-to-fill": {"of": ["DocumentPackage", "Document"], "asks": False,
+        "gives": "the short titles of the documents still to fill, each with the titles of the first and last field of each part"},
+    "dms-package-left": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "how many fields are left to fill, each such document's key, title and field titles, what is over a limit and what is left blank and why, naming only what its reader may be told of"},
+    "dms-next-to-fill": {"of": ["DocumentPackage", "Document"], "asks": False,
+        "gives": "the next fields to fill of one document of the package, with its key and title, the words around each field, the template's guidance and definitions, and what the package's documents already hold, but for a document that a limit keeps from more people than the package"},
+    "dms-left-blank": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "the documents left blank on purpose, why, and who marked each, naming only what its reader may be told of"},
+    "dms-figures-drawn": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "the captions of the figures Nova drew and the fields they stand under, in the documents its reader may open"},
+    "dms-changes": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "the open suggestions and the words of the fields they are about, in the documents its reader may open, and how many others there are"},
+    "dms-package-score": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "the package's score, what went down, how many suggestions are open and what the reviewer was not shown, naming a document only to who may open it"},
+    "dms-scoring": {"of": ["DocumentPackage", "Document"], "asks": True,
+        "gives": "the criterion or check to do next, what Nova counts over a limit, and the words of the package's documents that its reader may open, saying that others were left out"},
+    "dms-left-to-score": {"of": ["DocumentPackage"], "asks": False,
+        "gives": "the names of the criteria of the package still to score"},
+    "dms-left-to-check": {"of": ["DocumentPackage"], "asks": False,
+        "gives": "the titles of the checks of the package still to make"},
+    "dms-document-fields": {"of": ["Document"], "asks": False,
+        "gives": "every field of the record's draft with the words it holds, the draft's words and what its figures were drawn from"},
+    "dms-template-undefined": {"of": ["Template"], "asks": False,
+        "gives": "the field tags of the template that its field list does not define or no document holds, and where the two disagree"},
+}
 PROVIDER_WORDS = {
     "dms-document-fields": "the draft's fields as its file holds them",
     "dms-still-to-fill": "the documents with fields still to fill",

@@ -270,7 +270,49 @@ def said_to_approver(hub, wf) -> list[str]:
             out.append(f"the step “{s.title}” is shown what the action “{a.title}” works out, which may read {reads}, each only as far as "
                        f"{'the workflow may, for an agent' if as_workflow(s) else 'whoever does the step may'}"
                        + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
+    return [*out, *_provided(hub, wf)]
+
+
+def providers_of(step) -> list[str]:
+    """The data providers a step names: what it is shown, warned of, works through and lists its sub-tasks or fields by."""
+    named = [*step.context, str((step.in_parts or {}).get("over") or ""), step.subtasks or "", step.fields_from or ""]
+    got = [x[len("provider:"):].partition(".")[0] for x in named if x.startswith("provider:")]
+    return list(dict.fromkeys([*got, *step.warns()]))
+
+
+def _provided(hub, wf) -> list[str]:
+    """What the workflow's approver reads of each module's data provider that a step names: what it gives, as the module says it
+    (``PROVIDER_GIVES``), and, of one that does not ask whether its reader may open the records, who takes the step and may not."""
+    from .engine import CORE_PROVIDERS
+    out = []
+    for s in wf.steps:
+        for name in providers_of(s):
+            if name in CORE_PROVIDERS:   # Nova's own lists: names everybody here sees
+                continue
+            said = (hub.pack.provider_gives if hub.pack else {}).get(name)
+            if said is None:
+                out.append(f"the step “{s.title}” is given what its module's code works out ({name})")
+                continue
+            out.append(f"the step “{s.title}” is given {said['gives']}" + ("" if said["asks"] else _shut_out(hub, wf, s, said["of"])))
     return out
+
+
+def _shut_out(hub, wf, step, types: list[str]) -> str:
+    """``, which those in … may not open``: the groups that take the step and that the permission lines of ``types`` do not let view, "" when
+    there are none. "in some spaces": where some lists of the type let them and others do not."""
+    from .hub import EVERYONE
+    takers = hub.work_takers(step, wf.record) or ([step.role] if step.role else [])
+    shut: dict[tuple, list[str]] = {}
+    for tid in types:
+        if (rt := hub.record_type_for_reading(tid)) is None:
+            continue
+        lists = [set(hub.scheme_viewers(x.partition(":")[2])) for x in hub.lists_anywhere(rt.id)]
+        out_of = {g: sum(EVERYONE not in may and g not in may for may in lists) for g in takers}
+        for everywhere in (True, False):
+            if who := tuple(g for g, n in out_of.items() if n and (n == len(lists)) is everywhere):
+                shut.setdefault((who, everywhere), []).append(schema.mid_sentence(rt.plural))
+    return "".join(f"; those in {hub.group_words(list(who))} may not open {' or '.join(kinds)}" + ("" if everywhere else " in some spaces")
+                   for (who, everywhere), kinds in shut.items())
 
 
 def classes(hub, step, record_type: str | None) -> set[str]:
