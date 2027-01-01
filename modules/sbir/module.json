@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.382",
+    "requires_core": "1.383",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "63",
+    "version": "64",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "64: the data providers say what they only look at and what they use that no record holds, for an organization that writes its own version of one. No stored data changes. Needs core 1.383.",
       "63: whether a submission was withdrawn is asked of its workflow, and no longer of the name of its state. No stored data changes. Needs core 1.382.",
       "62: the module says what each of its actions gives back and what each of its data providers gives. Where a topic has no section in the kept review, its submission is given the month's summary and that it was not found, and no other topic's section. The month's workflow, its collection and what agents are given of the bid workbook can be built as an organization's own; the module does not run them yet (modules/sbir/REBUILD.md). No stored data changes. Needs core 1.381.",
       "61: an agency's and a solicitation profile's owner are marked on the field as who has the record; who that is stays the same. What the fill and the deep research are shown, and the checks of their answers, can be built in an organization's own actions; the module does not run them yet (modules/sbir/REBUILD.md). No stored data changes. Needs core 1.379.",

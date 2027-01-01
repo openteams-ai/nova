@@ -204,7 +204,13 @@ from . import decimals
 #   asked as before, and the upgrade's report names it; ``Hub.moves_on`` says where a record can go from here; a record with no state written is
 #   found where its workflow begins; a workflow that holds only states and ways by hand may be about every type (``"record": "Record"``) (#768). A
 #   ``record.create`` takes a field by its dotted path, as the editor names it (#770)
-CORE_CONTRACT = "1.382"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.383: a screen's widget may say ``when`` it is there, in the words of a view's condition over the record of the page (``record.at_start`` with
+#   it), and the list an action gives is not asked for while it does not hold (#770). An organization may have its own version of what a module's
+#   data provider gives a step, the action ``provider.<name>``; ``PROVIDER_GIVES`` may say ``reads`` (types it only looks at) and ``beyond`` (what
+#   it uses that no record holds), and a proposed workflow that names a key of an answer that its step never gives is refused (#769). A module's
+#   action in two files stands where an organization's own may (``"context": ["action:<module>.<id>"]``, a check, the start's check, a list,
+#   ``agent_reads``), and installing a module says what each reads and writes; ``record.child`` takes a field by its dotted path (#770)
+CORE_CONTRACT = "1.383"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
