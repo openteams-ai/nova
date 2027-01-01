@@ -198,3 +198,11 @@ def test_its_approver_reads_every_workflow_it_will_run_in_and_the_way_back_says_
 def test_a_page_says_why_an_action_cannot_be_replaced(tmp_path, mods):  # noqa: F811
     page = get(python_module(tmp_path, mods, code=GREET), "/actions/pump.hello")
     assert "does not say what parameters this action takes" in page and "Make your own version" not in page
+
+
+def test_the_module_s_page_lists_what_was_changed_here(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    assert "Changed here" not in get(hub, "/modules/pump")
+    stand_in(hub, remarks.dumps(PY))
+    page = get(hub, "/modules/pump")
+    assert 'id="changed-here"' in page and "a version of yours runs in its place" in page

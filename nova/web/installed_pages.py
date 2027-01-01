@@ -175,7 +175,7 @@ class InstalledPages:
 
     def brings_section(self, me: dict, mid: str) -> str:
         """The definitions a module brought here, by kind, each a link to its record; those that are no longer in force say so."""
-        hub, rows = self.hub, ""
+        hub, rows, changed = self.hub, "", []
         brought = dict(hub.module_brought(mid))
         code = sorted({k for m in getattr(hub.pack, "modules", None) or () if m.id == mid for k in m.actions}) if self.may_read_actions(me) else []
         if code:
@@ -188,11 +188,17 @@ class InstalledPages:
             links = [f'<li><a href="/records/{e(rt.id)}/{e(did)}">{e(str(r.get("name") or did))}</a>'
                      + ("" if r.get("version") else f' <span class="muted">({e(rt.state_label(r["status"]).lower())})</span>') + "</li>"
                      for did, r in sorted(stands.items(), key=lambda x: str(x[1].get("name") or x[0]).lower()) if not hub.kept_from(me, f"{rt.id}/{did}")]
+            changed += [f'<li><a href="/records/{e(rt.id)}/{e(did)}">{e(str(r.get("name") or did))}</a> <span class="muted">{e(rt.label.lower())}</span></li>'
+                        for did, r in sorted(stands.items()) if hub.brought(kind, did)[1] and not hub.kept_from(me, f"{rt.id}/{did}")]
             if kind == "action":
                 links += [f'<li><a href="/actions/{e(k)}">{e(k)}</a></li>' for k in code]
+                own = hub.own_action_keys()
+                changed += [f'<li><a href="/actions/{e(k)}">{e(k)}</a> <span class="muted">a version of yours runs in its place</span></li>'
+                            for k in code if k in own]
             if links:
                 rows += (f'<h3>{e(rt.plural)} <span class="count">{len(links)}</span></h3><ul class="plain">{"".join(links)}</ul>')
-        return f'<div class="section" id="brings"><h2>What it brings</h2>{rows}</div>' if rows else ""
+        here = f'<div class="section" id="changed-here"><h2>Changed here</h2><ul class="plain">{"".join(changed)}</ul></div>' if changed else ""
+        return here + (f'<div class="section" id="brings"><h2>What it brings</h2>{rows}</div>' if rows else "")
 
     def module_waits(self, me: dict, ref: str) -> tuple[str, bool]:
         """What the strip of a module's record says of the version that waits, as the list of modules says it to everybody, and to a policy
