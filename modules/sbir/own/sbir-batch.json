@@ -11,7 +11,9 @@
     "schedule": "monthly 1 09:00",
     "start_check": "start-check"
   },
+  "usual": true,
   "start": {
+    "when": "record.status == 'draft'",
     "to": "pending",
     "label": "Batch opened",
     "makes": "open",
