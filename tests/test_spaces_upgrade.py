@@ -12,7 +12,7 @@ import access_matrix as am
 import old_spaces
 from conftest import M, private_to, workshop_overlay
 from dmstree import doc, folder, ref
-from nova import drawings, pictures, remarks, schema, specifications
+from nova import drawings, pictures, plain, remarks, schema, specifications
 from nova import pack as packmod
 from nova.hub import Denied, Hub, member_ref
 from test_dms_private_spaces import fill, sees
@@ -97,10 +97,15 @@ def seen(h, spaces: str) -> str:
 
 def might(h) -> dict:
     """What each member, and a probe for each group, may do (``access_matrix``); the probes are taken out again. Left out is what spaces bring:
-    their pictures (#511), with which each may do what they may with a space, and the drawings of those."""
+    their pictures (#511), with which each may do what they may with a space, and the drawings of those; and the ways of Nova's own plain
+    workflow (#768), which the types with no workflow follow."""
     of = lambda may, kind: [a.replace(kind, "") for a in may if a.startswith(kind)]  # noqa: E731
     out = am.matrix(h)
+    given = {x["type"] for x in specifications.workflows_given(h) if x["workflow"] == plain.ID}
     for who, may in out.items():
+        ways = [a for a in may if a.startswith(f"exit:{plain.ID}/")]   # whoever may edit a record of a type that follows it, and nobody else
+        assert bool(ways) == any(f"type:{t}:edit" in may for t in given), who
+        may = [a for a in may if a not in ways]
         assert of(may, "type:SpacePicture:") == (of(may, "type:Space:") if h.record_type("SpacePicture") else []), who
         out[who] = [a for a in may if not a.startswith(("type:SpacePicture:", "type:Drawing:"))]
     h.authz.delete([t for t in h.authz.read(relation="member") if t[2].startswith("member:probe:")])

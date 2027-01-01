@@ -3511,7 +3511,8 @@ def test_the_modules_views_are_there_for_their_groups_and_the_left_panel_lists_e
     assert "dms" in firm.installed_modules()      # the organization brings document control
     lee = firm.member("priya")
     written = lambda who: {v.title: v.id for v in firm.views_for(firm.member(who)) if not v.generated}   # noqa: E731
-    assert list(written("priya")) == ["Documents", "SBIR batches", "SBIR topics and submissions", "SBIR solicitation profiles", "SBIR submissions"]
+    assert list(written("priya")) == ["Documents", "SBIR batches", "SBIR topics and submissions", "SBIR solicitation profiles",
+                                     "What is still open in each submission", "SBIR submissions"]
     listed, tok = {v.id for v in firm.views_for(lee)}, token(firm, "priya")
     for generated in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):
         assert generated in listed and firm.view(generated).generated and call(web, "GET", f"/views/{generated}", tok)[0] == 200
