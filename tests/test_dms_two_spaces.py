@@ -27,6 +27,7 @@ def two(hub):
     tree_org(hub)
     own = json.loads((Path(packmod.MODULES_DIR) / "dms" / "workflows" / "dms-document.json").read_text())
     own.update(id=FORMS, title="Check a form")
+    del own["change_kind_by"]   # (one workflow says who changes a document's kind, and document control's own does)
     next(s for s in own["state"] if s["id"] == "review")["work"][0]["title"] = CHECK
     in_force(hub, ("workflow", own))
     put(hub, "screen", {"id": "form-page", "title": "A form's page", "shows": True, "tab": [{"fields": ["number", "keeper"]}]})
