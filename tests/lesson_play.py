@@ -61,9 +61,11 @@ class Person:
 
     def press_in_frame(self, selector: str, let_go: bool = True) -> tuple[float, float]:
         """The middle of ``selector`` pressed, and let go; else ``press`` does that, at the point returned."""
-        x, y = self.inside(f"new Promise((go) => {{ let was = ''; const look = () => {{"   # once it has stopped moving (a graph is laid out)
-                           f" const r = document.querySelector({json.dumps(selector)}).getClientRects()[0], at = [r.x + r.width / 2, r.y + r.height / 2];"
-                           " if (String(at) === was) go(at); else { was = String(at); setTimeout(look, 100); } }; look(); })")
+        # once it has stopped moving (a graph is laid out); a list that draws itself again is not there for a moment
+        x, y = self.inside(f"new Promise((go, no) => {{ let was = ''; const end = Date.now() + 20000, look = () => {{"
+                           f" const r = document.querySelector({json.dumps(selector)})?.getClientRects()[0], at = r ? [r.x + r.width / 2, r.y + r.height / 2] : '';"
+                           " if (r && String(at) === was) go(at); else if (Date.now() > end) no(new Error('it is not there, or never still'));"
+                           " else { was = String(at); setTimeout(look, 100); } }; look(); })")
         top = self.run("document.querySelector('#lesson-stage iframe.on').getBoundingClientRect().top")
         self.press(x, top + y, ("mousePressed", "mouseReleased") if let_go else ("mousePressed",))
         return x, top + y
