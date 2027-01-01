@@ -93,3 +93,15 @@ def test_a_definition_that_does_not_read_is_said_and_the_rest_of_the_set_is_stil
     broken = {**SKILL, "no_such_key": True}
     said = problems(lambda: proposed(hub, [item("action", ACTION), item("skill", broken)]))
     assert "no_such_key" in said
+
+
+def test_an_action_may_search_by_a_state_that_a_workflow_of_the_set_brings(hub):
+    plain = {k: v for k, v in LOAN.items() if k not in ("lifecycle", "workflow")}
+    plain["field"] = plain["field"][:2]
+    flow = {**FLOW, "usual": True}
+    finds = {"id": "loan-find", "title": "Find lent loans", "record": "EquipmentLoan", "asks": {"EquipmentLoan": ["item"]},
+             "code": "def run(input, nova):\n    return {'n': len(nova.records.find('EquipmentLoan', {'status': 'lent'}) or [])}\n",
+             "output": [{"name": "n", "type": "number"}]}
+    tid = proposed(hub, [item("type", plain), item("workflow", flow), item("action", finds), item("skill", SKILL)])
+    hub.approve_together(M(hub, "amara"), tid)
+    assert hub.action_versions("loan-find")[0]["status"] == "active" and hub.record_type("EquipmentLoan").lifecycle

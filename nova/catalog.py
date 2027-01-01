@@ -4048,13 +4048,14 @@ class CatalogMixin:
             hooks.editor_follows(self)
 
     @contextlib.contextmanager
-    def _as_if_in_force(self, texts, shipped: bool = False):
+    def _as_if_in_force(self, texts, shipped: bool = False, keep: bool = False):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
         of its definition (one whose source is None: gone): all are put there in one transaction that is always undone. Another thread that reads the
         database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
         (``_definitions_apart``) and dropped. A check that compares a type with the one in force finds that one in
         ``_trial.before``. ``shipped``: the texts are a module's, so each is read as a module's version (what a module's version of a
-        type lets go is read from the one before it, ``workflow_says._former``)."""
+        type lets go is read from the one before it, ``workflow_says._former``). ``keep``: the transaction is committed and what the
+        block wrote stays (the specifications that name what is proposed, ``nova/files_in.py``), with the definitions as they were."""
         from .db import utcnow
         trial = self.__dict__.setdefault("_trial", threading.local())
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
@@ -4067,13 +4068,16 @@ class CatalogMixin:
             pass
         try:
             with self._definitions_apart(), self.db:
+                was_active, put = [], []
                 for kind, did, source in texts:
                     table, col = self.KINDS[kind]
+                    was_active += [(table, r["_id"]) for r in self.db[table].find({col: did, "status": "active"})] if keep else []
                     version = (self.db[table].max("version", {col: did}) or 0) + 1
                     module = ((self.db[table].find_one({col: did, "status": "active"}) or {}).get("module") or "module") if shipped else ""
                     self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
                     if source is None:
                         continue
+                    put.append((table, f"{did}@{version}"))
                     self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
                                            "source": source, "author": "", "note": "", "created_at": utcnow(),
                                            "approved_by": None, "approved_at": None, "module": module,
@@ -4083,7 +4087,13 @@ class CatalogMixin:
                 self._defs_reset()
                 trial.before, trial.said = before, said
                 yield
-                raise Undone
+                if not keep:
+                    raise Undone
+                for table, key in put:
+                    self.db[table].delete({"_id": key})
+                for table, key in was_active:
+                    self.db[table].update({"_id": key}, {"$set": {"status": "active"}})
+                self._defs_reset()
         except Undone:
             pass
         finally:
@@ -4262,19 +4272,21 @@ class CatalogMixin:
             raise Invalid(refusal, problems)
         return got
 
-    def propose_together(self, actor: dict, items: list[dict], note: str = "", naming: str | None = None) -> dict:
+    def propose_together(self, actor: dict, items: list[dict], note: str = "", naming: str | None = None, *, least: int = 2) -> dict:
         """Propose several definitions, of any kinds, as one change: all are stored or none is, and a policy owner
         approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
         version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
         and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
         this gives back.
 
+        ``least``: one alone is taken where it waits with more than definitions (``nova/files_in.py``).
+
         ``naming``: a workflow specification whose next version, with a line that names the one workflow among ``items`` for its
         record type, is part of the change (``nova/workflow_naming.py``)."""
         from .hub import Denied, Invalid, _and
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
-        if len(items) < 2 and not naming:
+        if len(items) < least and not naming:
             raise Invalid("two definitions or more are proposed together: one is proposed on its own")
         tid = ids.new("set-")
         for x in items:
@@ -4379,14 +4391,20 @@ class CatalogMixin:
                               "declines it, on its page."], f"/define/together/{tid}", waits=self._waits(kind, row))
 
     def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "", comment: str = "",
-                         records_seen: dict[str, str] | None = None) -> dict:
+                         records_seen: dict[str, str] | None = None, specs_seen: dict[str, str] | None = None) -> dict:
         """Put everything proposed together under this id in force, or none of it. One approval signs an event for each
         definition, and each names them all. Who may approve is as for one (``approval_refusal`` answers for the whole set),
-        and the owner's reason for approving alone is kept on each event."""
+        and the owner's reason for approving alone is kept on each event. ``specs_seen``: the specifications brought in with it
+        (``nova/files_in.py``), each by its digest as the approver read it."""
         from .hub import Invalid, NotFound
         found = [(kind, row[self.KINDS[kind][1]], row) for kind, row in self.rows_together(tid)]
         if not found:
-            raise NotFound(f"nothing was proposed together as {tid!r}")
+            from . import files_in   # (which is written over this module)
+            if not files_in.waiting(self, tid):
+                raise NotFound(f"nothing was proposed together as {tid!r}")
+            with self.db:   # specifications alone, brought in as files
+                files_in.approve(self, actor, tid, specs_seen or {}, comment, alone)
+            return {"together": tid, "definitions": []}
         rows = [(kind, did, self._approvable(kind, actor, did, row["version"], alone, together=tid, comment=comment))
                 for kind, did, row in found]
         if stale := self.stale_together(tid):
@@ -4408,10 +4426,13 @@ class CatalogMixin:
             for did in types:
                 self.give_workflows(did)
             moving = []
+            # read before any is in force, as all of them will be: one may name what only another brings, such as a state
+            with self._as_if_in_force([(kind, did, row["source"]) for kind, did, row in rows]):
+                read = {(kind, did): self._read_to_sign(kind, row["source"]) for kind, did, row in rows}
             for kind, did, row in rows:
-                said, extra = self._signs(kind, row, self._read_to_sign(kind, row["source"]), meaning, self._others_together(kind, row), actor=actor)
+                said, extra = self._signs(kind, row, read[kind, did], meaning, self._others_together(kind, row), actor=actor)
                 if kind == "workflow":
-                    going, chose = state_moves.before_version(self, actor, did, row, self._read_to_sign(kind, row["source"]),
+                    going, chose = state_moves.before_version(self, actor, did, row, read[kind, did],
                                                               (records_seen or {}).get(did))
                     extra = {**(extra or {}), **state_moves.said_of(chose)}
                     moving += [(did, row["version"], going, chose)] if going else []
@@ -4429,6 +4450,8 @@ class CatalogMixin:
                 state_moves.move(self, actor, going, chose["map"], lambda g: g.state, {"workflow": wid, "version": n})
             if named:   # after the workflow it names is in force, in the same transaction
                 workflow_naming.approve(self, actor, named, next(r for _, _, r in rows if r.get("named_in")))
+            from . import files_in   # (which is written over this module)
+            files_in.approve(self, actor, tid, specs_seen or {}, comment, alone)
             if types:
                 self._assignees_ready()
         if types:

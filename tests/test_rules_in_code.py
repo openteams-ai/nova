@@ -22,6 +22,8 @@ SELF = "stays: nobody decides about themselves"
 ONE = "the one question for who is a second person, asked where a workflow asks for one"
 
 KNOWN = {
+    # the specifications brought in with a change are approved by who may approve the change: its sender is not a second person
+    "files_in.py:approve": (2, SELF),
     # what a workflow decides
     "catalog.py:approve_retirement": (3, FLOW), "hub.py:upgrade_pack": (2, FLOW), "hub.py:install_connector": (1, FLOW),
     "hub.py:upgrade_connector": (1, FLOW), "hub.py:_require_code_review": (2, FLOW), "hub.py:_connector_unreviewed": (1, FLOW),

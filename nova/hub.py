@@ -14527,6 +14527,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db[self.KINDS[k][0]].update({"_id": r["_id"], "status": "proposed"}, {"$set": {"status": "withdrawn"}})
                 self.track.append(actor, f"{k}.withdrawn", f"{k}:{r[self.KINDS[k][1]]}",
                                   data={"version": r["version"], "reason": reason, **({"together": tid} if tid else {})})
+            if tid:
+                from . import files_in   # (which is written over this module)
+                files_in.withdraw(self, actor, tid, reason)
             self._settle_approval(self._waits(kind, row))
 
     def finished_in(self, wf: wfmod.Workflow) -> list[str]:
