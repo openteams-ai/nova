@@ -46,7 +46,7 @@ ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.re
              "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
 # every key an action's definition has: a file that says anything else is refused, so nothing stands in one that no page shows
 FILE_KEYS = ("id", "title", "summary", "record", "params", "output", "settings", "reads", "organization", "asks", "writes", "fetches",
-             "groups", "asks_agents", "asks_shown", "limits_from", "within", "goes_on", "outside", "gives", "code", "remark")
+             "groups", "asks_agents", "asks_shown", "limits_from", "within", "goes_on", "outside", "gives", "refuses", "agent_reads", "code", "remark")
 # what few actions say: under "More about what it may do" on the form
 MORE_NAMES = (("groups", "Groups whose people it may ask the names of", "separated by commas"),
               ("asks_agents", "Workflow steps it may ask whether an agent here can do, and search the web there", "their ids, separated by commas; yes or no, never who"),

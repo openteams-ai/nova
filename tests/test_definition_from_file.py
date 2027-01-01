@@ -87,3 +87,9 @@ def test_an_actions_page_says_what_kind_a_wrong_file_is():
     with pytest.raises(Invalid) as no:
         read_files([("x.json", "application/json", json.dumps(WORKFLOW).encode())])
     assert "the file x.json is a workflow, and here you make an action" in str(no.value.problems)
+
+
+def test_an_actions_file_may_say_that_it_refuses_and_what_it_stands_for():
+    doc = {"id": "look", "title": "Look", "record": "Customer", "code": "def run(input):\n    return {}\n", "refuses": True, "agent_reads": "scan"}
+    got = read_files([("look.json", "application/json", json.dumps(doc).encode())])
+    assert got["refuses"] is True and got["agent_reads"] == "scan"
