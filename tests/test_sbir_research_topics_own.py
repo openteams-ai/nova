@@ -96,6 +96,12 @@ def test_as_the_module(own, name):
                                   "test_work_the_agent_passes_up_does_not_hold_the_batch_the_lead_goes_on_without_it",
                                   "test_the_research_reads_only_what_was_written_at_its_own_step_in_its_own_sections",
                                   "test_an_address_it_did_not_open_never_reaches_the_document_and_the_section_says_so",
-                                  "test_a_search_reaches_the_search_service_word_for_word_its_science_mark_included"])
+                                  "test_a_search_reaches_the_search_service_word_for_word_its_science_mark_included",
+                                  "test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analyst_s_words"])
 def test_as_the_module_with_changes_of_its_own(own, monkeypatch, name):
     getattr(research, name)(own, monkeypatch)
+
+
+@pytest.mark.parametrize("why", list(research.NOT_MADE))
+def test_with_nothing_to_research_the_batch_goes_on_as_the_module_does(own, monkeypatch, why):
+    research.test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_why(own, monkeypatch, why)
