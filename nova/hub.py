@@ -14375,7 +14375,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += self.setup_use_problems(wf)
         problems += space_starts.definition_problems(self, wf)
         if not (approving or legacy):   # (a text approved or in force before is not refused for it)
-            problems += named_keys.problems(self, wf, source)
+            if named := named_keys.problems(self, wf, source):   # (said of one the version in force names too, so its author sees it is not new)
+                row = self._active_row("workflow", wf.id)
+                held = named_keys.problems(self, self._parsed_workflow(row["source"]), row["source"]) if row else []
+                problems += [f"{p}; the version in force names it too" if p in held else p for p in named]
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)
