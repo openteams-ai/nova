@@ -15,7 +15,7 @@ import unicodedata
 import urllib.parse
 from html import escape as e
 
-from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines
+from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines, screen_rows
 from .. import schema
 from .. import decimals
 from .. import gates
@@ -310,12 +310,31 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                     self.restore_section(me) if did == setup_flow.FLOW else "")
         name = self._name_of(kind, did, versions)
         if kind == "type" and active:
-            main.insert(0, self._still_to_say(active["source"], did))
+            main.insert(0, self._still_to_say(active["source"], did) + self._drawn_said(me, did))
         if kind == "type":
             main.insert(0, self._flash(req=req) + self.type_access_waiting(req, did))
         edit = "" if kind == "settings" and not owner else \
             f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">{"Edit" if kind == "screen" else "Propose a change"}</a>'
         return Says(name, "".join(main), (f"/define/{kinds}", title), edit + (self.skill_file_link(did) if kind == "skill" and active else ""))
+
+    def _drawn_said(self, me: dict, did: str | None) -> str:
+        """Where the screens that a type's text draws are now (``screen_rows.said_of``); nothing for a type that draws none."""
+        got = screen_rows.said_of(self.hub, did) if did else []
+        if not got:
+            return ""
+        lines = []
+        for name, sid, edited, why in got:
+            if sid is None:
+                lines.append(f"<li>“{e(name)}” is only in this text, as it can't be a screen of its own: {e(why)}.</li>")
+                continue
+            sc = self.hub.screen(sid)
+            link = f'<a href="/define/screens/{e(sid)}">{e(sc.title if sc else sid)}</a>' if not self._shut_definition(me, "screen", sid) else "a screen you may not open"
+            lines.append(f"<li>“{e(name)}” is the screen {link}, edited since: where a screen specification names it, what it shows "
+                         f"counts, and not what this text says.</li>" if edited else
+                         f"<li>“{e(name)}” is also the screen {link}. A change here is written into it. Once the screen itself is edited, "
+                         f"it is shown as it was left.</li>")
+        return ('<div class="card" id="drawn-screens"><h3>Where the screens in this text are now</h3><p>A screen is now a screen of '
+                'its own, which the screen specifications name.</p><ul>' + "".join(lines) + "</ul></div>")
 
     def _still_to_say(self, source: str, in_force: str | None) -> str:
         """What is still to be said of a type's records, a line each with where: the states they move through, while one that names no access
@@ -1041,7 +1060,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                   f'<div class="actions"><button class="primary">{"Save" if kind == "view" else "Propose"}</button>{self.view_and_me(problems) if kind == "view" else ""}{self._keep_button(kind)}{to_form}</div></form>')
         said = "Everyone who sees the view sees the change once it is saved." if kind == "view" else \
             self.then_approved(req["me"])
-        body = (f'<p class="muted">{said}</p>{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
+        body = (f'<p class="muted">{said}</p>{self._drawn_said(req["me"], did) if kind == "type" else ""}{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK if kind != "skill" else ""}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
@@ -1248,7 +1267,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
         body, additions, _ = self._builder_form(did, doc, fresh=bool(req.get("type_fresh")), note=note, problems=problems, notice=notice, ok=ok, focus=focus)
         begun = self._begun(req, "type", did)
-        body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
+        body = (f'<p class="muted">{self.then_approved(req["me"])}</p>{self._drawn_said(req["me"], did)}{self._draft_said(req["me"], "type", did, begun)}{self._begun_field(begun, "type-builder")}'
                 + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
         return self._type_page(req, did, body)
 

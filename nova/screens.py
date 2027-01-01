@@ -47,7 +47,7 @@ from . import remarks, schema
 from .schema import Screen
 from .workflows import DefinitionError
 
-KEYS = {"id", "title", "summary", "for", "shows", "tab", "as"}
+KEYS = {"id", "title", "summary", "for", "shows", "tab", "as", "drawn"}
 ANSWER = "record"   # the key an answer to a piece of work gives the values of the record's screens under (``Engine.complete``)
 RESERVED = ("new", "together")   # words of the addresses its page is under (/define/screens/<id>)
 
@@ -94,7 +94,7 @@ def parse(source: str, catalog=None) -> Screen:
     if widgets and shows is not True:
         problems.append('shows: a screen with a widget is a record\'s page, which is shown, not filled in: give it "shows": true')
     sc = Screen(id=sid, title=str(doc.get("title") or ""), summary=str(doc.get("summary") or "").strip(), tabs=tabs, source=source,
-                of_type=of_type, shows=shows, suggested=tuple(as_))
+                of_type=of_type, shows=shows, suggested=tuple(as_), drawn=doc.get("drawn") is True)
     if catalog is not None and not problems:
         problems += catalog.check_screen(sc)
     if problems:
@@ -279,7 +279,7 @@ def row_asked(rt, t: dict, screens: dict, holds=None) -> dict:
             on = [n for n in tab["fields"] if n in may and n not in seen and n != (rt.lifecycle or {}).get("field")]
             seen += on
             if on:
-                tabs.append({**schema.tab_of(tab, on), "label": tab["label"] or (sc.title if len(found) > 1 else "")})
+                tabs.append({**schema.tab_of(tab, on), "label": tab["label"] or (sc.title if len(found) > 1 and not sc.drawn else "")})
     fill = [n for n in t.get("fill") or () if n not in seen]
     its_own = [n for n in t["asks"] if n not in (t.get("fill") or ())]   # with the fields of a screen the type draws (``schema``)
     return {**t, "asks": [*seen, *(n for n in t["asks"] if n not in seen)], "tabs": tabs, "fill": fill,

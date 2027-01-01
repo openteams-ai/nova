@@ -1375,6 +1375,11 @@ An entry of `fields` is a name, or a name with how it is laid out (core 1.287), 
   every screen specification that says nothing for that type and name, so each form and page stays as it was in each space.
 - **A way out that asks a screen nothing names** still asks the fields it names itself and what its gates need. It is not refused;
   whoever approves the workflow, or the Standard that leaves the line out, reads that the screen is missing.
+- **A type that still draws a screen in its own text** (`"screen"`, written the old way) has each of them made a screen of its own too,
+  named in the screen specifications that are used for the type, where they say nothing for it. The text stays what is read, and the
+  screen is written again from it whenever it changes. Once somebody edits that screen, or a specification gives it to something else,
+  Nova leaves it alone, and the edited screen is what is shown wherever its line holds. The type's page in Setup says which screen each
+  one is, and why one could not be made.
 
 A type's text written the old way still works: it may name one, under a name of its own, beside the screens it draws itself:
 

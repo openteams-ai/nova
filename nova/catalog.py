@@ -2782,7 +2782,8 @@ class CatalogMixin:
         type's own fields. None when none has the name: an action's form then shows every field, and whoever asked for another name
         says there is none. ``rt``: the record's type, or the type of one about to be made. ``rec``: the record, or as much
         as is known of one about to be made (what it is kept in): the record specification of its space may give its type another screen
-        there (``specifications.screen_of``). Without it, what Standard names, else what the type's text still says."""
+        there (``specifications.screen_of``). Without it, what Standard names, else what the type's text still says. One that
+        only stands for what the type draws is read from the type (``screen_rows.stands_for``)."""
         sid, _ = self.shared_screen_of(rt, name, rec)
         return self._screen_as(rt, name, sid)
 
@@ -2800,6 +2801,8 @@ class CatalogMixin:
         """The shared screen that has this name on this record, by its id (None when the type draws its own, or none has the name), and
         whether the record's space chose it."""
         given = specifications.screen_of(self, rt, name, rec)
+        if given and screen_rows.stands_for(self, rt, name, given):
+            given = None
         return given or rt.shared_screens.get(name), bool(given) and rec is not None
 
     def screens_of(self, rt, rec: dict | None = None) -> dict[str, schema.Screen]:
@@ -2907,7 +2910,8 @@ class CatalogMixin:
         out += screen_widgets.problems(self, sc)
         return out + [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
             specifications.reason(specifications.Of(g["by"]), f" gives it to a type that can't show it: {p}") for g in specifications.screens_given(self)
-            if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None for p in screensmod.misfits(rt, g["action"], sc)]
+            if g["screen"] == sc.id and (rt := self.record_type(g["type"])) is not None and not screen_rows.stands_for(self, rt, g["action"], sc.id)
+            for p in screensmod.misfits(rt, g["action"], sc)]
 
     def _screen_problems(self, rt: schema.RecordType) -> list[str]:
         """The shared screens a type names (``screens``): each is one in force, and one the type can show."""
@@ -2919,7 +2923,7 @@ class CatalogMixin:
             decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
         for g in specifications.screens_given(self):   # and those a specification gives it
-            if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
+            if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None and not screen_rows.stands_for(self, rt, g["action"], sc.id):
                 out += [specifications.reason(f"the screen {sc.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                         for p in screensmod.misfits(rt, g["action"], sc)]
         return out
@@ -3543,11 +3547,15 @@ class CatalogMixin:
             kinds, spaces = specifications.keep(self, actor)
             old = bool(kinds) and specifications.unjoined(self)   # asked here, where what is in force is read once
             types = [self.record_type(t) for t in spaces] if kinds else []   # and the types of spaces, for the same
+            if not old:
+                screen_rows.follow(self)  # what types still draw is a screen of its own too (#766), with what is read once here
         for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, rt, old)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
             specification_join.join(self)
         screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
+        if old:
+            screen_rows.follow(self)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part

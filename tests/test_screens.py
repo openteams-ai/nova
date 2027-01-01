@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M
+from nova import approved
 from nova import defaults, export, schema, screens, type_changes
 from nova.hub import Hub, Invalid, NotFound
 from nova.web.server import App
@@ -408,19 +409,22 @@ def test_the_type_builder_says_nothing_of_the_screens_a_type_shares_and_keeps_th
 def test_an_export_carries_the_screens_and_another_instance_shows_them(hub, tmp_path, monkeypatch, target):  # noqa: F811
     desk(hub)
     path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
-    assert [r["_id"] for r in rows(path, "screen_versions")] == ["desk-intake@1"]
+    # (beside those Nova made of what the workshop's types draw, which travel too, and are not made a second time)
+    written = rows(path, "screen_versions")
+    assert [r["_id"] for r in written if r["author"] != approved.HUB["id"]] == ["desk-intake@1"]
     again = restore(path, monkeypatch, tmp_path, target())
+    assert sorted(r["_id"] for r in again.db.screen_versions.find({})) == sorted(r["_id"] for r in written)
     assert again.verify()["ok"], again.verify()["problems"]
     assert again.screen_for(again.record_type("ToolLoan"), "create").fields == ["item", "borrower", "due"]
 
 
 def test_an_export_from_before_there_were_screens_loads_as_it_did(hub, tmp_path, monkeypatch, target):  # noqa: F811
     path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
-    assert rows(path, "screen_versions") == []
+    assert [r for r in rows(path, "screen_versions") if r["author"] != approved.HUB["id"]] == []
     before = {t: {n: sc.tabs for n, sc in hub.screens_of(rt).items()} for t, rt in hub.record_types().items()}
     again: Hub = restore(path, monkeypatch, tmp_path, target())
     assert {t: {n: sc.tabs for n, sc in again.screens_of(rt).items()} for t, rt in again.record_types().items()} == before
-    assert again.definitions("screen") == []
+    assert {d["row"]["author"] for d in again.definitions("screen")} == {approved.HUB["id"]}   # (only what Nova made)
     desk(again)
     assert again.screen_for(again.record_type("ToolRepair"), "create").id == "desk-intake"
 

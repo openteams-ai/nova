@@ -401,10 +401,9 @@ def test_a_screen_written_in_a_type_made_one_of_its_own_draws_the_same_form(lend
     assert 'formaction="/define/types/Berth/make-screen"' in form and "new-screen" not in form
     code, head, said = _post(hub, "rana", "/define/types/Berth/make-screen", make="create")
     assert code == 303, said[:2000]
-    assert dict(head)["Location"] == "/define/screens/berth-create#v1"
-    hub.approve(M(hub, "amara"), "screen", "berth-create", 1)
+    assert dict(head)["Location"] == "/define/screens/berth-create"   # (made when the type came into force: ``screen_rows.follow``)
     assert remarks.raw(in_force(hub, "screen", "berth-create")) == {
-        "id": "berth-create", "title": "Berth: create", "for": "Berth", "tab": OWN["screen"][0]["tab"]}
+        "id": "berth-create", "title": "Berth: create", "for": "Berth", "drawn": True, "shows": False, "tab": OWN["screen"][0]["tab"]}
     assert in_force(hub, "type", "Berth") == before
     home = space(hub, "Home")
     ref = approve(hub, draft(hub, SCREENS, screens=[row("Berth", "create", "berth-create")]))

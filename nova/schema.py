@@ -627,6 +627,7 @@ class Screen:
     of_type: str = ""   # a screen of its own: the record type it is for (its text's ``for``)
     shows: bool | None = None   # whether it is a page rather than a form (``shows``); None: written before there was the key
     suggested: tuple = ()   # the names a shipped one is meant to be shown for (its text's ``as``: ``nova/screen_rows.py``)
+    drawn: bool = False   # made from what a type drew, whose tabs without a label stay without one (``screen_rows``)
 
     @property
     def fields(self) -> list[str]:
