@@ -344,7 +344,7 @@ def test_a_workbook_that_names_no_price_or_no_cap_is_said_in_words_and_no_figure
 
 
 def test_a_price_a_person_or_the_agent_fills_in_is_read_and_two_workbooks_that_differ_are_said(drafting):
-    h, S = drafting, drafting.screen
+    h, S = drafting, drafting.still
     data = workbook(names=(("fill_total_price", "Inputs!$B$12"), ("Price_Cap", "Inputs!$B$13")))
     dms = next(m for m in h.pack.modules if m.id == "dms").module.lib
     got = S._cells(dms.xlsx_fill, dms.office_flip, data)
