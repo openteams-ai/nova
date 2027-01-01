@@ -68,6 +68,5 @@ def run(input, nova):
                      else f"{r.get('solicitation_number') or ''}/{r.get('topic_number') or ''}")
             found.append((ident, r["fit"], text))
     first = sorted(range(len(found)), key=lambda n: (found[n][1] != "strong", n))[:MOST]   # the strong ones, in the batch's order
-    parts = [{"title": one(ident, 200) or "topic", "ref": section(ident), "text": topic_text(s, t, TOPIC_CAP, ident)}
-             for ident, _, (s, t) in (found[n] for n in sorted(first))]
-    return {"sections": [{"title": "topics", "parts": parts}]}
+    return {"output": {"topics": [{"ref": section(ident), "text": topic_text(s, t, TOPIC_CAP, ident)}
+                                  for ident, _, (s, t) in (found[n] for n in sorted(first))]}}

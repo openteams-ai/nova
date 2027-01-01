@@ -1,5 +1,5 @@
 """What the month's review and the research are shown, and the review's check, as an organization's own actions (#770,
-``modules/sbir/own/batch-topics``, ``topic``, ``kept-review``, ``research-topics``, ``check-review``), each held to the module's
+``modules/sbir/own/batch-topics``, ``topic``, ``kept-review``, ``check-review``), each held to the module's
 provider or guard on the same records, and what differs, said. The people and firm are invented."""
 import io
 import json
@@ -68,27 +68,6 @@ def test_a_month_too_long_for_one_answer_is_cut_and_says_so(firm, monkeypatch): 
     assert sum(map(len, got.values())) <= 380000
     assert all("(cut: the first" in t and len(t) > 7000 for t in list(got.values())[:50])   # the fifty the step works, an equal part each
     assert all(len(t) <= 600 for t in list(got.values())[50:])                             # past them, the head: they are listed as not assessed
-
-
-# ============================================================================================================ the research
-def test_the_topics_to_research_are_given_as_the_module_gives_them(team):  # noqa: F811
-    ref = research.to_research(team)
-    own_action(team, "research-topics")
-    want = theirs(team, "sbir-research-topics", ref, "research")["topics"]
-    got = by_ref(mine(team, "research-topics", ref, "research"))
-    assert want and list(got) == [e["section"] for e in want]
-    assert [framed(t) for t in got.values()] == [e["text"] for e in want]
-    said = json.dumps(list(got.values())).casefold()
-    assert not any(w in said for w in ('"fit', "strong", "possible", "recommended"))
-
-
-def test_the_researcher_may_not_open_the_batch_and_is_given_none_of_it(team):  # noqa: F811
-    """It differs, and is why no workflow can name it for the researcher (REBUILD.md): the action reads as whoever does the step."""
-    ref = research.to_research(team)
-    own_action(team, "research-topics")
-    with pytest.raises(ProviderMissing):
-        context_actions.shown(team.engine, run_of(team, ref, BATCH), team.workflow(BATCH)[0].step("research"), team.member(research.BOT),
-                              "action:own.research-topics")
 
 
 # ============================================================================================================ a submission

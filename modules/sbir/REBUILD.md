@@ -138,7 +138,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 
 | Entry | Lines (with all it calls) | Becomes | Needs |
 |---|---|---|---|
-| providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | the researcher's step: see the end of this page |
+| providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | built |
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
 | providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
 | providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/topic` and `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
@@ -254,24 +254,25 @@ finished without them.
 
 ## What the review and the research are shown, and the review's check (2027-01-01)
 
-`own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` and `own/check-review` (`tests/test_sbir_shown_own.py`). The module
+`own/batch-topics`, `own/topic`, `own/kept-review` and `own/check-review` (`tests/test_sbir_shown_own.py`), and `own/research-topics`. The module
 does not run them yet. The steps change with them: `context: ["action:own.<id>"]`, and for the review and the redraft `in_parts.over`
 `action:own.batch-topics.parts` keyed by `ref`; the skill `sbir-review` says `check: check-review`. Nova has for them: `nova.blocks` (a file's
 words with their heading levels), `input["step"]`, a part's `ref` that begins with a word and a colon, an ask's `leaves_out` while showing, and a
 check's `once: `. `own/kept-review` is the reader of the batch's research that step 4 of the order above waits for.
 
-**What Nova lacks: the researcher's step cannot be given its topics.** The researcher agent may not open a batch. A task that says
-`as: workflow` is not worked in parts, and an earlier step's answer holds no table (an output is text or a list of strings, and `in_parts`
-takes each element's name from a field of it). What would close it: an output that is a list of `{name, text}` rows, which a later task names
-in `context` and `over`. Until then `own/research-topics` shows them only to whoever may open the batch.
+**The researcher's topics are picked by an automation.** The researcher agent may not open a batch. `own/research-topics` runs before the
+research task and answers a table (an output of `type: "table"`, columns `ref` and `text`) of the agencies' words and nothing of the
+review; the task names it in `context` and works through it (`in_parts` over `<step>.topics`, keyed by `ref`). It stands where both ways
+of keeping a review come together (a state of its own before the research, in `tests/test_sbir_research_topics_own.py`): a task names one
+step's answer, so one step per way would not do.
 
 They differ:
-- an agent is shown the topics and a submission's files as far as it may open the batch itself (the module shows them to it as the workflow);
+- an analyst agent is shown the month's topics and a submission's files as far as it may open the batch itself (the module shows them to it as the workflow);
 - a month whose topics are over 380,000 characters has its long ones cut to an equal share, and those past fifty are given by their head;
   past 200 topics they are not given;
 - a topic number with other characters than letters, digits, `. _ / -`, or over 74, names its section with those replaced, and the review
   written from it lists the topic as not assessed;
-- a research section's shortened name ends in other letters than the module's;
+- a research section's shortened name ends in other letters than the module's, and the topics are as they stood when picked;
 - a kept review that rated no topic is not shown to a submission (the module knows from the run whether it was dropped);
 - a batch with no Word file, only the old body text, shows nothing;
 - a batch is also left out where its words could not be written on the submission for another reason than a limit (a restriction, a draft not yet shown);
