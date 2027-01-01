@@ -3056,6 +3056,8 @@ class RecordPages:
             return True, None
         if not place:
             return bool(space_starts.startable(hub, me, wf)), None
+        if "/" not in place or hub.kept_from(me, place):
+            return False, None
         space = space_starts.space_of(hub, hub.records.read(*place.split("/", 1)))
         return bool(space) and space_starts.used_by(hub, wf, space) and space_starts.may_start_in(hub, me, wf, space), space
 
