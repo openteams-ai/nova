@@ -1,10 +1,10 @@
 """The submission's page and what is asked as it goes to the agency are screens of their own (#766): shown as when the
-type drew them, which ``tests/data/screens_drawn/SbirPackage.json`` holds as it was."""
+type drew them, which ``tests/data/sbir_before_screens/SbirPackage.json`` holds as it was."""
 from pathlib import Path
 
 from test_sbir import firm  # noqa: F401 - a fixture
 
-DREW = Path(__file__).parent / "data" / "screens_drawn" / "SbirPackage.json"
+DREW = Path(__file__).parent / "data" / "sbir_before_screens" / "SbirPackage.json"
 
 
 def test_the_submission_has_the_page_and_the_questions_its_type_drew(firm):  # noqa: F811
