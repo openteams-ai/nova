@@ -115,3 +115,17 @@ def test_what_an_organization_took_out_of_the_type_no_workflow_gives_back(tmp_pa
     assert "no agent is asked to write for tasks" in asked(hub, one)
     upgrade(hub, modules, now)
     assert "no agent is asked to write for tasks" in asked(hub, one)
+
+
+def test_an_organization_that_took_it_out_says_it_again_in_a_workflow_of_its_own(tmp_path_factory, monkeypatch):
+    hub, modules, now = keyed_yard(tmp_path_factory, monkeypatch)
+    doc = remarks.loads(hub.db.type_versions.find_one({"type_id": "Task", "status": "active"})["source"])
+    doc.pop("agent_drafts")
+    proposed = hub.propose("type", M(hub, "finn"), json.dumps(doc), "no drafts here")
+    hub.approve(M(hub, "una"), "type", "Task", proposed["version"])
+    one = task(hub, space(hub))
+    upgrade(hub, modules, now)
+    assert "no agent is asked to write for tasks" in asked(hub, one)
+    assert told(hub, agent_drafts=True, title="Ours") == ["Whoever may say who has one of the tasks may ask an agent to write a draft of it."]
+    approve(hub, agent_drafts=True, title="Ours")
+    assert asked(hub, one) == ""

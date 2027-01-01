@@ -1697,7 +1697,8 @@ The workflow says it, of the records that follow it:
 
 `{ "states": ["to-do"] }` lets an agent be asked only in those states; `false` lets it in none. A type's own `"agent_drafts":
 true`, which said it before, is read as it was. Where a module's new version of a type no longer says it, it holds for every
-workflow that says nothing of it. An organization that had taken it out of the type in a version of its own keeps it out.
+workflow that says nothing of it. An organization that had taken it out of the type in a version of its own keeps it out, whatever a module brings, until it says so in a
+version of the workflow that it wrote itself.
 
 Beside who has such a record, **Change** also offers **An agent writes a draft**: whoever may say who has the record picks an agent that can
 already open it, and says what to write. The agent is asked in a comment, and answers there. The record and its status stay as they are.

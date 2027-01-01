@@ -5432,7 +5432,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             old = self.hub._active_workflow(new.id)
         except (NotFound, Invalid):
             return []
-        return workflow_says.told(self.hub, old, new)
+        return workflow_says.told(self.hub, old, new, module=bool(v.get("module")))
 
     def _people_impact(self, v: dict) -> str:
         said = self._hand_words(v)

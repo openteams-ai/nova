@@ -36,7 +36,7 @@ def _said_in(row: dict, key: str) -> dict:
 def rows(hub) -> list[dict]:
     """Every version of a workflow that is or was in force, as far as what it says of types goes."""
     return hub._worked_out(("workflow says", "rows"), lambda: list(hub.db.workflow_versions.find(
-        {"status": {"$in": ["active", "retired"]}}, fields=["workflow_id", "version", "status", "source"])))
+        {"status": {"$in": ["active", "retired"]}}, fields=["workflow_id", "version", "status", "source", "module"])))
 
 
 def _said_by(rows, key: str) -> tuple[dict, frozenset]:
@@ -150,19 +150,28 @@ def _in_place(hub, rt) -> tuple[dict, dict, tuple]:
     return instead, own, tuple(sorted(alone))
 
 
+def _says_drafts(row: dict) -> bool:
+    try:
+        return "agent_drafts" in remarks.loads(row.get("source") or "")
+    except remarks.TextError:
+        return False
+
+
 def _drafts_lent(hub, chain: list[str], wid: str | None) -> bool:
     """Whether a type that said ``agent_drafts`` until a module's version let it go still does, for records that follow the
     workflow ``wid``: no version of that workflow has said anything of it."""
-    def said(row) -> bool:
-        try:
-            return "agent_drafts" in remarks.loads(row.get("source") or "")
-        except remarks.TextError:
-            return False
-    return any(_former(hub, t, "agent_drafts") for t in chain) and not any(r["workflow_id"] == wid and said(r) for r in rows(hub))
+    return any(_former(hub, t, "agent_drafts") for t in chain) and not any(r["workflow_id"] == wid and _says_drafts(r) for r in rows(hub))
+
+
+def _kept_out(hub, chain: list[str], wid: str | None, own: bool = False) -> bool:
+    """Whether the organization took ``agent_drafts`` out of the type and has not since said it of the workflow ``wid``: a
+    module's version of the workflow gives nothing back, one the organization wrote (``own``, or in force now or before) does."""
+    return any(_taken_out(hub, t) for t in chain) and not own \
+        and not any(r["workflow_id"] == wid and not r.get("module") and _says_drafts(r) for r in rows(hub))
 
 
 def _taken_out(hub, tid: str) -> bool:
-    """Whether the organization took ``agent_drafts`` out of the type ``tid`` in a version of its own: no workflow gives it back."""
+    """Whether the organization took ``agent_drafts`` out of the type ``tid`` in a version of its own."""
     def work():
         after = None
         for row in hub.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
@@ -188,9 +197,9 @@ def drafts(hub, rt: schema.RecordType, state: str | None = None) -> bool:
     in ``state`` (None: in any). The type's own text holds, as it did."""
     if "agent_drafts" in rt.doc:
         return rt.doc["agent_drafts"] is True
-    if any(_taken_out(hub, t) for t in _chain(rt)):
-        return False
     wid = (rt.workflow or {}).get("id")
+    if _kept_out(hub, _chain(rt), wid):
+        return False
     wf = hub._active_workflow(wid) if wid else None   # (in force now, also for a record whose run goes on with an earlier one)
     said = wf.agent_drafts if wf is not None else None
     if said is None:
@@ -243,24 +252,28 @@ def _draft_problems(hub, wf) -> list[str]:
     return out
 
 
-def told(hub, old, new) -> list[str]:
+def told(hub, old, new, module: bool = False) -> list[str]:
     """What approving ``new`` in place of ``old`` (the version in force, or None) does to what people may do, for the
-    approver to read: who makes records by hand, and who changes their kind."""
-    return _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new)
+    approver to read: who makes records by hand, who changes their kind, and whether an agent is asked for drafts. ``module``:
+    the version is a module's."""
+    return _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new, module)
 
 
-def _told_drafts(hub, old, new) -> list[str]:
+def _told_drafts(hub, old, new, module: bool) -> list[str]:
     was, says = old.agent_drafts if old is not None else None, new.agent_drafts
-    if was == says or not new.record:
+    if not new.record:
         return []
     labels = {s["id"]: s.get("label") or s["id"] for s in (new.shape or {}).get("states") or []}
     out = []
     for rt in sorted(hub.record_types().values(), key=lambda r: (r.id != new.record, r.id)):
-        if rt.abstract or new.record not in _chain(rt) or "agent_drafts" in rt.doc or any(_taken_out(hub, t) for t in _chain(rt)):
+        if rt.abstract or new.record not in _chain(rt) or "agent_drafts" in rt.doc:
             continue
-        lent = frozenset() if _drafts_lent(hub, _chain(rt), new.id) else None
-        before = _states(was) if was is not None else lent
+        chain = _chain(rt)
+        lent = frozenset() if _drafts_lent(hub, chain, new.id) else None
+        before = None if _kept_out(hub, chain, new.id) else _states(was) if was is not None else lent
         after = _states(says) if says is not None else (None if was is not None else lent)
+        if _kept_out(hub, chain, new.id, own=says is not None and not module):
+            after = None
         if before == after:
             continue
         name = schema.mid_sentence(rt.plural)

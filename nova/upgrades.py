@@ -308,7 +308,7 @@ class UpgradesMixin:
                 continue
             try:
                 if kind == "workflow":
-                    out[f"{kind} {did}"] = self.agent_impact_of(self._workflow_in_force(did), self._parsed_workflow(src))
+                    out[f"{kind} {did}"] = self.agent_impact_of(self._workflow_in_force(did), self._parsed_workflow(src), module=True)
                 elif kind == "action":
                     out[f"{kind} {did}"] = self.action_impact_of(self.action(did)[0] if self._active_row(kind, did) else None, actions.parse(src))
                 elif kind != "block":
