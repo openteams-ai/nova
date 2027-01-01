@@ -480,17 +480,22 @@ def _who_reads(hub, rt, f: dict) -> str:
 
 
 def apart_lines(hub, wf) -> list[str]:
-    """:func:`apart_ahead` in words, for who approves the workflow."""
-    out = []
+    """:func:`apart_ahead` in words, for who approves the workflow: one line for what a step copies to one place, and one for
+    what an agent's answer takes on from one step to another."""
+    out, shown = [], {}
     for s, rt, f, place, how, work in apart_ahead(hub, wf):
         what = f"the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}"
-        if how == "shown":
-            stops = " The run stops there when an agent answered." if any(x["name"] == f["name"] for x in field_lines.of_type(hub, rt)) else ""
-            out.append(f"An agent doing “{work.title}” is shown {what}, which {_who_reads(hub, rt, f)}, and “{s.title}” writes what is "
-                       f"answered there into {place}, which more people read.{stops}")
-        else:
+        if how != "shown":
             verb = "copies" if how == "copied" else "writes what came from"
             out.append(f"“{s.title}” {verb} {what} into {place}, which more people read: the run stops there, and nothing is written.")
+            continue
+        fields, places, stops = shown.setdefault((work.title, s.title), ({}, {}, set()))
+        fields[f"{what}, which {_who_reads(hub, rt, f)}"] = places[place] = None
+        if any(x["name"] == f["name"] for x in field_lines.of_type(hub, rt)):
+            stops.add(True)
+    for (work, writer), (fields, places, stops) in shown.items():
+        out.append(f"An agent doing “{work}” is shown {'; '.join(fields)}. “{writer}” writes what is answered there into "
+                   f"{', '.join(places)}, which more people read.{' The run stops there when an agent answered.' if stops else ''}")
     return out
 
 
