@@ -54,6 +54,8 @@ def filled(hub, rt, both: list[str]) -> dict:
             value = rt.lifecycle.get("initial")
         elif path in homes:
             value = link(both[1])   # (kept in the limited one, it would be under the limit itself)
+        elif path == "space_specification":   # (a space that names anything else is open to nobody)
+            value = link("SpaceSpecification/standard")
         elif kind == "reference":
             value = [link(r) for r in both] if f.get("list") or path.endswith(".*") else link(one)
         elif kind == "table":
