@@ -26,9 +26,9 @@ title = "{name}"
 [[field]]
 name = "name"
 '''
-CALIBRATION = '''id = "Calibration"
+WEIGHING = '''id = "Weighing"
 scheme = "workshop-service"
-title = "Calibrate {instrument} for {checker}"
+title = "Weigh on {instrument} for {checker}"
 [[field]]
 name = "instrument"
 type = "reference"
@@ -55,13 +55,13 @@ def test_duplicates_are_found_for_a_type_with_no_base_by_its_match_fields(hub):
 
 def test_a_title_says_a_reference_by_its_title_and_a_member_by_name(hub):
     _type(hub, INSTRUMENT, "Instrument")
-    _type(hub, CALIBRATION, "Calibration")
+    _type(hub, WEIGHING, "Weighing")
     amara = M(hub, "amara")
     inst = hub.create_record(amara, "Instrument", {"name": "Scale 4"})
-    cal = hub.create_record(amara, "Calibration", {"instrument": {"reference": f"Instrument/{inst['id']}"},
+    cal = hub.create_record(amara, "Weighing", {"instrument": {"reference": f"Instrument/{inst['id']}"},
                                                    "checker": "amara"})
-    title = hub.title(hub.records.read("Calibration", cal["id"]))
-    assert title == f"Calibrate Scale 4 for {hub.member('amara')['name']}"
+    title = hub.title(hub.records.read("Weighing", cal["id"]))
+    assert title == f"Weigh on Scale 4 for {hub.member('amara')['name']}"
     assert "Instrument/" not in title
 
 
