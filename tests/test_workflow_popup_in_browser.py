@@ -20,7 +20,7 @@ from nova.web.server import App, make_handler
 from gates_yard import a_task
 from test_own_actions import approved
 from test_workflow_from_lifecycle import about
-from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, editing, model, node, pick, tab_to, ways
+from test_workflow_editor_in_browser import CTRL, FOCUS, MODEL, READY, Driven, card, draw, editing, fit, model, node, pick, tab_to, ways
 from three_states import three_states  # noqa: F401 - the fixture: a new workflow with states to work on
 
 pytestmark = pytest.mark.integration   # a browser
@@ -125,6 +125,40 @@ def test_one_done_is_one_step_for_undo(hub):
         assert page.run(MODEL) == before and page.run("document.querySelector('[data-undo]').disabled")
         page.click("[data-redo]")
         assert page.run(MODEL) == after
+
+
+def test_cancel_on_a_way_just_drawn_removes_it_and_done_keeps_it_as_one_step(hub):
+    undo = "document.querySelector('[data-undo]').disabled"
+    with editing(hub) as page:
+        page.until(READY)
+        fit(page)
+        before, was = page.run(MODEL), ways(page)
+        for leave in (lambda: page.key("Escape"), lambda: page.click("dialog.sp .sp-foot button.secondary")):
+            draw(page, "s:doing", card("s:closed"))
+            page.until(OPEN)
+            assert len(ways(page)) == len(was) + 1
+            leave()
+            shut(page)
+            assert page.run(MODEL) == before and page.run(undo)
+        draw(page, "s:doing", card("s:closed"))                                   # its name typed, left, and brought back
+        page.until(f"{FOCUS}.matches('{NAME}')")
+        page.type("Skip")
+        page.key("Escape")
+        shut(page)
+        assert page.run(MODEL) == before
+        page.click(".sp-toast button")
+        page.until(OPEN)
+        assert page.run(f"document.querySelector('{NAME}').value") == "Skip"
+        page.click("dialog.sp .sp-foot button.secondary")
+        shut(page)
+        assert page.run(MODEL) == before and page.run(undo)
+        draw(page, "s:doing", card("s:closed"))                                   # Done, nothing changed in it: it stays
+        page.until(OPEN)
+        page.click(PRIMARY)
+        shut(page)
+        assert [w[2:] for w in ways(page) if w not in was] == [("doing", "closed")]
+        page.click("[data-undo]")
+        assert page.run(MODEL) == before and page.run(undo)
 
 
 def test_who_edits_a_state_is_picked_by_name_and_nothing_picked_says_nothing(hub):

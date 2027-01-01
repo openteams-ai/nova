@@ -4295,10 +4295,11 @@ function editor(root, boot) {
     return e;
   }
   function addEdge(s, to) {  // drawn on the diagram from one state to another: there at once, and its settings open
+    const json = JSON.stringify(wf), was = pathOf(sel), was_dirty = dirty;
     const e = makeEdge(s, to);
-    sel = { type: "edge", obj: e }; changed(true);
+    sel = { type: "edge", obj: e }; dirty = true; nameId(); showGraph(); schedule();  // no step yet: Done makes the one
     say(`Added a way out from "${stateName(s.id)}" to "${stateName(e.to)}".`);
-    openAt([sel], { focus: true, fresh: true });
+    openAt([sel], { focus: true, fresh: true, held: { json, was, at: was, dirty: was_dirty, touched: false, drawn: true } });
   }
   const KIND_NEW = {
     task: () => ({ title: "New task", kind: "task", risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] }),
@@ -4484,7 +4485,7 @@ function editor(root, boot) {
     const h = held;
     for (const s of unset) if (s.params && !Object.keys(s.params).length) delete s.params;
     unset.clear();
-    if (!h.touched) { wf = norm(JSON.parse(h.json)); sel = partAt(h.at); }  // nothing was set: as it was, to the letter
+    if (!h.touched && !h.drawn) { wf = norm(JSON.parse(h.json)); sel = partAt(h.at); }  // nothing was set: as it was, to the letter
     else {
       const s = h.root.obj;
       if (h.added && h.added.from && wf.state.includes(s) && stateById(h.added.from)) {
@@ -4504,7 +4505,7 @@ function editor(root, boot) {
   }
   function leave(levels) {
     const h = held;
-    const kept = h.touched ? { json: JSON.stringify(wf), paths: levels.map((l) => pathOf(l.entry)), added: h.added, redraw: h.redraw } : null;
+    const kept = h.touched ? { json: JSON.stringify(wf), paths: levels.map((l) => pathOf(l.entry)), added: h.added, drawn: h.drawn, redraw: h.redraw } : null;
     held.redraw = false;
     wf = norm(JSON.parse(h.json));
     dirty = h.dirty;
@@ -4514,7 +4515,7 @@ function editor(root, boot) {
     shown = pathOf(sel);
     showGraph(); tools();
     if (lastShown) showProblems(...lastShown);
-    if (h.touched) schedule();
+    if (h.touched || h.drawn) schedule();
     focusPart(h.opener);
     if (kept) toast.say("Your changes were left out.", "Bring them back", () => bring(kept));
   }
@@ -4523,8 +4524,8 @@ function editor(root, boot) {
     wf = norm(JSON.parse(kept.json));
     dirty = true;
     const entries = kept.paths.map(selectionAt);
-    openAt(entries, { held: { json, was, at: kept.added ? was : kept.paths[0], dirty: was_dirty, touched: true, added: kept.added, redraw: kept.redraw,
-      opener: kept.added ? addB : kept.paths[0][0] === "workflow" ? settingsB : null } });
+    openAt(entries, { held: { json, was, at: kept.added || kept.drawn ? was : kept.paths[0], dirty: was_dirty, touched: true, added: kept.added,
+      drawn: kept.drawn, redraw: kept.redraw, opener: kept.added ? addB : kept.paths[0][0] === "workflow" ? settingsB : null } });
   }
   // ---- each part's settings
   // How a workflow starts: the trigger's event and schedule (either, both or neither), the record its start makes, where a record
