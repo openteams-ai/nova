@@ -134,7 +134,8 @@ A workflow's text names no groups. The organization's overlay says who may do wh
   owners are told. An upgrade of the organization's overlay that changes a list does the same, and says afterwards what nobody may do. A new version of the workflow's text
   changes no list, and work that is open goes on by the version it began with.
 - A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
-  limits and never give anyone more than the lists do.
+  limits and never give anyone more than the lists do. On the Access tab, a way taken by hand with an `only_by` of its own
+  says who that leaves it to, beside its list ("Only its owner or the Document controller group may take it").
 
 A workflow that still says `trigger.starters` or a `role` on its work is refused where it is read, with a message that says where
 to write them now: the Start list and the lists of the exits out of the state, in the overlay's `access`.

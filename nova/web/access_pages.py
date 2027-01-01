@@ -272,6 +272,18 @@ class AccessPages:
         return self._waiting(req, "access", f"scheme:{rt.data_class}")
 
     # ------------------------------------------------------------------------------------------ a workflow's Access tab
+    def _only_by_words(self, wf, eid: str) -> str:
+        """Whom the way ``eid``, taken by hand, is limited to by what it says itself (``only_by``, and the escalation group
+        where it names that), in words: "its keeper or the Document controller group". "" when it says nothing."""
+        edge = next((x for x in (wf.shape or {}).get("edges") or [] if x["id"] == eid), {})
+        by, esc = edge.get("only_by"), self.hub.organization.get("escalation_role") if edge.get("escalation") else None
+        if not by and (not esc or edge.get("gates")):
+            return ""
+        rt = self.hub.record_types().get(wf.record)
+        roles = [*(by or {}).get("roles", []), *([esc] if esc and esc not in (by or {}).get("roles", []) else [])]
+        who = [f"its {f['label'].lower()}" for n in (by or {}).get("fields", []) if rt and (f := rt.field(n))]
+        return " or ".join([*who, *(f"the {self.hub.group_words(r)} group" for r in roles)])
+
     def page_workflow_access(self, req, wid, error: str = "", done: str = "", kept: dict | None = None):
         hub, me = self.hub, req["me"]
         self._require_review(me)
@@ -298,6 +310,8 @@ class AccessPages:
                 names = ", ".join(hub.group_name(g) for g in move)
                 help_ = (f"{where} With no group chosen, whoever may move the records (the type's Move list) takes this exit"
                          + (f": {names}." if owner and move else "." if move else ", and that list names no group."))
+            if only := self._only_by_words(wf, x["id"]):   # and of those, who the way itself is limited to
+                help_ += f" Only {only} may take it."
             blocks.append(self._list_block(f"exit:{x['id']}", f"Exit {x['said']}", help_, groups, owner,
                                            via=move, via_empty=not groups))
         if automatic:
