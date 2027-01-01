@@ -1,0 +1,12 @@
+{
+  "remark": [
+    "The provider sbir-research-topics as an action of an organization's own (#770). The researcher agent may not open a batch, so no workflow can name it for the",
+    "agent's work (REBUILD.md): whoever may open the batch is given it. The module does not run it yet."
+  ],
+  "id": "sbir.research-topics",
+  "title": "The topics to look up",
+  "summary": "The published words of the topics rated strong or possible, and nothing of how they were rated.",
+  "record": "SbirBatch",
+  "reads": ["topics", "snapshot"],
+  "outside": "the titles and descriptions of the solicitation topics to research, written by the agencies and whoever republished them"
+}
