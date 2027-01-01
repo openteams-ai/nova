@@ -52,14 +52,17 @@ MORE_NAMES = (("groups", "Groups whose people it may ask the names of", "separat
               ("asks_agents", "Workflow steps it may ask whether an agent here can do, and search the web there", "their ids, separated by commas; yes or no, never who"),
               ("asks_shown", "Workflow steps whose agent's shown documents it may ask the keys of", "their ids, separated by commas; keys only"),
               ("limits_from", "Spaces whose limits a space it makes may take", "each as Type/id, separated by commas"),
-              ("outside", "Where its words from outside the organization come from", "for one that shows a step what people outside wrote: what, and who wrote it"))
+              ("outside", "Where its words from outside the organization come from", "for one that shows a step what people outside wrote: what, and who wrote it"),
+              ("agent_reads", "File field it stands for where agents are concerned", "the name of one file field of its record: agents are given what this action answers, not the file"),
+              ("creates", "Most records one run may make", f"a whole number from 1 to {actionsmod.MOST_CREATES}, for one that may create records; left empty, {actionsmod.MAX_CREATES}"))
 MORE_TICKS = (("within", "Of what it asks for, it is given only records of the space the work is in"),
               ("goes_on", "Its step may stay open and run it again later"),
-              ("gives", "It only gives a list, and changes nothing"))
+              ("gives", "It only gives a list, and changes nothing"),
+              ("refuses", "It may refuse, with words the person sees: it then writes nothing, and that is no fault"))
 # of "More about what it may do", what a version of a module's provider is refused for, and so is not asked of it
 STAGE_WORDS = ('<p class="muted">Of the record it is shown on, it is also told whether that is where its workflow starts and, when it is shown to '
                'a person, the stage of its workflow as their page says it.</p>')
-NOT_OF_A_PROVIDER = ("groups", "asks_agents", "asks_shown", "goes_on", "gives")
+NOT_OF_A_PROVIDER = ("groups", "asks_agents", "asks_shown", "goes_on", "gives", "refuses", "agent_reads", "creates")
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -298,7 +301,12 @@ class ActionPages:
                     "asks_shown": self._name_list(f.get("asks_shown")),
                     "limits_from": self._name_list(f.get("limits_from")),
                     "outside": str(f.get("outside") or "").strip(), "within": actionsmod.OWN_SPACE if f.get("within") else "",
-                    "goes_on": bool(f.get("goes_on")), "gives": actionsmod.LIST if f.get("gives") else ""}
+                    "goes_on": bool(f.get("goes_on")), "gives": actionsmod.LIST if f.get("gives") else "",
+                    "refuses": bool(f.get("refuses")), "agent_reads": str(f.get("agent_reads") or "").strip()}
+            if most := str(f.get("creates") or "").strip():   # (what is no number is kept as typed, for the check to refuse)
+                doc["writes"]["creates"] = int(most) if re.fullmatch(r"[0-9]{1,9}", most) else most
+            else:
+                doc["writes"].pop("creates", None)
             note = str(f.get("remark") or "").replace("\r\n", "\n").strip()
             if note != self._remark_words(doc):
                 said["remark"] = note.split("\n") if "\n" in note else note
@@ -482,6 +490,8 @@ class ActionPages:
         return {**given, "groups": names(doc.get("groups")), "asks_agents": names(doc.get("asks_agents")), "asks_shown": names(doc.get("asks_shown")),
                 "limits_from": names(doc.get("limits_from")), "outside": str(doc.get("outside") or ""),
                 "within": bool(doc.get("within")), "goes_on": bool(doc.get("goes_on")), "gives": bool(doc.get("gives")),
+                "refuses": bool(doc.get("refuses")), "agent_reads": str(doc.get("agent_reads") or ""),
+                "creates": str((doc["writes"].get("creates") if isinstance(doc.get("writes"), dict) else None) or ""),
                 "remark": ActionPages._remark_words(doc)}
 
     @staticmethod
@@ -631,7 +641,7 @@ class ActionPages:
 
     def _editor_again(self, req, f: dict, problems, tried: str = ""):
         """The editor as it was sent, with what there is to say of it."""
-        return self._action_editor(req, {**f, **{k: f.get(k) == "on" for k in ("comment", "notice", "within", "goes_on", "gives")}, "params": f.get("params", "[]"),
+        return self._action_editor(req, {**f, **{k: f.get(k) == "on" for k in ("comment", "notice", "within", "goes_on", "gives", "refuses")}, "params": f.get("params", "[]"),
                                          "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
                                    note=f.get("note", ""), problems=problems, tried=tried)
 

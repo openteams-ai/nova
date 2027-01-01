@@ -1,6 +1,8 @@
 """The own-action pages (#28, Phase C2): the list, the create form and its skeleton, the editor with its words and its
 Check, and the review page. The code editor itself is CodeMirror (nova/web/vendor); its browser test is
 tests/test_action_editor_in_browser.py."""
+import dataclasses
+import html
 import json
 import re
 import urllib.parse
@@ -11,6 +13,7 @@ from dmstree import in_force as type_in_force
 
 from nova import actions
 from nova.web.server import App
+from test_file_in_a_steps_context import DOSSIER
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
 
@@ -436,3 +439,72 @@ def test_the_record_types_and_fields_offered_to_ask_for_are_those_the_person_may
     assert ["what", "What to do"] in call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]["asked"]
     assert call_json(app, hub, "jo", "/api/actions/words?type=Cupboard")[1]["asked"] == [["what", "What it holds"]]
     assert ["shelf_code", "Shelf code"] in call_json(app, hub, "amara", "/api/actions/words?type=Cupboard")[1]["asked"]
+
+
+# ------------------------------------------------------------- what a file could say and the form could not (refuses, agent_reads, creates)
+REFUSES = "def run(input):\n    return {'refuse': 'not now'}\n"
+ONLY_ANSWERS = "def run(input):\n    return {'sheets': None}\n"
+PARTS = (  # the definition as a file says it, and what is typed and ticked on the New action page to say the same
+    ({"id": "list-up", "title": "List up", "record": "Task", "writes": {"create": ["Task"], "creates": 60}, "refuses": True, "code": REFUSES},
+     {"create": "Task", "creates": "60", "refuses": "on"}),
+    ({"id": "no-paint", "title": "No paint for agents", "record": "Dossier", "reads": ["title"], "agent_reads": "file", "code": ONLY_ANSWERS},
+     {"reads": "title", "agent_reads": "file"}),
+)
+
+
+def with_dossiers(hub):
+    hub.approve(M(hub, "amara"), "type", "Dossier", hub.propose("type", M(hub, "rana"), DOSSIER, "dossiers")["version"])
+
+
+def on_the_form(app, hub, doc, typed, base=None):
+    form = {"id": doc["id"], "title": doc["title"], "record": doc["record"], "summary": "", "params": "[]", "output": "[]", "reads": "",
+            "set": "", "create": "", "more": "1", "code": doc["code"], "note": "by hand", **typed, **({"base": base} if base else {})}
+    return post(app, hub, "amara", "/actions/propose", form)
+
+
+def says(source):
+    """What a definition says, whatever its layout."""
+    return dataclasses.replace(actions.parse(source), source="")
+
+
+def as_shown(page):
+    """What the three controls of the editor hold, as the form would send them."""
+    got = {m.group(1): html.unescape(m.group(2)) for m in re.finditer(r'<input name="(creates|agent_reads)" value="([^"]*)">', page)}
+    ticked = re.search(r'<input type="checkbox" name="refuses" checked>', page)
+    return {**got, **({"refuses": "on"} if ticked else {})}
+
+
+@pytest.mark.parametrize("doc, typed", PARTS, ids=["refuses and creates", "agent reads"])
+def test_an_action_made_on_the_form_says_what_its_file_says(hub, app, doc, typed):
+    """Undo: leave ``refuses``, ``agent_reads`` or ``writes.creates`` out where ``_source_of`` reads the form."""
+    with_dossiers(hub)
+    code, _, body = on_the_form(app, hub, doc, typed)
+    assert code == 303, body.decode()[-2000:]
+    made = hub.action_versions(doc["id"])[0]["source"]
+    assert says(made) == says(json.dumps(doc))
+
+
+@pytest.mark.parametrize("doc, typed", PARTS, ids=["refuses and creates", "agent reads"])
+def test_an_edit_shows_and_keeps_them(hub, app, doc, typed):
+    """Undo: leave them out of ``_values_more``."""
+    with_dossiers(hub)
+    hub.propose_action(M(hub, "amara"), json.dumps(doc))
+    page = get(app, hub, "amara", f"/actions/{doc['id']}/edit")[1]
+    assert as_shown(page) == {"creates": "", "agent_reads": "", **{k: v for k, v in typed.items() if k in ("creates", "agent_reads", "refuses")}}
+    base = re.search(r'<input type="hidden" name="base" value="([^"]*)">', page).group(1)
+    kept = {k: v for k, v in typed.items() if k in ("create", "reads")}
+    code, _, body = on_the_form(app, hub, {**doc, "title": "Renamed"}, {**kept, **as_shown(page)}, base=base)
+    assert code == 303, body.decode()[-2000:]
+    assert says(hub.action_versions(doc["id"])[0]["source"]) == says(json.dumps({**doc, "title": "Renamed"}))
+
+
+@pytest.mark.parametrize("at, bad, said", [(0, {"creates": "many"}, "writes.creates"), (0, {"creates": "201"}, "writes.creates"),
+                                           (1, {"agent_reads": "nothing"}, "no file field")])
+def test_a_bad_one_is_refused_and_kept_as_typed(hub, app, at, bad, said):
+    """Undo: turn what is no number into none, or drop ``agent_reads``, where ``_source_of`` reads the form."""
+    with_dossiers(hub)
+    doc, typed = PARTS[at]
+    code, _, body = on_the_form(app, hub, doc, {**typed, **bad})
+    page = body.decode()
+    assert code == 200 and said in page and f'value="{next(iter(bad.values()))}"' in page
+    assert not hub.action_versions(doc["id"])
