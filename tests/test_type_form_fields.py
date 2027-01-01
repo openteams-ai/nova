@@ -149,7 +149,7 @@ def test_what_a_type_says_besides_its_fields_is_listed_closed_with_where_it_is_s
     listed = html.unescape(re.search(r'<details class="fb-keep">.*?</details>', page, re.S).group(0))
     for words, where in (("States: open, done", "/workflows"), ("1 check a record must meet", "/define/gates"),
                          ("Screen: create", "/define/screens"), ("Who has a record: the field lead", "This person has the record"),
-                         ("When a record is due: the field wanted", "The record is due then"), ("Where it sits in lists: 4", "/define/screens"),
+                         ("When a record is due: the field wanted", "The record is due then"), ("Where it sits in lists: 4", ""),
                          ("No two records may have the same lead and wanted together", "")):
         line = re.search(rf"<li><b>{re.escape(words)}</b>.*?</li>", listed).group(0)
         said = f'href="{where}"' if where.startswith("/") else f"Ticked on that field: “{where}”." if where else "Changed in the type's text."

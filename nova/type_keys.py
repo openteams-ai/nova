@@ -1,83 +1,113 @@
-"""Where each key of a record type goes (#783): a record type is its fields.
+"""Where each key of a record type stands (#783): a record type is its fields.
 
-What a record is made of ``stays`` on the type. What happens to it is the workflow's; who may do what, and how it
-looks, are said by the space it is in. This table holds every key of ``schema.KEYS``, by the table of a type that may
-hold it. The type's form reads it to say where what it does not ask is said from now on, and ``tests/test_type_keys.py``
-holds it; a key is still read where it always was until its part is built.
+What a record is made of is on the type. What happens to it is the workflow's; who may do what, and how it looks, are said
+by the space it is in. This table holds every key of ``schema.KEYS``, by the table of a type that may hold it, each with why
+it stands where it does. The type's form reads it to say where what it does not ask is said from now on, and
+``tests/test_type_keys.py`` holds it. A type that still says a key which is now said elsewhere is read as before.
 
-    stays      the record type
+    stays      the record type: its name, its fields, and what each field is
     workflow   the workflow applied to the record (#768)
     space      a specification of the space (#782, #577)
     screen     a screen (#766)
-    goes       nothing takes its place
-    decide     not settled: ``DECIDE`` says why
+    waits      the record type for now: the reason says what would have to exist first
+    goes       nothing takes its place, or a mark on a field does (``GOES``)
 """
 
 from . import remarks
 
-# ``dropped_notes`` stays: it names fields the type no longer has, so that old signatures still verify, and must not depend on
-# which workflow is in force.
-#
-# A type's ``scheme`` stays, as decided: it names the class the type's records go by. Who may do what with a class is a
-# permission specification's to say (#782). A field's own ``scheme`` is not part of that: it is still listed under space.
+PLACES = ("stays", "workflow", "space", "screen", "waits", "goes")
 
-PLACES = ("stays", "workflow", "space", "screen", "goes", "decide")
-
-WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
+WHERE = {   # a table of ``schema.KEYS`` -> a place -> why -> the keys that stand there
     "": {
-        "stays": "id label plural summary key field extends base abstract title short_title slug version strict "
-                 "object_references parent owner link links number one_file dropped_notes scheme",
-        "workflow": "lifecycle check signature agent_drafts made_by instead_of change_kind_by package keep "
-                    "active",
-        "space": "access members space",
-        "screen": "screen screens layout order flag flag_tones navigator hidden totals alert adds adds_when",
-        "goes": "part_of unique pattern_field due assignee date workflow",
-        "decide": "subject contact followers also offered_in",
+        "stays": {
+            "what the type is called, its key and what it is for": "id label plural summary key title short_title slug",
+            "what its fields are": "field strict object_references base one_file",
+            "what it builds on, and how a module adds to another's type": "extends abstract also",
+            "where its records are kept, and what they are part of": "parent owner hidden space",
+            "what its fields name and how the record is numbered": "link links number",
+            "a fact about one field, which no version of a workflow may change": "contact followers version",
+            "what work is about, and the class its records go by: who may do what with a class is said elsewhere": "subject scheme",
+            "names fields the type no longer has, so that old signatures still verify": "dropped_notes",
+        },
+        "workflow": {
+            "states, moves and what is locked in them": "lifecycle",
+            "a check is a gate on a move": "check",
+            "a state names who signs; a type keeps what holds old signatures and its readers' own": "signature",
+            "the workflow says it for the records it walks": "agent_drafts change_kind_by",
+            "the workflow says which records only it makes, and which other it stands in for": "made_by instead_of",
+        },
+        "screen": {"a screen says which fields are asked and shown, and in which order": "screen screens"},
+        "waits": {
+            "needs a place that orders kinds of record organization-wide": "order",
+            "needs a page property of a screen: this text is the page": "layout",
+            "needs a side column of a screen specification": "navigator",
+            "needs a view to say which column marks a row out, and in which tones": "flag flag_tones",
+            "needs a screen to add up what is under a record": "totals",
+            "needs a screen to say what stands as a banner": "alert",
+            "needs a screen specification to say what a record is offered first": "adds adds_when",
+            "needs a record specification to hold a condition on the space": "offered_in",
+            "needs a line of a permission specification that names the people of a record": "members access",
+            "needs the workflow to say what a folder holds and when it is locked or let go": "package",
+            "needs a step of a workflow that keeps an agent's answer": "keep",
+            "needs a workflow to say which records count as current, states or none": "active",
+        },
+        "goes": {
+            "owner says it (GOES)": "part_of",
+            "a mark on the field says it (GOES)": "unique pattern_field due assignee date",
+            "the workflow says it is the usual one of the type (GOES)": "workflow",
+        },
     },
     "field": {
-        "stays": "name path type label required help target rel choices choices_from labels max_length format min max above "
-                 "with scale unit min_rows max_rows from_file identifier agents people key_code made_from rank same "
-                 "default back row_key accept language match unique pattern assignee due date",
-        "workflow": "by note attach",
-        "space": "scheme roles change_by self_change",
-        "screen": "list show advanced tones fact graph empty",
-        "decide": "required_unless column pin section live office search row_link",
+        "stays": {
+            "what the field is called and what it says of itself": "name label help",
+            "what it holds, and the limits on that": "path type required target rel choices choices_from labels max_length format min "
+                "max above with scale unit min_rows max_rows column from_file accept language required_unless",
+            "what a value means: matched, unique, numbered, ranked or made": "identifier match unique same default made_from key_code "
+                "rank row_key back",
+            "a mark that says what the field is to the record": "pattern assignee due date",
+            "who can be chosen or named in it": "agents people roles",
+            "who writes it (no version of a workflow may open it), and what a signature covers": "by note attach pin",
+            "the kind of text or file it is, and how that is edited": "live office",
+            "where the record is kept, and what of it a search or a row shows": "section search row_link",
+        },
+        "space": {"a line of a permission specification limits who reads and changes the field": "scheme"},
+        "screen": {"a screen says which fields are asked and shown; a view, its columns": "list show advanced"},
+        "waits": {
+            "needs a permission line that names the people of the record, not only groups": "change_by self_change",
+            "needs a screen to say how a value looks": "tones fact graph empty",
+        },
     },
-    "lifecycle": {"workflow": "field states initial starts transition locked final terminal gone abandoned in_use "
-                              "labels tones progress uncounted edit_by comment_by obsolete drop_revision"},
-    "transition": {"workflow": "from to by label screen comment asks requires sign opens confirm check stamp today "
-                               "writes only_by main drop"},
-    "check": {"workflow": "when must message code"},
-    "signature": {"workflow": "meaning roles power states moves_to readers not_by drop"},
-    "keep": {"workflow": "text title by"},
-    "package": {"workflow": "contents editable locked frozen let_go own_workflows signed sign_before",
-                "decide": "pattern"},
-    "members": {"space": "field override restricted roles"},
-    "access": {"space": "scope"},
-    "screen": {"screen": "id on tab fields label"},
-    "tab": {"screen": "label fields"},
-    "totals": {"screen": "label measure"},
-    "navigator": {"screen": "tops hide"},
-    "link": {"stays": "rel label to many help back same_owner", "workflow": "refuse_states"},
-    "number": {"stays": "field pattern date scope", "workflow": "when"},
-    "key": {"stays": "from"},
-}
-
-DECIDE = {   # (table, key) -> why it is not settled
-    ("", "subject"): "marks what work is about: a kind of record, or a choice of the space",
-    ("", "contact"): "names the field a message goes to: a fact about that field, or the sending step's to say",
-    ("", "followers"): "who is told of a record: the workflow's (what happens) or the space's (who)",
-    ("", "offered_in"): "a condition on the space, and a record specification lists types only, which no module can add to",
-    ("", "also"): "how a module adds keys to another's type; what it may add mostly leaves the type",
-    ("field", "required_unless"): "part of required, but its condition may read the state, as a gate does",
-    ("field", "column"): "#783 puts it on screens, but it is the columns of a table field: what a record is made of",
-    ("field", "pin"): "#783 puts it on screens, but it keeps a referred record's version, which a signature covers",
-    ("field", "section"): "#783 puts it on screens, but it is a reference that says where the record is kept",
-    ("field", "live"): "several people write the text at once: the field's kind, or how a screen edits it",
-    ("field", "office"): "the file is edited in the office suite: the field's kind, a screen's widget or the workflow's",
-    ("field", "search"): "keeps the field's words out of every search: about what it holds, or who may find it",
-    ("field", "row_link"): "says the row only links to a record, which changes who is shown the row",
-    ("package", "pattern"): "leaves what the folder holds out of lists and views: the workflow's hold, or a view's",
+    "lifecycle": {"workflow": {"the workflow says the states and what each is": "field states initial starts transition locked final "
+                               "terminal gone abandoned in_use labels tones progress uncounted edit_by comment_by obsolete drop_revision"}},
+    "transition": {"workflow": {"a move is an edge of the workflow": "from to by label screen comment asks requires sign opens confirm "
+                                "check stamp today writes only_by main drop"}},
+    "check": {"workflow": {"a check is a gate on a move": "when must message code"}},
+    "signature": {
+        "workflow": {"a state names its signatures and who gives them": "meaning roles power moves_to not_by"},
+        "stays": {"what holds old signatures, and the readers' own, which no workflow may change": "states readers drop"},
+    },
+    "keep": {"waits": {"needs a step of a workflow that keeps an agent's answer": "text title by"}},
+    "package": {
+        "workflow": {"a state's signature says that it covers what a folder holds": "signed"},
+        "waits": {"needs the workflow to say what a folder holds and when it is locked or let go":
+                  "contents editable locked frozen let_go own_workflows sign_before pattern"},
+    },
+    "members": {"waits": {"needs a line of a permission specification that names the people of a record":
+                          "field override restricted roles"}},
+    "access": {"waits": {"needs a line of a permission specification that names the people of a record": "scope"}},
+    "screen": {"screen": {"a screen is a definition of its own": "id on tab fields label"}},
+    "tab": {"screen": {"a screen is a definition of its own": "label fields"}},
+    "totals": {"waits": {"needs a screen to add up what is under a record": "label measure"}},
+    "navigator": {"waits": {"needs a side column of a screen specification": "tops hide"}},
+    "link": {
+        "stays": {"what a record of it may be linked to": "rel label to many help back same_owner"},
+        "waits": {"needs a check of a workflow that refuses a link by the other record's state": "refuse_states"},
+    },
+    "number": {
+        "stays": {"how the record is numbered": "field pattern date scope"},
+        "waits": {"needs a workflow to say which move numbers a record": "when"},
+    },
+    "key": {"stays": {"where a record's key comes from": "from"}},
 }
 
 # The keys of a type that go: what uses each, counted on 2026-12-30. No shipped module, base type or overlay says any
@@ -100,8 +130,13 @@ GOES = {
 
 
 def places(table: str) -> dict:
-    """Each key of one table of a record type -> where it goes."""
-    return {k: place for place, keys in WHERE[table].items() for k in keys.split()}
+    """Each key of one table of a record type -> where it stands."""
+    return {k: place for place, why in WHERE[table].items() for keys in why.values() for k in keys.split()}
+
+
+def why(table: str, key: str) -> str:
+    """Why ``key`` of ``table`` stands where it does, in one line."""
+    return next(said for at in WHERE[table].values() for said, keys in at.items() if key in keys.split())
 
 
 GONE: tuple[str, ...] = ("reverses", "consent", "period", "closing", "covers", "booking")   # entries a record type had and has no more. One that says one is refused, never read
