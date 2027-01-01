@@ -503,3 +503,24 @@ def test_an_agent_s_words_from_outside_move_nothing_by_a_kept_move(hub, filing, 
     monkeypatch.setattr(hub.engine, "_outside_work_behind", lambda run, step: True)
     moves(hub, ref)
     assert stored(hub, ref)["stage"] == "looking" and hub.db.events.count({"action": "step.not_moved"}) == 1
+
+
+@pytest.fixture
+def typed(tmp_path_factory, monkeypatch):
+    """The same yard, its chore's type writing the move from looking to done itself, as a person's own."""
+    return built(tmp_path_factory, monkeypatch, "way-order-typed", [{"from": ["looking"], "to": "done", "label": "By hand"}])
+
+
+def test_a_way_with_a_condition_that_only_a_task_s_moves_names_does_the_task_and_moves_after_the_automation(typed, filing):
+    hub = typed
+    doc = flow()
+    doc["edge"][-1]["when"] = "record.what == 'Sweep'"
+    doc["state"][1]["work"][0]["moves"] = ["done"]
+    now = parsed(doc)
+    assert (now.step("look").state, now.step("look").held, moved_first(now)) == ("done", True, set())
+    in_force(hub, doc)
+    act, ref = filing(hub), looking(hub)
+    act.fails = False
+    hub.move_record(M(hub, "finn"), ref, "done", comment="seen")
+    assert act.seen == ["looking"] and stored(hub, ref)["stage"] == "done"
+    assert run_of(hub, ref)["steps"]["look"]["state"] == "done" and run_of(hub, ref)["status"] == "completed"

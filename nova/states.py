@@ -1304,8 +1304,10 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
                 problems.append(f"{where}: a decision chooses between edges; this state has "
                                 f"{'one' if outs else 'none'}")
             elif alone and outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
-                    and not waits(outs[0]):
+                    and (not waits(outs[0]) or after and not _may_divert(outs[0])):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
+                if after and outs[0]["do"]:   # once the way's automations have run, as on any way
+                    w["on_edge"], w["held"] = outs[0]["id"], True
             w["at_state"] = sid
             w["exits"] = [e["id"] for e in outs]   # the edges out of its state: who takes them is the organization's ``access``
             if turns:   # Nova takes the way out: who does each piece is a list of its own in ``access``, by the piece's id
