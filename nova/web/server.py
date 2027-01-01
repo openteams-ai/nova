@@ -4901,8 +4901,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                         "params": [self._param_said(spec) for spec in specs] if specs is not None else None,
                         "open": bool(is_open or aid in CORE_ACTION_OPEN),
                         # a module's says no more of an output than its type, so its form is the one it calls ``form``
-                        "forms": [["form", "Form"] for x in (pack.action_outputs.get(aid) or () if pack else ())
-                                  if x.get("name") == "form" and x.get("type") == "json"]})
+                        **({"forms": [["form", "Form"]]} if pack and any(x.get("name") == "form" and x.get("type") == "json"
+                                                                      for x in pack.action_outputs.get(aid) or ()) else {})})
         return out
 
     def _param_said(self, spec: dict) -> dict:

@@ -708,12 +708,10 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     // a number where a table goes is shown, and a yes/no holding a placeholder is shown
     await write({ set: 4 }); toggle(); await until(() => form().querySelector("[data-param=set]"), "the form");
     out.number = form().querySelector("[data-param=set] textarea").value;
-    // a list box takes a bare placeholder
+    // who is told is picked (#792): a bare placeholder is one of them, kept as written
     await choose("notice.send", () => form().querySelector("[data-param=to]"));
-    const to = form().querySelector("[data-param=to] textarea");
-    to.value = "{{run.record}}"; fire(to, "input");
-    out.toInsert = !!form().querySelector("[data-param=to] select[aria-label='Insert from the run']");
-    out.toBad = to.classList.contains("bad-json");
+    await write({ to: "{{run.record}}" }); toggle(); await until(() => form().querySelector("[data-param=to] .chip"), "the chips");
+    out.toPicked = !form().querySelector("[data-param=to] textarea");
     toggle(); await until(jsonBox, "the JSON");
     out.to = JSON.parse(jsonBox().value).to;
     toggle(); await until(() => form().querySelector("[data-param=to]"), "the form");
@@ -723,10 +721,10 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     // data takes its names from the type the step names, not from the run's record
     await choose("record.create", () => form().querySelector("[data-param=data]"));
     const typed = form().querySelector("[data-param=type] input"); typed.value = "Leg"; fire(typed, "input"); fire(typed, "change");
-    await until(() => form().querySelector("[data-param=data] datalist"), "the names");
-    out.dataKeys = [...form().querySelectorAll("[data-param=data] datalist option")].map((o) => o.value);
     // text held for a number or yes/no field stays text while it is not typed over
     await write({ type: "Leg", data: { days: "3", walked: "true" } }); toggle(); await until(() => form().querySelector("[data-param=data] input"), "the data rows");
+    // the names are picked from the type the step names (#792)
+    out.dataKeys = [...form().querySelector("[data-param=data] select").options].map((o) => o.value).filter((v) => v !== "days" && v !== "walked" && v);
     for (const i of form().querySelectorAll("[data-param=data] input[aria-label^='value of']")) fire(i, "input");
     toggle(); await until(jsonBox, "the JSON"); out.held = JSON.parse(jsonBox().value).data;
     toggle(); await until(() => form().querySelector("[data-param=data]"), "the form");
@@ -749,7 +747,7 @@ def test_the_form_changes_no_value_it_was_not_typed_over_and_types_one_as_it_was
     assert got["typed"] == {**set_, "num": 7, "nested": {"a": 2}, "flag": False, "text5": "6", "nul": "{{run.record}}"}
     assert got["stayed"]
     assert got["number"] == "4"
-    assert got["toInsert"] and not got["toBad"] and got["to"] == "{{run.record}}"
+    assert got["toPicked"] and got["to"] == "{{run.record}}"
     assert got["optional"] == "{{run.today}}"
     leg = {f["path"] for f in firm.record_type("Leg").fields}
     trip = {f["path"] for f in firm.record_type("Trip").fields}
