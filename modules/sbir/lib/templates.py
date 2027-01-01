@@ -21,8 +21,6 @@ here raises for a template that is missing or cannot be used."""
 
 import re
 
-DOTX = "dotx"
-
 # (tag, name Word shows, what to write in it, kind)
 SUMMARY_FIELDS = (
     ("month", "Month", "The month, such as December 2026", "text"),
@@ -206,31 +204,11 @@ def compose(hub, title: str, what: str, values: dict, places: dict, note, link=N
     lib = _lib(hub)
     name = f"{found['title']}, revision {found['revision']}" if found.get("revision") is not None else found["title"]
     try:
-        data = found["data"]
-        if found["ext"] == DOTX:
-            data, _ = lib.office_flip.template_to_document(data, DOTX)
-        for tag, body in places.items():
-            data = lib.word_write.fill_place(data, tag, str(body), link=link)
-        data, _, _ = lib.package_fields.fill_file(data, "docx", {k: v for k, v in values.items() if _one(v)}, mark=mark)
-        data = lib.word_write.put_note(data, note)
-        data = _titled(lib, data, doc_title)
+        data = lib.words.from_template(found["data"], found["ext"], values, places, note, link=link, mark=mark, title=doc_title)
     except Exception as exc:  # noqa: BLE001 - never stops a batch: the plain document is written
         why = _one(" ".join(getattr(exc, "problems", None) or [str(exc)]))[:300]
         return None, f"{name} could not be used ({why}), {plain}", None
     return data, "Made as a copy" + (f", of revision {found['revision']}." if found.get("revision") is not None else "."), found["ref"]
-
-
-def _titled(lib, data: bytes, title: str) -> bytes:
-    """The file's title property says ``title`` (the record's), when the file has one."""
-    flat = lib.office_flip
-    if not _one(title):
-        return data
-    zf = flat.open_zip(data)
-    core = flat.xml_text(zf, "docProps/core.xml")
-    if not core or "<dc:title>" not in core:
-        return data
-    new = re.sub(r"<dc:title>.*?</dc:title>", lambda m: f"<dc:title>{_esc(_one(title))}</dc:title>", core, count=1, flags=re.S)
-    return flat.rewrite(data, {"docProps/core.xml": new.encode("utf-8")}) if new != core else data
 
 
 def has_places(hub, data: bytes, *tags: str) -> bool:

@@ -21,7 +21,7 @@ import dataclasses
 import hashlib
 import json
 
-from . import actions, agent_writes, field_lines, flows, keep, limits, schema, visibility, web_access
+from . import actions, agent_writes, field_lines, flows, hooks, keep, limits, schema, visibility, web_access
 from .asks import set_going_by
 from .workflows import TEMPLATE
 
@@ -169,8 +169,9 @@ class Writing:
     around: str = ""   # as the workflow (``as``): only the record the run works on, those it belongs to and those belonging to it, instead
     agent: bool = True   # an agent answered, or nobody is known to have: what only a person answers is not written
     written: dict = dataclasses.field(default_factory=dict)   # ref -> (the limits that held before, the unread mark it had)
+    saved: set = dataclasses.field(default_factory=set)   # the track's events of what people had open, saved before the write
 
-    def about_to(self, ref: str) -> None:
+    def about_to(self, ref: str, save_open: bool = False) -> None:
         hub = self.engine.hub
         if ref in self.written:
             return
@@ -181,6 +182,10 @@ class Writing:
             raise actions.KeptApart(NOT_THERE)
         if agent_writes.not_a_draft(hub, rec):
             raise actions.KeptApart(NOT_DRAFT)
+        if save_open:   # (people's words, kept as theirs: before the mark, and no part of what this write does)
+            head = hub.track.head()["_id"]
+            hooks.save_open(hub, ref)
+            self.saved |= {ev["_id"] for ev in hub.db.events.find({"_id": {"$gt": head}})}
         self.written[ref] = (limits.holding(hub, ref), agent_writes.mark_of(rec))
         if self.by:   # before the write, so that nothing the write sets going finds it unmarked
             agent_writes.mark(hub, ref, by=self.by, step=self.step, run=self.run_id, fields=[], words=True)
@@ -312,6 +317,8 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
         engine._local.writing = before
     changed = set()
     for ev in hub.db.events.find({"_id": {"$gt": head}}, sort=[("_id", 1)]):
+        if ev["_id"] in writing.saved:
+            continue
         if ev["action"] not in WRITES or ev["action"] == "record.updated" and ev["subject"] not in writing.written:
             raise actions.KeptApart(f"“{title}” would do more than write the draft ({ev['action']}), and an agent's answer that nobody has "
                                     f"read is written only there: nothing was written")
@@ -332,4 +339,10 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
     said = f"Wrote into {n} draft{'' if n == 1 else 's'}, not read by anybody yet." if n else "Nothing was written."
     if left := kept.get("for_a_person"):   # (how many, never which: who reads the run may not read the document)
         said += f" {left} field{'' if left == 1 else 's'} left for a person."
+    if kept.get("already"):
+        said = "What was to be added is in the draft already: nothing was written."
+    if gone := kept.get("addresses_removed"):
+        said += f" {gone} address(es) that had not been opened were taken out."
+    if lost := kept.get("links_removed"):
+        said += f" {lost} link(s) to a document that had not been shown were left as words."
     return {**kept, "summary": said}, extra

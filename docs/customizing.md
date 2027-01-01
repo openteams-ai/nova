@@ -1513,11 +1513,19 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 **What the agent kept, and was shown.** The unread action may also be given what the agent kept in its scratchpad while it worked that
 step, `"kept": "{{write.kept}}"` (the words of a JSON list `[{"section", "parts": {name: words}}]`, so the parameter is `text` with a
 `max_length` that holds it), and the references of the documents it was shown, `"seen": "{{write.shown}}"` (a `list`; a document that not
-everybody who opens the run's record may open is left out). They are the agent's words nobody has read, held to every rule its answer
+everybody who opens the run's record may open is left out), and the addresses of the pages it opened on the web, `"pages": "{{write.opened}}"` (a
+`list`; for work that names `internet`). They are the agent's words nobody has read, held to every rule its answer
 is, and are recorded nowhere else: the action writes them only into records. It may have no comment, notice, `tell`, `fetches`,
 `goes_on` or output but numbers, yes or no and references (the action of a `through` step, whose parameters may name them too, may give
 back text: it is never at rest, and goes only into the draft, marked); if it fails or refuses, what it said is not recorded. The approver reads that
 it is given them. A skill's check of that step is given the sections as `kept`; what it then says goes to the agent alone.
+
+**Writing words into a document.** `dms.write-words` (document control) writes into the Word file of the run's record, or of a draft
+document the step names, only as a `through` step when nobody has read the words. `how: anew` makes the file again, from the released
+template of `template_named` in the space (`values` for its fields, `places` for its longer texts), or from `words` alone; `how: append`
+adds `words` under `heading` at the end, and nothing when that part is there. Nova writes who wrote it and that no person has checked
+it. An agent's words are held to what it had: an address it did not open is taken out, a `[[link]]` to a document it was not shown
+becomes its words, and pictures and HTML go. At most 500,000 characters in one write.
 
 **Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
 automation is then a document action, and `through` names an action of your own that works out what goes in:

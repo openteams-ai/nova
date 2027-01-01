@@ -192,7 +192,7 @@ def act_write_summary(engine, run, step, params, actor):
             if data is None:
                 data = word.document(f"# {title}\n\n{section(values)}", title=title, note=note)
             comment += f" {said}"
-        att = hub.add_file(actor, "SbirBatch", data, pages.file_name(title), word.DOCX)
+        att = hub.add_file(actor, "SbirBatch", data, pages._words(hub).file_name(title), word.DOCX)
         with hub.db:   # a write refused halfway leaves nothing behind
             hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"), comment=comment, copied_from=tpl)
         return {"written": True, "summary": f"Wrote the month's summary into the batch's Word document: {values['topic_count']} new "

@@ -15,6 +15,8 @@ import hashlib
 import json
 import re
 
+from nova import cited as cites
+
 STEP = "research"                  # the work item's step in the batch's workflow
 GROUP = "sbir-researcher"
 PREFIX = "research: "              # the researcher's sections of the item's scratchpad, apart from the analyst's (``redo: `` and the plain ones)
@@ -24,7 +26,6 @@ MAX_TOPICS = 20                    # the step's in_parts.max
 BRIEF_CAP = 12000                  # characters of a topic's research shown to a submission's fill, at every chunk
 MAX_WORDS = 4000                   # characters of the agent's overview, and of its gaps
 HEADING = "Research from the web"
-UNCONFIRMED = "(a source could not be confirmed)"
 NOTES = {"need": "The need", "prior_awards": "Related awards and who holds them", "state_of_art": "The state of the art",
          "customer": "Who would use it and who would buy it", "risks": "Evidence against pursuing it", "open": "What could not be found",
          "sources": "Sources", "questions": "The questions it set itself"}   # the step's in_parts.notes, in the order the document has them
@@ -32,18 +33,9 @@ SOURCE = "research on the web by an agent that read public pages and knows nothi
 BRIEF_MARK = ("This is outside evidence about the need, the field and the market, as an agent found it on public web pages; no person may have "
               "checked it. It is NEVER evidence of what the company has done, can do or holds: an award, a project or a result named here "
               "belongs to whoever the page says, not to the company.")
-PICTURE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)|!(?=\[)")
-AUTOLINK = re.compile(r"<\s*((?:https?://|mailto:)[^\s<>]+)\s*>", re.I)
-HTML = re.compile(r"</?[A-Za-z!?][^>]*>|<!--|-->")
-FENCE = re.compile(r"^[ \t]*(?:```|~~~).*$", re.M)
+RECORD_LINK, AUTOLINK, MARKS = cites.RECORD_LINK, cites.AUTOLINK, cites.MARKS
 HEAD = re.compile(r"^[ \t]*#+[ \t]*", re.M)
-RECORD_LINK = re.compile(r"\[\[+([^\[\]]*)\]\]+")
-LINK = re.compile(r"\[([^\[\]\n]*)\]\(\s*<?([^()\s>]*(?:\([^()\s>]*\)[^()\s>]*)*)>?[^()\n]*\)")
-HELD = re.compile("\ue100(\\d+)\ue101")
-ESCAPE = re.compile(r"([\\`*_\[\]()#+\-.!|~>{}])")
-ESCAPED = re.compile(r"\\([\\`*_\[\]()#+\-.!|~>{}])")
-MARKS = str.maketrans({"(": "%28", ")": "%29", "[": "%5B", "]": "%5D", "|": "%7C", "*": "%2A", "`": "%60"})   # in an address, the marks markdown would read
-PRIVATE = re.compile("[\ue000-\uf8ff]")   # characters nobody writes: they are used here (and by the Word writer) to hold places
+FENCE = re.compile(r"^[ \t]*(?:```|~~~).*$", re.M)
 
 
 def _lb():
@@ -131,33 +123,13 @@ def provide_topics(engine, run, step, member) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ addresses it opened
-def known(addresses) -> dict[str, str]:
-    """Addresses, each by the ways it may be written again, and the address itself."""
-    from nova import web_access
-    out: dict[str, str] = {}
-    for a in addresses:
-        for key in web_access.known_addresses(str(a or "")):
-            out.setdefault(key, str(a).translate(MARKS))
-    return out
+# What holds an agent's words to the pages it opened is Nova's (``nova/cited.py``); these are the names this module calls it by.
+known, cited, without_addresses, for_word, _escaped = cites.known, cites.cited, cites.without_addresses, cites.for_word, cites.escaped
 
 
 def opened_in(engine, run: dict, step: str = STEP) -> dict[str, str]:
     """The addresses the agent working ``step`` of this run opened (:func:`known`): what was asked for and where it led."""
-    return known(a for got in engine.web_opened(run, step) for a in (got.get("url"), got.get("final")))
-
-
-def _found(address: str, opened: dict[str, str]) -> str | None:
-    """The opened page an address names, or None."""
-    from nova import web_access
-    keys = web_access.known_addresses(address)
-    return opened.get(next(iter(keys))) if len(keys) == 1 else None
-
-
-def _names_a_page(word: str) -> bool:
-    """Whether a word with no ``https://`` names a page all the same (``www.x.org``, ``x.org/page``, a mail address, a number): a plain
-    host name ("SBIR.gov refused to be read") is a name, not a citation."""
-    from nova import web_access
-    return any(re.search(r"[/?:@\[]", k) or re.fullmatch(r"[\d.]+", k) or "www." in word.casefold() for k in web_access.known_addresses(word))
+    return known(cites.opened_addresses(engine, run, step))
 
 
 def clean(text, opened: dict[str, str]) -> tuple[str, list[str]]:
@@ -165,67 +137,7 @@ def clean(text, opened: dict[str, str]) -> tuple[str, list[str]]:
 
     A heading mark, a code fence, a picture and a raw HTML tag go (the headings are Nova's own), and a ``[[key]]`` is its words
     alone (the agent knows no record). Its addresses are then :func:`cited`'s to hold."""
-    text, before = PRIVATE.sub("", _lb().config.block(text, 100000)), None
-    while text != before:   # taking one thing out may put another together
-        before = text
-        text = ESCAPED.sub(r"\1", text)
-        text = RECORD_LINK.sub(r"\1", HTML.sub("", AUTOLINK.sub(r"\1", PICTURE.sub("", HEAD.sub("", FENCE.sub("", text))))))
-    return cited(text, opened)
-
-
-def cited(text: str, opened: dict[str, str], bare_names: bool = True) -> tuple[str, list[str]]:
-    """Words with only the addresses in ``opened`` in them, and the addresses taken out: ``(words, [address])``. One that is there stays, as it
-    was opened; any other is replaced by :data:`UNCONFIRMED`, a link to one by its words and that. ``bare_names``: a page named with no
-    ``https://`` or ``www.`` (``x.org/page``) is held to it too. A ``[[key]]`` is left as it is."""
-    guards = _lb().guards
-    held: list[str] = []
-    gone: list[str] = []
-
-    def hold(words: str) -> str:
-        held.append(words)
-        return f"\ue100{len(held) - 1}\ue101"
-
-    def bare(m) -> str:
-        a = guards._trim(m.group(0))
-        at, rest = _found(a, opened), m.group(0)[len(a):]
-        if at:
-            return hold(at) + rest
-        gone.append(a)
-        return UNCONFIRMED + rest
-
-    def words_of(t: str) -> str:
-        def one(m):
-            word = m.group(0)
-            core = guards._trim(word.strip("()\"'“”‘’<>,;"))
-            if not core or "\ue100" in word or not _names_a_page(core) or not (bare_names or "www." in core.casefold()):
-                return word
-            at = _found(core, opened)
-            if not at:
-                gone.append(core)
-            return word.replace(core, hold(at) if at else UNCONFIRMED, 1)
-        return re.sub(r"\S+", one, guards.ADDRESS.sub(bare, t))
-
-    def link(m) -> str:
-        if m.group(2).startswith("#"):
-            return m.group(1)
-        at = _found(m.group(2), opened)
-        label = words_of(m.group(1)).strip()
-        if at:
-            said = HELD.sub(lambda h: held[int(h.group(1))], label)
-            return hold(at if said in ("", at) or UNCONFIRMED in said else f"[{said}]({at})")
-        gone.append(m.group(2))
-        return f"{label} {UNCONFIRMED}".strip() if UNCONFIRMED not in label else label
-    text = guards.DOC_LINK.sub(lambda m: hold(m.group(0)), text)
-    text = words_of(LINK.sub(link, text))
-    while HELD.search(text):
-        text = HELD.sub(lambda h: held[int(h.group(1))], text)
-    return text.strip(), list(dict.fromkeys(gone))
-
-
-def without_addresses(text: str, opened: dict[str, str]) -> str:
-    """The words with the addresses in ``opened`` taken out: what is left holds an address only when one is there that is not."""
-    guards = _lb().guards
-    return guards.ADDRESS.sub(lambda m: m.group(0)[len(guards._trim(m.group(0))):] if _found(guards._trim(m.group(0)), opened) else m.group(0), text)
+    return cited(cites.tidied(cites.lines(text, 100000), lambda t: RECORD_LINK.sub(r"\1", t), first=(FENCE, HEAD)), opened)
 
 
 # ------------------------------------------------------------------------------------------------ what the agent wrote
@@ -288,21 +200,6 @@ def guard_research(values, ctx, hub=None) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ into the document
-def _escaped(text: str) -> str:
-    return ESCAPE.sub(r"\\\1", text)
-
-
-def for_word(text: str) -> str:
-    """Words :func:`cited` gave as the markdown the Word writer reads, each address a link that shows the address itself (its own marks escaped,
-    so no part of it reads as emphasis): on paper, and in a submission's brief, which reads the document's words, a source still says
-    where it is."""
-    def one(m):
-        a = m.group("to") or _lb().guards._trim(m.group(0))
-        link = f"[{_escaped(a)}]({_escaped(a)})"
-        return f"{m.group('words')} ({link})" if m.group("to") else link + m.group(0)[len(a):]
-    return re.sub(r"\[(?P<words>[^\[\]\n]*)\]\((?P<to>https?://[^()\s]+)\)|https?://[^\s<>\"'\[\]`]+", one, text)
-
-
 def _questions(text: str) -> str:
     """The research list as a document says it: each question with how it ended, in words."""
     from nova import settle
@@ -342,17 +239,6 @@ def research_text(sections: list[dict], params: dict, opened: dict[str, str], wh
     return text + (f"\n\n## What it could not establish\n\n{for_word(gaps)}" if gaps else "")
 
 
-def appended(word, data: bytes, markdown: str, link=None) -> bytes:
-    """The Word file with ``markdown`` after everything else in it (before its last page settings); nothing that is there changes."""
-    def change(xml, ctx, styles):
-        end = xml.rfind("</w:body>")
-        at = xml.rfind("<w:sectPr", 0, end)
-        if at < 0 or max(xml.rfind("</w:p>", 0, end), xml.rfind("</w:tbl>", 0, end), xml.rfind("</w:sdt>", 0, end)) > at:
-            at = end
-        return xml[:at] + word.body_xml(markdown, ctx) + xml[at:]
-    return word.edit(data, change, link=link)
-
-
 def act_write_research(engine, run, step, params, actor):
     """``sbir.write-research``: the unread automation of the edge out of the research (``UNREAD`` in ``pack.py``). What the
     researcher kept for each topic goes to the end of the batch's Word document as a part of its own (:data:`HEADING`) while the
@@ -380,7 +266,7 @@ def act_write_research(engine, run, step, params, actor):
     text = research_text(sections, params, opened, who[:1].upper() + who[1:], pages._today(engine),
                          [p["topic"] for p in topics if p["topic"] not in done] + over)
     title, word = _one(batch.get("title")) or "SBIR batch", pages._word(hub)
-    data = appended(word, data, text) if data is not None else word.document(f"# {_escaped(title)}\n\n{text}", title=title)
+    data = pages._words(hub).appended(data, text) if data is not None else word.document(f"# {_escaped(title)}\n\n{text}", title=title)
     kept = [{"topic_number": s["row"].get("topic_number") or "", "solicitation_number": s["row"].get("solicitation_number") or "",
              "topic": s["topic"], "heading": heading_of(s), "parts": s["parts"]} for s in sections]
     name = f"sbir-{batch.get('period') or 'month'}{'-' + str(batch['run']) if batch.get('run') else ''}-research.json"

@@ -14691,8 +14691,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         cancel = list(getattr(wf, "on_cancel", None) or [])
         problems += [p for s in wf.steps if s.through for p in through.problems(self, wf, s)]
         problems += agent_writes.into_problems(self, wf)
-        problems += [f"step {s.id}: {{{{<work>.kept}}}} and {{{{<work>.shown}}}} are given only to an action of the organization's own that "
-                     f"writes that work's answer unread" for s in wf.steps
+        problems += [f"step {s.id}: {{{{<work>.kept}}}}, {{{{<work>.shown}}}} and {{{{<work>.opened}}}} are given only to an action of the "
+                     f"organization's own that writes that work's answer unread" for s in wf.steps
                      if agent_writes.kept_of(wf, s)
                      and not self.action_is_written((s.through.action if s.through else s.action) or "")]
         for s in wf.steps:

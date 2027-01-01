@@ -17,7 +17,7 @@ import json
 import re
 from types import SimpleNamespace
 
-from . import acting, field_lines, schema, visibility, web_access
+from . import acting, cited, field_lines, schema, visibility, web_access
 from .store import utcnow
 from .workflows import TEMPLATE
 
@@ -667,23 +667,23 @@ def told(hub, wf) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ what the agent kept, and was shown
-# ``{{<step>.kept}}`` and ``{{<step>.shown}}``: the sections the agent kept in its scratchpad while it worked that step, and the references of
-# the documents it was shown a passage of. They are worked out as the unread action after it is run, and kept nowhere: not in the run, not
+# ``{{<step>.kept}}``, ``{{<step>.shown}}`` and ``{{<step>.opened}}``: the sections the agent kept in its scratchpad while it worked that step,
+# the references of the documents it was shown a passage of, and the addresses of the pages it opened on the web. They are worked out as the unread action after it is run, and kept nowhere: not in the run, not
 # on the track. What the action says where others read it (its refusal, its failure, its log) is not recorded.
-KEPT, SHOWN = "kept", "shown"
+KEPT, SHOWN, OPENED = "kept", "shown", "opened"
 CHECK_NOT_SAID = "the answer did not pass the step's checks; what was said is not recorded, since a check was given what the agent kept"
 NOT_SAID = "the action that was given what an agent kept or was shown failed; what it said is not recorded"
 
 
 def kept_of(wf, step) -> dict[str, set[str]]:
-    """``{work: {"kept", "shown"}}``: what the step's parameters, and those of the action it goes ``through``, name of an earlier agent's
+    """``{work: {"kept", "shown", "opened"}}``: what the step's parameters, and those of the action it goes ``through``, name of an earlier agent's
     work beyond its answer. A field the work's own answer declares by the name is that field."""
     out: dict[str, set[str]] = {}
     works = {s.id: s for s in wf.steps if s.kind == "task"}
     between = getattr(step, "through", None)
     for m in TEMPLATE.finditer(json.dumps([getattr(step, "params", None), between.params if between else None], default=str)):
         head, _, rest = m.group(1).partition(".")
-        if head in works and rest in (KEPT, SHOWN) and not any(f.get("name") == rest for f in works[head].fields or []):
+        if head in works and rest in (KEPT, SHOWN, OPENED) and not any(f.get("name") == rest for f in works[head].fields or []):
             out.setdefault(head, set()).add(rest)
     return out
 
@@ -713,6 +713,8 @@ def with_kept(engine, run: dict, wf, step, live: dict) -> dict:
             got[KEPT] = json.dumps(kept_sections(engine, run, sid), ensure_ascii=False)
         if SHOWN in names:
             got[SHOWN] = [d["ref"] for d in engine.sources_shown(run, sid) if d.get("ref") and own and flows.lets(engine.hub, {d["ref"]: None}, own)]
+        if OPENED in names:
+            got[OPENED] = cited.opened_addresses(engine, run, sid)
         out[sid] = got
     return out
 
@@ -727,27 +729,29 @@ def as_written(wf, step, params: dict, given: dict) -> dict:
 
 
 def kept_problems(hub, wf, step, a) -> list[str]:
-    """What is wrong with a step that names ``{{<work>.kept}}`` or ``{{<work>.shown}}``, as it is proposed (``a``: its action, or the one
+    """What is wrong with a step that names ``{{<work>.kept}}``, ``{{<work>.shown}}`` or ``{{<work>.opened}}``, as it is proposed (``a``: its action, or the one
     between the answer and the document where the step goes ``through`` one)."""
     want = kept_of(wf, step)
     if not want:
         return []
     where, out = f"step {step.id}", []
     if not step.unread:
-        return [f"{where}: {{{{<work>.kept}}}} and {{{{<work>.shown}}}} are given only to the action that writes that work's answer unread "
-                f"(unread = true)"]
+        return [f"{where}: {{{{<work>.kept}}}}, {{{{<work>.shown}}}} and {{{{<work>.opened}}}} are given only to the action that writes that "
+                f"work's answer unread (unread = true)"]
     works = {s.id: s for s in wf.steps}
     for sid, names in want.items():
         if KEPT in names and works[sid].scratch is None:
             out.append(f"{where}: {{{{{sid}.kept}}}}: {sid} keeps no scratchpad (scratch)")
         if SHOWN in names and not works[sid].sources:
             out.append(f"{where}: {{{{{sid}.shown}}}}: {sid} is shown no documents (sources)")
+        if OPENED in names and not works[sid].internet:
+            out.append(f"{where}: {{{{{sid}.opened}}}}: {sid} reads nothing on the web (internet)")
     said = [w for w, on in (("comments", a.comment or a.comments), ("notices", a.notice), ("fetches", a.fetches),
                             ("goes_on", a.goes_on), ("tell_groups", a.tell_groups), ("tell_people", a.tell_people)) if on]
     if not step.through:   # (what goes into a document is never at rest: it goes into the draft alone, which is marked)
         said += [f"output {p['name']}" for p in a.output if p["type"] not in ("number", "boolean", "reference")]
     if said:
-        out.append(f"{where}: {step.through.action if step.through else step.action} is given what an agent kept or was shown, so it may not have {', '.join(said)}: that is written "
+        out.append(f"{where}: {step.through.action if step.through else step.action} is given what an agent kept, was shown or opened, so it may not have {', '.join(said)}: that is written "
                    f"only into records")
     return out
 

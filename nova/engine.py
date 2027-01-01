@@ -4429,10 +4429,11 @@ class Engine:
         """The one write under way of what an action worked out from an agent's answer (``nova/through.py``), or None."""
         return getattr(self._local, "writing", None)
 
-    def about_to_write(self, ref: str) -> None:
-        """An action that writes for ``through`` says which record it is about to write, before it does: it must be a draft, and it is marked."""
+    def about_to_write(self, ref: str, save_open: bool = False) -> None:
+        """An action that writes for ``through`` says which record it is about to write, before it does: it must be a draft, and it is marked.
+        ``save_open``: what people have open in an editor is saved first, as theirs."""
         if writing := self.writing_unread():
-            writing.about_to(ref)
+            writing.about_to(ref, save_open)
 
     def _said_who_answered(self, run, step, params) -> None:
         """A parameter that says who answered (``who_did``) takes what the step writes as ``{{<work>.by}}`` of work of its own

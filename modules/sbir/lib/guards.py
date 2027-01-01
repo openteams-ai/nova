@@ -5,13 +5,15 @@ is ``fill.guard_fill``."""
 
 import re
 
+from nova import cited as cites
+
 MAX_BODY = 30000         # characters of a draft
 MAX_HEADLINE = 200
 MAX_GAPS = 4000
 MAX_REASON = 600
-ADDRESS = re.compile(r"""\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"'\[\]`]+""")
+ADDRESS = cites.ADDRESS
 LINK_TARGET = re.compile(r"\]\(\s*<?([^)\s>]+)")
-DOC_LINK = re.compile(r"\[\[([^\]\n]+)\]\]")
+DOC_LINK = cites.DOC_LINK
 HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 IMAGE = re.compile(r"!\[")
 
@@ -25,16 +27,7 @@ def _lb():
     return lib   # noqa: F821
 
 
-def _trim(address: str) -> str:
-    a = address
-    while a:
-        if a[-1] in ".,;:!?*’”":
-            a = a[:-1]
-        elif a[-1] == ")" and a.count(")") > a.count("("):
-            a = a[:-1]
-        else:
-            break
-    return a
+_trim = cites.trim
 
 
 def _norm(address) -> str:

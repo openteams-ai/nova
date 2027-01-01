@@ -154,7 +154,6 @@ def space_ref_of(hub, rec: dict) -> str:
 # ---------------------------------------------------------------------------------------------------- the Word document
 CHECK_WORDS = "An agent wrote it after reading words written outside the organization: check what it says before you rely on it."
 DRAFTED_ON = re.compile(r"\bon (\d{4}-\d{2}-\d{2})\b")
-FILE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 
 
 def _word(hub):
@@ -162,18 +161,15 @@ def _word(hub):
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_write
 
 
+def _words(hub):
+    """Document control's own writing of words into a Word file (``modules/dms/lib/words.py``)."""
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.words
+
+
 def _link(hub):
     """What makes a ``[[DOC-12]]`` the text cites a link to that record's page in Nova, in the Word file; None when Nova has no
-    address of its own to give (``NOVA_PUBLIC_URL``): the key is then written as words."""
-    from nova.integrations.tapas import public_url
-    base = public_url().rstrip("/")
-    if not base:
-        return None
-
-    def link(key: str):
-        ref = str((hub.find_key(None, key) or {}).get("ref") or "")
-        return f"{base}/records/{ref}" if "/" in ref else None
-    return link
+    address of its own to give: the key is then written as words."""
+    return _words(hub).record_link(hub)
 
 
 def _today(engine) -> str:
@@ -203,30 +199,16 @@ def _read(hub, run, rtype: str, action: str) -> tuple[str, dict]:
     return ref, rec
 
 
-def file_name(title: str) -> str:
-    """The Word file's name: the record's title, without the marks a file name may not hold."""
-    return (_one(FILE_NAME.sub(" ", str(title or "")))[:150] or "document") + ".docx"
-
-
 def file_of(hub, rec: dict) -> bytes | None:
     """The bytes of the record's own Word file, or None when it has none (or it is gone)."""
-    att = rec.get("file")
-    blob = att.get("blob") if isinstance(att, dict) else None
-    got = hub.db.get_file(blob) if isinstance(blob, str) and blob else None
-    return got[0] if got else None
-
-
-def save_open_edits(hub, ref: str) -> None:
-    """What people are writing in the record's file in an office editor, saved as a version now, so the write that follows
-    starts from it and none of their words are lost. It never fails."""
-    hooks.save_open(hub, ref)
+    return _words(hub).file_of(hub, rec)
 
 
 def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, extra: dict | None = None, copied_from: str | None = None) -> dict:
     """The record's ``file`` is now ``data`` (its earlier file stays in the History), through the hub's own write. ``copied_from``: the template it was
     made from."""
     hub = engine.hub
-    att = hub.add_file(actor, ref.split("/", 1)[0], data, file_name(title), _word(hub).DOCX)
+    att = hub.add_file(actor, ref.split("/", 1)[0], data, _words(hub).file_name(title), _word(hub).DOCX)
     return hub.update_record(actor, ref, {**(extra or {}), "file": att}, run_id=run.get("id"), comment=comment, copied_from=copied_from)
 
 
@@ -255,9 +237,7 @@ def _restamp(engine, run, actor, ref: str, data: bytes, lines: list[str], title:
 
 def _now_file(hub, ref: str, rec: dict) -> tuple[dict, bytes | None]:
     """The record and its Word file as they are now, with what people are writing in it in the office editor saved first."""
-    save_open_edits(hub, ref)
-    rec = hub.records.read(*ref.split("/", 1)) or rec
-    return rec, file_of(hub, rec)
+    return _words(hub).now_file(hub, ref, rec)
 
 
 # The parts of each topic's assessment, in the order the document writes them, with the heading each goes under: the step's own
@@ -419,7 +399,7 @@ def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: di
     hub = engine.hub
     agent = _one(params.get("agent"), "the analyst agent")
     mark = params.get("outside")
-    save_open_edits(hub, ref)
+    hooks.save_open(hub, ref)
     by_person = str(params.get("by_kind") or "") == "person"   # a person did the step: the note does not say no person has checked it
     note = _draft_note(agent, _today(engine), mark, keeper, by_person)
     data, said, tpl = None, "", None
@@ -537,7 +517,7 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
     body = (f"{person} dropped the analyst agent's review on {today}. The month's topics are in the table in this document."
             if batch.get("topics") else f"{person} dropped the analyst agent's review on {today}. There are no topics.")
     note = [f"Written by Nova on {today} when {person} dropped the analyst agent's review; the review is in this document's History."]
-    save_open_edits(hub, ref)
+    hooks.save_open(hub, ref)
     t = _lb().templates
     data, said, tpl = t.compose(hub, t.titles(hub)["summary"], "review", t.batch_values(hub, batch), {"review": body}, note, link=_link(hub),
                                 doc_title=title)

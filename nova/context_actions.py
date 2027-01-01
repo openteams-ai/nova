@@ -231,8 +231,8 @@ def said_to_approver(hub, wf) -> list[str]:
         if s.scratch is not None and s.skill and _has_check(hub, s.skill):
             out.append(f"the step “{s.title}”: its skill's check is given what the agent kept in its scratchpad")
         for sid, names in agent_writes.kept_of(wf, s).items():
-            what = [w for k, w in (("kept", "what the agent kept in its scratchpad"), ("shown", "the references of the documents it was shown"))
-                    if k in names]
+            what = [w for k, w in (("kept", "what the agent kept in its scratchpad"), ("shown", "the references of the documents it was shown"),
+                                   ("opened", "the addresses of the pages it opened on the web")) if k in names]
             out.append(f"the step “{s.title}” gives its action {' and '.join(what)} while working on “{titles[sid]}”, which nobody has read; "
                        f"the action may write of it into records")
     for s in wf.steps:

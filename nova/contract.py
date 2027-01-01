@@ -134,7 +134,9 @@ from . import decimals
 #        what the agent kept in its scratchpad there and the documents it was shown, and its skill's check is given what it kept (#770).
 # 1.365: a module's action may say what it writes of the run's record (``UNREAD[action]["into"]``, or ``into`` on its code), asked at
 #        proposal against what its parameters may be made of (#770).
-CORE_CONTRACT = "1.365"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.367: ``{{<work>.opened}}``, the addresses of the pages an agent opened, is given as ``{{<work>.shown}}`` is, and an action may have what
+#        people hold open saved before it writes (``Engine.about_to_write(ref, save_open=True)``) (#770).
+CORE_CONTRACT = "1.367"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

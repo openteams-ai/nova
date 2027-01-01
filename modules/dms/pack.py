@@ -1265,6 +1265,7 @@ ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
 ACTIONS.update(lib.left_blank.ACTIONS)   # noqa: F821 - a document of a package intentionally left blank (lib/left_blank.py)
+ACTIONS.update(lib.words.ACTIONS)   # noqa: F821 - words into a document's own Word file (lib/words.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
@@ -1285,6 +1286,12 @@ UNREAD = {"dms.fill-document": {
              "says that nobody has read it",
     "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "target": ["document", "documents"], "answered_by": "by",
                 "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted", "for_a_person"]}},
+          "dms.write-words": {
+    "params": ["document", "how", "template_named", "title", "heading", "values", "places", "words"],
+    "words": "writes what an action that changes nothing worked out from the agent's answer into a draft document's own Word file, which then "
+             "says that nobody has read it; an address the agent did not open is taken out first",
+    "through": {"into": {"Document": ["file"]}, "target": ["document"],
+                "keeps": ["document", "reference", "already", "addresses_removed", "links_removed"]}},
           "dms.save-score": {
     "params": ["score", "why", "passages", "suggestions", "about", "agent", "by_kind", "outside"],
     "words": "saves an agent's score of the package its run is about, and its suggestions, on the package, labelled as an agent's estimate and "
@@ -1488,6 +1495,22 @@ ACTION_PARAMS = {
          "help": "the package to withdraw; none is said, not failed"},
         {"name": "reason", "label": "Why", "type": "text",
          "help": "written on the package as why it was withdrawn; or {{<step>.<field>}}"},
+    ],
+    "dms.write-words": [
+        {"name": "document", "label": "Document", "type": "record", "of": "Document",
+         "help": "the draft whose own Word file is written; this record when not given"},
+        {"name": "how", "label": "How", "type": "choice", "choices": ["anew", "append"],
+         "labels": {"anew": "make the file again", "append": "add a part at the end"}, "help": "anew when not given"},
+        {"name": "template_named", "label": "Template of this name in the space", "type": "string",
+         "help": "anew: the file is made from the one released template with exactly this title in the space; none there: from the words alone"},
+        {"name": "values", "label": "Values", "type": "object", "help": "with a template: {tag: words} for its fill-in fields"},
+        {"name": "places", "label": "Longer texts", "type": "object",
+         "help": "with a template: {tag: text} for its places, which take headings, paragraphs and tables"},
+        {"name": "words", "label": "Words", "type": "text",
+         "help": "what is written with no template (anew), or under the heading (append)"},
+        {"name": "heading", "label": "Heading of the part", "type": "string",
+         "help": "append: nothing is written when a part with this heading is there already"},
+        {"name": "title", "label": "Title of the file", "type": "string", "help": "the record's title when not given"},
     ],
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",

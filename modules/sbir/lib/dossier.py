@@ -503,7 +503,7 @@ def act_write(engine, run, step, params, actor):
     title = f"Deep research: {about}"
     word = pages._word(hub)
     data = word.document(dossier_text(listed, overall), title=title, note=note, link=pages._link(hub))
-    att = hub.add_file(actor, ref.split("/", 1)[0], data, pages.file_name(f"Deep research (not checked by a person) {about}"), word.DOCX)
+    att = hub.add_file(actor, ref.split("/", 1)[0], data, pages._words(hub).file_name(f"Deep research (not checked by a person) {about}"), word.DOCX)
     hub.update_record(actor, ref, {FILE_FIELD: att, NOTE_FIELD: said + went}, run_id=run.get("id"),
                       comment=f"The deep research {who} made for this submission, as it wrote it: no person has checked it.")
     keep.mark_kept(hub, ref, by=who, outside=True)
