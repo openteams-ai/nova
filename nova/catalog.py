@@ -3532,6 +3532,9 @@ class CatalogMixin:
                         continue
                     notes.append(f"Field {f['label']} is removed" +
                                  (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
+                    if f.get("data_class") not in (None, old.data_class) or any(
+                            f["name"] in field_lines.limited(self).get(t, ()) for t in (old.id, *old.ancestors)):
+                        notes.append(f"Fewer people read {f['label']} than read its records. What records hold in it stays read by them alone.")
                 was = {f["name"]: f for f in old.fields}
                 for n in sorted(changes.changed):
                     if "required" in changes.changed[n] and after[n]["required"]:

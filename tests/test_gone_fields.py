@@ -5,7 +5,8 @@ import json
 from types import SimpleNamespace
 
 from dmstree import in_force
-from nova import mcp, visibility
+from nova import field_lines, mcp, specifications, visibility
+from nova import permission_lines as lines
 from test_by_space import two  # noqa: F401 - two is a fixture
 from test_field_lines import priced  # noqa: F401 - priced is a fixture
 from test_kept_in_a_place import QUOTE, places  # noqa: F401 - places is a fixture
@@ -50,3 +51,18 @@ def test_a_run_that_still_reads_it_keeps_what_it_takes_from_it(priced):  # noqa:
     assert before == {"amount": {"field:Quote.price"}}
     in_force(h, QUOTE)
     assert visibility.input_classes(h, wf) == before
+
+
+def test_whoever_approves_the_edit_and_the_line_taken_out_is_told(priced):  # noqa: F811
+    h = priced[0]
+    said = "Fewer people read Price than read its records. What records hold in it stays read by them alone."
+    version = h.propose("type", M(h, "rana"), json.dumps(QUOTE))["version"]
+    assert said in h.impact("type", "Quote", version)
+    h.approve(M(h, "amara"), "type", "Quote", version)
+    annex = f"{lines.TYPE}/annex"
+    kept = specifications.says(h, annex)["lines"]
+    assert not field_lines.left_open(h, annex, kept)
+    without = [{k: v for k, v in x.items() if k != "fields"} for x in kept]
+    assert field_lines.left_open(h, annex, without) == [
+        "Price of quotes: the type no longer has this field and records still hold what was in it. Without its line, whoever reads them "
+        "reads that too."]

@@ -338,14 +338,15 @@ def left_open(hub, ref: str, found: list[dict]) -> list[str]:
     it, so whoever writes, sends and approves one is told (#782)."""
     from . import permission_lines, specifications
     held: dict[tuple, tuple] = {}
+    gone_open = _gone_opened(hub, ref, found)
     for source in (ref, permission_lines.STANDARD):
         for line in (specifications.says(hub, source) or {}).get("lines") or []:
             for t, name, entry in said_fields(line):
                 for act, groups in entry.items():
                     held.setdefault((t, name, act), ("In force" if source == ref else "Standard", set(groups)))
     if not held:
-        return []
-    of, types, out = permission_lines.by_type_of(found), hub.record_types_for_reading(), []
+        return gone_open
+    of, types, out = permission_lines.by_type_of(found), hub.record_types_for_reading(), gone_open
     for (t, name, act), (source, limit) in sorted(held.items()):
         rt = types.get(t)
         if rt is None or rt.field(name) is None or "everyone" in limit:
@@ -360,6 +361,22 @@ def left_open(hub, ref: str, found: list[dict]) -> list[str]:
         who = f"{_named(hub, here)} {verb} it" if here is not None else \
             f"everybody who may {may} {schema.mid_sentence(rt.plural)} {verb} it"
         out.append(f"{rt.field(name)['label']} of {schema.mid_sentence(rt.plural)}: here {who}. {source}: only {_named(hub, limit)}.")
+    return out
+
+
+def _gone_opened(hub, ref: str, found: list[dict]) -> list[str]:
+    """A sentence for each field no type has any more (:func:`gone`) whose line the lines ``found`` take out of ``ref``, as it is in force (of
+    Standard, for one that is not), while records still hold what was in it: nothing would keep that from their readers."""
+    from . import permission_lines, specifications
+    was = specifications.says(hub, ref) or specifications.says(hub, permission_lines.STANDARD) or {}
+    now = {(t, name) for line in found for t, name, entry in said_fields(line) if "view" in entry}
+    out = []
+    for t, name in sorted({(t, name) for line in was.get("lines") or [] for t, name, entry in said_fields(line) if "view" in entry} - now):
+        rt = hub.record_type_for_reading(t)
+        f = next((g for g in gone(hub, rt) if g["name"] == name), None)
+        if f and hub.db.records.exists({"type": {"$in": hub.family(t)}, f"data.{f['path']}": {"$exists": True}}):
+            out.append(f"{f['label']} of {schema.mid_sentence(rt.plural)}: the type no longer has this field and records still hold what was "
+                       f"in it. Without its line, whoever reads them reads that too.")
     return out
 
 

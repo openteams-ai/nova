@@ -463,7 +463,11 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   (`"scheme": "documents"` in its file) is the class its records go by in a step's reading and in restrictions, and a kind of it has
   its parent's unless it names its own; who may do what with them is said in a permission specification (a type that is new gets its
   line in Standard from what is suggested for that class). Who reads
-  or changes one field apart from its record is said in a permission specification, on its type's line. A field whose text
+  or changes one field apart from its record is said in a permission specification, on its type's line. A value a record still holds under a field
+  its type no longer has (an edit took it out, or it left with a connector or a module) is read by nobody who couldn't read it
+  while the field was there: the line on the field still counts in the record's space, as does a scheme the field's newest
+  version named. Whoever approves the edit is told, and so is whoever writes or approves a specification that takes that line
+  out while records hold values under it. A field whose text
   still names a scheme of its own is read by that scheme's View and Edit lists until Nova moves it there: when it opens, each
   specification with a line for the type is given the same groups, where nobody may then see or change more or less, some
   specification has such a line, the scheme holds no records of a type, and only groups are on its lists; the fields of one
