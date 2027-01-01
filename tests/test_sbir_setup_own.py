@@ -192,8 +192,9 @@ def pick(h, sub, outcome, **answer):
 
 
 def notices(h, ref):
-    return sorted({(i["assignee"], i["title"]) for i in h.db.items.find({"kind": "notice"}) if ref in (i.get("about"), i.get("link"))
-                   or h.key_of(ref) in str(i.get("title"))})
+    """Who was told by the steps that tell, in the words each reads (a notice is stored as only "A notice")."""
+    rows = h.db.items.find({"run_id": run_of(h, ref, "sbir-submission")["id"], "kind": "notice"})
+    return sorted((h.member(i["assignee"])["name"], h.engine.item_told(h.member(i["assignee"]), i)["title"]) for i in rows if i["step_id"].endswith("told"))
 
 
 def templates(h):
@@ -273,7 +274,8 @@ def test_a_withdrawn_one_says_why_and_tells_the_lead_and_managers(monkeypatch):
         h, sub = waiting(firm, how)
         pick(h, sub, "withdraw-missing", reason="no longer wanted (invented)")
         rec = read(h, sub)
-        told = sorted({(h.member(i["assignee"])["name"], i["title"]) for i in h.db.items.find({"kind": "notice"}) if "withdrawn" in str(i.get("says") or i.get("title"))})
+        told = notices(h, sub)
+        assert told, "nobody was told"
         return rec.get("status"), rec.get("withdrawn_reason"), told
     both(monkeypatch, act)
 
