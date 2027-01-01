@@ -6,8 +6,10 @@ import json
 import pytest
 
 import test_sbir_research as theirs
+from nova import agent_writes
+from nova.hub import Invalid
 from builders.sbir_own import APPROVER
-from test_sbir import decide, file_of, firm, note_of, read, run_of, stop, words_of  # noqa: F401 - firm is a fixture
+from test_sbir import company_documents, decide, file_of, firm, note_of, opened, read, run_of, stop, words_of  # noqa: F401 - firm is a fixture
 from test_sbir_research import (AWARDS, BATCH, BOT, agents, drafted, item_for, rated, research_part, researched, to_research,  # noqa: F401
                                 write_parts)
 from test_sbir_setup_own import ALONE, own_action
@@ -28,15 +30,12 @@ def own_workflow():
     with open(OWN + "workflows/sbir-batch.json", encoding="utf-8") as f:
         wf = json.load(f)
     swapped = 0
-    # the state the others are within has no way out of its own, so unmarked it counts as finished work, and ``dms.write-words`` writes
-    # only a draft: the organization's workflow says it is not
-    next(s for s in wf["state"] if s["id"] == "draft")["terminal"] = False
     for edge in wf["edge"]:
         for step in edge.get("do", []):
             if step.get("action") == "sbir.write-draft":
                 work = "redo" if step["id"] == "write-draft-again" else "review"
                 body = {"how": "anew", "title": "{{through.title}}", "template_named": "SBIR monthly opportunities", "words": "{{through.words}}",
-                        "values": "{{through.values}}", "places": "{{through.places}}"}
+                        "values": "{{through.values}}", "places": "{{through.places}}", "known_in": "snapshot"}
                 step.update(through("write-draft", work, DRAFT, body))
                 swapped += 1
             if step.get("action") == "sbir.write-research":
@@ -126,3 +125,30 @@ def test_the_check_takes_and_refuses_what_the_module_s_guard_does_of_the_answer(
     assert "picture or an HTML tag" in asked({"overview": "<b>ok</b>"}) and "picture or an HTML tag" in asked({"overview": "![x](y)"})
     assert "https://made-up.example/r, which you did not open" in asked({"overview": "See https://made-up.example/r."})
     assert asked({"overview": ""}, {"id": h.member("priya")["id"], "kind": "person"}) is None
+
+
+@pytest.mark.parametrize("unread", [False, True])
+def test_an_address_standing_in_a_file_only_a_workflow_writes_counts_as_opened_unless_an_agent_wrote_that_file(team, monkeypatch, unread):
+    company_documents(team)
+    ref = opened(team)
+    given = sorted(team._lib.collect.snapshot_addresses(team, read(team, ref)))[0]
+    inner = team._lib.drafts._scripted_parts
+    monkeypatch.setattr(team._lib.drafts, "_scripted_parts", lambda t, d: {**inner(t, d), "angle": f"See {given} and https://made-up.example/x."})
+    if unread:
+        agent_writes.mark(team, ref, by="SBIR analyst agent", step="by hand", run="by-hand", fields=["snapshot"], words=False)
+    agents(team)
+    text = words_of(team, ref)
+    assert "The angle the company could take" in text and "made-up.example" not in text
+    assert (given in text) is (not unread)
+
+
+def test_known_in_is_written_out_and_names_a_file_only_a_workflow_writes_and_the_approver_reads_it(team):
+    boss = team.member(APPROVER)
+    for name in ("{{review.title}}", "file", "title", "nothing_there"):
+        wf = own_workflow()
+        next(s for e in wf["edge"] for s in e.get("do", []) if s["id"] == "write-draft")["params"]["known_in"] = name
+        with pytest.raises(Invalid) as refused:
+            team.propose_workflow(boss, json.dumps(wf))
+        assert any("only a workflow writes" in p for p in refused.value.problems), (name, refused.value.problems)
+    lines = agent_writes.told(team, team.workflow(BATCH)[0])
+    assert any("addresses that stand in its what was read count as opened" in line for line in lines), lines

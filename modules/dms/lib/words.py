@@ -14,7 +14,7 @@ no person has checked them. A person's own words are written as they are."""
 import json
 import re
 
-from nova import agent_writes, clock, filetext, hooks, space_starts, through
+from nova import agent_writes, clock, filetext, hooks, space_starts, through, web_access
 from nova import cited as cites
 from nova import workflows as wfmod
 from nova.actions import KeptApart
@@ -116,12 +116,34 @@ def _works(run: dict, step) -> list[str]:
     return [sid for sid in dict.fromkeys(heads) if sid in (run.get("steps") or {})]
 
 
+def known_from(hub, run: dict, name: str) -> list[str]:
+    """The addresses that stand in the file of the field ``name`` of the run's record, which count as opened (``known_in``): a file only a
+    workflow writes, and none an agent wrote that nobody has read."""
+    ref = str(run.get("record") or "")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if rec is None or not through.known_field(hub, ref.partition("/")[0], name):
+        raise KeptApart("known_in does not name a file of this record that only a workflow writes: nothing was written")
+    if name in ((agent_writes.mark_of(rec) or {}).get("fields") or []):
+        return []
+    att = rec.get(name) if isinstance(rec.get(name), dict) else {}
+    got = hub.db.get_file(att["blob"]) if att.get("blob") else None
+    if not got:
+        return []
+    file_name_ = str(att.get("name") or "")
+    if filetext.extension(file_name_) == "json":
+        try:
+            return web_access.addresses_in(json.loads(got[0].decode("utf-8")))
+        except ValueError:
+            return []
+    return web_access.addresses_in([filetext.text_of(got[0], file_name_, att.get("contentType") or "", max_chars=None) or ""])
+
+
 class Held:
     """An agent's words held to what it had at the works they are made of: the addresses it opened there and the documents it was shown."""
 
-    def __init__(self, engine, run: dict, works):
+    def __init__(self, engine, run: dict, works, known=()):
         hub = engine.hub
-        self.opened = cites.known([a for sid in works for a in cites.opened_addresses(engine, run, sid)])
+        self.opened = cites.known([*(a for sid in works for a in cites.opened_addresses(engine, run, sid)), *known])
         self.shown: set[str] = set()
         for d in (d for sid in works for d in engine.sources_shown(run, sid)):
             ref = str(d.get("ref") or "")
@@ -255,7 +277,8 @@ def act_write_words(engine, run, step, params, actor):
     works = _works(run, step)
     outside = bool(writing and writing.outside) or any(isinstance(got := ((run.get("ctx") or {}).get(sid) or {}).get("outside"), dict)
                                                       and got.get("kind") for sid in works)
-    held = None if person else Held(engine, run, works)
+    known = str(params.get("known_in") or "")
+    held = None if person else Held(engine, run, works, known_from(hub, run, known) if known else ())
     clean = held or (lambda text: cites.lines(text, MAX_WORDS))
 
     values, places = _object(params, "values"), _object(params, "places")

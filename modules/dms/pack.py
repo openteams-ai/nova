@@ -1345,11 +1345,12 @@ UNREAD = {"dms.fill-document": {
     "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "target": ["document", "documents"], "answered_by": "by",
                 "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted", "for_a_person"]}},
           "dms.write-words": {
-    "params": ["document", "how", "template_named", "title", "heading", "values", "places", "words", "into", "keep_as"],
+    "params": ["document", "how", "template_named", "title", "heading", "values", "places", "words", "into", "keep_as", "known_in"],
     "words": "writes what an action that changes nothing worked out from the agent's answer into a draft document's own Word file, or into a "
              "file field of the record the work is about that only a workflow writes, which then says that nobody has read it; an address the "
              "agent did not open is taken out first",
     "through": {"into": {"Document": ["file"]}, "target": ["document"], "own_fields": {"into": "instead", "keep_as": "beside"},
+                "known": "known_in",
                 "keeps": ["document", "reference", "already", "addresses_removed", "links_removed"]}},
           "dms.save-score": {
     "params": ["score", "why", "passages", "suggestions", "about", "agent", "by_kind", "outside"],
@@ -1574,6 +1575,8 @@ ACTION_PARAMS = {
          "help": "with through: the name of a file field only a workflow writes, which gets the Word file instead of a document"},
         {"name": "keep_as", "label": "Keep the words in", "type": "string",
          "help": "with through: the name of a file field of this record only a workflow writes, which keeps the same words as Markdown"},
+        {"name": "known_in", "label": "Addresses also count as opened in", "type": "string",
+         "help": "the name of a file field of this record that only a workflow writes: an address standing in that file stays in the words"},
     ],
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "record", "of": "Document", "offer": "dms.with-fields",

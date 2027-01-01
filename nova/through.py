@@ -137,7 +137,7 @@ def problems(hub, wf, step) -> list[str]:
         a = hub.action(actions.id_of(s.action))[0]
     except Exception:  # noqa: BLE001 - said by the pack's check: there is no such action in force
         return []
-    out = []
+    out = known_problems(hub, wf, step, spec)
     if why := not_pure(a):
         out.append(f"{where}: {a.title} is between the agent's answer and the document only if it changes nothing and reaches nothing outside, "
                    f"and it {why}")
@@ -170,6 +170,30 @@ def answer_problems(hub, wf, s, rt, into: dict) -> list[str]:
                 out.append(f"the answer may hold a value kept in scheme {field_lines.label(hub, c) if c.startswith(field_lines.PREFIX) else c}, "
                            f"and not everybody who may read {schema.a_an(schema.mid_sentence(target.label))} may read all of that")
     return out
+
+
+def known_field(hub, record: str | None, name) -> dict | None:
+    """The field ``known_in`` may name: a file field of the run's record type that only a workflow writes; None for any other."""
+    rt = hub.record_type(record) if record else None
+    f = rt.field(name) if rt is not None and isinstance(name, str) else None
+    return f if f and f.get("type") == "attachment" and f.get("by") == "workflow" else None
+
+
+def known_problems(hub, wf, step, spec: dict) -> list[str]:
+    """What is wrong with the parameter that names a file whose addresses count as opened (``through.known``): it is literal, so that no
+    answer chooses it, and names a file field of the run's record that only a workflow writes."""
+    name = (step.params or {}).get(spec.get("known")) if spec.get("known") else None
+    if name in (None, "") or "{{" not in str(name) and known_field(hub, wf.record, name):
+        return []
+    return [f"step {step.id}: {spec['known']} is the name, written out, of a file field of the run's record that only a workflow writes "
+            f"(\"by\": \"workflow\")"]
+
+
+def known_lines(hub, wf, step, spec: dict) -> list[str]:
+    name = (step.params or {}).get(spec.get("known")) if spec.get("known") else None
+    if not (f := known_field(hub, wf.record, name)):
+        return []
+    return [f"workflow {wf.id}: {step.title}: addresses that stand in its {schema.mid_sentence(f['label'])} count as opened"]
 
 
 def lines(hub, wf, step) -> list[str]:
@@ -217,7 +241,7 @@ def lines(hub, wf, step) -> list[str]:
             who = flows.get(pair)
             out.append(f"workflow {wf.id}: {step.title} " + (agent_writes._flow_words(hub, pair, who) if who else
                        f"may write what is read from {agent_writes._said(hub, pair[0])} into {agent_writes._said(hub, pair[1])}"))
-    return out
+    return out + known_lines(hub, wf, step, spec)
 
 
 # ------------------------------------------------------------------------------------------------------ running

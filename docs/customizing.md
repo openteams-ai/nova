@@ -1529,7 +1529,9 @@ document the step names, only as a `through` step when nobody has read the words
 template of `template_named` in the space (`values` for its fields, `places` for its longer texts), or from `words` alone; `how: append`
 adds `words` under `heading` at the end, and nothing when that part is there. Nova writes who wrote it and that no person has checked
 it. An agent's words are held to what it had: an address it did not open is taken out, a `[[link]]` to a document it was not shown
-becomes its words, and pictures and HTML go. At most 500,000 characters in one write.
+becomes its words, and pictures and HTML go. `known_in`, written out, names a file field of the run's record that only a
+workflow writes: an address standing in that file stays, as one the agent opened does, unless the field holds an agent's words nobody
+has read. At most 500,000 characters in one write.
 
 With `through`, the step may also name file fields of the record the work is about, each written as its name and never taken from an
 answer: `"into": "dossier"` writes the Word file there instead of into a document's own, and `"keep_as": "research"` keeps the same

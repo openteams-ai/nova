@@ -139,7 +139,7 @@
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "151",
+    "version": "152",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "152: dms.write-words takes known_in, the name of a file field of the record that only a workflow writes: an address standing in that file stays in an agent's words as one it opened does.",
       "151: a workflow may write the Word file into a named file field of the record it works on instead of into a document, and keep the same words beside it as Markdown (dms.write-words, into and keep_as). No stored data changes. Needs core 1.372.",
       "150: words an agent kept go into a document as the agent's whoever finished its work, and where only people's words are written into a record that holds an agent's words nobody has read, the note names them.",
       "146: a workflow may write an agent's words into a draft document's own Word file itself: dms.write-words makes the file again from a released template of the space or from the words alone, or adds a part at the end once, as an unread write through an action that changes nothing. An address the agent did not open is taken out. No stored data changes. Needs core 1.367.",
