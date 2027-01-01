@@ -227,6 +227,8 @@ def save_open(hub, ref: str | None = None) -> None:
 
 def converter_address(hub) -> str:
     """Where files are converted, as what edits here says: the one in use first, then another that can."""
+    if not getattr(hub.pack, "editing", None):   # (nothing is read where nothing edits)
+        return ""
     for _, spec in editors(hub.pack):
         if got := ask(spec, "converter", "", hub, kind=str):
             return got

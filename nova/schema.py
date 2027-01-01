@@ -3492,8 +3492,8 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
     name = x.get("widget")
     viewer = viewer_part(name)
     if not isinstance(name, str) or name not in SCREEN_WIDGETS and not viewer:
-        problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)}, and the viewer a "
-                        f"connector gives, as collabora.viewer)")
+        problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)}) and no "
+                        f"connector's viewer is called so (as collabora.viewer)")
         return None
     what = f"{where}: the {name} widget"
     from . import screen_widgets   # it stands on the views, which read this module as they load
