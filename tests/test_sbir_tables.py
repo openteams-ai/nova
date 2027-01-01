@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nova import pack as packmod
+from nova import hooks, pack as packmod
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -140,7 +140,7 @@ def words(data: bytes) -> str:
 def test_a_drop_down_is_read_by_the_words_it_shows_and_chosen_by_a_value(lib):
     """dropdowns / choose and fields / choose: an empty choice first, the value of the choice shown."""
     rows = [{"cells": [{"text": "A-1", "tag": "code:A-1"}, {"choose": {"tag": "maker:A-1", "items": [("None", ""), ("Ana", "ana"), ("Bo", "bo")], "value": ""}}]}]
-    data = T.put_table(lib, template(), "items", ["Code", "Maker"], rows)
+    data = DMS["lib"].tables.put_table(lib, template(), "items", ["Code", "Maker"], rows)
     got = [f for f in T.fields(lib, data) if f["kind"] == "drop-down-list"]
     assert got == [{"tag": "maker:A-1", "kind": "drop-down-list", "words": "None", "items": [("None", ""), ("Ana", "ana"), ("Bo", "bo")], "value": ""}]
     chosen = T.choose(lib, data, "maker:A-1", "bo")
@@ -154,22 +154,22 @@ def test_two_choices_that_show_the_same_words_are_told_apart_by_the_value_word_k
     wc = lib.word_controls
     xml = ('<w:sdt><w:sdtPr><w:tag w:val="t"/><w:dropDownList w:lastValue="two"><w:listItem w:displayText="Same" w:value="one"/>'
            '<w:listItem w:displayText="Same" w:value="two"/></w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>Same</w:t></w:r></w:sdtContent></w:sdt>')
-    assert T.dropdowns(wc, xml)[0]["value"] == "two"
-    assert T.dropdowns(wc, xml.replace(' w:lastValue="two"', ""))[0]["value"] is None
-    assert T.dropdowns(wc, xml.replace("<w:t>Same</w:t>", "<w:t>Other</w:t>"))[0]["value"] is None
+    assert DMS["lib"].tables.dropdowns(wc, xml)[0]["value"] == "two"
+    assert DMS["lib"].tables.dropdowns(wc, xml.replace(' w:lastValue="two"', ""))[0]["value"] is None
+    assert DMS["lib"].tables.dropdowns(wc, xml.replace("<w:t>Same</w:t>", "<w:t>Other</w:t>"))[0]["value"] is None
 
 
 def test_a_table_goes_in_the_place_or_at_the_end_under_a_heading_and_the_rest_of_the_file_stays(lib):
     rows = [{"cells": [{"text": "A-1", "link": "https://example.org/a", "tag": "code:A-1"}, {"text": "First\nline two"}]}]
-    placed = T.put_table(lib, template(), "items", ["Code", "Title"], rows, heading="Items")
+    placed = DMS["lib"].tables.put_table(lib, template(), "items", ["Code", "Title"], rows, heading="Items")
     x = xml_of(placed)
     assert "<w:tbl>" in x and "The items go here" not in x and x.count("<w:tbl>") == 1 and "Items</w:t>" not in x
     assert x.index("Plan") < x.index("<w:tbl>") < x.index("Signed") and 'w:val="items"' in x
     assert "https://example.org/a" in zipfile.ZipFile(io.BytesIO(placed)).read("word/_rels/document.xml.rels").decode()
-    ended = T.put_table(lib, template(False), "items", ["Code", "Title"], rows, heading="Items")
+    ended = DMS["lib"].tables.put_table(lib, template(False), "items", ["Code", "Title"], rows, heading="Items")
     y = xml_of(ended)
     assert y.index("Signed") < y.index("Items</w:t>") < y.index("<w:tbl>") and y.rstrip().endswith("</w:document>")
-    plain = xml_of(T.put_table(lib, lib.word_write.document("# T\n\nBody"), "", ["Code", "Title"], rows, heading="Items"))
+    plain = xml_of(DMS["lib"].tables.put_table(lib, lib.word_write.document("# T\n\nBody"), "", ["Code", "Title"], rows, heading="Items"))
     assert plain.index("Body") < plain.index("Items</w:t>") < plain.index("<w:tbl>") < plain.rindex("<w:sectPr")   # before the page's own setup
     assert "First" in words(placed) and "line two" in words(placed)
 
@@ -177,15 +177,15 @@ def test_a_table_goes_in_the_place_or_at_the_end_under_a_heading_and_the_rest_of
 def test_a_cell_is_set_in_the_row_its_field_marks_by_the_column_head_wherever_the_column_is(lib):
     rows = [{"cells": [{"text": "A-1", "tag": "code:A-1"}, {"text": ""}, {"text": ""}]},
             {"cells": [{"text": "A-2", "tag": "code:A-2"}, {"text": ""}, {"text": "kept"}]}]
-    data = T.put_table(lib, template(), "items", ["Code", "Title", "Note"], rows)
-    made = T.set_row_cells(lib, data, "code:A-2", {"note": "Two\nlines", "TITLE": "Second"})
+    data = DMS["lib"].tables.put_table(lib, template(), "items", ["Code", "Title", "Note"], rows)
+    made = DMS["lib"].tables.set_row_cells(lib, data, "code:A-2", {"note": "Two\nlines", "TITLE": "Second"})
     x = xml_of(made)
     row = lambda k: re.findall(r"<w:tr[\s>].*?</w:tr>", x, re.S)[k]
     assert "Second" in row(2) and "Two" in row(2) and "Second" not in row(1) and "Two" not in row(1) and "kept" not in row(2)
     with pytest.raises(lib.office_flip.OfficeError, match='no column headed "nope"'):
-        T.set_row_cells(lib, data, "code:A-1", {"nope": "x"})
+        DMS["lib"].tables.set_row_cells(lib, data, "code:A-1", {"nope": "x"})
     with pytest.raises(lib.office_flip.OfficeError, match='no row marked "code:Z"'):
-        T.set_row_cells(lib, data, "code:Z", {"title": "x"})
+        DMS["lib"].tables.set_row_cells(lib, data, "code:Z", {"title": "x"})
 
 
 # ----------------------------------------------------------------------------------------------- sbir.write-table
@@ -245,7 +245,7 @@ def test_only_the_columns_a_call_lists_are_updated_and_make_false_never_makes_a_
 
 def test_two_rows_with_the_same_key_are_named_by_the_field_that_tells_them_apart(lib):
     rows = [{"code": "A-1", "title": "One", "grp": "g1"}, {"code": "A-1", "title": "Two", "grp": "g2"}, {"code": "B", "grp": "g1"}]
-    assert T.keys_of(rows, "code", "grp") == ["g1/A-1", "g2/A-1", "B"]
+    assert DMS["lib"].tables.keys_of(rows, "code", "grp") == ["g1/A-1", "g2/A-1", "B"]
     h = Stub(template(), rows)
     run(h, lib, "sbir.write-table", {**WRITE, "key_extra": "grp"})
     tags = [f["tag"] for f in T.fields(lib, h.files[h.rec["file"]["blob"]]) if f["kind"] == "drop-down-list"]
@@ -325,20 +325,21 @@ def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_wo
 
 
 # ------------------------------------------------------------------------------------------- where the actions are
-def test_the_table_actions_are_the_module_s_and_document_control_has_none(lib):
-    """dms gives neither action nor parameters; the sbir module registers both and declares their parameters (a table field and, to read,
-    the row field of the drop-downs, are required)."""
+def test_the_table_actions_are_the_module_s_and_document_control_writes_only_its_own_record(lib):
+    """The sbir module registers both and declares their parameters (a table field and, to read, the row field of the drop-downs, are
+    required). Document control has the writing alone (``dms.write-table``), which names no record: it writes the run's own."""
     from nova import web_access
     mod = packmod._load_module(ROOT / "modules" / "dms", "dms")
-    assert not [a for a in [*mod.ACTIONS, *mod.ACTION_PARAMS] if "table" in a]
-    hooks = (ROOT / "modules" / "sbir" / "pack.py").read_bytes()
-    declared, built = web_access.read_action_params({"pack.py": hooks})
+    assert [a for a in [*mod.ACTIONS, *mod.ACTION_PARAMS] if "table" in a] == ["dms.write-table"] * 2
+    assert "record" not in {p["name"] for p in mod.ACTION_PARAMS["dms.write-table"]}
+    module = (ROOT / "modules" / "sbir" / "pack.py").read_bytes()
+    declared, built = web_access.read_action_params({"pack.py": module})
     assert not built
     need = lambda action: {p["name"] for p in declared[action] if p.get("required")}   # noqa: E731
     assert need("sbir.write-table") == {"field", "columns"}
     assert need("sbir.read-assignees") == {"field", "column", "key"}
     for action in ACTIONS:
-        assert f'"{action}": _act("tables"' in hooks.decode()
+        assert f'"{action}": _act("tables"' in module.decode()
 
 
 # ------------------------------------------------------------------------------------- the file as people have it now
@@ -371,7 +372,7 @@ def test_a_row_with_two_drop_downs_or_one_that_cannot_be_read_is_refused_and_nam
     cell = lambda code, value: {"choose": {"tag": f"maker:{code}", "items": [("Not assigned", ""), ("Bo Day", "bo")], "value": value}}
     rows = [{"cells": [{"text": "A-1"}, cell("A-1", "")]}, {"cells": [{"text": "A-1 again"}, cell("A-1", "bo")]},
             {"cells": [{"text": "A-2"}, cell("A-2", "bo")]}]
-    data = T.put_table(lib, template(), "items", ["Code", "Maker"], rows)
+    data = DMS["lib"].tables.put_table(lib, template(), "items", ["Code", "Maker"], rows)
     broken = xml_of(data)
     head, _, tail = broken.rpartition('w:tag w:val="maker:A-2"')     # A-2's words are no longer one of its choices
     tail = re.sub(r' w:lastValue="bo"', "", tail, count=1).replace(">Bo Day</w:t>", ">Someone</w:t>", 1)
@@ -389,7 +390,7 @@ def test_a_row_with_two_drop_downs_or_one_that_cannot_be_read_is_refused_and_nam
 
 
 def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflow_writes(lib, monkeypatch):
-    """``save_open_edits``: each open copy with words of its own is committed as its last editor, while they are active; one
+    """``hooks.save_open``, which the table's write and read come to first: each open copy with words of its own is committed as its last editor, while they are active; one
     that cannot be saved is left for the editor, and the write goes on."""
     from nova.hub import HubError
     saved = []
@@ -408,5 +409,5 @@ def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflo
     sessions = [{"working": "w1", "editors": ["ana", "bo"]}, {"working": "w2", "joined": ["cy"]},   # cy is switched off
                 {"working": "w3", "editors": ["ana"]}, {"working": "w4"}, {"working": "w5", "joined": ["dee"]}]
     h.db.__class__ = type("WithDrafts", (_Db,), {"__getitem__": lambda self, name: types.SimpleNamespace(find=lambda q: sessions)})
-    T.save_open_edits(h, "Plan/p1")
+    hooks.save_open(h, "Plan/p1")
     assert saved == [("bo", "w1", "before the workflow's write"), ("dee", "w5", "before the workflow's write")]

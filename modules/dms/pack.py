@@ -1318,7 +1318,8 @@ ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 
            "dms.publish": act_publish, "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
            "dms.notify": act_notify, "dms.close-dropped": act_close_dropped,
            "dms.start-score": lib.scores.act_start_score, "dms.save-score": lib.scores.act_save_score,   # noqa: F821
-           "dms.write-words": lib.words.act_write_words}   # noqa: F821 - words into a document's own Word file (lib/words.py)
+           "dms.write-words": lib.words.act_write_words,   # noqa: F821 - words into a document's own Word file (lib/words.py)
+           "dms.write-table": lib.tables.act_write_table}   # noqa: F821 - a record's table into its own Word file (lib/tables.py)
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
@@ -1575,6 +1576,24 @@ ACTION_PARAMS = {
          "help": "the package to withdraw; none is said, not failed"},
         {"name": "reason", "label": "Why", "type": "text",
          "help": "written on the package as why it was withdrawn; or {{<step>.<field>}}"},
+    ],
+    "dms.write-table": [
+        {"name": "file", "label": "File field", "type": "string", "help": "the record's field that holds its Word file (file when not given)"},
+        {"name": "field", "label": "Table field", "type": "string", "required": True, "help": "the record's table field whose rows are written"},
+        {"name": "columns", "label": "Columns", "type": "json", "required": True,
+         "help": "a list, one object for each column, in order: label (the column's head), field (the row's field it shows), and optionally "
+                 "link (the row's field holding an address, which makes the words a link), group (a drop-down of the active people in "
+                 "it), none (the words of its empty choice, Not assigned when not given) and weight (its relative width). Called again, only "
+                 "the columns listed are updated"},
+        {"name": "key", "label": "Key field", "type": "string",
+         "help": "the row's field that names it (the first column's): a row is found again by it, so the table is updated in place"},
+        {"name": "key_extra", "label": "Field that tells alike keys apart", "type": "string",
+         "help": "a row whose key another row has too is named <this field>/<key>"},
+        {"name": "place", "label": "Place", "type": "string", "help": "the tag of the template's field on a line of its own that takes the table"},
+        {"name": "heading", "label": "Heading", "type": "string",
+         "help": "when the file has no such place, the table goes at its end under this heading (the table field's label when not given)"},
+        {"name": "size", "label": "Text size", "type": "number", "help": "in points (9 when not given)"},
+        {"name": "make", "label": "Make the table", "type": "boolean", "help": "false: only update a table that is there, never make one"},
     ],
     "dms.write-words": [
         {"name": "document", "label": "Document", "type": "record", "of": "Document",
