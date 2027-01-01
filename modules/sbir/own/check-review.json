@@ -1,0 +1,10 @@
+{
+  "remark": [
+    "The guard sbir-review on the analyst's work as an action of an organization's own (#770): the skill says check: own.check-review. A lead's decisions on the batch",
+    "are refused by the actions on their ways out (load-export, accept-batch). The module does not run it yet."
+  ],
+  "id": "sbir.check-review",
+  "title": "Check the month's review",
+  "summary": "Takes a review only when it is plain words that name what the analyst was given, and assesses each topic.",
+  "record": "SbirBatch"
+}

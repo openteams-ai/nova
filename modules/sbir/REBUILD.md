@@ -138,7 +138,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 
 | Entry | Lines (with all it calls) | Becomes | Needs |
 |---|---|---|---|
-| providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | actions that give context | G4, G2 |
+| providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | the researcher's step: see the end of this page |
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
 | providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
 | providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | actions that give context | G4, G15, `dms-*` providers called from inside |
@@ -249,3 +249,33 @@ finished without them.
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 6. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
 7. **Scoring** (`scores.py`). Waits G4, G5, G6, G15.
+
+## What the review and the research are shown, and the review's check (2027-01-01)
+
+`own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` and `own/check-review` (`tests/test_sbir_shown_own.py`). The module
+does not run them yet. The steps change with them: `context: ["action:own.<id>"]`, and for the review and the redraft `in_parts.over`
+`action:own.batch-topics.parts` keyed by `ref`; the skill `sbir-review` says `check: check-review`. Nova has for them: `nova.blocks` (a file's
+words with their heading levels), `input["step"]`, a part's `ref` that begins with a word and a colon, an ask's `leaves_out` while showing, and a
+check's `once: `. `own/kept-review` is the reader of the batch's research that step 4 of the order above waits for.
+
+**What Nova lacks: the researcher's step cannot be given its topics.** The researcher agent may not open a batch. A task that says
+`as: workflow` is not worked in parts, and an earlier step's answer holds no table (an output is text or a list of strings, and `in_parts`
+takes each element's name from a field of it). What would close it: an output that is a list of `{name, text}` rows, which a later task names
+in `context` and `over`. Until then `own/research-topics` shows them only to whoever may open the batch.
+
+They differ:
+- an agent is shown the topics and a submission's files as far as it may open the batch itself (the module shows them to it as the workflow);
+- a month whose topics are over 380,000 characters has its long ones cut to an equal share, and those past fifty are given by their head;
+  past 200 topics they are not given;
+- a topic number with other characters than letters, digits, `. _ / -`, or over 74, names its section with those replaced, and the review
+  written from it lists the topic as not assessed;
+- a research section's shortened name ends in other letters than the module's;
+- a kept review that rated no topic is not shown to a submission (the module knows from the run whether it was dropped);
+- a batch with no Word file, only the old body text, shows nothing;
+- a batch is also left out where its words could not be written on the submission for another reason than a limit (a restriction, a draft not yet shown);
+- the review given whole has its headings marked, and a person is shown the words unframed;
+- the check names an address only in the parts shown (not one in words that were cut off), takes an agent's notes' addresses only with
+  `https://` for its notice (the write takes the others out), flags at a redraft a document only its first review was shown, and refuses
+  where the topics could not be shown;
+- the check asks no assessment lines of an agent, whether or not the step is worked in parts;
+- a lead's decisions on the batch are not the check's: `own/load-export` and `own/accept-batch` refuse on the ways out.
