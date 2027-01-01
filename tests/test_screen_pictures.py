@@ -204,6 +204,13 @@ def test_the_canvas_offers_the_pictures_one_may_open(orchards):
     assert "Our secret plan" in json.dumps(drawn["widgets"]) and "Book the hall" in json.dumps(drawn["widgets"])
 
 
+def test_the_screen_in_force_lists_its_widgets_by_kind_among_its_fields(orchards):
+    orchards.shown({**orchards.entry, "title": "Our secret plan"})
+    for who in ("amara", "rana"):
+        got = page(orchards.app, "/define/screens/orchard-page", who).partition("<h2>In force: v")[2].partition("<h2>Where it is used</h2>")[0]
+        assert "<li>Picture" in got and "<li><code>name</code>" in got and "Our secret plan" not in got, who
+
+
 def test_how_a_picture_is_written(orchards):
     put(orchards.hub, "screen", screen())
     wrong = {"say which picture it shows": {"widget": "picture"},

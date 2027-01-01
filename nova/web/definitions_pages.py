@@ -770,7 +770,10 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         def laid(t, n):
             words = "placed" if n in t.get("at", {}) else f'{t["widths"][n]} of 12 columns' if n in t.get("widths", {}) else ""
             return f' <span class="muted">{words}</span>' if words else ""
-        tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li><code>{e(n)}</code>{laid(t, n)}</li>" for n in t["fields"])
+        def named(t, n):   # a widget by its kind alone: what it is titled may be a picture's, which not every reader may open
+            w = t.get("widgets", {}).get(n)
+            return e(schema.default_label(w["widget"].rpartition(".")[2])) if w else f"<code>{e(n)}</code>"
+        tabs = "".join(f'<h3>{e(t["label"] or "Details")}</h3><ul>' + "".join(f"<li>{named(t, n)}{laid(t, n)}</li>" for n in t.get("order", t["fields"]))
                        + "</ul>" for t in sc.tabs)
         of = self.hub.record_type(sc.of_type) if sc.of_type else None
         is_for = f'<p>For <a href="/define/types/{e(of.id)}">{e(of.label)}</a>. ' if of is not None else "<p>"
