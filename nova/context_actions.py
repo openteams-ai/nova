@@ -595,7 +595,8 @@ def _missing(hub, member: dict, types) -> str:
     if not kinds:
         return ""
     whose = [hub.role_name(g) for g in member.get("roles") or []]
-    group = (f"its group ({whose[0]})" if len(whose) == 1 else f"one of its groups ({', '.join(whose)})") if whose else "a group it is in"
+    its = "its" if member.get("kind") == "agent" else "their"
+    group = f"{its} group ({whose[0]})" if len(whose) == 1 else f"one of {its} groups" + (f" ({', '.join(whose)})" if whose else "")
     return (f"{member.get('name') or member['id']} may not read {' or '.join(schema.mid_sentence(rt.plural) for rt in kinds)}. A policy owner "
             f"puts {group} on the View list of {' and '.join(rt.label for rt in kinds)} in the permission specification that holds here.")
 
@@ -869,8 +870,8 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
             answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run, step=step.id)
         out = held(answer)
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
-        log.warning("%s could not be worked out for %s on step %s of run %s: %s", key, member["id"], step.id, run.get("id"), exc,
-                    exc_info=True)
+        log.warning("%s could not be worked out for %s on step %s of run %s: %s", key, member["id"], step.id, run.get("id"),
+                    " at ".join([type(exc).__name__, *sorted(getattr(exc, "not_read", ()))]))   # (never its words)
         title = got[0].title if got else key
         if why := _missing(hub, member, getattr(exc, "not_read", ())):
             if member.get("kind") == "agent":

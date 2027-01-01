@@ -620,7 +620,7 @@ def test_who_may_not_open_the_source_reads_the_answer_and_nothing_else_of_it(mad
 
 
 def test_an_agent_that_may_not_read_what_the_step_names_gives_the_work_to_people_at_once_and_says_what_is_missing(made, monkeypatch, caplog):
-    """Nothing of any record is said: the type, the agent's groups and the list to put them on. The log keeps what was raised."""
+    """Nothing of any record is said: the type, the agent's groups and the list to put them on. The log keeps where it stopped."""
     hub, refs = made
     run = started(hub, refs)
     set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": [*M(hub, AGENT)["roles"], *M(hub, "liam")["roles"]]})
@@ -635,7 +635,7 @@ def test_an_agent_that_may_not_read_what_the_step_names_gives_the_work_to_people
                  "permission specification", hub.role_name(M(hub, AGENT)["roles"][0])):
         assert said in kept["note"], (said, kept["note"])
     assert "Thirty" not in kept["note"] and "Fix the gate" not in kept["note"]
-    assert "may not read audit" in caplog.text   # what the action raised
+    assert " at Audit" in caplog.text   # where the action stopped, and nothing it raised: that may hold what a record says
     told = [i for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if "may not read audit" in str(i.get("title"))]
     assert [i["assignee"] for i in told] == ([] if kept["assignee"] == M(hub, "amara")["id"] else [M(hub, "amara")["id"]])
     page = App(hub, dev=False).handle("GET", f"/records/{refs['slip']}", _at(hub, "amara"), b"")[2].decode()
