@@ -727,9 +727,19 @@
       ],
       "contents": "locked",
       "signatures": [
-        {"meaning": "I approve these documents for release", "by": ["document-controller"], "not_by": ["record.editors"]},
-        {"meaning": "I approve this submission for the agency", "by": ["sbir-manager"]},
-        {"meaning": "I withdraw this submission", "by": ["sbir-manager", "document-controller"]}
+        {
+          "meaning": "I approve these documents for release",
+          "by": ["document-controller"],
+          "not_by": ["record.editors"]
+        },
+        {
+          "meaning": "I approve this submission for the agency",
+          "by": ["sbir-manager"]
+        },
+        {
+          "meaning": "I withdraw this submission",
+          "by": ["sbir-manager", "document-controller"]
+        }
       ]
     },
     {

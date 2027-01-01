@@ -120,7 +120,11 @@
       ],
       "contents": "locked",
       "signatures": [
-        {"meaning": "I approve these documents for release", "by": ["document-controller"], "not_by": ["record.editors"]}
+        {
+          "meaning": "I approve these documents for release",
+          "by": ["document-controller"],
+          "not_by": ["record.editors"]
+        }
       ]
     },
     {

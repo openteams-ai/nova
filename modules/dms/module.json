@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.386",
+    "requires_core": "1.387",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "162",
+    "version": "163",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "163: who signs a package's release and a template's is said by their workflows, and no longer by the record types; the same people sign the same. Needs core 1.387.",
       "162: the module holds no stand-in answers for its agents' work any more; nothing else changes. Needs core 1.386.",
       "161: a folder is a draft, active or archived, moved by hand by whoever may remove it, and may be removed from any of the three; an archived folder stays in the tree, marked so, and nothing happens to what it holds. The upgrade names the permission specifications whose Move and Edit lists of folders differ. Needs core 1.385.",
       "160: The workflows say that they are the usual ones of their record types and which records start them; the record types no longer name a workflow. Nothing changes for anybody. Tracked changes that are still open in a document's file are a list an action gives (dms.open-changes), on the screens beside the page (dms-beside, dms-document-beside, dms-package-beside). The panels with a package's scores and its suggestions are gone: the package's fields say both, and the upgrade names each package whose fields don't say what its last assessment did. Needs core 1.384.",

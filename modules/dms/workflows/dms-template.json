@@ -119,7 +119,11 @@
       ],
       "contents": "locked",
       "signatures": [
-        {"meaning": "I release this template for use", "by": ["document-controller"], "not_by": ["record.editors"]}
+        {
+          "meaning": "I release this template for use",
+          "by": ["document-controller"],
+          "not_by": ["record.editors"]
+        }
       ]
     },
     {

@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.385",
+    "requires_core": "1.387",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "66",
+    "version": "67",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "67: who signs a submission is said by its workflow, and no longer by its record type; the same people sign the same. The research areas are on the module's settings page too, as JSON. The module's checks and its collecting leave an organization's own month and submission workflows alone. Needs core 1.387.",
       "66: what is still open in a submission is a list beside its page, and for every submission under way a view (sbir-still-open), both given by actions anybody can read; the side panel and the old page are gone, and the old address leads to the view. A released batch may be archived and brought back. An agency is archived instead of marked as retired; the upgrade archives those marked so. Needs core 1.385.",
       "65: the workflows say that they are the usual ones of their record types and which records start them; the record types no longer name a workflow. Nothing changes for anybody. Needs core 1.384.",
       "64: the data providers say what they only look at and what they use that no record holds, for an organization that writes its own version of one. No stored data changes. Needs core 1.383.",
@@ -196,7 +197,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=160", "spaces>=9"],
+    "requires": ["dms>=163", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

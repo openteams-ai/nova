@@ -234,7 +234,14 @@ from . import decimals
 #   action that only answers (``action:<id>``, ``action:<id>.form``, ``action:<id>.lines``), asked as whoever does the step, and
 #   ``record.advance`` does not answer a task whose form one works out; an agent that may not read what such an action names gives the work to
 #   people at once, with what is missing, and whoever approves a workflow is told of a step no agent in force will take (#770)
-CORE_CONTRACT = "1.386"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.387: a type has the signatures its usual workflow (or that of the nearest type above it) says, and keeps those an earlier module version
+#   of the type said, so a shipped type says none; whoever approves a workflow, a type, a module's version, several together or that a workflow
+#   is not used here reads every type and workflow whose signers change (#783). A space that a module, a connector or an overlay ships may say
+#   which groups it is limited to (``"@limited_to": [group ids]`` in its file): private from its first write, read by whoever installs, and never
+#   changed by a later version; where a space of that name is there, it is left alone. ``limits_from`` in a module's or a connector's action
+#   names only such a space of the same part, as ``Type/<id>``, and the action fails in words when it is gone or open to everyone. A settings
+#   form leaves a list that the organization's file holds as it is. An agent's work whose action fails goes back, and after a few tries to people (#770)
+CORE_CONTRACT = "1.387"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
