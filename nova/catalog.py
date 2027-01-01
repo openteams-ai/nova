@@ -1300,7 +1300,9 @@ class CatalogMixin:
         first = rt.chain and rt.chain[0][1] == 1   # (the first version of a type had no version before it to list any)
         former = None if first else self._former_states(rt.id)
         # else those of the type above it that let them go: a kind of it listed none of its own, and had its states
-        former = former or next((got for tid in reversed(rt.ancestors) if (got := self._former_states(tid))), None)
+        # (a core base is never stored, and a type at its first version has no version before it: its chain says which, so neither is read)
+        none = {*schema.bases(), *(link[0] for link in rt.chain if link[1] == 1)}
+        former = former or next((got for tid in reversed(rt.ancestors) if tid not in none and (got := self._former_states(tid))), None)
         if former is None:
             return rt
         was, since, note, let_go = former
