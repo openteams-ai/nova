@@ -4349,6 +4349,8 @@ class CatalogMixin:
                     raise Invalid(f"version {newer} of {self._together_name(kind, row)} was approved after this was proposed: propose it again")
                 if later := self._later_waiting(kind, row):   # approving that one would take this out of the change
                     raise Invalid(f"version {later} of {self._together_name(kind, row)} was built on this one and waits too: choose that one")
+                if row.get("takers"):   # (they are approved on the workflow's page alone, with this version and nothing more)
+                    raise Invalid(f"{self._together_name(kind, row)} was proposed with who may take it: approve it on its own")
                 rows.append((kind, did, row))
             self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
                                "they do not fit together: nothing was changed", actor)

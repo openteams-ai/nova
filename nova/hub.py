@@ -3954,6 +3954,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.track.append(actor, action, f"{kind}:{did}", cause=cause,
                           data={"version": version, "module": module, "note": note, **order,
                                 "source_sha256": hashlib.sha256(source.encode()).hexdigest()})
+        if kind == "workflow":   # (what waited is overtaken, and who may take it was said of that)
+            self._take_back_lists(actor, did, f"version {version} is in force")
         self._defs_reset()
         return version
 

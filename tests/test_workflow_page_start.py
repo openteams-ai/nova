@@ -8,6 +8,7 @@ from dmstree import space
 from test_office import _page
 from test_web import token
 
+from nova import importer, setup_flow
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 
@@ -167,3 +168,85 @@ def test_the_lists_keep_their_second_person_where_the_version_asks_for_none_and_
                                                                 "subject": {"$in": ["workflow:shed-round", "policy:access:workflow:shed-round"]}})}
     assert all("Nobody else is in this week" in json.dumps(said[a]) for a in ("workflow.approved", "policy.approved"))
     assert lists_now(org) == (["document-controller"], ["document-controller"])
+
+
+# ------------------------------------------------------------------------------------------------ no other way into force
+def refused(hub, call) -> str:
+    with pytest.raises((Denied, Invalid)) as got:
+        call()
+    assert row(hub)["status"] == "proposed" and lists_now(hub) == ([], [])
+    return str(got.value)
+
+
+def test_a_version_with_lists_is_not_joined_into_a_set_nor_approved_as_one_of_it(org):
+    put(org, approve=False)
+    version = org.propose_workflow(M(org, "sam"), flow(f"Space/{space(org)['id']}", id="other-round", title="Another round"), "")["version"]
+    propose_lists(org)
+    both = [("workflow", "shed-round", 1), ("workflow", "other-round", version)]
+    with pytest.raises(Invalid, match="who may take it"):
+        org.join_together(M(org, "sam"), both)
+    assert not row(org).get("together") and row(org)["takers"]
+    org.db.workflow_versions.set(row(org)["_id"], {"together": "set-made"})   # (were it in one all the same)
+    assert "on the workflow's page" in refused(org, lambda: org.approve_together(second(org), "set-made"))
+
+
+def test_going_back_to_an_earlier_version_takes_the_lists_off_the_one_that_waits(org):
+    put(org)
+    put(org, approve=False)
+    propose_lists(org, version=2)
+    org.roll_back(M(org, "sam"), "workflow", "shed-round", 1)
+    assert not row(org, 2).get("takers") and not row(org, 3).get("takers") and lists_now(org) == ([], [])
+
+
+def test_another_version_in_force_takes_the_lists_off_one_that_waits_and_they_do_not_come_back(org):
+    put(org, approve=False)
+    put(org, approve=False)
+    propose_lists(org)   # on the first, while the second waits too
+    org.approve_workflow(second(org), "shed-round", 2)
+    assert not row(org).get("takers") and lists_now(org) == ([], [])
+    said = [r["data"]["reason"] for r in org.db.events.find({"subject": "policy:access:workflow:shed-round", "action": "policy.withdrawn"})]
+    assert said == ["version 2 is in force"]
+    with pytest.raises(Invalid):
+        org.approve_workflow(second(org), "shed-round", 1)
+    again = put(org, approve=False)
+    assert not row(org, again).get("takers")
+    org.approve_workflow(second(org), "shed-round", again)
+    assert lists_now(org) == ([], [])
+
+
+def test_a_version_put_in_force_with_no_approval_of_its_own_takes_the_lists_too(org):
+    put(org)
+    put(org, approve=False)
+    propose_lists(org, version=2)
+    source = row(org)["source"]
+    org._put_version(M(org, "amara"), "workflow", "shed-round", source, "as a module installs one", "", None, "workflow.upgraded")
+    assert not row(org, 2).get("takers") and lists_now(org) == ([], [])
+
+
+def test_an_import_of_records_brings_no_version(org):
+    put(org, approve=False)
+    with pytest.raises((Denied, Invalid)):
+        importer.run(org, M(org, "amara"), {"type": "Workflow", "columns": {"title": {"column": "title"}}}, b"title\nRound\n")
+    assert org.db.workflow_versions.count({"workflow_id": "shed-round"}) == 1
+
+
+# ------------------------------------------------------------------------------------------------ the rule of the lists
+def test_who_may_approve_workflows_but_not_access_changes_approves_neither(org):
+    put(org, approve=False)
+    propose_lists(org, who="amara")
+    text = setup_flow.changed(setup_flow.shipped(setup_flow.RULES), "set_move",
+                              {"from": "asked", "to": "in-force", "groups": ["workshop-director"], "comment": False, "sign": True, "gates": []})
+    version = org.propose("setup", M(org, "amara"), text)["version"]
+    org.approve(M(org, "rana"), "setup", setup_flow.RULES, version)
+    who = M(org, "rana")
+    assert org.approve_refusal(who, "workflow", row(org)) is None and org.policy_ask_refusal(who, "access")
+    seen = org.lists_digest(row(org))
+    assert "approved by the" in refused(org, lambda: org.approve_workflow(who, "shed-round", 1, lists_seen=seen))
+    app = App(org, dev=True)
+    code, _, body = _page(app, "/workflows/shed-round/1/approve", "rana", "POST", f"_lists={seen}".encode())
+    assert code == 403 and "approved by the" in body.decode()
+    assert "Approve and sign" not in _page(app, "/workflows/shed-round", "rana")[2].decode()
+    got = App(org, dev=False).respond("POST", "/api/v1/workflows/shed-round/1/approve",
+                                      {"authorization": f"Bearer {token(org, 'rana')}", "content-type": "application/json"}, b"{}")
+    assert int(got[0]) >= 400, got[2]
+    assert row(org)["status"] == "proposed" and lists_now(org) == ([], [])
