@@ -37,7 +37,7 @@ from . import approved, permission_lines, screen_rows, setup_flow, specification
 from . import state_moves, type_changes, workflow_naming
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
-from . import made_by
+from . import workflow_says
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .setup_flow import RULES
@@ -928,7 +928,7 @@ class CatalogMixin:
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
         if rt.workflow:
             rt = self._with_workflow_moves(rt, row)
-        rt = made_by.with_it(self, rt)
+        rt = workflow_says.with_it(self, rt)
         if self._worked_out(("lists provided", id(rt)),   # (the type is kept beside it: its id is never another's)
                             lambda: (rt, any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ())))))[1]:
             rt = self._with_provided_choices(rt)
@@ -2541,25 +2541,29 @@ class CatalogMixin:
         """What is wrong with what a type itself says in ``instead_of``, in words: the workflow that gives way starts on an
         event of a type this one extends (one the organization does not use here gives way already), and the one that runs in
         its place is there, is about this type and starts on the same event of it."""
-        out = []
-        for old, new in rt.says_instead_of.items():
-            theirs, mine = self._workflow_at_hand(old), self._workflow_at_hand(new)
-            if (rt.workflow or {}).get("id") == old:
-                out.append(f"instead_of: {old} is the workflow that walks {schema.a_an(schema.mid_sentence(rt.label))}: name another "
-                           f"with \"workflow\", not here")
-            elif theirs is None:
-                if not getattr(self, "_installing", False) and not self.db.workflow_versions.exists({"workflow_id": old}) \
-                        and old not in (getattr(self.pack, "left_out", None) or {}).get("workflows", ()):
-                    out.append(f"instead_of: there is no workflow {old!r}")
-            elif self._parents_event(rt, theirs) is None:
-                out.append(f"instead_of: {old} does not start on an event of a type {rt.id} extends"
-                           + (f" ({', '.join(rt.ancestors)})" if rt.ancestors else "")
-                           + (f": it starts on {theirs.event}" if theirs.event else ": it starts on no event"))
-            if mine is None:
-                if not getattr(self, "_installing", False):   # checked again once the module's workflows are in
-                    out.append(f"instead_of: no workflow {new!r} is in force to run in place of {old}")
-            elif theirs is not None:
-                out += [f"instead_of: {p}" for p in self.stand_in_problems(rt, theirs, mine)]
+        return [f"instead_of: {p}" for old, new in rt.says_instead_of.items() if old not in rt.stands_by_workflow
+                for p in self.in_place_problems(rt, old, self._workflow_at_hand(new), new)]
+
+    def in_place_problems(self, rt, old: str, mine, new: str = "") -> list[str]:
+        """Why the workflow ``mine`` (``new``: its id, where it is not at hand) cannot run in place of ``old`` for ``rt``."""
+        out, new = [], new or mine.id
+        theirs = self._workflow_at_hand(old)
+        if (rt.workflow or {}).get("id") == old:
+            out.append(f"{old} is the workflow that walks {schema.a_an(schema.mid_sentence(rt.label))}: name another "
+                       f"with \"workflow\", not here")
+        elif theirs is None:
+            if not getattr(self, "_installing", False) and not self.db.workflow_versions.exists({"workflow_id": old}) \
+                    and old not in (getattr(self.pack, "left_out", None) or {}).get("workflows", ()):
+                out.append(f"there is no workflow {old!r}")
+        elif self._parents_event(rt, theirs) is None:
+            out.append(f"{old} does not start on an event of a type {rt.id} extends"
+                       + (f" ({', '.join(rt.ancestors)})" if rt.ancestors else "")
+                       + (f": it starts on {theirs.event}" if theirs.event else ": it starts on no event"))
+        if mine is None:
+            if not getattr(self, "_installing", False):   # checked again once the module's workflows are in
+                out.append(f"no workflow {new!r} is in force to run in place of {old}")
+        elif theirs is not None:
+            out += self.stand_in_problems(rt, theirs, mine)
         return out
 
     @staticmethod
@@ -3588,6 +3592,7 @@ class CatalogMixin:
                 notes += self._workflow_impact(old, new)
                 notes += self._newly_unfilled(old, new)
             before = old.instead_of if old is not None else {}
+            new = workflow_says.with_it(self, new)   # (what a workflow says of it is not in its text)
             notes += [f"The {wid} workflow does not start for its records: {mine} runs in its place. Work already under way goes on."
                       for wid, mine in new.instead_of.items() if before.get(wid) != mine]
             notes += [f"The {wid} workflow starts for its records again: {mine} no longer runs in its place."

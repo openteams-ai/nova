@@ -43,7 +43,8 @@ WORDS = {
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",
             "cancel_by": "who may cancel it",
-            "only_makes": "which records only it makes"}
+            "only_makes": "which records only it makes",
+            "stands_in": "which workflow it runs in place of"}
 DEFAULTS = {"risk": "low", "priority": "normal", "signer": "any"}
 KINDS = {"task": "task", "gate": "decision", "automation": "automation", "wait": "wait"}
 

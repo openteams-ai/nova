@@ -21,12 +21,12 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
     "": {
         "stays": "id label plural summary key field extends base abstract title short_title slug version strict "
                  "object_references parent owner link links number one_file",
-        "workflow": "lifecycle check signature due agent_drafts made_by change_kind_by dropped_notes assignee package "
+        "workflow": "lifecycle check signature due agent_drafts made_by instead_of change_kind_by dropped_notes assignee package "
                     "pattern_field keep active",
-        "space": "scheme access members workflow instead_of offered_in space",
+        "space": "scheme access members workflow space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
         "goes": "part_of unique",
-        "decide": "subject contact followers also",
+        "decide": "subject contact followers also offered_in",
     },
     "field": {
         "stays": "name path type label required help target rel choices choices_from labels max_length format min max above "
@@ -61,6 +61,7 @@ DECIDE = {   # (table, key) -> why it is not settled
     ("", "subject"): "marks what work is about: a kind of record, or a choice of the space",
     ("", "contact"): "names the field a message goes to: a fact about that field, or the sending step's to say",
     ("", "followers"): "who is told of a record: the workflow's (what happens) or the space's (who)",
+    ("", "offered_in"): "a condition on the space, and a record specification lists types only, which no module can add to",
     ("", "also"): "how a module adds keys to another's type; what it may add mostly leaves the type",
     ("field", "required_unless"): "part of required, but its condition may read the state, as a gate does",
     ("field", "column"): "#783 puts it on screens, but it is the columns of a table field: what a record is made of",

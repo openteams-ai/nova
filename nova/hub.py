@@ -82,7 +82,7 @@ from .origins import OriginsMixin
 from .history import HistoryMixin
 from .elsewhere import Elsewhere
 from .journey import JourneyMixin
-from . import made_by
+from . import workflow_says
 from .order import OrderMixin
 from .org_key import OrgKeyMixin
 from .owners import OwnersMixin, Package
@@ -14335,7 +14335,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._notice_problems(wf) if p not in problems]
         problems += [p for p in self._stand_in_problems(wf) if p not in problems]
         if not (approving or legacy):
-            problems += [p for p in made_by.problems(self, wf) if p not in problems]
+            problems += [p for p in workflow_says.problems(self, wf) if p not in problems]
         problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
@@ -14653,6 +14653,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         when the other would: else a version of it would leave nobody told."""
         problems = []
         for rt, old in self.stands_in_for(wf.id):
+            if old in rt.stands_by_workflow:   # only the version in force says it: this one says for itself
+                continue
             theirs = self._active_workflow(old)
             problems += self.stand_in_problems(rt, theirs, wf) if theirs is not None else []
         return problems

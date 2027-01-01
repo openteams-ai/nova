@@ -376,7 +376,7 @@ WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "e
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
-                 "cancel_by", "only_makes", "start", "state", "edge"},
+                 "cancel_by", "only_makes", "stands_in", "start", "state", "edge"},
     "trigger": {"event", "when", "schedule", "in_spaces", "for_each", "where", "one_open_per", "allow_duplicate",
                 "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard", "start_note", "start_check",
                 "start_note_check"},

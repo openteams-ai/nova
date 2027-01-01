@@ -630,7 +630,8 @@ class Workflow:
     on_cancel: list = field(default_factory=list)  # [[on_cancel]]: actions run in the transaction that cancels a run
     cancel_by: list = field(default_factory=list)  # cancel_by: roles that take cancelling over once their step is claimed
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
-    only_makes: dict = field(default_factory=dict)  # only_makes: {type id: words}: records nobody makes but this (nova/made_by.py)
+    only_makes: dict = field(default_factory=dict)  # only_makes: {type id: words}: records nobody makes but this (nova/workflow_says.py)
+    stands_in: dict = field(default_factory=dict)  # stands_in: {type id: workflow id}: this runs for its records in that one's place
     under: str | None = field(default=None, repr=False, compare=False)   # as its steps' (``Step.under``)
 
     @property
@@ -1181,6 +1182,11 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
         problems.append("only_makes: the record types whose records only this workflow makes, each with what to tell a person, e.g. "
                         "{\"Count\": \"the monthly count makes each one\"}")
         only_makes = {}
+    stands_in = doc.get("stands_in") or {}
+    if not isinstance(stands_in, dict) or not all(isinstance(v, str) and v for v in stands_in.values()):
+        problems.append("stands_in: record types, each with the workflow this one runs in place of for its records, e.g. "
+                        "{\"Bylaw\": \"notice-changed\"}")
+        stands_in = {}
 
     def before(sid: str) -> set:
         """Every step a step waits on, directly or through others."""
@@ -1230,7 +1236,8 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                   one_open_while=while_ or None, new_record=dict(new_record),
                   one_open_within=str(within) if within else None, one_open_same=list(same),
                   on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape,
-                  only_makes={t: w.strip() for t, w in only_makes.items()})
+                  only_makes={t: w.strip() for t, w in only_makes.items()},
+                  stands_in=dict(stands_in))
     for s in steps:
         s.workflow = wid
     if catalog is not None:  # report every problem at once, so an author fixes them in one go

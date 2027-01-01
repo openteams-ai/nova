@@ -688,6 +688,7 @@ class RecordType:
     instead_of: dict = field(default_factory=dict)  # {workflow id: the workflow that runs in its place for its records}: what it
     #   and the types above it say (``_check_instead_of``, ``Hub.runs_instead``)
     says_instead_of: dict = field(default_factory=dict)  # the part of ``instead_of`` its own text says
+    stands_by_workflow: tuple = ()  # those of ``says_instead_of`` that a workflow says and no text (``nova/workflow_says.py``)
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
     #   follows the one its scope record chooses (``Hub.type_for``)

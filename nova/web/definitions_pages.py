@@ -1711,7 +1711,7 @@ SAID_IN = {"workflow": ("the workflow", "/workflows"), "gate": ("a gate of the w
            "permission": ("a permission specification", "/records/PermissionSpecification"),
            "space": ("a specification of the space", "/records/RecordSpecification"),
            "screen": ("a screen", "/define/screens"), "text": ("", None)}
-SAID_OF = {"check": "gate", "workflow": "flow", "instead_of": "flow", "scheme": "permission", "access": "permission", "members": "permission"}
+SAID_OF = {"check": "gate", "workflow": "flow", "scheme": "permission", "access": "permission", "members": "permission"}
 KEY_WORDS = {"short_title": "How a record is named for short", "link": "Links to other records",
              "links": "Links to other records", "number": "How its records are numbered", "signature": "Signatures",
              "base": "What the rest of Nova reads of its records", "layout": "How its page is laid out", "workflow": "The workflow that walks its records",

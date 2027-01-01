@@ -1962,18 +1962,18 @@ as the person it is) keeps its id, its key (when the new type has the same) and 
 with a key of its own, it is given that key, and its old key still finds it. Into another family, it is given its new
 type's key, and a numbered record is not moved.
 
-### A kind's own workflow in place of its parent's: `instead_of`
+### A kind's own workflow in place of its parent's: `stands_in`
 
 A change to a record is also a change to a record of each type its own extends: a workflow that starts on
 `record.updated:Notice` starts for a by-law too, when `Bylaw` extends `Notice`. That is what most kinds want. A kind that
-has a workflow of its own for the same event would start both, and its people would get two tasks. It says which one its own
-runs in place of:
+has a workflow of its own for the same event would start both, and its people would get two tasks. The kind's own workflow says
+which one it runs in place of, for which type:
 
 ```json
 {
-  "id": "Bylaw",
-  "extends": "Notice",
-  "instead_of": { "notice-changed": "bylaw-changed" }
+  "id": "bylaw-changed",
+  "record": "Bylaw",
+  "stands_in": { "Bylaw": "notice-changed" }
 }
 ```
 
@@ -1986,16 +1986,20 @@ outside about a `Notice`). The second is about this type (`"record": "Bylaw"`) a
 - a record's page, Start, the API and MCP do not offer the first, and starting it by hand is refused in words;
 - a run of the first already under way goes on to its end.
 
-A `Notice` that is no by-law starts what it always did, and a type that says nothing behaves as before: both start. A kind under `Bylaw` keeps what it says, and may
-put its own workflow in place of either one. Until the second is in force the first goes on starting, so somebody is
+A `Notice` that is no by-law starts what it always did, and a type that says nothing behaves as before: both start. It goes for the kinds under `Bylaw` too, and one of theirs may
+run in place of either. Until the second is in force the first goes on starting, so somebody is
 always told.
 
 A name that is no workflow, a first that starts on no event of a type above, or a second that is about another type or does not
 start on that event is refused in words when the module is installed or upgraded and when the type is approved; so is a change to the
-second that would stop it starting, and retiring it or leaving it out while the type names it. A first that the organization leaves out or
+second that would stop it starting, and a second workflow that says it runs in place of the same one for the same type. A first that the organization leaves out or
 retired has given way already. The page of each workflow and of the type say which runs. A module uses it for a kind it adds
 under another module's type, whose workflows it can never change; an overlay may use it, or replace a workflow by its id.
 Core 1.94.
+
+A type's text may still say it itself, as it did before: `"instead_of": {"notice-changed": "bylaw-changed"}` on `Bylaw` (the
+workflow that gives way first). Of a type's own text and a workflow, the text holds. Where a module's new version of a type no
+longer says it and the organization has its own version of the workflow, it goes on until a version of that workflow says it.
 
 ### A workflow chosen by a scope record
 
