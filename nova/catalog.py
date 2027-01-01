@@ -37,6 +37,7 @@ from . import approved, permission_lines, screen_rows, setup_flow, specification
 from . import state_moves, type_changes, workflow_naming
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
+from . import made_by
 from .actions import key_of
 from .drawings import DRAWING_TYPE
 from .setup_flow import RULES
@@ -927,6 +928,7 @@ class CatalogMixin:
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
         if rt.workflow:
             rt = self._with_workflow_moves(rt, row)
+        rt = made_by.with_it(self, rt)
         if self._worked_out(("lists provided", id(rt)),   # (the type is kept beside it: its id is never another's)
                             lambda: (rt, any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ())))))[1]:
             rt = self._with_provided_choices(rt)

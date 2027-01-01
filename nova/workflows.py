@@ -630,6 +630,7 @@ class Workflow:
     on_cancel: list = field(default_factory=list)  # [[on_cancel]]: actions run in the transaction that cancels a run
     cancel_by: list = field(default_factory=list)  # cancel_by: roles that take cancelling over once their step is claimed
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
+    only_makes: dict = field(default_factory=dict)  # only_makes: {type id: words}: records nobody makes but this (nova/made_by.py)
     under: str | None = field(default=None, repr=False, compare=False)   # as its steps' (``Step.under``)
 
     @property
@@ -1175,6 +1176,11 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
         problems.append("cancel_by: a list of groups, e.g. [\"supervisor\"]: once a step is claimed, "
                         "only those groups or a policy owner may cancel the run")
         cancel_by = []
+    only_makes = doc.get("only_makes") or {}
+    if not isinstance(only_makes, dict) or not all(isinstance(v, str) and v.strip() for v in only_makes.values()):
+        problems.append("only_makes: the record types whose records only this workflow makes, each with what to tell a person, e.g. "
+                        "{\"Count\": \"the monthly count makes each one\"}")
+        only_makes = {}
 
     def before(sid: str) -> set:
         """Every step a step waits on, directly or through others."""
@@ -1223,7 +1229,8 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                   one_open_per=one or None, allow_duplicate=trig.get("allow_duplicate") is True,
                   one_open_while=while_ or None, new_record=dict(new_record),
                   one_open_within=str(within) if within else None, one_open_same=list(same),
-                  on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape)
+                  on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape,
+                  only_makes={t: w.strip() for t, w in only_makes.items()})
     for s in steps:
         s.workflow = wid
     if catalog is not None:  # report every problem at once, so an author fixes them in one go

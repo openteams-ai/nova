@@ -669,6 +669,11 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         due = next((f["label"] for f in rt.fields if rt.due and f["path"] == rt.due), "")
         if due:
             out.append(f'<p class="muted">A record is due by <b>{e(due)}</b>.</p>')
+        if by := rt.made_by:
+            wf = self.hub._active_workflow(by["workflow"])
+            title = e(getattr(wf, "title", None) or by["workflow"])
+            lent = " An earlier version of this type said so, and it holds until a version of that workflow says it." if by.get("lent") else ""
+            out.append(f'<p class="muted">Nobody makes one by hand: only the workflow \u201c{title}\u201d does ({e(by["says"])}).{lent}</p>')
         out.append(self.type_preview(rt))
         out.append(self._type_screens(me, rt))
         rows = "".join(

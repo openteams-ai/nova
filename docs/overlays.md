@@ -1598,19 +1598,24 @@ The record's versions go on counting from its history (the change is the next nu
 
 ### A type only a workflow makes: `made_by`
 
-A type says which workflow makes its records, so nobody makes one bare:
+A workflow says which record types only it makes, and what to tell a person who would make one:
 
 ```json
 {
-  "made_by": { "workflow": "monthly-check", "says": "the monthly check opens each month's batch" }
+  "only_makes": { "Batch": "the monthly check opens each month's batch" }
 }
 ```
 
-`workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
-page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
-is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words. Only a step of a run of that same workflow makes one (a run of another workflow, a
-`record.create` there, or a copy a template makes is refused too). A check that no person could meet has the same effect
-(and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
+No page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an
+agent is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words. Only
+a step of a run of that workflow makes one (a run of another workflow, a `record.create` there, or a copy a template makes is
+refused too). A kind of the type goes with it. Two workflows can't both say it of one type, and it can't be said of a type
+whose text keeps an agent's answer as a record (`keep`). A workflow that is retired goes on saying it, so taking one away
+lets nobody make by hand what only it made.
+
+A type's text may still say it itself, as it did before: `"made_by": {"workflow": "monthly-check", "says": "…"}` (core 1.35).
+Where a module's new version of a type no longer says it and the organization has its own version of the workflow, the type
+goes on with what it said until a version of the workflow says it, and the type's page says so.
 
 ### A type whose records may be only patterns: `pattern_field`
 
