@@ -21,17 +21,18 @@ UNSAID = "{name} does not say what {what} this action {does}, so no version of y
 
 
 def _signature(part, aid: str, params: dict, outputs: dict):
-    """``(its parameters, its outputs, what it gives)`` as ``part`` says the action ``aid``, or None where it has none."""
+    """``(its parameters, its outputs, what it gives, the file field it stands for where agents are concerned)`` as ``part`` says the action
+    ``aid``, or None where it has none."""
     if name := provided.name_of(aid):   # a version of a data provider takes and gives what every action that shows a step does
-        return ([], [], "") if says(part, aid, params, outputs) else None
+        return ([], [], "", "") if says(part, aid, params, outputs) else None
     if aid in part.action_sources:
         a = actionsmod.parse(part.action_sources[aid])
-        return a.params, a.output, a.gives
-    return (params.get(aid), outputs.get(aid), "") if says(part, aid, params, outputs) else None
+        return a.params, a.output, a.gives, a.agent_reads
+    return (params.get(aid), outputs.get(aid), "", "") if says(part, aid, params, outputs) else None
 
 
 def of_module(hub, aid: str):
-    """``(the part that brought it, its parameters, its outputs, what it gives)`` of the action ``aid`` that a module or a connector
+    """``(the part that brought it, its parameters, its outputs, what it gives, the file it stands for)`` of the action ``aid`` that a module or a connector
     brought; None for any other. Either list is None where the part does not say it."""
     if "." not in aid or not hub.pack:
         return None
@@ -49,7 +50,7 @@ def cannot(hub, aid: str) -> str | None:
         return None
     if name := provided.name_of(aid):
         return provided.cannot(hub, name)
-    part, params, output, _ = got
+    part, params, output, *_ = got
     name = str(part.organization.get("name") or part.id)
     from .web_access import unread_of
     if aid in unread_of(hub.pack) or getattr(hub.pack.actions.get(aid), "into", None):
@@ -75,16 +76,10 @@ def problems(hub, a) -> list[str]:
         return ["provider_gives: of a version of a module's provider only"]
     if why := cannot(hub, a.id):
         return [why]
-    part = got[0]
-    stands_for = actionsmod.parse(part.action_sources[a.id]).agent_reads if a.id in part.action_sources else ""
-    if a.agent_reads != stands_for:
-        return _differences(a, *got[1:]) + [
-            f"agent_reads: the module's action stands for the file {stands_for!r} where agents are concerned, so yours does too" if stands_for
-            else "agent_reads: the module's action stands for no file, so yours does not"]
-    return _differences(a, *got[1:])
+    return _differences(hub, a, *got[1:])
 
 
-def _differences(a, params, output, gives) -> list[str]:
+def _differences(hub, a, params, output, gives, stands_for) -> list[str]:
     """Where the action ``a`` does not take or give what a module says its own does; a list the module does not say is not compared."""
     out = []
     for key, verb, mine, theirs in (("params", "is given", a.params, params), ("output", "gives back", a.output, output)):
@@ -96,6 +91,12 @@ def _differences(a, params, output, gives) -> list[str]:
                            f"{'take' if key == 'params' else 'give'} it too, under that name and as that kind")
     if a.gives != gives:
         out.append("gives: the module's action " + ("gives a list, so yours does too" if gives else "gives no list, so yours does not"))
+    if a.agent_reads != stands_for:
+        rt = hub.record_type(a.record)
+        f = rt.field(stands_for) if rt is not None and stands_for else None
+        out.append(f"agent_reads: the module's action now stands for the file {f['label'] if f else stands_for} where agents are concerned: "
+                   f"until yours does, agents get that file whole" if stands_for else
+                   "agent_reads: the module's action stands for no file, so yours does not")
     return out
 
 
@@ -264,7 +265,7 @@ def _moved_on(hub, actor: dict, a, theirs, coming: dict, part) -> tuple | None:
     if name := provided.name_of(a.id):
         differs = provided.beyond(hub, name, a, part)
         return (differs, []) if differs else None
-    differs = _differences(a, *theirs)
+    differs = _differences(hub, a, *theirs)
     if theirs[0] is not None:
         differs += [f"params: yours needs {f['name']}, which the module's action is no longer given" for f in a.params
                     if f.get("required") and f.get("default") is None and f["name"] not in {t["name"] for t in theirs[0]}]

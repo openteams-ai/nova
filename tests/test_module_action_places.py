@@ -1,14 +1,16 @@
 """A module's action in two files stands where an organization's own may (#770): what a step is shown, a skill's check, the start's check,
 a list on a screen, and what agents are given of a file, by the same rules. The organization is tests/test_module_kept.py's, with the module
 pump beside it."""
+import html
 import json
 
 import pytest
 
 from conftest import M, remove_module, say_access
-from nova import actions, agent_reads, context_actions, list_actions, module_says, remarks
+from nova import agent_reads, context_actions, list_actions, module_says, remarks, replaced
 from nova import pack as packmod
 from nova.hub import Invalid
+from nova.web.server import App
 from test_module_actions import CODE, FLOW, HELLO, write
 from test_module_kept import AUTOMATION, _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
 
@@ -148,10 +150,29 @@ def test_a_modules_rule_for_a_file_and_the_organizations_own_both_hold(tmp_path,
     assert said.startswith("agents get Book of pumps whole again")
     with pytest.raises(Invalid) as e:   # the organization's version of the module's stands for the file as it does
         hub.check_action(json.dumps({**{k: v for k, v in RULE.items() if k != "agent_reads"}, "code": ALL}))
-    assert "so yours does too" in " ".join(e.value.problems)
+    assert "until yours does, agents get that file whole" in " ".join(e.value.problems)
     version = hub.propose_action(M(hub, "lee"), json.dumps({**RULE, "code": ALL.replace("None", "{}")}))["version"]
     a, row = hub.action("pump.rule", version)
     assert "in place of what the module pump keeps from agents" in hub._signs("action", row, a, "")[0]
+
+
+def test_a_version_of_yours_made_before_the_module_stood_for_a_file_no_longer_follows(tmp_path, mods):  # noqa: F811
+    _, hub = _organization(tmp_path, mods)
+    plain = {k: v for k, v in RULE.items() if k != "agent_reads"}
+    add(booked(mods, "2", rule=False), plain, ALL)
+    _put_in(hub, "pump")
+    v = hub.propose_action(M(hub, "lee"), json.dumps({**plain, "code": ALL.replace("None", "{}")}))["version"]
+    hub.approve_action(M(hub, "kai"), "pump.rule", v)
+    booked(mods, "3")
+    code, _, body = App(hub, dev=True).handle("GET", "/modules/pump", {"cookie": "nova_as=kai", "sec-fetch-site": "same-origin"}, b"")
+    page = html.unescape(body.decode() if isinstance(body, bytes) else body)
+    assert code == 200 and "stands for the file Book where agents are concerned: until yours does, agents get that file whole" in page
+    assert "What its actions may read and write, and for whom" in page and "The maker's rule (pump.rule): works on Pump" in page
+    _put_in(hub, "pump")   # yours stays in force, and is still said to differ
+    assert hub.action("pump.rule")[1]["version"] == v and agent_reads.own_rules(hub) == []
+    [(aid, differs, _)] = replaced.drift(hub, M(hub, "lee"), next(m for m in hub.pack.modules if m.id == "pump"),
+                                         hub.pack.action_params, hub.pack.action_outputs)
+    assert aid == "pump.rule" and "agents get that file whole" in " ".join(differs)
 
 
 SKILL = """---
