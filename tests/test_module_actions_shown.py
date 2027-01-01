@@ -117,7 +117,7 @@ def test_a_workflow_the_reader_may_not_open_is_neither_named_nor_counted(hub, mo
 
 
 @pytest.mark.parametrize("path", ["/actions/nothing.here", "/actions/message.send", "/actions/..", "/actions/pack.py",
-                                  "/actions/..%2F..%2Fpack.py", "/actions/dms.publish/edit"])
+                                  "/actions/..%2F..%2Fpack.py", "/actions/dms.fill-document/edit"])
 def test_what_is_no_installed_packages_action_is_not_found(hub, path):
     assert get(hub, "rana", path)[0] == 404
 
