@@ -1487,7 +1487,8 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
                               {"field": "", "words": f"Please check: a figure was left out, for a person to make.{f' {tag}:' if tag else ''} {why}"})
     for table, said_of in wrong_rows if unread else ():   # said where the table is
         more_notes.append({"field": table if table in shown else "",
-                           "words": f"Please check: a row for this table was left out, for a person to add if it is needed. {said_of}"})
+                           "words": f"Please check: a row for this table was left out, for a person to add if it is needed. "
+                                    + " ".join(re.sub(r"\S+://\S+|www\.\S+", "(an address)", said_of).replace("@", "").split())})
     notes = _notes_to_leave({**params, "notes": [*_lines(params, "notes"), *more_notes]} if more_notes else params, data, ext, values, shown)
     said = str(params.get("said") or "Filled")
     if unread:   # (the history names nobody by what an action gave)

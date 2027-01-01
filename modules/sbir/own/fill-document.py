@@ -138,6 +138,11 @@ def rows_of(raw, by_person):
     return rows, bad
 
 
+def nameless(text):
+    """Words Nova says of what was answered: no mention and no address."""
+    return " ".join(re.sub(r"\S+://\S+|www\.\S+", "(an address)", str(text)).replace("@", "").split())
+
+
 def run(input, nova):
     p, ref = input.get("params") or {}, input["record"]["ref"]
     by_person = str(p.get("by_kind") or "") == "person"   # a person handed the part in: no agent's words, and no document read for them
@@ -180,7 +185,7 @@ def run(input, nova):
         more = f" and {len(dropped) - MAX_LEFT_OUT} more" if len(dropped) > MAX_LEFT_OUT else ""
         whole.append(f"{agent} named documents it was not shown, so they are left out as sources: {', '.join(dropped[:MAX_LEFT_OUT])}{more}.")
     notes += [{"words": words} for words in whole]
-    notes += [{"field": tag, "words": f"{KINDS['check']}: a row for this table was left out, for a person to add if it is needed. {why}"}
+    notes += [{"field": tag, "words": f"{KINDS['check']}: a row for this table was left out, for a person to add if it is needed. {nameless(why)}"}
               for tag, why in rows_bad[:4]]
     return {"output": {"values": json.dumps(values), "notes": json.dumps(notes),
                        "table_rows": json.dumps([{"table": r["table"], "cells": " | ".join(r["cells"]), "from": r.get("from", "")} for r in rows]),

@@ -105,6 +105,18 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
   comments its record has). A document kept closer than its submission is left out, as the module leaves it: both actions
   ask for documents with `leaves_out`.
 
+- fill-document is written as one action that changes nothing (`own/fill-document`) with document control's fill writing what it
+  works out (`through`), held to the module's tests (`tests/test_sbir_fill_own*.py`); the module does not run it yet. What an
+  agent was shown is asked of Nova (`nova.shown`: keys only). They differ:
+  - what the module says in a comment on the submission (what could not be established, documents cited and not shown, rows and
+    figures left out) is a comment in the document, and a note that cannot be placed in the file is not said anywhere;
+  - a document cited by its number or title is no source: only keys are matched; the month's kept review is not among what was shown;
+  - each draft written says nobody has read it, and a release refuses such a document until a person says they have read it (which they
+    can no longer do once the review has locked it);
+  - what an agent was shown counts as what it may have written from: where fewer may read one of those documents than the draft,
+    nothing of that answer is written;
+  - a cell of a new row under a column whose heading signs or certifies is not left out (an own action is not told the headings).
+
 With G5 and G8 built, and G1 to G3 and G6, what the table above still waits for on write-draft, write-research, write-profile,
 write-dossier, save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an
 agent's answer and asks for records outside the run's own tree is refused. fill-document also waits for G15.

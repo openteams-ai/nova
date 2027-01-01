@@ -60,9 +60,14 @@ DIFFERS = {name: ON_THE_SUBMISSION for name in (
     "test_a_figure_for_a_field_that_is_not_of_the_chunk_is_left_out_and_the_others_are_drawn",
     "test_the_comment_on_figures_not_drawn_names_nobody",
     "test_a_figure_only_the_drawing_finds_wrong_costs_no_other",
-    "test_a_row_still_wrong_is_left_out_and_named_and_costs_no_other_row_and_no_field")}
+    "test_a_row_still_wrong_is_left_out_and_named_and_costs_no_other_row_and_no_field",
+    "test_a_table_of_two_rows_grows_to_the_five_items_the_analyst_gives_and_nothing_else_does")}
 DIFFERS["test_an_answer_that_cites_two_documents_leaves_the_words_in_the_file_and_the_form_names_both"] = (
     "a document cited by its number is not a source: Nova gives the keys of what was shown, and no other name")
+
+
+DIFFERS["test_the_analyst_leaves_a_document_blank_that_does_not_apply_and_everyone_after_it_is_told"] = (
+    "what goes through an action says nobody has read it, and a release refuses such a document until a person says they have")
 
 
 def kept_here(names: dict) -> None:
