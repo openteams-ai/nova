@@ -235,6 +235,7 @@
         }
       ],
       "by_hand": true,
+      "main": true,
       "asks": ["change_summary"]
     },
     {

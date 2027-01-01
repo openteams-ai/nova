@@ -128,7 +128,8 @@ from . import decimals
 # 1.363: The document control and grant modules' documents and batches say no states: their workflows do (#768). A way made by hand in a workflow may say ``asks`` (fields
 #        its dialog asks for) and ``only_by`` (who alone takes it). A state whose steps have the ways out needs none of its own. A kind of a
 #        type that said states is lent them, as that type is, for the workflows approved before. A signature that names a state, on a type that
-#        lists none, is given in the workflow's ``in_force`` state. A person's moves are listed before the others.
+#        lists none, is given in the workflow's ``in_force`` state. A person's moves are listed before the others. A task asks the gates
+#        of the ways its own step takes, never those of a way somebody takes by hand.
 CORE_CONTRACT = "1.363"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
