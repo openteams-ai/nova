@@ -1,0 +1,11 @@
+{
+  "remark": [
+    "The start guard sbir.start as an action of an organization's own (#770): the batch's workflow names it as trigger.start_check. A check may ask",
+    "for no record, so what is wrong with the agencies is said by own.collect on the batch, and the start's note about no agency is not there."
+  ],
+  "id": "sbir.start-check",
+  "title": "Check the settings before the month starts",
+  "summary": "Refuses a start only when the SBIR settings cannot work.",
+  "record": "SbirBatch",
+  "organization": ["sbir.max_topics"]
+}

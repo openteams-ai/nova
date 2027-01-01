@@ -93,15 +93,49 @@ def own_solicitation(doc: dict, context: bool = True, supersede: bool = True) ->
 def _workflows() -> dict[str, str]:
     out = _files("workflows")
     out["sbir-solicitation"] = remarks.dumps(own_solicitation(remarks.raw(out["sbir-solicitation"])))
+    out["sbir-batch"] = (MODULE / "own" / "sbir-batch.json").read_text(encoding="utf-8")   # written as the organization's own
     return out
 
 
+# the actions the month's workflow (modules/sbir/own/sbir-batch.json) and its skill's check name
+BATCH = ("start-check", "open-batch", "collect", "load-export", "batch-topics", "check-review", "keep-review", "write-draft",
+         "pick-research", "research-topics", "write-research", "accept-batch", "write-summary")
+SOURCE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "researcher", "reviewer")
+
+
 def _own_parts(hub) -> None:
-    """The actions of ``modules/sbir/own`` that stand for pack.py's code, and the skill that names one as its check."""
-    for name in PROFILE:
+    """The actions of ``modules/sbir/own`` that stand for pack.py's code, and the skills that name one as their check."""
+    for name in (*PROFILE, *BATCH):
         _until_stuck({f"action {name}": (name, own_action(name).replace(f'"sbir.{name}"', f'"{name}"'))}, lambda x: _action(hub, x))
     skill = (MODULE / "skills" / "sbir-solicitation.md").read_text(encoding="utf-8").replace("\nid: sbir-solicitation\n", "\nid: sbir-solicitation\ncheck: check-profile\n")
     _until_stuck({"skill sbir-solicitation": ("sbir-solicitation", skill)}, lambda x: _skill(hub, x))
+    skill = (MODULE / "skills" / "sbir-review.md").read_text(encoding="utf-8").replace("\nid: sbir-review\n", "\nid: sbir-review\ncheck: check-review\n")
+    _until_stuck({"skill sbir-review": ("sbir-review", skill)}, lambda x: _skill(hub, x))
+
+
+def _places(hub) -> None:
+    """The organization's approval of the places the collection fetches from (Settings, Where data goes)."""
+    boss = hub.member(APPROVER)
+    for x in hub.places_asked():
+        try:
+            row = hub.propose_internet_asked(boss, x["name"])
+            hub.approve_policy(boss, "internet", row["key"], row["version"], alone="the only policy owner of this organization")
+        except Exception as exc:  # noqa: BLE001
+            REFUSED[x["name"]] = _why(exc)
+
+
+def _access(hub) -> None:
+    """The month's own actions write on a batch what they read of the agencies and solicitation profiles, which is taken only where whoever
+    may open the batch may open those: this organization opens the three types to everyone (REBUILD.md says the choice)."""
+    from conftest import say_access
+    say_access(hub, "sbir", {"view": ["everyone"]}, by="priya", approver=APPROVER)
+
+
+def _source_space(hub) -> None:
+    """The space a person makes by hand, and limits: what the SBIR spaces own.open-batch makes take their limit from."""
+    priya = hub.member("priya")
+    made = hub.create_record(priya, "Space", {**hub.space_defaults("Space"), "name": "SBIR"})
+    hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, f"Space/{made['id']}", "see", [], list(SOURCE_GROUPS))
 
 
 def _renamed(text: str) -> str:
@@ -216,6 +250,7 @@ def make_own(hub) -> None:
     skills = {p.stem: p.read_text(encoding="utf-8") for p in sorted((MODULE / "skills").glob("*.md"))}
     _until_stuck({f"skill {i}": (i, t) for i, t in skills.items()}, lambda x: _skill(hub, x))
     _space_field(hub)
+    _source_space(hub)
     types = {}
     for tid, text in _files("types").items():
         doc, left = _without_code_checks(remarks.raw(text))
@@ -237,6 +272,7 @@ def make_own(hub) -> None:
         else:
             for key in types:
                 REFUSED.pop(key, None)
+    _access(hub)
     for key, text in _actions().items():
         _until_stuck({f"action {key}": (key, text)}, lambda x: _action(hub, x))
     _own_parts(hub)
@@ -275,3 +311,4 @@ def make_own(hub) -> None:
                 hub.approve_agent_profile(hub.member(APPROVER), m["id"], got["version"], alone="the only policy owner of this organization")
         except Exception as exc:  # noqa: BLE001
             REFUSED[f"profile {m['id']}"] = _why(exc)
+    _places(hub)

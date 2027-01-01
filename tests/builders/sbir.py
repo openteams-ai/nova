@@ -301,8 +301,50 @@ def use_standin(hub) -> None:
     real = getattr(src.connect_site, "real", src.connect_site)
     src.connect_site = lambda hub, cfg, actor=None: StandinSite(hub)
     src.connect_site.real = real   # for a test of the module's own client
-    if sbir_own.ON:   # the stand-in models are the test's, not the organization's: the module's own answer for its skills
-        hub.models._standins = {**_files_of_the_module_standins(), **hub.pack.standins}
+    if sbir_own.ON:
+        _own_standins(hub)
+
+
+def _own_standins(hub) -> None:
+    """On the organization without the module: the module's own answers for its skills (a model is the test's, not the organization's),
+    the feed above for what ``own.collect`` fetches, and a tick of the clock where a test calls the module's collection."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    from urllib.parse import parse_qs, urlsplit
+
+    from nova import asks, clock, internet, outside
+
+    hub.models._standins = {**_files_of_the_module_standins(), **hub.pack.standins}
+
+    def site(address, send, most):
+        cfg = {"site": f"https://{urlsplit(address).netloc}"}
+        try:
+            status, _headers, raw = lib.source.connect_site(hub, cfg).submit_form(urlsplit(address).path, fields=send)
+        except outside.RateLimited as exc:
+            return {"status": 429, "content_type": "", "text": "", "truncated": False, "size": 0, "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
+        return {"status": status, "content_type": "", "text": raw.decode("utf-8-sig"), "truncated": False, "size": len(raw)}
+
+    real = getattr(internet.fetch, "real", internet.fetch)
+
+    def fetch(url, cfg, **how):
+        parts = urlsplit(url)
+        if parts.hostname != "api.www.sbir.gov":
+            return real(url, cfg, **how)
+        params = {k: v[0] if k == "agency" else int(v[0]) for k, v in parse_qs(parts.query).items()}
+        try:
+            status, _headers, body = lib.source.connect(hub, {"api": f"https://{parts.netloc}/public/api"}).get("/solicitations", params)
+        except outside.RateLimited as exc:
+            return {"url": url, "status": 429, "content_type": "", "text": "", "truncated": False, "size": 0, "title": "",
+                    "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
+        text = json.dumps(body)
+        return {"url": url, "status": status, "content_type": "application/json", "text": text, "truncated": False, "size": len(text), "title": ""}
+    fetch.real = real
+    asks.Asks._submit, internet.fetch = staticmethod(site), fetch
+
+    def collect(hub, now):
+        hub.engine.tick(now + timedelta(minutes=1))
+        return {}
+    lib.collect.collect = collect
 
 
 def make(hub) -> None:

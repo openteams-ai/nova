@@ -1,0 +1,36 @@
+{
+  "remark": [
+    "The clock's collection (the module's tick sbir.collect) as an action of an organization's own (#770): it stands as work of the state the batch",
+    "waits in, and goes on until the topics are written or it says why not. The website's file holds every open topic (a form's fields are fixed",
+    "words, so no agency can be ticked) and the API is asked an agency at a time. All pages of a go are read in that go."
+  ],
+  "id": "sbir.collect",
+  "title": "Collect the month's topics",
+  "summary": "Reads the open topics from SBIR.gov, and writes the new ones on the batch. An export attached meanwhile stops it.",
+  "record": "SbirBatch",
+  "reads": ["export", "period", "run", "snapshot", "fetch_error", "fetch_failures"],
+  "organization": ["sbir.programs", "sbir.keywords", "sbir.max_topics"],
+  "asks": {
+    "Agency": ["name", "identifier", "part_of", "retired"],
+    "SbirBatch": ["export", "topics"]
+  },
+  "writes": {
+    "set": ["topics", "topic_count", "left_out", "narrowed_to", "snapshot", "fetch_failures", "fetch_error"]
+  },
+  "goes_on": true,
+  "fetches": [
+    {"id": "site", "address": "https://www.sbir.gov/topics", "send": {"status": "Open", "op": "Download"}, "megabytes": 10,
+     "why": "the file of every open topic"},
+    {"id": "agency", "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&agency={agency}&start={start}", "megabytes": 10,
+     "values": {"agency": {"one_of": ["DOD", "HHS", "NASA", "NSF", "DOE", "USDA", "EPA", "DOC", "ED", "DOT", "DHS"]}, "start": {"type": "integer"}},
+     "why": "an agency's open topics, when the file does not come"},
+    {"id": "open", "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&start={start}", "megabytes": 10,
+     "values": {"start": {"type": "integer"}}, "why": "every open topic, when the organization follows none or one SBIR has no code for"}
+  ],
+  "output": [
+    {
+      "name": "summary",
+      "type": "string"
+    }
+  ]
+}
