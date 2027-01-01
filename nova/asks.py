@@ -615,10 +615,11 @@ class Asks:
         if work not in self.a.asks_agents:
             raise Refused(f"it asks whether an agent can do {str(work)[:48]!r}, which its definition does not name (asks_agents)")
         run = self.run
-        step = self.hub.workflow_of(run)[0].step(str(work)) if run else None
+        wf = self.hub.workflow_of(run)[0] if run else None
+        step = wf.step(str(work)) if wf else None
         if step is None:
             raise Refused(f"the workflow it runs in has no work {str(work)[:48]!r}")
-        able = self.hub.engine.agents_that_could(step)
+        able = self.hub.engine.agents_that_could(step, wf)
         return {"web": web_access.server_allows(), "agent": bool(able),
                 "search": any({"web_search", "web_fetch"} <= {t["name"] for t in web_access.step_tools(self.hub, m, step)} for m in able), "room": self._room(run, step, able)}
 

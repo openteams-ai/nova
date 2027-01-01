@@ -6432,24 +6432,27 @@ class Engine:
                     if not hub.reads_given(member, dc, step):
                         yield dc, ref
 
-    def agents_could(self, step) -> bool:
+    def agents_could(self, step, wf=None) -> bool:
         """Whether an agent of this hub, as its members stand now, could take a step's work: the rules of
         ``eligibility`` that one run does not decide. The step is a task or a decision that is not for people only,
         not signed by a person, and (a decision) gives agents criteria; and an active agent with an active sponsor
         holds its role, may take on its risk, has its skill (or its prompt block's capability) and may read the
         records the work reads. A step that names its member (``assign_to``) is the same: an agent it names takes
         the work when it fits so (``_route``); a step with no role is one person's own work, which no agent takes.
-        What a run adds (who did the work before, an earlier step's data, a directive of its subject) may still keep
-        an agent from one item of it. What the workflow's pages mark as work an agent may do."""
-        return bool(self.agents_that_could(step))
+        What a run adds (who did the work before, where its record is kept, a directive of its subject) may still keep
+        an agent from one item of it. What the workflow's pages mark as work an agent may do. ``wf``: the version the
+        step is of, where it is not the one in force: what an earlier step of it gives is read by ``data_bars``."""
+        return bool(self.agents_that_could(step, wf))
 
-    def agents_that_could(self, step) -> list[dict]:
+    def agents_that_could(self, step, wf=None) -> list[dict]:
         """The agents ``agents_could`` finds for a step: each active agent of this hub that could take its work, as the
         members stand now (the workflow's page names them, so a person may see which agent would do it)."""
         capability = self._agent_capability(step)
         if not capability:
             return []
-        return [m for m in self.hub.step_holders(step) if self._agent_fits(m, step, capability)]
+        wf = wf or self.hub._workflow_in_force(step.workflow)
+        return [m for m in self.hub.step_holders(step) if self._agent_fits(m, step, capability)
+                and (wf is None or not any(self.data_bars(m, wf, step)))]
 
     def answer_agents(self, run: dict, step, f: dict) -> set[str] | None:
         """The agents a member field of ``step``'s answer with ``agents = true`` may offer: those that could take the

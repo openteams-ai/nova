@@ -258,3 +258,15 @@ def test_the_way_out_names_what_an_action_says_it_gives_and_else_only_says_by_na
     step = lambda action: wfmod.Step(id="made", title="Made", kind="automation", action=action)   # noqa: E731
     assert written._first_given(step("record.create")) == "id"
     assert written._first_given(step("context.set")) == "" and written._first_given(step("own.not-there")) == ""
+
+
+def test_the_workflow_page_does_not_name_an_agent_the_queue_keeps_off(written):
+    named = lambda source: [m["id"] for m in written.engine.agents_that_could(wf.step("write"), wf)  # noqa: E731
+                            ] if (wf := written.check_workflow(source)) else []
+    written.approve_workflow(M(written, "amara"), "pieces-flow",
+                             written.propose_workflow(M(written, "rana"), pieces("add.figures"), "x")["version"])
+    assert named(pieces("add.figures")) == ["scribe-agent"]
+    assert named(pieces("add")) == []   # of a version that is not in force, as the page of a proposal asks
+    written.approve_workflow(M(written, "amara"), "pieces-flow",
+                             written.propose_workflow(M(written, "rana"), pieces("add"), "x")["version"])
+    assert not written.engine.agents_could(written.workflow("pieces-flow")[0].step("write"))   # with no version said

@@ -704,7 +704,7 @@ class _Ctx:
         if w.id not in self._agents:
             out = []
             if w.kind in ("task", "gate"):
-                for m in self.hub.engine.agents_that_could(w):
+                for m in self.hub.engine.agents_that_could(w, self.wf):
                     out.append({"id": m["id"], "name": m["name"], "profile": m.get("profile") or {},
                                 "draft": self.hub.is_web_agent(m)})
             self._agents[w.id] = out

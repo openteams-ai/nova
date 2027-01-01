@@ -3458,7 +3458,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if step and item["kind"] in ("task", "gate"):   # (``step_title``: as they may be told it)
             risk = f'<span class="badge risk-{e(step.risk)}">{e(step.risk)}</span>'
             dl += [("Step", e(item.get("step_title") or step.title)), ("Agent risk", risk),
-                   ("Agents", "an agent here may do this" if self.hub.engine.agents_could(step)
+                   ("Agents", "an agent here may do this" if self.hub.engine.agents_could(step, wf)
                     and not item["persons_only"] else "a person must do this")]
             if step.kind == "gate":
                 dl.append(("Decided by", "a person, who signs" if step.signer == "person" else
@@ -4433,7 +4433,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         """The steps of a workflow an agent of this hub could take as its members stand now
         (``Engine.agents_could``): the work its pages mark as an agent's to take."""
         could = self.hub.engine.agents_could
-        return {s.id for s in wf.steps if could(s)}
+        return {s.id for s in wf.steps if could(s, wf)}
 
     STEP_KINDS = {"task": ("Task", "T"), "gate": ("Decision", "D"), "automation": ("Automation", "A"),
                   "wait": ("Wait", "W")}
