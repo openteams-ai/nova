@@ -33,10 +33,6 @@
   "plural": "SBIR batches",
   "order": 50,
   "layout": "record",
-  "made_by": {
-    "workflow": "sbir-batch",
-    "says": "the workflow Review a month's new topics opens each month's batch"
-  },
   "title": "{title}",
   "workflow": {
     "id": "sbir-batch",

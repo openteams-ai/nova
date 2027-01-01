@@ -25,10 +25,6 @@
   "order": 51,
   "title": "{title}",
   "summary": "The package of documents for one SBIR topic: filled by the analyst agent, finished by its SME, approved by management and document control, submitted to the agency, and the agency's answer.",
-  "made_by": {
-    "workflow": "sbir-batch",
-    "says": "accepting a topic in a month's batch makes its submission (Review a month's new topics)"
-  },
   "workflow": {
     "id": "sbir-submission",
     "when": "record.status == 'drafting'"
