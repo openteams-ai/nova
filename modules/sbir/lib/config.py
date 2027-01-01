@@ -109,8 +109,9 @@ def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
         rows = []
     if not rows:
         return listed, []
+    # one marked as retired before agencies were archived, and not archived since (the organization's own workflow is about agencies), stays out
     # an agency that is part of another (the Navy, of the Department of Defense) is not asked: SBIR.gov lists its topics under its parent
-    live = sorted((r for r in rows if not hub.marked(r, "finished") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
+    live = sorted((r for r in rows if not hub.marked(r, "finished") and not r.get("retired") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
     if not live:
         raise ValueError("Every agency is archived, so there is none to ask for topics: add an agency, or bring one back")
     codes = [" ".join(str(r.get("identifier") or "").split()) for r in live]

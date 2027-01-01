@@ -101,7 +101,7 @@ def test_a_date_is_grouped_by_a_period_and_given_as_its_first_day(yard):
 
 def test_groups_across_types_and_through_one_reference(yard):
     assert given(yard, by="type") == [("Job", 7), ("Site", 2)]
-    assert given(yard, by="state") == [("Done", 1), ("In hand", 1), ("To do", 5), (None, 2)]
+    assert given(yard, by="state") == [("Active", 2), ("Done", 1), ("In hand", 1), ("To do", 5)]   # (the sites: Nova's plain workflow)
     assert given(yard, query="type = Job", by="helps.name as site") == [("Far site", 1), ("Open site", 1), ("Shut site", 1), (None, 4)]
     approved(yard.hub, JOB.replace('label = "Job"', 'label = "Yard job"'))
     assert given(yard, by="type") == [("Site", 2), ("Yard job", 7)]   # by the word people read, not its id
@@ -292,7 +292,7 @@ def test_the_columns_of_an_answer_are_said_without_reading_a_record(yard, monkey
     ({"query": "type = Job", "by": "record"}, "`record` is another in each record"),
     ({"query": "type = Job", "totals": "sum(title)"}, "sum is of a number, and `title` is not one"),
     ({"query": "type = Job", "totals": "sum(due)"}, "sum is of a number, and `due` is not one"),
-    ({"query": "type = Yard", "by": "state"}, "no type here has a state"),
+    ({"query": "type = UserGroup", "by": "state"}, "no type here has a state"),
     ({"columns": "seen"}, "`seen` is a field of a type: start with type = <Type>"),
     ({"query": "type = Job AND due > soon", "columns": "record"}, "the query, at character")])
 def test_a_request_that_cannot_be_answered_says_why(yard, request_, said):

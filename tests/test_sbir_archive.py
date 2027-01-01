@@ -111,6 +111,17 @@ def test_the_own_actions_leave_out_an_archived_agency(firm, action):
     assert own_settings(h, action) == [c for c in codes if c != codes[0]]
 
 
+def test_an_agency_still_marked_as_retired_is_not_asked_for_topics(firm):
+    """Where the upgrade could not archive it: the organization's own workflow is about agencies."""
+    h = firm
+    two_agencies(h)
+    config = h._lib.config
+    codes, _ = config.followed_split(h, [])
+    agency = next(r for r in h.records.search("Agency", limit=None) if r.get("identifier") == codes[0] and not r.get("part_of"))
+    h.db.records.c.update_one({"_id": f"Agency/{agency['id']}"}, {"$set": {"data.retired": True}})
+    assert config.followed_split(h, [])[0] == [c for c in codes if c != codes[0]]
+
+
 def test_the_upgrade_archives_the_retired_agencies_as_one_more_version(firm):
     h = firm
     two_agencies(h)
