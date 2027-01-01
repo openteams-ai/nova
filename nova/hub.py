@@ -2319,15 +2319,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{new.label} is of another")
         if schema.made_only_by_workflow(new):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(new.label))} is made only by a workflow")
-        before = self.records.read(old_type, rid)
-        if not before:
-            raise NotFound(f"there is no {ref}")
-        old_as, new_as = self.type_for(old, before), self._kind_as_followed(new, old, before, data)
-        if not self._same_lifecycle(old_as, new_as):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} and {schema.a_an(schema.mid_sentence(new.label))} "
-                          f"go through different stages ({', '.join(old_as.state_label(x) for x in old_as.states()) or 'none'} "
-                          f"and {', '.join(new_as.state_label(x) for x in new_as.states()) or 'none'}): a record does not "
-                          f"change between them")
         if member.get("kind") != "automation":
             self.require_writer(member, ref, f"change {self.records_words(old_type)}")
             self.require_writer(member, rtype, f"write {self.records_words(rtype)}", at=ref)   # as another kind, where it is kept
@@ -2342,6 +2333,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             why = self.kind_change_refusal(member, old, ref, before)
             if why is not None:
                 raise why
+            if not self._same_lifecycle(old, new_as):   # (said only to whoever may change it: it tells the stages its workflow has)
+                raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} and {schema.a_an(schema.mid_sentence(new.label))} "
+                              f"go through different stages ({', '.join(old.state_label(x) for x in old.states()) or 'none'} "
+                              f"and {', '.join(new_as.state_label(x) for x in new_as.states()) or 'none'}): a record does not "
+                              f"change between them")
             if old.lifecycle:
                 st = schema.first(before, old.lifecycle["path"])
                 if st in old.lifecycle.get("locked", []):
