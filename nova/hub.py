@@ -229,6 +229,11 @@ class Withheld(ProviderMissing):
     types and fields only."""
 
 
+class NotAllowed(Withheld):
+    """An agent's step can't be worked out because the agent may not read what it names: no further try changes that, so the work goes to
+    people at once, and whoever set it going is told."""
+
+
 class Conflict(Invalid):
     """The thing changed since the caller read it. ``who``: the name of whoever changed it, where it is known."""
     status = 409

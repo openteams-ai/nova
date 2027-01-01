@@ -14,6 +14,7 @@ from nova.hub import Denied, Invalid, ProviderMissing
 from nova.live import live_of
 from nova.web.server import App, make_handler
 from test_own_actions import a_problem, approved, in_force
+from test_module_added_pages import _at
 from test_reach_core import _world
 from test_web import call, token
 from test_workflow_editor_in_browser import READY, card, editing, go, model, pick
@@ -616,3 +617,34 @@ def test_who_may_not_open_the_source_reads_the_answer_and_nothing_else_of_it(mad
     assert "the answer" in pages[f"/api/items/{check}/context"]
     for path, body in pages.items():
         assert "Open to all" not in body and "read_as_workflow" not in body, path
+
+
+def test_an_agent_that_may_not_read_what_the_step_names_gives_the_work_to_people_at_once_and_says_what_is_missing(made, monkeypatch, caplog):
+    """Nothing of any record is said: the type, the agent's groups and the list to put them on. The log keeps what was raised."""
+    hub, refs = made
+    run = started(hub, refs)
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": [*M(hub, AGENT)["roles"], *M(hub, "liam")["roles"]]})
+    off_the_list(hub, monkeypatch, ["Audit"], AGENT)
+    iid = item(hub, run, "look")["_id"]
+    hub.engine.claim(M(hub, AGENT), iid)
+    with pytest.raises(ProviderMissing, match="may not read audit"):
+        hub.engine.context(M(hub, AGENT), iid)
+    kept = hub.db.items.get(iid)
+    assert (kept["status"], kept["claimed_by"], bool(kept["persons_only"])) == ("open", None, True)
+    for said in ("“What is open” could not be worked out", f"{M(hub, AGENT)['name']} may not read audit", "on the View list of Audit",
+                 "permission specification", hub.role_name(M(hub, AGENT)["roles"][0])):
+        assert said in kept["note"], (said, kept["note"])
+    assert "Thirty" not in kept["note"] and "Fix the gate" not in kept["note"]
+    assert "may not read audit" in caplog.text   # what the action raised
+    told = [i for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if "may not read audit" in str(i.get("title"))]
+    assert [i["assignee"] for i in told] == ([] if kept["assignee"] == M(hub, "amara")["id"] else [M(hub, "amara")["id"]])
+    page = App(hub, dev=False).handle("GET", f"/records/{refs['slip']}", _at(hub, "amara"), b"")[2].decode()
+    assert "may not read audit" in page
+
+
+def test_a_person_who_may_not_read_what_the_step_names_is_told_the_same_in_its_place(made, monkeypatch):
+    hub, refs = made
+    run = started(hub, refs)
+    off_the_list(hub, monkeypatch, ["Audit"], "liam")
+    said = shown(hub, run, "liam")["not_shown"]
+    assert "may not read audit" in said and "on the View list of Audit" in said

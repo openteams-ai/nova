@@ -100,6 +100,7 @@ class Asks:
         self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
         self.asked = 0
+        self.not_read: set[str] = set()   # the types it asked for that whoever it reads as may not read, for who is told why it stopped
         self.given: list[str] = []   # the records it was given, besides the one it works on
         self.read_for: dict[str, set[str]] = {}   # each record it was given, with the fields of it, for who is then given its answer
         self.limits: set[str] = set()   # the limits on seeing them that held then
@@ -472,6 +473,7 @@ class Asks:
 
     def _reads(self, member: dict, rt) -> None:
         if not self.hub.may_read(member, rt.id):
+            self.not_read.add(rt.id)
             raise Refused(f"{member.get('name') or 'who set it going'} may not read {schema.mid_sentence(rt.plural)}")
 
     def find(self, member: dict, type=None, where=None, sort=None, limit=50, whole=False) -> list[dict] | None:

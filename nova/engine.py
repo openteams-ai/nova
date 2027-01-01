@@ -8036,22 +8036,30 @@ class Engine:
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
         member's data classes allow), and the shape of the answer."""
-        from .hub import Withheld
+        from .hub import NotAllowed, Withheld
         item, run, wf, step = self._opened(member, item_id)
         try:
             return self._step_view(member, item, run, wf, step)
         except Withheld as exc:
-            self._given_back(member, item, str(exc))
+            self._given_back(member, item, str(exc), at_once=isinstance(exc, NotAllowed))
             raise
 
-    def _given_back(self, member: dict, item: dict, why: str) -> None:
+    def _given_back(self, member: dict, item: dict, why: str, *, at_once: bool = False) -> None:
         """An agent's work whose step may not give it what it was to be given goes back with the reason, so a person reads why and can take it;
-        after as many times as an answer is refused, it goes to people."""
+        after as many times as an answer is refused, it goes to people. ``at_once``: it goes to people now, and the person who set the run
+        going is told where the work did not go to them."""
         if item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
             return
         before = sum(1 for e in self.hub.db.events.find({"subject": f"item:{item['id']}", "action": {"$in": ["item.released", "item.escalated"]}})
                      if (e.get("data") or {}).get("withheld"))
-        self.release(member, item["id"], why, escalate=before + 1 >= self.MAX_REFUSED_AGENT, withheld=True)
+        left = self.release(member, item["id"], why, escalate=at_once or before + 1 >= self.MAX_REFUSED_AGENT, withheld=True)
+        if not at_once:
+            return
+        run, _, step = self.step_of(left)
+        starter = self.hub.db.members.get(run.get("started_by") or "")
+        if starter and starter["kind"] == "person" and starter.get("status") == "active" and starter["_id"] != left["assignee"] \
+                and self._sees(run)(starter["_id"]):
+            self._notice(run, step, f"{step.title}: {why}", assignee=starter["_id"])
 
     def _opened(self, member: dict, item_id: str):
         """``(item, run, workflow, step)`` of an item the member may open: out of their reach, or one their roles do not

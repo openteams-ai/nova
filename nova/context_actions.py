@@ -31,6 +31,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+import logging
 import re
 from functools import partial
 from types import SimpleNamespace
@@ -48,6 +49,8 @@ REF = re.compile(r"(?:[a-z]{1,20}: )?[A-Za-z0-9][A-Za-z0-9._/\-]{0,99}")
 
 CLOSED_TO_AGENTS = ("Not shown to an agent: it holds words from records that not everybody who reads this work may open.")
 STRANGERS_UNSAID = ("Not shown to this agent: it holds words from outside the organization, which the action's definition does not say.")
+
+log = logging.getLogger(__name__)
 
 
 def key_in(entry: str) -> str:
@@ -585,6 +588,18 @@ def _framed(shown: dict, source: str) -> dict:
             **({"lines": [mark(x) for x in shown["lines"]]} if "lines" in shown else {})}
 
 
+def _missing(hub, member: dict, types) -> str:
+    """What ``member`` lacks to be shown a step, and who gives it, where an action stopped at a type they may not read: types and groups by
+    name, and nothing of any record. "" when that is not why. Where the action reads as the workflow, it is not the member who reads."""
+    kinds = [rt for t in sorted(types) if (rt := hub.record_type_for_reading(t)) is not None and not hub.may_read(member, rt.id)]
+    if not kinds:
+        return ""
+    whose = [hub.role_name(g) for g in member.get("roles") or []]
+    group = (f"its group ({whose[0]})" if len(whose) == 1 else f"one of its groups ({', '.join(whose)})") if whose else "a group it is in"
+    return (f"{member.get('name') or member['id']} may not read {' or '.join(schema.mid_sentence(rt.plural) for rt in kinds)}. A policy owner "
+            f"puts {group} on the View list of {' and '.join(rt.label for rt in kinds)} in the permission specification that holds here.")
+
+
 def _without(line: str) -> dict:
     return {"sections": [], "parts": [], "not_shown": line}
 
@@ -795,7 +810,11 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
             record = None
     given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,
              **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {}), **({"step": step} if step else {})}
-    got = actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files, **run)["output"]
+    try:
+        got = actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files, **run)["output"]
+    except Exception as exc:
+        exc.not_read = set(answers.not_read)
+        raise
     return got, answers, record, block
 
 
@@ -848,8 +867,16 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         else:
             answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run, step=step.id)
         out = held(answer)
-    except Exception:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
-        line = f"“{got[0].title if got else key}” could not be worked out, so this step is shown without it."
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
+        log.warning("%s could not be worked out for %s on step %s of run %s: %s", key, member["id"], step.id, run.get("id"), exc,
+                    exc_info=True)
+        title = got[0].title if got else key
+        if why := _missing(hub, member, getattr(exc, "not_read", ())):
+            if member.get("kind") == "agent":
+                from .hub import NotAllowed
+                raise NotAllowed(f"“{title}” could not be worked out: {why}") from None
+            return _without(f"“{title}” could not be worked out, so this step is shown without it: {why}")
+        line = f"“{title}” could not be worked out, so this step is shown without it."
         if member.get("kind") == "agent":
             from .hub import ProviderMissing
             raise ProviderMissing(line) from None
