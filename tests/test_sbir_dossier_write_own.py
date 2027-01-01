@@ -5,6 +5,7 @@ import json
 import pytest
 
 import test_sbir_dossier as theirs
+from nova import agent_writes
 from builders.sbir_own import APPROVER
 from test_sbir import firm  # noqa: F401 - firm is a fixture
 from test_sbir_dossier import decide, read, stage
@@ -87,14 +88,16 @@ def test_an_area_the_sme_names_is_researched_again_and_one_not_finished_keeps_it
     assert "ROUND-2" not in text.replace(awards, "") and "8 of 8 areas were finished" in text
 
 
-def test_when_a_person_goes_on_for_the_agent_what_it_had_noted_is_not_written_unchecked(team, monkeypatch):
+def test_when_a_person_goes_on_for_the_agent_what_it_had_noted_is_written_as_the_agent_s(team, monkeypatch):
     monkeypatch.setitem(team.pack.standins, "sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "It cannot weigh this."})
     ref = theirs.started(team, fielded=True)
     theirs.run_all_local(team, log=theirs.quiet)
     theirs.by_hand(team, ref)
-    assert stage(team, ref) == "dossier-failed" and not read(team, ref).get("dossier")
-    decide(team, "ethan", ref, WF, "unsaved", "without-research")
-    assert read(team, ref)["dossier_note"].startswith("No deep research is on this submission")
+    assert stage(team, ref) != "dossier-failed"
+    sub = read(team, ref)
+    words = theirs.words_of(team, ref)
+    assert "Researched by the analyst agent" in words
+    assert "dossier" in agent_writes.mark_of(sub)["fields"]   # nobody has read it, though a person finished the work
 
 
 def test_an_agent_that_kept_nothing_at_all_is_not_taken_for_research(team, monkeypatch):

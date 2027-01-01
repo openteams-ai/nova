@@ -64,14 +64,12 @@ def kept_of(areas, sections):
 
 def run(input):
     params = input["params"]
-    # what a person finishing the agent's work finds of its notes would go in unchecked, so none of it does
-    sections = [] if params.get("by_kind") == "person" else json.loads(params.get("kept") or "[]")
-    listed = kept_of(areas_of(input), sections)
+    listed = kept_of(areas_of(input), json.loads(params.get("kept") or "[]"))   # (the agent's words, whoever finished its work)
     if not any(a["parts"] for a in listed):
         return {"output": {"title": "", "words": ""}}
     done = [a for a in listed if not a["missing"]]
     short = [a["name"] for a in listed if a["missing"]]
-    who = one(params.get("agent")) or "the analyst agent"
+    who = "the analyst agent" if params.get("by_kind") == "person" else one(params.get("agent")) or "the analyst agent"
     said = (f"Researched by {who} from the web and the company's documents. No person has checked it. {len(done)} of {len(listed)} areas were "
             f"finished" + (f"; not finished: {', '.join(short)}." if short else "."))
     out = [escaped(said), "This document is internal: it is not part of the submission and is never sent to the agency. Open a source before you "

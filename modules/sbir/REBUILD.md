@@ -103,8 +103,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
     open, is taken out too;
   - the note under the title is document control's, the file is named after the title alone, and the submission says nobody has
     read it until a person signs or presses **I have read it**, where the module marks it as made from outside words;
-  - a person finishing the agent's work has none of its notes written: nothing is saved, so the submission goes to
-    "could not be saved" and they go on without it, and their Note is not on the submission.
+  - a person finishing the agent's work has its notes written as the agent's, as the module has; where the agent noted nothing, the
+    submission goes to "could not be saved", where the module goes on and says so; their Note is not on the submission.
 - check-dossier and without-dossier are written as an organization's own (`own/`) and held to the module's tests
   (`tests/test_sbir_dossier_own.py`); the module does not run them yet. Whether an agent here can do the research is asked
   of Nova (`nova.agent_for`, yes or no). They differ: the research areas are read from a setting the organization's own SBIR
