@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.363",
+    "requires_core": "1.365",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "50",
+    "version": "51",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "51: the rooms and cuts of what a scoring agent is shown are document control's own (dms 144), and start-scoring is there as an action of an organization's own (own/). No stored data changes. Needs core 1.365.",
       "50: an SBIR batch's states are said by its workflow sbir-batch, and the ways cancelled work takes have words (#768). Records keep their state. Upgrade document control first: its Controlled document type waits, and goes in with this one. Needs core 1.363.",
       "49: a submission says no stages of its own: its workflow does. Nothing changes in who may do what. Needs document control 139 and core 1.352.",
       "48: what its groups start with is said as suggested lines, in the words of a permission specification, which whoever installs it takes, changes or leaves out (#782). No stored data changes. Needs core 1.335.",
@@ -181,7 +182,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=139", "spaces>=9"],
+    "requires": ["dms>=144", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
