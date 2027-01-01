@@ -23,10 +23,13 @@ def as_before(modules: Path) -> None:
             for f in doc["field"]:
                 f.pop(key, None)
             path.write_text(json.dumps({**doc, key: name}))
-        path = modules / module / "module.json"
-        said = json.loads(path.read_text())
-        said["module"]["version"] = str(int(said["module"]["version"]) - 1)
-        path.write_text(json.dumps(said))
+
+
+def next_version(path: Path) -> None:
+    """The module as it is now, as one after the version installed (one before would not meet what other modules require)."""
+    said = json.loads(path.read_text())
+    said["module"]["version"] = str(int(said["module"]["version"]) + 1)
+    path.write_text(json.dumps(said))
 
 
 def held(h) -> dict:
@@ -62,6 +65,7 @@ def test_nothing_changes_hands_over_the_upgrade_to_field_marks(tmp_path, monkeyp
     for module in KEYED:
         for name in ("module.json", *(f"types/{t}.json" for t in KEYED[module])):
             shutil.copy(now / module / name, tmp_path / "modules" / module / name)
+        next_version(tmp_path / "modules" / module / "module.json")
         h.upgrade_module(h.member(reviewed_by(h, module)), module)
     assert "assignee" not in h.record_type("Agency").doc and "due" not in h.record_type("Task").doc   # the marks are in force
     assert {t: (rt.assignee, rt.due) for t, rt in h.record_types().items()} == types
