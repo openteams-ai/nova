@@ -165,17 +165,17 @@ def _asked(hub, who: str, path: str, whole: bool = False) -> dict[str, int]:
     return said
 
 
-def _copies(hub, ref: str, n: int) -> None:
-    """``n`` more rows like the one of ``ref``, each under its own name."""
+def _copies(hub, ref: str, n: int, start: int = 0) -> None:
+    """``n`` more rows like the one of ``ref``, each under its own name, counted from ``start``."""
     row = hub.db.records.get(ref)
     kind = ref.partition("/")[0]
     hub.db.records.insert_many([{**json.loads(json.dumps(row, default=str)), "_id": f"{kind}/copy-{i}", "id": f"copy-{i}", "key": f"COPY-{i}", "kn": i, "assignee": None, "reporter": None,
-                                 "data": {**row["data"], "id": f"copy-{i}", ("name" if "name" in row["data"] else "title"): f"Copy {i:03}"}} for i in range(n)])
+                                 "data": {**row["data"], "id": f"copy-{i}", ("name" if "name" in row["data"] else "title"): f"Copy {i:03}"}} for i in range(start, start + n)])
 
 
 @pytest.mark.parametrize("many", [
-    lambda hub, y: _copies(hub, y["Empty shelf"], 500),
-    lambda hub, y: _copies(hub, y["Notes"], 300)], ids=["spaces", "records"])
+    lambda hub, y, n, start=0: _copies(hub, y["Empty shelf"], n or 500, start),
+    lambda hub, y, n, start=0: _copies(hub, y["Notes"], n or 300, start)], ids=["spaces", "records"])
 @pytest.mark.parametrize("page, whole", [("/", False), ("/records/{Hire a boat}", False), ("/records/{Hire a boat}", True), ("/records/{Contracts}", True)])
 def test_a_page_asks_the_database_as_often_however_much_there_is(hub, y, monkeypatch, many, page, whole):
     monkeypatch.setattr("nova.restrictions._TTL", 3600.0)   # (read again every other second, else)
@@ -183,9 +183,12 @@ def test_a_page_asks_the_database_as_often_however_much_there_is(hub, y, monkeyp
         py.space(hub, n)
     hub.panel_fold(M(hub, "una"), [y["Harbour project"]])
     path = page.format(**y)
+    # one more before counting: what another part of the page had already read of the one there was, the panel reads for all it alone names,
+    # in one question however many those are, so it is counted with one of them as with hundreds
+    many(hub, y, 1)
     _asked(hub, "una", path, whole)
     few = _asked(hub, "una", path, whole)
-    many(hub, y)
+    many(hub, y, 0, 1)
     _asked(hub, "una", path, whole)
     assert _asked(hub, "una", path, whole) == few
 
