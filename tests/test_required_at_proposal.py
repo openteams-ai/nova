@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import M
+from conftest import M, set_access
 from test_mcp_setup import check, on, text_of
 from test_module_workflows import install
 from test_sbir_empty_org import empty_of, person
-from test_subtasks import TYPE, edge, state, task
+from test_subtasks import TYPE, edge, item_for, state, task
 
 from nova import workflows as wfmod
 from nova.hub import Invalid
@@ -195,3 +195,80 @@ def test_the_shipped_workflows_pass(monkeypatch):
         flows.setdefault(wf.id, wf)
     assert len(flows) > 20
     assert [f"{wid}: {p}" for wid, wf in flows.items() for p in hub._unfilled_problems(wf)] == []
+
+
+# ------------------------------------------------------------------ an agent's task that no agent may take for what it reads
+BARRED = ('As things stand no agent would take step write: {} may not read what "add" gave (workshop-billing): give it single '
+          'fields by name, such as add.figures')
+
+
+def pieces(*reads):
+    """A person adds figures from billing records, then somebody writes them up from what ``reads`` names."""
+    def work(wid, context, **more):
+        return [{"id": wid, "title": wid.capitalize(), "kind": "task", "context": list(context),
+                 "fields": [{"name": "figures", "type": "text"}], **more}]
+    return json.dumps({"id": "pieces-flow", "title": "Write it up", "record": "Writeup", "start": {"to": "first"}, "state": [
+        {"id": "first", "label": "First", "work": work("add", ["record:workshop-billing"])},
+        {"id": "second", "label": "Second", "work": work("write", reads, skill="workshop-visit-note-draft")},
+        {"id": "done", "label": "Done", "terminal": True}],
+        "edge": [{"id": "added", "label": "Added", "from": "first", "to": "second"},
+                 {"id": "written", "label": "Written", "from": "second", "to": "done"}]})
+
+
+@pytest.fixture
+def written(hub):
+    """The flow in force as one that reads nothing: a person adds, the documentation agent writes."""
+    hub.approve(M(hub, "amara"), "type", "Writeup", hub.propose("type", M(hub, "rana"), TYPE, "x")["version"])
+    hub.approve_workflow(M(hub, "amara"), "pieces-flow", hub.propose_workflow(M(hub, "rana"), pieces(), "x")["version"])
+    takers(hub, "workshop-documentation-assistant")
+    return hub
+
+
+def takers(hub, *writers):
+    set_access(hub, "pieces-flow", start=["workshop-technician"],
+               exits={"added": ["workshop-technician"], "written": list(writers)})
+
+
+def notes(hub, source: str) -> list[str]:
+    return hub.agent_read_notes(hub.check_workflow(source, member=M(hub, "rana")))
+
+
+def scribe(hub) -> str:
+    return M(hub, "scribe-agent")["name"]
+
+
+def test_an_agent_s_task_that_reads_a_whole_step_it_may_not_is_noted(written):
+    assert notes(written, pieces("add")) == [BARRED.format(scribe(written))]
+    version = written.propose_workflow(M(written, "rana"), pieces("add"), "x")["version"]   # a note, and no refusal
+    assert BARRED.format(scribe(written)) in written.agent_impact("pieces-flow", version)
+
+
+def test_the_note_is_what_keeps_the_agent_off_the_work(written):
+    written.approve_workflow(M(written, "amara"), "pieces-flow",
+                             written.propose_workflow(M(written, "rana"), pieces("add"), "x")["version"])
+    ref = f"Writeup/{written.create_record(NOVA, 'Writeup', {'title': 'One'})['id']}"
+    (run,) = written.engine.runs(record=ref)   # (the type's own workflow started it)
+    written.engine.complete(M(written, "amara"), item_for(written, run, "add"), {"figures": "12"})
+    item = written.db.items.find_one({"run_id": run["id"], "step_id": "write"})
+    may, why = written.engine.eligibility(M(written, "scribe-agent"), written.engine._item_row(item))
+    assert not may and "which holds workshop-billing data" in why
+
+
+def test_one_field_of_it_by_name_is_the_way_out(written):
+    assert notes(written, pieces("add.figures")) == []
+
+
+def test_records_the_step_itself_reads_are_noted_too(written):
+    (note,) = notes(written, pieces("record:workshop-billing"))
+    assert "step write" in note and "the workshop-billing records it is given" in note
+
+
+def test_with_a_person_in_the_group_nothing_is_said(written):
+    takers(written, "workshop-documentation-assistant", "workshop-technician")
+    assert notes(written, pieces("add")) == []
+
+
+def test_the_chat_s_check_shows_the_note(written):
+    on(written)
+    out = text_of(check(written, kind="workflow", id="pieces-flow", text=pieces("add")))
+    assert out["problems"] == [] and BARRED.format(scribe(written)) in out["impact"]

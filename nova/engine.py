@@ -6349,19 +6349,11 @@ class Engine:
         why = self.not_by_bar(run, step, member, you=you)
         if why:
             yield why
-        held = visibility.input_classes(hub, wf)
-        for dc in dict.fromkeys([*sorted(step.schemes), *sorted(visibility.given_classes(wf, step, held))]):
-            if not hub.reads_given(member, dc, step):
+        for dc, ref in self.data_bars(member, wf, step):
+            if ref is None:
                 yield f"it needs to read {hub._class_label(dc) if dc.startswith(field_lines.PREFIX) else dc} records"
-        # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
-        # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
-        from .visibility import step_classes
-        ids = {s.id for s in wf.steps}
-        for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
-            if ref in ids and ref != step.id:
-                for dc in sorted(step_classes(wf, wf.step(ref), held, on=True)):
-                    if not hub.reads_given(member, dc, step):
-                        yield self._reason(member, wf, ref, "it reads '{}', which holds " + f"{dc} data")
+            else:
+                yield self._reason(member, wf, ref, "it reads '{}', which holds " + f"{dc} data")
         if is_agent and (why := agent_writes.answer_closed(hub, member, wf, step, run)):
             yield why
         if space_starts.kept(hub, member, run, reach):
@@ -6413,6 +6405,24 @@ class Engine:
                 yield f"{capability} is not one of {member['name']}'s skills"
                 return
 
+    def data_bars(self, member: dict, wf, step):
+        """Each data class of what ``step`` of ``wf`` is given that ``member`` may not read, as ``(class, step)``: the earlier step
+        whose whole answer it is, or None for what the step reads itself. An agent or a person takes the work only with none."""
+        from .visibility import step_classes
+        hub = self.hub
+        held = visibility.input_classes(hub, wf)
+        for dc in dict.fromkeys([*sorted(step.schemes), *sorted(visibility.given_classes(wf, step, held))]):
+            if not hub.reads_given(member, dc, step):
+                yield dc, None
+        # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
+        # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
+        ids = {s.id for s in wf.steps}
+        for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
+            if ref in ids and ref != step.id:
+                for dc in sorted(step_classes(wf, wf.step(ref), held, on=True)):
+                    if not hub.reads_given(member, dc, step):
+                        yield dc, ref
+
     def agents_could(self, step) -> bool:
         """Whether an agent of this hub, as its members stand now, could take a step's work: the rules of
         ``eligibility`` that one run does not decide. The step is a task or a decision that is not for people only,
@@ -6451,11 +6461,11 @@ class Engine:
         return {m["id"] for m in self.hub.members("agent")
                 if all(self._agent_fits(m, s, c, run=run) for s, c in caps)}
 
-    def _agent_capability(self, step) -> str | None:
+    def _agent_capability(self, step, groups: list[str] | None = None) -> str | None:
         """What an agent's profile must list to take this step's work (its skill, or its prompt block's capability),
         or None when no agent may take the step whoever it is: not a task (a decision is people's), for people only, or
-        with no role (one person's own work, ``assign_to``)."""
-        if step.kind != "task" or not step.agents_may or not step.role:
+        with no role (one person's own work, ``assign_to``). ``groups``: those that take it, where the caller has them."""
+        if step.kind != "task" or not step.agents_may or not (groups or step.role):
             return None
         if step.block:
             try:
@@ -6464,15 +6474,16 @@ class Engine:
                 return None
         return step.skill
 
-    def _agent_fits(self, m: dict, step, capability: str, run: dict | None = None) -> bool:
+    def _agent_fits(self, m: dict, step, capability: str, run: dict | None = None, *, otherwise: bool = False) -> bool:
         """Whether this member is an agent that could take the step's work, as it stands now: it holds the role, its
         risk is within what it may take on, its sponsor is active, it has the capability, and it may read the
         records the work reads. An agent that reads outside words (the web, or text a stranger wrote) is given only a
         low-risk task, and, where ``run`` says which workflow, one the workflow leads to a person
-        (``web_access.work_barred``)."""
+        (``web_access.work_barred``). ``otherwise``: all of this but that it holds the role, which the caller knows, and what it
+        may read (``data_bars``)."""
         if m["kind"] != "agent" or m.get("status") != "active":
             return False
-        if not self.hub.takes_work(m, step):
+        if not otherwise and not self.hub.takes_work(m, step):
             return False
         if self.hub.is_web_agent(m):
             if step.kind != "task" or step.risk != "low" or web_access.waits_for_web(step):
@@ -6491,7 +6502,7 @@ class Engine:
         needs = step.schemes | (
             visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)) if wf else set())
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
-                    and all(self.hub.reads_given(m, c, step) for c in needs))  # it may read what the work reads
+                    and (otherwise or all(self.hub.reads_given(m, c, step) for c in needs)))  # it may read what the work reads
 
     def agents_due(self, item: dict) -> list[dict]:
         """The agents whose queue this open item is in: each may take it as it stands (``eligibility``, which is what an agent's

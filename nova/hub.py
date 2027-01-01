@@ -14361,6 +14361,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [wfmod.ParamProblem(f"step {s.id}: {words}", param)
                 for s in steps for param, words in checks[s.action](self, member, {**(s.params or {}), **more})]
 
+    def agent_read_notes(self, wf: wfmod.Workflow) -> list[str]:
+        """Each task that only agents would take and that, as things stand, none of them that otherwise could may read what it is
+        given (``Engine.data_bars``, which is what keeps it off the work): it would wait with nobody, and nothing would say why.
+        A note and no problem, for groups and what they read change."""
+        notes = []
+        for s in wf.steps:
+            if s.kind != "task":
+                continue
+            groups = self.work_takers(s, wf.record)   # (the version in hand may not be in force: its record says the Move list)
+            holders = {m["id"]: m for g in groups for m in self.active_holders(g)}
+            if s.assign_to and "{{" not in s.assign_to:
+                holders = {k: m for k, m in holders.items() if k == s.assign_to.removeprefix("member:")}
+            if any(m["kind"] == "person" for m in holders.values()) or not (capability := self.engine._agent_capability(s, groups)):
+                continue
+            barred = [(m, list(self.engine.data_bars(m, wf, s))) for m in holders.values()
+                      if self.engine._agent_fits(m, s, capability, otherwise=True)]
+            if not barred or not all(bars for _, bars in barred):
+                continue
+            agent, bars = barred[0]
+            for ref in dict.fromkeys(r for _, r in bars):
+                what = ", ".join(self._class_label(c) if c.startswith(field_lines.PREFIX) else c for c, r in bars if r == ref)
+                head = f"As things stand no agent would take step {s.id}: {agent['name']} may not read"
+                if ref is None:
+                    notes.append(f"{head} the {what} records it is given: let its group view them, or do not give it them")
+                else:
+                    first = next((f["name"] for f in wf.step(ref).fields), "<field>")
+                    notes.append(f'{head} what "{ref}" gave ({what}): give it single fields by name, such as {ref}.{first}')
+        return notes
+
     def action_check_notes(self, wid: str, version: int, member: dict) -> list[str]:
         """What a step's action would refuse a proposed version for when it runs, as things stand now (``ACTION_CHECKS``), for its approver:
         what was so when it was proposed may not be any more."""
@@ -15324,7 +15353,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
         """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
         force, or None): ``agent_impact`` is this over stored versions."""
-        notes = [*changes_signed(new), *self.after_gate_notes(new)]
+        notes = [*changes_signed(new), *self.after_gate_notes(new), *self.agent_read_notes(new)]
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:
             o = old_steps.get(s.id)
