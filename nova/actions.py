@@ -680,6 +680,8 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     if "." in a.id and not brought and not hub.action_versions(a.id) and replaced.of_module(hub, a.id) is None:
         problems.append(f"id: an id with a dot in it is a module's, and no module brought {a.id}: give yours one of lower-case letters, "
                         f"digits and dashes")
+    if not brought and replaced.aside(hub, a.id):
+        raise DefinitionError([f"id: its module took this action away; the organization's version of {a.id} comes back with it"])
     rt = hub.record_type(a.record)
     if rt is None:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])

@@ -6746,6 +6746,7 @@ class RecordPages:
         if look is None:   # nothing to say of it but that; an installed one can still be removed
             return Says(name, "".join(out) + (self._module_removal_html(me, mid) if installed and not recorded else ""), among)
         plan = hub.module_plan(mid, look)
+        out.append(self._own_versions_html(me, mid, look, plan))
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
                 ("asks", "It asks to reach these. No agent does until the organization approves it, on Settings under Where data goes"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),

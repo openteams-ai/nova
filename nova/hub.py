@@ -3848,6 +3848,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._defs_reset()
         self._give_back_roles(actor, m, root)
         self._install_definitions(actor, m, m.id, root)
+        replaced.restore(self, actor, m, root)
         self._install_extensions(actor, m, root)
         self._defs_reset()
         self._check_codes([m])
@@ -4242,7 +4243,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if self._moved_on(self._module_text_of(m, kind, did), ov):
                     plan["overridden_newer"].append(f"{kind} {did}")
                 continue
-            if (kind, did) not in m.extensions and owner not in (None, m.id):
+            # the organization's own version of an action of this module (``nova/replaced.py``), whether the module had it as Python
+            # until now or has it in files: it stays in force, and the module's text is proposed
+            if kind == "action" and owner == "" and did.startswith(f"{m.id}."):
+                active, shipped = self._active_row(kind, did), self._text_last_shipped(kind, did, m.id)
+                if active is not None and active["module"] != m.id:
+                    waits = self.db[table].exists({col: did, "status": "proposed", "source": src})
+                    plan["pending" if waits else "same" if shipped and remarks.same_meaning(shipped, src) else "kept"].append(f"{kind} {did}")
+                    continue
+            elif (kind, did) not in m.extensions and owner not in (None, m.id):
                 plan["clashes"].append(f"{kind} {did} belongs to {owner or 'the organization'}")
                 continue
             plan[self._upgrade_says(kind, did, src, m.id, self._text_last_shipped(kind, did, m.id), comes_back=True,
@@ -4255,6 +4264,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             f"type {rt.id}" not in plan["changed"] or did in self._screens_named(m.type_sources.get(rt.id))) for rt, _ in self.shown_as(did))):
                         continue   # a space, or a type in force, goes on showing it (the organization's own): a later upgrade retires it
                     plan["removed"].append(f"{kind} {did}")
+        if m.id in self.installed_modules():
+            plan["own_aside"] = [aid for aid in sorted(replaced.ours(self, m.id))
+                                 if not replaced.says(m, aid, m.action_params, m.action_outputs)]
         plan["records_refused"], plan["records_left_out"] = self.shipped_refused(m, self._comes_with(m, plan), upgrade=m.id in self.installed_modules()) \
             if plan["needs_review"] and m.record_sources else ([], [])
         refused = {x.partition(": ")[0] for x in plan["records_refused"] + plan["records_left_out"]}
@@ -4471,9 +4483,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             says = {tuple(label.split(" ", 1)): what for what in ("new", "changed", "kept", "pending", "remarked", "stays_retired", "overridden")
                     for label in plan[what]}
+            replaced.put_aside(self, actor, new.id, lambda aid: not replaced.brings(new, aid),
+                               f"The {new.id} module {new.version} no longer has it", root)
             # what it no longer has goes: first what nothing uses (a new definition may have its key), then, once the new version's are
             # in force, what only the old ones used. A type it renamed is retired below, once its records are the new type's
-            goes = [(k, d) for k, _, d in (label.partition(" ") for label in plan["removed"]) if k != "type" or d not in new.replaces_types.values()]
+            goes = [(k, d) for k, _, d in (label.partition(" ") for label in plan["removed"])
+                    if (k != "type" or d not in new.replaces_types.values()) and (k != "action" or self._active_row(k, d))]
             for kind, did in (first := [x for x in goes if x[0] != "screen" and not self.retire_blockers(*x, by_module=True)]):
                 self._retire_removed(actor, new, kind, did, root)
             defs = self._new_version_in(actor, new, root, says, mid=new.id, name=upgrades.MODULE.format(new.id) + new.version,
@@ -4481,6 +4496,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for kind, did in goes:
                 if (kind, did) not in first and not (kind == "screen" and self.shown_as(did)):   # (a type the organization changed may show it)
                     self._retire_removed(actor, new, kind, did, root)
+            replaced.restore(self, actor, new, root)
             retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
             self.module_problems.pop(new.id, None)
             self._defs_reset()
@@ -4697,6 +4713,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                          f"I remove the {name} {kind}")})
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
+            replaced.put_aside(self, actor, name, lambda aid: True, f"The {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
             screen_rows.take_back(self, owned["screen"])   # (a line in Standard would keep its screen)
             for kind in ("workflow", "gate", "block", "action", "skill", "type", "screen", "settings"):
@@ -4821,7 +4838,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if self._handing is not None and self._handing.given.get((kind, did)) == module:
                 self._put_handed(installer, self._handing, module, root, kind, did, src)   # the organization's own, handed over
                 return
-            if not (module and held == module and not self._active_row(kind, did)):
+            # (an action of this module that the organization wrote a version of: its text goes under that version)
+            its_action = kind == "action" and module and held == "" and did.startswith(f"{module}.") and not self._active_row(kind, did)
+            if not (its_action or module and held == module and not self._active_row(kind, did)):
                 raise Invalid(f"the {kind} {did} already exists in this organization")
             # this module had it before and was removed: it comes back as a new version
             self._put_version(installer, kind, did, src, f"Installed again with the {module} module", module,
@@ -13717,7 +13736,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id"),
              "gate": ("gate_versions", "gate_id"), "setup": ("setup_versions", "setup_id"), "settings": ("settings_versions", "settings_id")}
 
-    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed")
+    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed", "restored")
 
     def sealed_sha(self, kind: str, did: str, version: int) -> str | None:
         """The source hash the track recorded when this version was approved, installed or extended: the last such

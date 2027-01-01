@@ -1769,6 +1769,16 @@ keep each answer as it is handed in, or with a refusal of the answer. An action 
 takes and gives, so the same rule holds for a new version of it, and **Back to the default** puts the module's text back. The module's
 own page lists what was changed here.
 
+**When the module moves on**, the organization's version stays in force, and the upgrade is not refused for it:
+
+- Where the module's action now takes or gives something else, the upgrade's review page and the action's page say so and name the
+  steps: one that passes what the version does not take (it is ignored), one that reads what it does not give, and one that does not
+  pass what the version needs (it fails).
+- Where the module no longer has the action, or the module is removed, the version is retired with it, and one that waits is closed.
+  It comes back, as it was approved, with a version of the module that has the action again.
+- Where the module moves the action from `pack.py` into `actions/`, the version stays in force and the module's new text is proposed
+  to be compared.
+
 A module declares, in `pack.py` beside `ACTION_PARAMS`, a literal table of what each action gives back, field specs as an own action's
 `output` (`[]`: nothing):
 

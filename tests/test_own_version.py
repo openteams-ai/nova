@@ -2,11 +2,12 @@
 organization is test_module_kept.py's: "harbour", with the module pump beside it; lee and kai are its policy owners."""
 import html
 import json
+import re
 from urllib.parse import urlencode
 
 import pytest
 
-from conftest import M, set_access
+from conftest import M, remove_module, set_access
 from nova import actions, remarks, replaced
 from nova.hub import Denied, Invalid
 from nova.web.server import App
@@ -274,3 +275,124 @@ def test_a_workflow_s_page_no_longer_says_what_the_module_s_did(tmp_path, mods):
     assert "Greet as the module does" in get(hub, "/workflows/pump-greet")
     stand_in(hub, remarks.dumps(PY))
     assert "Greet as the module does" not in get(hub, "/workflows/pump-greet")
+
+
+# ------------------------------------------------------------------------------------------ the module moves on
+def newer(hub, mods, version, code=GREET + TABLES, flow=FLOW):  # noqa: F811
+    """The module pump as its ``version``, written over the one that is there."""
+    d = _pump(mods, version)
+    (d / "pack.py").write_text(code.format(mid="pump"))
+    (d / "workflows").mkdir(exist_ok=True)
+    (d / "workflows" / f"{flow['id']}.json").write_text(remarks.dumps(flow))
+
+
+GREETING = TABLES.replace('"type": "json"}}]', '"type": "json"}}, {{"name": "greeting", "type": "string"}}]')
+PASSES = json.loads(json.dumps(FLOW))
+PASSES["start"]["do"][0]["params"] = {"greeting": "hi"}
+
+
+def test_an_upgrade_that_passes_more_than_the_version_takes_goes_in_and_says_so(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    newer(hub, mods, "3", GREET + GREETING, PASSES)
+    review = get(hub, "/modules/pump", "kai")
+    assert "Your version of pump.hello no longer fits" in review and "passes greeting" in review, re.sub("<[^>]+>", " ", review)[-2500:]
+    _put_in(hub, "pump")
+    assert hub.module_version("pump") == "3" and hub.action("pump.hello")[1]["module"] == ""
+    assert "passes greeting" in get(hub, "/actions/pump.hello")
+
+
+def test_a_version_goes_with_the_action_and_comes_back_with_it(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    newer(hub, mods, "3", "", {**FLOW, "start": {"to": "done"}})
+    assert "Your version of pump.hello goes with it" in get(hub, "/modules/pump", "kai")
+    _put_in(hub, "pump")
+    assert [v["status"] for v in hub.action_versions("pump.hello")] == ["retired"]
+    newer(hub, mods, "4")
+    _put_in(hub, "pump")
+    assert hub.action("pump.hello")[1]["module"] == "" and 'return {"output": {"said": "ours"}}' in hub.action("pump.hello")[0].code
+    assert said(greeted(hub)[1]) == "ours"
+
+
+def test_a_version_goes_with_a_module_removed_and_comes_back_when_it_is_installed_again(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    remove_module(hub, M(hub, "lee"), "pump")
+    assert [v["status"] for v in hub.action_versions("pump.hello")] == ["retired"]
+    assert any("took this action away" in p for p in refused(hub, remarks.dumps(PY)))
+    _put_in(hub, "pump")
+    assert hub.action("pump.hello")[1]["module"] == ""
+
+
+def test_an_action_moved_into_files_keeps_the_organization_s_version_in_force(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    d = mods / "pump"
+    newer(hub, mods, "3", "")
+    (d / "actions").mkdir(exist_ok=True)
+    (d / "actions" / "hello.json").write_text(remarks.dumps({k: v for k, v in PY.items() if k != "code"}))
+    (d / "actions" / "hello.py").write_text('def run(input):\n    return {"output": {"said": "from files"}}\n')
+    assert hub.module_plan("pump")["clashes"] == []
+    _put_in(hub, "pump")
+    assert '"ours"' in hub.action("pump.hello")[0].code and hub.action("pump.hello")[1]["module"] == ""
+    assert [v["module"] for v in hub.action_versions("pump.hello") if v["status"] == "proposed"] == ["pump"]
+    assert said(greeted(hub)[1]) == "ours"
+
+
+def test_an_upgrade_that_no_longer_passes_what_the_version_needs_says_the_step_would_fail(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods, flow=PASSES, code=GREET + GREETING)
+    needs = [*TO, {"name": "greeting", "type": "string", "required": True}]
+    stand_in(hub, remarks.dumps({**PY, "params": needs}))
+    newer(hub, mods, "3")
+    review = get(hub, "/modules/pump", "kai")
+    assert "does not pass greeting, which yours needs" in review and "is no longer given" in review
+
+MORE = TABLES.replace('"type": "string"}}]}}', '"type": "string"}}, {{"name": "more", "type": "string"}}]}}')
+READS = json.loads(json.dumps(FLOW))
+READS["start"]["do"].append({"id": "again", "title": "Again", "action": "pump.hello", "params": {"to": "greet.more"}})
+
+
+@pytest.mark.parametrize("shut", [False, True])
+def test_a_step_that_reads_what_the_version_does_not_give_is_named_or_counted(tmp_path, mods, monkeypatch, shut):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    newer(hub, mods, "3", GREET + MORE, READS)
+    if shut:
+        monkeypatch.setattr(hub, "definition_shut", lambda actor, kind, did: True)
+    review = get(hub, "/modules/pump", "kai")
+    assert ("reads more, which yours does not give" in review) is not shut
+    assert ("1 workflow you may not open" in review) is shut
+
+
+def test_a_version_that_waits_is_closed_when_its_module_is_removed(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    hub.propose_action(M(hub, "lee"), remarks.dumps(PY), "ours")
+    remove_module(hub, M(hub, "lee"), "pump")
+    assert [v["status"] for v in hub.action_versions("pump.hello")] == ["withdrawn"]
+
+
+def test_a_version_of_an_action_now_in_files_goes_and_comes_back_too(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    d = mods / "pump"
+    for version in ("3", "4"):   # the move, and a version after it: neither clashes
+        newer(hub, mods, version, "")
+        (d / "actions").mkdir(exist_ok=True)
+        (d / "actions" / "hello.json").write_text(remarks.dumps({k: v for k, v in PY.items() if k != "code"}))
+        (d / "actions" / "hello.py").write_text(f'def run(input):\n    return {{"output": {{"said": "files {version}"}}}}\n')
+        assert hub.module_plan("pump")["clashes"] == []
+        _put_in(hub, "pump")
+    remove_module(hub, M(hub, "lee"), "pump")
+    assert not hub.db.action_versions.exists({"action_id": "pump.hello", "status": {"$in": ["active", "proposed"]}})
+    _put_in(hub, "pump")
+    assert '"ours"' in hub.action("pump.hello")[0].code and hub.action("pump.hello")[1]["module"] == ""
+    assert hub.verify()["problems"] == []
+
+
+def test_a_version_that_came_back_is_as_approved_to_nova_s_own_check(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    remove_module(hub, M(hub, "lee"), "pump")
+    _put_in(hub, "pump")
+    assert hub.verify()["problems"] == [] and said(greeted(hub)[1]) == "ours"

@@ -662,7 +662,12 @@ class ActionPages:
             module = hub.pack.actions[aid]
             main.append(f'<p>A version of yours of the module’s action <code>{e(aid)}</code>. {"It runs in its place." if act else "The module’s own is what runs."}</p>'
                         f'<details class="section"><summary>The module’s own code</summary><pre class="code">{e((packmod.code_of(module) or "").rstrip())}</pre></details>')
-        if act is None and theirs and any(v["status"] == "retired" for v in versions):
+        if act and "." in aid and not active["module"] and (got := replaced.of_module(hub, aid)):   # the module moved on since
+            main.append(self.drift_html(replaced.drift(hub, me, got[0], hub.pack.action_params, hub.pack.action_outputs, only=aid), ""))
+        if act is None and replaced.aside(hub, aid):
+            main.append('<div class="flash warning" role="status"><p>Its module no longer has this action, so your version was retired '
+                        'with it. It comes back with the action.</p></div>')
+        elif act is None and theirs and any(v["status"] == "retired" for v in versions):
             main.append('<p class="muted">Work that began with a version of yours finishes with it.</p>')
         elif act is None and any(v["status"] == "retired" for v in versions):
             main.append('<div class="flash warning" role="status"><p>This action was retired: no workflow can use it now. '

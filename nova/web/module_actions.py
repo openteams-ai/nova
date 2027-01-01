@@ -11,7 +11,7 @@ import html
 import inspect
 import re
 
-from .. import pack as packmod
+from .. import pack as packmod, workflows as wfmod
 from .. import replaced, schema
 from ..hub import NotFound
 from ..setup_space import SETUP_REF
@@ -149,6 +149,25 @@ class ModuleActionPages:
         return (f'<ul class="plain">{lines}</ul>' if lines else "") + (
             f'<p class="muted">{more}.</p>' if shut else
             "" if lines else '<p class="muted">No step uses it.</p>')
+
+    def drift_html(self, found: list, when: str) -> str:
+        """What is said of the organization's versions that no longer take or give what the module's actions do (``replaced.drift``)."""
+        return "".join(f'<div class="warn"><p><b>Your version of {e(aid)} no longer fits the module’s</b>{e(when)}. '
+                       f'{e("; ".join(differs))}.</p>' + (f'<ul>{"".join(f"<li>{e(x)}</li>" for x in steps)}</ul>' if steps else "")
+                       + f'<p><a href="/actions/{e(aid)}">Change yours, or go back to the default</a></p></div>' for aid, differs, steps in found)
+
+    def _own_versions_html(self, me, mid: str, look, plan: dict) -> str:
+        """On the review of a module's version: what it means for the organization's versions of its actions."""
+        coming = {}
+        for wid, src in look.workflow_sources.items():
+            try:
+                coming[wid] = wfmod.parse(src)
+            except wfmod.DefinitionError:   # (what it needs of the version is not here yet: the one in force is read)
+                pass
+        gone = "".join(f'<div class="warn"><p><b>Your version of {e(aid)} goes with it</b>: this version no longer says it has the '
+                       f'action. Where it has not, yours is retired and comes back with a version that has it.</p></div>'
+                       for aid in plan.get("own_aside") or ())
+        return gone + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
 
     def own_version_offer(self, me, key: str) -> str:
         """On the page of a module's Python action: making a version of it that stands in for it, or why there is none to make."""
