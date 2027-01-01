@@ -798,6 +798,9 @@ PROVIDER_WORDS = {
     "dms-figures-drawn": "the figures drawn in the document",
     "dms-changes": "what a reviewer suggested that an agent may change, and the fields as they stand",
     "dms-package-score": "the package's score in short",
+    "dms-scoring": "what to score or check next, and the package's words",
+    "dms-left-to-score": "the criteria still to score",
+    "dms-left-to-check": "the checks still to make",
     "dms-template-undefined": "the fields of a template that have no definition",
 }
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-left-to-fill": provide_left_to_fill, "dms-package-left": provide_package_left,
