@@ -2967,6 +2967,8 @@ says it, never a decision, a block or an automation.
 and when the answer is checked, so they follow what changed meanwhile (dms's `"provider:dms-document-fields.form"` reads the
 document's file). A spec may be `"hidden": true` (sent back as it came, not asked) and may name a `"group"`: the dialog folds
 the fields of a group under its name, after the others.
+`"fields_from": "action:<id>.form"` names an action of the step's `context` that returns `form`, asked as whoever answers
+([an organization's own actions](customizing.md)).
 
 **A note a type no longer has (`dropped_notes`).** A record type that drops a `note` field says so, `"dropped_notes":
 ["to_fill"]`: a signature covers a record that still holds it as if it did not, and a type under it that still narrows the
@@ -3038,7 +3040,7 @@ order (`["dms-left-blank", "dms-package-score"]`). What they return, a line or a
 above the step's form in its dialog and on the record's page: its first line says what it is, any more are what it is
 about, one each (a package's documents still to fill). It refuses nothing and is not part of what a decision signs; a
 provider that is not running, or fails, is said as what could not be checked. A step whose provider returns nothing shows
-nothing.
+nothing. A name `action:<id>` asks an action that only answers for its `lines` instead ([customizing](customizing.md)).
 
 **What the approver reads of a provider.** A module says of each of its providers, in a literal table in its `pack.py`
 (`PROVIDER_GIVES`), what it gives, of which record types, and whether it asks if its reader may open them:

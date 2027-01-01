@@ -148,7 +148,7 @@ RISKS = ("low", "medium", "high")
 KINDS = ("task", "gate", "automation", "wait")
 ID = re.compile(r"[a-z][a-z0-9\-]*")
 # <work>.<field>: field specs the run holds; provider:<name>.<key>: a data provider's, read each time the form is shown
-FIELDS_FROM = re.compile(r"(provider:)?[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+")
+FIELDS_FROM = re.compile(r"(provider:|action:)?[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+")
 RESERVED_IDS = {"new"}
 DURATION = re.compile(r"(\d+)([mhdw])")
 _HM = r"([01]\d|2[0-3]):([0-5]\d)"
@@ -897,7 +897,7 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
             ff = raw["fields_from"]
             if not (isinstance(ff, str) and FIELDS_FROM.fullmatch(ff.strip())):
                 problems.append(f"{where}: fields_from names where the run holds the task's field specs, as "
-                                f"<work>.<field> (\"fields.form\") or provider:<name>.<key>, not a template")
+                                f"<work>.<field> (\"fields.form\") provider:<name>.<key> or action:<id>.form, not a template")
             elif kind != "task" or raw.get("block"):
                 problems.append(f"{where}: fields_from is for a task a person or an agent answers, not a decision, "
                                 f"a block or an automation")
@@ -905,7 +905,7 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                 step.fields_from = ff.strip()
         if "warn" in raw:
             names = raw["warn"] if isinstance(raw["warn"], list) else [raw["warn"]]
-            if not (1 <= len(names) <= MAX_WARN and all(isinstance(n, str) and re.fullmatch(r"[a-z][a-z0-9_.\-]*", n.strip()) for n in names)):
+            if not (1 <= len(names) <= MAX_WARN and all(isinstance(n, str) and re.fullmatch(r"(action:)?[a-z][a-z0-9_.\-]*", n.strip()) for n in names)):
                 problems.append(f"{where}: warn names a data provider whose words warn whoever does the step, or a list of at most {MAX_WARN} of them")
             elif kind not in ("task", "gate"):
                 problems.append(f"{where}: warn is for a person's step (a task or a decision)")

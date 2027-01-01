@@ -4947,7 +4947,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             wf = self.workflow(wid)[0]
             problems = [p for key, use, named in (("start_check", gates.START, wf.start_check), ("start_note_check", gates.NOTE, wf.start_note_check))
                         if named in brought for p in (f"trigger.{key}: {why}" for why in self.check_problems(named, use, wf.record))]
-            if any(context_actions.key_in(c) in brought for s in wf.steps for c in context_actions.entries(s)):
+            if any(context_actions.key_in(c) in brought for s in wf.steps for c in context_actions.named(s)):
                 problems += context_actions.problems(self, wf)
             if problems:
                 raise Invalid(f"the workflow {wid} in {m.id} has problems", problems)

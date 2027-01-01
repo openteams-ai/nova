@@ -1451,6 +1451,12 @@ keyed by `ref`). A `ref` has no spaces, but may begin with one short word and a 
 given `input["step"]`, the id of the step it is worked out for, so that two steps of one workflow can name their parts apart. At most 50 sections, 200 rows of 20 columns, 200 parts, 40,000 characters in a section, 30,000 in a part and
 400,000 in all.
 
+**A warning, a form, lines.** The same kind of action may be what a step warns with (`"warn": "action:own.open-items"`): it returns
+`lines`, each at most as long as a row's cell, shown above the step's form to whoever does it. It may return `form`, field specs, for a
+task that asks them (`"fields_from": "action:own.open-items.form"`, with the action also in the step's `context`), and a list field may
+name its parts for its lines (`"lines_for": "action:own.open-items.parts"`). It is asked as whoever does the step. An action that says
+`outside` may warn, and may not make a form. A warning action that fails is said as "This could not be checked".
+
 **It reads as whoever does the step.** Its record and what it asks Nova for are what that person or agent may read, field by
 field; what is closed to them is absent. An ask that says `leaves_out` also leaves out, for a person and an agent alike, a record whose words could not be written on the record the step is about. It is worked out each time the step is shown and kept nowhere. The workflow's own
 automations are not given it. An agent is also not given what holds words from records that not everybody who reads the work may

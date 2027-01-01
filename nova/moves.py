@@ -569,7 +569,7 @@ class MovesMixin:
         run, _, step, item = opened
         t = rt.transition(schema.first(raw, rt.lifecycle["path"]), to)
         asked = set((t or {}).get("asks") or [])
-        return [f for f in self.engine.fields_for(step, run) if f["name"] != "outcome" and f["name"] not in asked
+        return [f for f in self.engine.fields_for(step, run, actor) if f["name"] != "outcome" and f["name"] not in asked
                 and fieldmod.asked(f, "")]
 
     @staticmethod
@@ -708,7 +708,7 @@ class MovesMixin:
         opened = self.open_step(rt, ref)
         if not opened or not self.step_makes_move(opened[2], t["to"]):
             return False
-        names, answer = self._answer_by_move(rt, rec, t, opened)
+        names, answer = self._answer_by_move(member, rt, rec, t, opened)
         run, wf, step, item = opened
         run["steps"][step.id]["moved"] = True  # the record is where the step puts it: nothing more to move
         run["steps"][step.id]["moved_in"] = self.record_version(ref)  # the move's own write: not the mover's revision
@@ -719,16 +719,16 @@ class MovesMixin:
     def _hold_move(self, member: dict, rt, t: dict, rec: dict, opened, asked: dict, cause) -> None:
         """A move of a task whose way has automations, signed or not: asking for it does the task now, and the run keeps the
         move (``asked``) to make once they have run (``Engine._make_asked_move``)."""
-        _, answer = self._answer_by_move(rt, rec, t, opened)
+        _, answer = self._answer_by_move(member, rt, rec, t, opened)
         run, _, step, item = opened
         run["steps"][step.id]["held_move"] = asked
         self.db.runs.set(run["id"], {"steps": run["steps"]})
         self.engine.complete(member, item["id"], answer, cause=cause)
 
-    def _answer_by_move(self, rt, rec: dict, t: dict, opened) -> tuple[set, dict]:
+    def _answer_by_move(self, member: dict, rt, rec: dict, t: dict, opened) -> tuple[set, dict]:
         """``(the names of the open step's fields, its answer)`` when the move ``t`` does it, ``rec`` being the record as moved."""
         run, wf, step, item = opened
-        names = {f["name"] for f in self.engine.fields_for(step, run)}
+        names = {f["name"] for f in self.engine.fields_for(step, run, member)}
         answer = {k: v for k, v in self.engine.answer_for(run).items() if k in names and k != "outcome"}  # what the dialog asked for the step
         for n in t["asks"]:
             f = rt.field(n)

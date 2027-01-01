@@ -3609,7 +3609,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 and self.hub.engine.eligibility(me, item)[0]:  # its draft is for whoever may take the work over
             try:
                 labels = {f["name"]: f.get("label") or self.human(f["name"])
-                          for f in self.hub.engine.fields_for(self.hub.engine.step_of(item)[2])}
+                          for f in self.hub.engine.fields_for(self.hub.engine.step_of(item)[2], member=me)}
                 labels |= agent_screens.labels(self.hub, self.hub.engine.run(item["run_id"]))
             except Exception:  # noqa: BLE001 - only the words of the fields: the draft is shown with its own names
                 labels = {}
@@ -6269,7 +6269,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 lists = ()
                 if item["kind"] == "task":  # its list fields: every value ticked or picked, not the last
                     run, _, step = eng.step_of(item)
-                    lists = {x["name"] for x in eng.fields_for(step, run) if x["type"] == "list"}
+                    lists = {x["name"] for x in eng.fields_for(step, run, me) if x["type"] == "list"}
                 typed = self._screen_values(me, item, f.get("outcome", ""), f) if item["kind"] == "task" else None
                 eng.complete(me, iid, {**{k: v for k, v in self._form_output(f, lists).items()
                                           if k not in ("_dialog", "_record_version", "_step") and not k.startswith(("assign:", self.ON_SCREEN))},

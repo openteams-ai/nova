@@ -2470,7 +2470,7 @@ class Engine:
                 continue
             if not companion and s.kind == "task" and s.state == new_state:
                 how, done = "moved", {"state": "done", "item": st.get("item"), "by": actor["id"], "moved": True}
-                said = self._moved_answer(s, run, live)  # what the move's dialog asked of the step, checked
+                said = self._moved_answer(s, run, live, actor)  # what the move's dialog asked of the step, checked
                 run["ctx"][s.id] = {**said, "by": actor["id"], "by_kind": actor.get("kind"),
                                     "by_name": actor.get("name") or actor["id"], "moved_to": new_state}
             elif s.when and not expr.holds(s.when, live):
@@ -2497,13 +2497,13 @@ class Engine:
         self.close_hand_notices(actor, cause, run_id=run_id)  # the work it gave is done, or no longer needed
         return True
 
-    def _moved_answer(self, step, run: dict, live: dict) -> dict:
+    def _moved_answer(self, step, run: dict, live: dict, actor: dict) -> dict:
         """What the move by hand's dialog answered of the task the move does, checked as ``complete`` checks an answer:
         each of the step's own fields by its type, its choices, and what it requires, and a person picked in it by whom
         it may name (``_pick_problems``). Only the step's own fields are taken, never ``outcome``. Refused in words
         (Invalid) before the move is made when a required field is empty or a value is not one the field takes."""
         from .hub import Invalid
-        fields = [f for f in self.fields_for(step, run) if f["name"] != "outcome"]
+        fields = [f for f in self.fields_for(step, run, actor) if f["name"] != "outcome"]
         names = {f["name"] for f in fields}
         given = {k: v for k, v in self.answer_for(run).items() if k in names}
         try:
@@ -2743,7 +2743,7 @@ class Engine:
             # a person's step with a state is that move: what its form answered goes in as the fields the move asks
             answered = step if step.kind == "task" else self._held_task(run, step)
             got = run["ctx"].get(answered.id) if answered and isinstance(run["ctx"].get(answered.id), dict) else {}
-            names = {f["name"] for f in self.fields_for(answered, run)} if got else set()
+            names = {f["name"] for f in self.fields_for(answered, run, actor)} if got else set()
             for n in self._own_asks(t):
                 f = rt.field(n)
                 if f and n in names and got.get(n) not in (None, ""):
@@ -7710,7 +7710,7 @@ class Engine:
         ``outcomes`` asks first which way it ended (``outcome``). A field's ``default`` may be one placeholder read
         from the run as it is now (``{{record.documents}}``): what the record holds starts the answer (ticked in its
         form), and is the answer where none is given for it."""
-        fields = self._answer_fields(step, run)
+        fields = self._answer_fields(step, run, member)
         if run is not None and run.get("record") and self.hub.anyone_kept_out():  # who may be named for work about it
             fields = [{**f, "_about": run["record"]} if f.get("type") == "member" else f for f in fields]
         if run is not None and not step.fields_from and any(self._read_default(f) for f in fields):
@@ -7925,7 +7925,7 @@ class Engine:
         page ends the step on the press or the drop, with no dialog. What the answer needs is checked as it is given
         (``complete``), whatever a page showed. ``Hub.move_asks`` says the same of a move by hand."""
         if step.kind != "task" or any(f["name"] != "outcome" and field_asked(f, outcome)
-                                      for f in self.fields_for(step, run)) or self.screen_view(member, run, step, outcome):
+                                      for f in self.fields_for(step, run, member)) or self.screen_view(member, run, step, outcome):
             return True
         made = self.way_move(run, step, outcome)
         if made and (made[2].get("sign") or made[2].get("confirm") or made[2]["to"] in made[0].lifecycle["gone"]):
@@ -7947,6 +7947,8 @@ class Engine:
         hub = self.hub
         for name in step.warns():
             fn = CORE_PROVIDERS.get(name) or (hub.pack.providers.get(name) if hub.pack else None)
+            if name.startswith(context_actions.PREFIX):
+                fn = functools.partial(context_actions.warned, entry=name)
             if fn is None:
                 lines.append(f"This could not be checked: {hub.provider_missing(name)}.")
                 continue
@@ -7959,11 +7961,11 @@ class Engine:
             lines += [str(x).strip() for x in said if str(x or "").strip()]
         return unread + lines[:self.MAX_WARNINGS]
 
-    def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
+    def _answer_fields(self, step, run: dict | None = None, member: dict | None = None) -> list[dict]:
         if shownmod.is_shown(run):
             return []   # only what its screen asks, whatever the skill of an agent that fills it in puts out
         if step.fields_from and run is not None:  # the fields the run holds (a document's own), when it holds any
-            held = from_run(self._fields_source(step, run))
+            held = from_run(self._fields_source(step, run, member))
             if held:
                 return held
         if step.fields:
@@ -7976,9 +7978,13 @@ class Engine:
             self.hub.skill(step.skill) if step.skill else None)
         return skill.output if skill else []
 
-    def _fields_source(self, step, run: dict):
+    def _fields_source(self, step, run: dict, member: dict | None = None):
         """What a step's ``fields_from`` names: what the run holds, or (``provider:<name>.<key>``) what the provider says
-        now, so the form is read afresh each time it is shown. A provider whose code is not running says nothing."""
+        now, so the form is read afresh each time it is shown. A provider whose code is not running says nothing.
+        ``action:<id>.form``: the form the action works out for ``member``; nothing for no one in particular."""
+        if step.fields_from.startswith(context_actions.PREFIX):
+            got = context_actions.shown(self, run, step, member, step.fields_from.rpartition(".")[0]) if member else None
+            return (got or {}).get("form")
         if not step.fields_from.startswith("provider:"):
             return expr.lookup(run.get("ctx") or {}, step.fields_from)
         name, _, path = step.fields_from[len("provider:"):].partition(".")
@@ -8964,7 +8970,7 @@ class Engine:
                 raise Invalid(f"{step.title} moves the {signed[0]} to {signed[1]}, which is signed {signed[2]!r}: "
                               f"make that move on the record's page, with your signature")
             ctxview = self.context(member, item_id)
-            fields, why, wrong = self.fields_for(step, run), {}, []
+            fields, why, wrong = self.fields_for(step, run, member), {}, []
             if acting.reads_as_model(member):   # it answers the record's screens among the step's fields
                 output, why, wrong = agent_screens.read(self, member, run, step, output or {})
             try:

@@ -421,7 +421,7 @@ class Pack:
                     out.append((f"{where} {s.id}", "action", s.action))
                 if s.through and not self.knows_action(s.through.action):
                     out.append((f"{where} {s.id}", "action", s.through.action))
-                names = [c[9:] for c in s.context if c.startswith("provider:")] + s.warns() \
+                names = [c[9:] for c in s.context if c.startswith("provider:")] + [w for w in s.warns() if not w.startswith("action:")] \
                     + ([s.subtasks[9:]] if s.subtasks else [])
                 out += [(f"{where} {s.id}", "provider", n) for n in names if not self.knows_provider(n)]
         return out
@@ -549,7 +549,12 @@ class Pack:
                     name = c[9:]
                     if not self.knows_provider(name):
                         problems.append(f"step {s.id}: context {c!r}: there is no provider {name!r}")
-            problems += [f"step {s.id}: warn {n!r}: there is no provider {n!r}" for n in s.warns() if not self.knows_provider(n)]
+            for n in s.warns():
+                if not n.startswith("action:"):
+                    if not self.knows_provider(n):
+                        problems.append(f"step {s.id}: warn {n!r}: there is no provider {n!r}")
+                elif not actions_ids.BROUGHT.fullmatch(n[len("action:"):]) or n.startswith("action:provider."):
+                    problems.append(f'step {s.id}: warn {n!r}: an action that warns is named "action:own.<id>", or a module\'s "action:<module>.<id>"')
             if s.subtasks and not self.knows_provider(s.subtasks[9:]):
                 problems.append(f"step {s.id}: subtasks of {s.subtasks!r}: there is no provider {s.subtasks[9:]!r}")
         return problems

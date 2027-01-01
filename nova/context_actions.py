@@ -10,6 +10,11 @@ Such an action only answers, as a module's provider does: it writes nothing, fet
 and the step is given ``{"sections": [...], "parts": [...]}``: the sections with words or rows, and the parts of the others in one list, which a
 step may work through (``in_parts`` over ``action:own.<id>.parts``, keyed by ``ref``).
 
+Beside or in place of sections it may answer ``"lines"``, a list of words a line each, and ``"form"``, a list of field specs. A step that names the
+action in ``warn`` says the lines to whoever does it (:func:`warned`); a field's ``lines_for`` may name them (``action:own.<id>.lines``, of an entry
+of the step's context); and ``fields_from`` may ask the answer by the form (``action:own.<id>.form``, the action in the step's context too, and one
+that says no ``outside``). All of it is asked as whoever does the step.
+
 **What it is given** is an action's ``input``, with ``input["step"]``: the id of the step it is worked out for.
 
 **It reads as whoever does the step.** The record it works on and everything it asks Nova for (``nova/asks.py``) are what that person or agent may
@@ -31,7 +36,7 @@ from functools import partial
 from types import SimpleNamespace
 
 from . import acting, actions as actionsmod, agent_writes, decimals, field_lines, limits, schema, web_access
-from .fields import coerce
+from .fields import check_spec, coerce, normalize
 
 PREFIX = "action:"
 MAX_SECTIONS, MAX_PARTS, MAX_ROWS, MAX_COLUMNS = 50, 200, 200, 20
@@ -67,6 +72,11 @@ def unfit(a) -> str | None:
     if need := [p["name"] for p in a.params if p.get("required") and p.get("default") is None]:
         return f"it takes {', '.join(need)}, which nothing gives it where it shows a step"
     return None
+
+
+def named(step) -> list[str]:
+    """Every action the step names to be worked out for whoever does it: in its context, and in ``warn``, each once."""
+    return list(dict.fromkeys([*entries(step), *(w for w in step.warns() if w.startswith(PREFIX))]))
 
 
 def names_action(key: str) -> bool:
@@ -187,8 +197,16 @@ def problems(hub, wf) -> list[str]:
     for s in wf.steps:
         if as_workflow(s):
             out += flow_problems(hub, wf, s)
-        for c in entries(s):
-            where = f"step {s.id}: context {c!r}"
+        if str(s.fields_from or "").startswith(PREFIX):
+            entry, _, last = s.fields_from.rpartition(".")
+            if last != "form" or entry not in s.context:
+                out.append(f"step {s.id}: fields_from {s.fields_from!r}: the form of an action that the step's context names, as "
+                           f"{entry + '.form'!r} with {entry!r} in the context")
+            elif (got := in_force(hub, key_in(entry))) and got[0].outside:
+                out.append(f"step {s.id}: fields_from {s.fields_from!r}: the action “{got[0].title}” gives words from outside the organization, "
+                           f"which a form's labels would pass on unmarked")
+        for c in named(s):
+            where = f"step {s.id}: {'context' if c in s.context else 'warn'} {c!r}"
             key = key_in(c)
             if not names_action(key) or s.kind not in ("task", "gate"):   # (the first is said by the pack's check)
                 continue
@@ -201,7 +219,7 @@ def problems(hub, wf) -> list[str]:
                 continue
             if a.reads and not (wf.record and hub.is_a(wf.record, a.record)):
                 out.append(f"{where}: the action “{a.title}” reads fields of a {a.record}, and the workflow is about {wf.record or 'no record'}")
-            if a.outside:
+            if a.outside or c not in s.context:   # (a warning is a person's alone to read)
                 continue
             held = outside_fields(hub) if held is None else held
             if met := _meet(hub, _read(a), held):
@@ -229,7 +247,7 @@ def asking(hub, aid: str) -> list[tuple[str, str, str]]:
     """The work in force that is shown what the action ``aid`` works out, each ``(step title, workflow title, page)``."""
     entry = PREFIX + actionsmod.key_of(aid)
     return [(s.title, row["workflow"].title, f"/workflows/{row['workflow'].id}")
-            for row in hub.workflows() for s in row["workflow"].steps if entry in s.context]
+            for row in hub.workflows() for s in row["workflow"].steps if entry in named(s)]
 
 
 def _record(hub, ref: str) -> dict | None:
@@ -273,7 +291,7 @@ def said_to_approver(hub, wf) -> list[str]:
             if ONLINE in s.tells_agent:
                 out.append(f"the step “{s.title}” reads as the workflow: what it gives so may go to an agent with internet access")
         stood = {provided.entry(n): n for n in providers_of(s) if in_force(hub, provided.aid(n))}
-        for c in [*entries(s), *stood]:
+        for c in [*named(s), *stood]:
             if not (got := in_force(hub, key_in(c))):
                 continue
             a = got[0]
@@ -287,7 +305,8 @@ def said_to_approver(hub, wf) -> list[str]:
                 a.active_in_words(hub)) if x) or "no record"
             what = (f"what your organization’s version “{a.title}” works out in place of “{provided.words(hub, stood[c])}”" if c in stood
                     else f"what the action “{a.title}” works out")
-            out.append(f"the step “{s.title}” is shown {what}, which may read {reads}, each only as far as "
+            warns = c not in s.context and c not in stood
+            out.append(f"the step “{s.title}” {'warns whoever does it with' if warns else 'is shown'} {what}, which may read {reads}, each only as far as "
                        f"{'the workflow may, for an agent' if as_workflow(s) and c not in stood else 'whoever does the step may'}"
                        + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
     return [*out, *_provided(hub, wf), *_made_from(hub, wf)]
@@ -297,7 +316,7 @@ def providers_of(step) -> list[str]:
     """The data providers a step names: what it is shown, warned of, works through and lists its sub-tasks or fields by."""
     named = [*step.context, str((step.in_parts or {}).get("over") or ""), step.subtasks or "", step.fields_from or ""]
     got = [x[len("provider:"):].partition(".")[0] for x in named if x.startswith("provider:")]
-    return list(dict.fromkeys([*got, *step.warns()]))
+    return list(dict.fromkeys([*got, *(w for w in step.warns() if not w.startswith(PREFIX))]))
 
 
 def _provided(hub, wf) -> list[str]:
@@ -462,11 +481,11 @@ def _cell(v):
 
 def held(answer) -> dict:
     """What an action answered, in the forms a step is shown and within their sizes; raises ``ValueError``."""
-    if not isinstance(answer, dict) or set(answer) != {"sections"} or not isinstance(answer["sections"], list) \
-            or len(answer["sections"]) > MAX_SECTIONS:
+    if not isinstance(answer, dict) or not answer or set(answer) - {"sections", "lines", "form"} \
+            or not isinstance(answer.get("sections", []), list) or len(answer.get("sections", [])) > MAX_SECTIONS:
         raise _Bad("sections")
     sections, parts, total, refs = [], [], 0, set()
-    for row in answer["sections"]:
+    for row in answer.get("sections", []):
         kinds = set(row) - {"title"} if isinstance(row, dict) else set()
         if len(kinds) != 1 or not kinds <= {"text", "rows", "parts"}:
             raise _Bad("section")
@@ -493,9 +512,23 @@ def held(answer) -> dict:
                 refs.add(p["ref"])
                 parts.append({"title": _title(p), "text": _text(p["text"], MAX_PART), "ref": p["ref"], "section": title})
                 total += len(parts[-1]["title"]) + len(p["text"]) + len(p["ref"])
+    more = {}
+    if "lines" in answer:
+        lines = answer["lines"]
+        if not isinstance(lines, list) or len(lines) > MAX_ROWS or not all(isinstance(x, str) for x in lines):
+            raise _Bad("lines")
+        more["lines"] = [_text(" ".join(x.split()), MAX_CELL) for x in lines if x.strip()]
+        total += sum(map(len, more["lines"]))
+    if "form" in answer:
+        form = answer["form"]
+        if not isinstance(form, list) or len(form) > MAX_ROWS or not all(isinstance(f, dict) and not check_spec(f) for f in form) \
+                or len({f["name"] for f in form}) != len(form):
+            raise _Bad("form")
+        more["form"] = [normalize(f) for f in form]
+        total += len(json.dumps(more["form"], default=str))
     if total > MAX_ALL:
         raise _Bad("size")
-    return {"sections": sections, "parts": parts}
+    return {"sections": sections, "parts": parts, **more}
 
 
 def _framed(shown: dict, source: str) -> dict:
@@ -508,7 +541,9 @@ def _framed(shown: dict, source: str) -> dict:
 
     return {"sections": [{"title": f"Piece {n}", "text": mark(s["title"], body(s))} for n, s in enumerate(shown["sections"], 1)],
             "parts": [{"title": f"Part {n}", "text": mark(p["section"], p["title"], p["text"]), "ref": p["ref"], "section": ""}
-                      for n, p in enumerate(shown["parts"], 1)]}
+                      for n, p in enumerate(shown["parts"], 1)],
+            # (a form's labels can't be framed, so an agent is asked without it)
+            **({"lines": [mark(x) for x in shown["lines"]]} if "lines" in shown else {})}
 
 
 def _without(line: str) -> dict:
@@ -723,6 +758,16 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
              **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {}), **({"step": step} if step else {})}
     got = actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files, **run)["output"]
     return got, answers, record, block
+
+
+def warned(engine, run: dict, step, member: dict, entry: str) -> list[str]:
+    """The lines the action ``entry`` of a step's ``warn`` says to ``member``; raises ``ValueError``, in words, where it could not."""
+    got = shown(engine, run, step, member, entry)
+    if got is None:
+        return []
+    if got.get("not_shown"):
+        raise ValueError(f"“{title_of(engine.hub, key_in(entry))}” could not be worked out")
+    return got.get("lines") or []
 
 
 def shows(hub, step) -> bool:
