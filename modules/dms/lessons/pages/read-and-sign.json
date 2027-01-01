@@ -527,16 +527,7 @@
         "<div><span class='muted'>Who reads it:</span> <span class=\"who\"><span class=\"av person\" style=\"background:#2e63ed\" title=\"Emily Clark (person)\">EC</span>",
         "<a href=\"/records/Person/emily\">Emily Clark</a></span></div>",
         "<div><span class='muted'>Asked as:</span> Staff</div>",
-        "<div><span class='muted'>Due:</span> 2026-11-04</div></div></details></td><td class=\"c-when\" role=\"cell\">2026-11-04</td><td class=\"c-state\" role=\"cell\"><span class=\"loz inprogress\">To read</span></td></tr></tbody></table></section>",
-        "<div class=\"rec-cards\">",
-        "<section class=\"side-block\" data-later hidden>",
-        "<div class=\"scr-listed\">",
-        "<div class='section' data-listed>",
-        "<h2>Fields still to fill</h2>",
-        "<div data-listed-rows>",
-        "<p class='muted' role='status'>Working it out.</p>",
-        "<p>",
-        "<a href=\"/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&amp;part=first\">Show it</a></p></div></div></div></section></div></div><span id=\"work\"></span>",
+        "<div><span class='muted'>Due:</span> 2026-11-04</div></div></details></td><td class=\"c-when\" role=\"cell\">2026-11-04</td><td class=\"c-state\" role=\"cell\"><span class=\"loz inprogress\">To read</span></td></tr></tbody></table></section></div><span id=\"work\"></span>",
         "<nav class=\"tabs\" id=\"tabs\" aria-label=\"Sections\">",
         "<a href=\"?tab=details#tabs\" aria-current=page>Details</a>",
         "<a href=\"?tab=revisions#tabs\">Revisions 1</a>",
@@ -583,16 +574,6 @@
         "<div class=\"filters\">",
         "<button class=\"secondary\">Comment</button></div></form></section></main></div></body></html>"
       ]
-    },
-    {
-      "step": 3,
-      "method": "GET",
-      "path": "/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&part=first",
-      "status": 200,
-      "headers": {
-        "Content-Type": "text/html; charset=utf-8"
-      },
-      "lines": ["<span data-hide hidden></span>"]
     },
     {
       "step": 3,
