@@ -183,8 +183,7 @@ class ModuleActionPages:
                      + ("with this version, and runs in place of the module’s." if has else "if this version has the action.") + "</p></div>")
             if differs:
                 back += self.drift_html([(aid, differs, steps)], ", as it is coming")
-        return (gone + back + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
-                + self._three_texts_html(me, mid, look))
+        return gone + back + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
 
     def _three_texts_html(self, me, mid: str, look) -> str:
         """On the review of a module's version: where the module changed an action or a gate that the organization has its own version

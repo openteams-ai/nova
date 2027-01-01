@@ -6796,6 +6796,7 @@ class RecordPages:
         if stranger := hub.module_other_publisher(mid):
             out.append(f'<div class="flash warning" role="status"><p><b>Check who made it.</b> '
                        f'{e(stranger[0].upper() + stranger[1:])}.</p></div>')
+        out.append(self._three_texts_html(me, mid, look))
         needs = hub.module_needs(mid, look.requires)
         if needs:  # what must be installed first, and whether it is
             said = {"running": "installed and running", "not_running": "installed, but not running here",
