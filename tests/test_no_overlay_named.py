@@ -19,7 +19,7 @@ ALLOWED_TEXT = ("openteams-ai/nova", "invented-sbir-template")
 
 # Allowed files: the two that list the words no core or module file may say (this one and the guard of nova/ and modules/),
 # and the list of the tests that run before a merge, which names test files by their own names.
-ALLOWED_FILES = ("test_no_overlay_named.py", "test_core_is_generic.py", "critical.txt")
+ALLOWED_FILES = ("test_no_overlay_named.py", "test_core_is_generic.py", "critical.txt", "times.json")   # (the last two list test files)
 
 
 def _files(patterns) -> set:
