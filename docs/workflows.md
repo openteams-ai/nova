@@ -817,7 +817,14 @@ organization may change or take out; a space's own specification may say another
   whoever was on the Move list alone is put on View: nobody sees or does more or less. A type that is made later goes by the lists that
   are chosen for it.
 - A type with a field of its own named `status` is given none, and nor is a space, a member, a specification or anything else of
-  Nova's own. The track says which (`organization.types_given_a_workflow`).
+  Nova's own. Nor is a type that a workflow in force is about, or one under such a type: the work of that workflow is taken by
+  the Move list, which is left as it is. The track says which and why (`organization.types_given_a_workflow`); give one a line if
+  you want it.
+- A type that gets a workflow of its own later (a module's upgrade, or a proposal that names it) leaves `plain`: the line Nova
+  wrote goes, unless the organization changed it. Its **active** records go on as records with no state do and take the new
+  workflow. Drafts and archived ones stay as they are and on `plain`, and are named on the track
+  (`organization.types_left_plain`). The Move list stays as it was made.
+- Standard's page offers `plain` for a type that no space holds too, so that a line taken out can be put back.
 - An organization with no space type has no specifications, so its types are given no workflow.
 
 The states form moves that record:

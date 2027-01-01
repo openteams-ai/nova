@@ -16,7 +16,7 @@ import html
 import re
 import urllib.parse
 
-from .. import approved, permission_lines, schema, space_panel, specifications, written_for
+from .. import approved, permission_lines, plain, schema, space_panel, specifications, written_for
 from .. import specification_effects as effects
 from ..hub import Invalid
 from .assets import ICONS
@@ -441,6 +441,8 @@ class SpecificationLines:
         """The choice of each type's workflow, by type. Those the specification says are the first places, as the record has them."""
         given = effects.rows(rec, f["name"])
         types = [*(r["type"] for r in given), *(t for t in effects.followers(self.hub) if t not in {r["type"] for r in given})]
+        if rec.get("id") == specifications.STANDARD:
+            types += [t for t in plain.addable(self.hub) if t not in types]
         kind = specifications.kind_of(self.hub, specifications.WORKFLOWS)
         unlike = self._unlike(me, kind, rec, specifications.WORKFLOWS)
         standard = effects.comes_to(self.hub, specifications.WORKFLOWS, specifications.says(self.hub, specifications.default(self.hub, kind))) \
@@ -462,6 +464,8 @@ class SpecificationLines:
         place = self._flow_and_spaces(me, f, rec)
         shown = self._shown_types(me, rec, (r["type"] for r in effects.rows(rec, f["name"])))
         types, unused = shown or (sorted(place.types, key=lambda t: specifications.label(self.hub, t).casefold()), set())
+        if shown and rec.get("id") == specifications.STANDARD:   # and those no space holds, whose line only Standard can say
+            types = [*types, *(t for t in plain.addable(self.hub) if t not in types)]
         lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), anywhere=rec.get("id") == specifications.STANDARD)}{place(t)}</li>' for t in types)
         return (f'<fieldset class="spec-follows" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="{LINES}">'
                 '<p class="muted">Which workflow a new record of each type follows. One made before keeps the workflow it began with.</p>'

@@ -351,7 +351,9 @@ def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups. One of the reads is of the names screens were made for (#766).
     # And 40 for the screen document control brings beside a document's page (#770): Standard gets a version that names it, once (and 10 writes).
-    assert max(r for r, _ in kept) <= 454 and max(w for _, w in kept) <= 130
+    # And what putting Nova's "plain" workflow in takes, once (#768): the workflow, Standard's lines and permission lines, 72 reads and
+    # 12 writes. A type made later costs nothing of it, and Standard is not read again for each type of Nova's own.
+    assert max(r for r, _ in kept) <= 526 and max(w for _, w in kept) <= 142
     assert len(trips.of("tuples", "insert_many")) + len(trips.of("tuples", "insert_one")) <= 15   # (who may see Setup comes with the first thing kept in it)
     assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
     assert h.authz.read(obj="organization:main")             # and they are there

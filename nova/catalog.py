@@ -72,7 +72,7 @@ def takes_states(rt: schema.RecordType, wf) -> bool:
         return not any(f["path"].split(".")[0] == schema.STATE_KEY for f in rt.fields if not f.get("of_workflow"))
     w = rt.workflow or {}
     named = w["default"] if "default" in w else w.get("id")
-    return wf.id != named and not w.get("before") and any(st["id"] not in rt.lifecycle["states"] for st in states)
+    return wf.id != named and not w.get("before") and (wf.record == schema.ROOT or any(st["id"] not in rt.lifecycle["states"] for st in states))
 
 
 def unsaid_marks(rt: schema.RecordType, wf) -> list[tuple[str, str]]:
@@ -121,12 +121,13 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     and else in none."""
     lc = rt.lifecycle or {}
     states = [st["id"] for st in wf.shape["states"] if not st.get("within")]   # a step inside a state is that state to its record
-    path = lc.get("path", schema.STATE_KEY)
+    every = wf.record == schema.ROOT   # a workflow about every type keeps its state in one place, whatever the type keeps its own in
+    path = schema.STATE_KEY if every else lc.get("path", schema.STATE_KEY)
     live = marked_states(wf.shape, "in_force")
     said = {st["id"]: st for st in wf.shape["states"]}
     out = copy.copy(rt)
     out.states_by, out.written, out.bare_lifecycle = wf.id, rt, None
-    out.lifecycle = {"field": lc.get("field", schema.STATE_KEY), "path": path, "states": states,
+    out.lifecycle = {"field": schema.STATE_KEY if every else lc.get("field", schema.STATE_KEY), "path": path, "states": states,
                      "initial": status_at(wf.shape, (wf.shape.get("start") or {}).get("to") or states[0], states, states[0]), "tones": {}, "progress": {},
                      "uncounted": [s for s in states if said[s].get("uncounted")],
                      "starts": [], "transition": [], "locked": [], "final": [], "gone": [], "terminal": [], "unmarked": [],
@@ -3598,11 +3599,14 @@ class CatalogMixin:
             old = bool(kinds) and specifications.unjoined(self)   # asked here, where what is in force is read once
             types = [self.record_type(t) for t in spaces] if kinds else []   # and the types of spaces, for the same
             unlooked = not old and bool(kinds) and plain.unlooked(self)   # asked here too, where what is in force is read once
+            outgrown = not old and bool(kinds) and plain.outgrown(self)
             if not old:
                 screen_rows.follow(self)  # what types still draw is a screen of its own too (#766), with what is read once here
                 screen_rows.mend(self)    # and a specification that was given lines only Standard may have loses them
         for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, rt, old)
+        if outgrown:
+            plain.let_go(self, outgrown)
         if unlooked:
             plain.keep(self, actor)   # (after the change above: Standard's permission lines for a type that came are written by then)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)

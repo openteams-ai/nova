@@ -8,10 +8,14 @@ from pathlib import Path
 import pytest
 
 from conftest import M, snapshot_hub, workshop_overlay
+from nova import pack as packmod
+from nova.contract import CORE_CONTRACT
 from nova import approved, permission_lines as pl, plain, query, specifications
 from nova.hub import Denied
 from builders import workshop
-from specs import change
+from specs import approve, change
+from test_check_together import in_force
+from test_leave_out import write
 from test_web import call, server, token  # noqa: F401 - a fixture
 
 PACKS = Path(__file__).parent / "packs"
@@ -158,7 +162,7 @@ def test_no_organization_of_the_tests_does_more_or_less_by_it(monkeypatch, name)
     plain.keep(hub)
     assert work_under(hub) == under
     now, followed = allowed(hub), lines(hub)
-    assert followed, "nothing to compare"
+    assert followed or hub.db.events.find_one({"action": "organization.types_given_a_workflow"}), "nothing to compare"
     print(name, sorted(followed), {at[1]: sorted(a["move"] - now[at]["move"]) for at, a in was.items() if a["move"] != now[at]["move"]})
     assert set(now) == set(was)
     for at, acts in was.items():
@@ -251,3 +255,97 @@ def test_no_button_of_a_plain_record_is_filled(hub, server):
             assert 'value="' in page and not filled.search(page), (state, address)
         if state != ARCHIVED:
             assert not [m for m in hub.transition_screen(who, ref)["may"] if m["forward"]], state
+
+
+HAZARD_CHECK = {"id": "hazard-check", "title": "Hazard check", "record": "Hazard", "start": {"to": "open"},
+                "state": [{"id": "open", "label": "Open", "work": [{"id": "check", "title": "Check it", "kind": "task", "persons_only": True}]},
+                          {"id": "checked", "label": "Checked", "terminal": True}],
+                "edge": [{"id": "ok", "label": "Checked", "from": "open", "to": "checked", "gates": [{"gate": "a-person"}]}]}
+
+
+def test_a_type_a_workflow_is_about_already_keeps_its_move_list_and_is_given_none(monkeypatch):
+    """The work of an exit with no list of its own is taken by the Move list of the type: Move is not made the Edit list there."""
+    hub = before(monkeypatch, "plain-about")
+    in_force(hub, ("workflow", HAZARD_CHECK))
+
+    def say(lines_):
+        out = [dict(x) for x in lines_]
+        n = next(n for n, x in enumerate(out) if "Hazard" in x["types"])
+        out[n] = {**out[n], "move": ["workshop-manager"], "edit": ["workshop-front-desk"]}
+        return out
+    approved.put_again(hub, pl.STANDARD, {"lines": say(pl.in_force(hub, pl.STANDARD))}, "said")
+    with hub._definitions_change():
+        pass
+    mover = next(m for m in hub.members("person") if "workshop-manager" in (m.get("roles") or []) and "workshop-front-desk" not in m["roles"])
+    editor = next(m for m in hub.members("person") if "workshop-front-desk" in (m.get("roles") or []) and "workshop-manager" not in m["roles"])
+    takes = lambda m: hub.may_take_exit(m, "hazard-check", "ok")   # noqa: E731
+    assert takes(mover) and not takes(editor)
+    plain.keep(hub)
+    assert takes(mover) and not takes(editor)
+    assert "Hazard" not in lines(hub) and lines(hub)["Customer"] == "plain"
+    told = [e["data"]["left"] for e in hub.db.events.find({"action": "organization.types_given_a_workflow"})]
+    assert any("Hazard: a workflow is about it already (Hazard check)" in x for x in told)
+
+
+def a_bay(version: str, **more) -> dict:
+    return {"id": "Bay", "key": "BAY", "label": "Bay", "plural": "Bays", "scheme": "bay-data", "title": "{name}",
+            "field": [{"name": "name", "required": True}], **more}
+
+
+BAY_USE = {"id": "bays-use", "title": "Bay use", "record": "Bay", "start": {"to": "free"},
+           "state": [{"id": "free", "label": "Free"}, {"id": "taken", "label": "Taken"}],
+           "edge": [{"id": "take", "label": "Take", "from": "free", "to": "taken"}, {"id": "give-back", "label": "Give back", "from": "taken", "to": "free"}]}
+
+
+def test_a_type_that_gets_a_workflow_of_its_own_leaves_plain(hub, tmp_path, monkeypatch):
+    modules = tmp_path / "modules"
+    monkeypatch.setattr(packmod, "MODULES_DIR", modules)
+    module = lambda version: {"module": {"requires_core": CORE_CONTRACT, "id": "bays", "name": "Bays", "version": version, "summary": "Bays."},  # noqa: E731
+                              "schemes": [{"id": "bay-data", "name": "Bays", "record_types": ["Bay"]}]}
+    write(modules / "bays" / "module.json", module("1"))
+    write(modules / "bays" / "types" / "Bay.json", a_bay("1"))
+    boss, second = (m["id"] for m in [m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main")][:2])
+    hub.approve_module_code(M(hub, boss), "bays")
+    hub.install_module(M(hub, second), "bays")
+    assert lines(hub)["Bay"] == "plain"
+    desks = {"types": ["Bay"], **dict.fromkeys(("view", "create", "edit", "move", "delete"), ["workshop-front-desk"])}
+    others = [{**x, "types": [t for t in x["types"] if t != "Bay"]} for x in pl.in_force(hub, pl.STANDARD)]
+    approved.put_again(hub, pl.STANDARD, {"lines": [*(x for x in others if x["types"]), desks]}, "said")
+    with hub._definitions_change():
+        pass
+    new = lambda name: f"Bay/{hub.create_record(desk(hub), 'Bay', {'name': name})['id']}"   # noqa: E731
+    idle, back, draft, archived = (new(n) for n in ("Idle", "Back", "Draft", "Archived"))
+    for ref, to in ((draft, "draft"), (archived, ARCHIVED), (back, ARCHIVED), (back, "active")):
+        hub.move_record(desk(hub), ref, to, comment="why")
+
+    write(modules / "bays" / "module.json", module("2"))
+    write(modules / "bays" / "types" / "Bay.json", a_bay("2", workflow={"id": "bays-use"}))
+    write(modules / "bays" / "workflows" / "bays-use.json", BAY_USE)
+    hub.approve_module_code(M(hub, boss), "bays")
+    hub.upgrade_module(M(hub, second), "bays")
+
+    assert "Bay" not in lines(hub) and lines(hub)["Customer"] == "plain"
+    def where(ref):
+        rec = hub.records.read(*ref.split("/", 1))
+        rt = hub.type_for(hub.record_type("Bay"), rec)
+        return rec["meta"].get("workflow"), rt.state_of(rec)
+    made = new("Made after")
+    assert [where(r) for r in (idle, back, made)] == [("bays-use", "free")] * 3
+    assert where(draft) == ("plain", "draft") and where(archived) == ("plain", ARCHIVED)
+    (told,) = [e["data"] for e in hub.db.events.find({"action": "organization.types_left_plain"})]
+    assert told["types"] == "Bay" and f"{hub.key_of(draft)} (draft)" in told["kept"] and hub.key_of(idle) not in told["kept"]
+    hub.move_record(desk(hub), idle, "taken")
+
+
+def test_a_line_taken_out_of_standard_is_offered_there_again(hub, server):
+    """A customer is kept in no space: no other page could say it."""
+    owner, second = [m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main")][:2]
+    rows = specifications.says(hub, STANDARD)["workflows"]
+    approve(hub, change(hub, STANDARD, owner["id"], workflows=[r for r in rows if r["type"] != "Customer"]), who=second["id"], by=owner["id"])
+    assert "Customer" not in lines(hub)
+    assert "Customer" in plain.addable(hub)
+    hub.move_record(owner, STANDARD, approved.DRAFT)
+    code, page = call(server, "GET", f"/records/{STANDARD}?edit=1", token(hub, owner["id"]))
+    assert code == 200
+    at = re.search(r'name="workflows\.(\d+)\.type" value="Customer"', page)
+    assert at and f'name="workflows.{at[1]}.workflow" value="plain"' in page
