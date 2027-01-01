@@ -51,7 +51,8 @@ class Asks(gates.GatesMixin):
     """A hub that is what a gate on plain data reads: a type, who is in which group, and today."""
     former_checks = lambda self, rt: []   # no types' history here
     pack = None
-    _worked_out = lambda self, key, work: work()   # nothing is kept from one question to the next
+    # nothing is kept from one question to the next, and no earlier version of the type had another field
+    _worked_out = lambda self, key, work: {} if key[0] == "fields had" else work()
     db = SimpleNamespace(get_setting=lambda key: None)   # no field was ever in an access list of its own
     engine = SimpleNamespace(now=lambda: datetime(2026, 11, 20, 9, 0))
     groups = {"una": ["yard-lead"], "bo": ["shipwright"], "yard-agent": ["shipwright"]}
