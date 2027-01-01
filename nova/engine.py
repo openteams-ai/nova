@@ -4617,7 +4617,7 @@ class Engine:
 
     def inputs_came_from(self, run: dict, step) -> dict:
         """The limited fields behind each input a step gives to the run it starts."""
-        given = (step.params or {}).get("input")
+        given = (step.params or {}).get("input") if step else None   # (called with no step: nothing was filled in for it)
         wf = self.hub.workflow_of(run)[0]
         return limited_values.of_params(self, run, wf, given, str(self.each_now() or ""), step.for_each) if isinstance(given, dict) else {}
 
