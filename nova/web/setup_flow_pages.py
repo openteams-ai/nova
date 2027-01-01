@@ -42,6 +42,8 @@ class SetupFlowPages:
         asks = lambda to: by_flow and (flow.move(here, to) or {}).get("comment")   # noqa: E731
         out = [f'<p class="muted">It waits in {e(flow.label(here))}.</p>'] if by_flow and len(flow.between) > 1 else []
         no, kept = hub.approval_refusal(me, v), hub.approve_refusal(me, kind, v)
+        if not kept and v.get("takers"):   # (the lists proposed with it are approved with it, by the rule of the lists too)
+            kept = hub.policy_ask_refusal(me, "access")
         if stopped is None and (newer := hub.stale_by(v)) is not None:
             stopped = self._stale_note(newer)
         said, hidden = self.records_asked(kind, v)

@@ -37,6 +37,7 @@ class AccessPages:
         R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_old_type_access)
         R("GET", r"/workflows/(?P<wid>[\w-]+)/access", self.page_workflow_access)
         R("POST", r"/workflows/(?P<wid>[\w-]+)/access", self.post_workflow_access)
+        R("POST", r"/workflows/(?P<wid>[\w-]+)/(?P<ver>\d+)/takers", self.post_workflow_takers)
         R("GET", r"/settings/access", self.page_access_review)
         R("GET", r"/settings/groups/new", self.page_group_new)
         R("POST", r"/settings/groups/new", self.post_group_new)
@@ -349,6 +350,45 @@ class AccessPages:
         except (Invalid, Denied) as exc:
             self._render(req, self.page_workflow_access, wid=wid, error=str(exc), kept=kept)
         return self.page_workflow_access(req, wid, done=f"Proposed. {self.hub.approver_of(RULES, True)} approves it.")
+
+    # ------------------------------------------------------------------------------------------ with a version that waits
+    def with_lists_part(self, me, wf, v: dict) -> str:
+        """On a version that waits: who may take it, as proposed with it, and where a policy owner proposes that. Whoever does not read
+        the lists is told who says them."""
+        hub, with_ = self.hub, v.get("takers")
+        if v.get("together") or v.get("module"):
+            return ""
+        if not self._may_review_access(me):
+            return '<p class="muted">A policy owner says who may start it and take each way out.</p>'
+        said = ""
+        if with_:
+            said = (f'<h3>Proposed with it: who may take it</h3><ul>{"".join(f"<li>{e(x)}</li>" for x in hub.with_words(wf, with_["payload"]))}</ul>'
+                    f'<p class="muted">Proposed by {self.who(with_["by"])}. It is approved with this version, or not at all.</p>')
+        if not self._owner(me):
+            return said
+        payload = (with_ or {}).get("payload") or {}
+        start = payload.get("start", hub._groups_on(f"workflow:{wf.id}", "starter"))
+        blocks = [self._list_block("start", "Start", "Begin a new run of the workflow by hand.", start, True)]
+        for x in hub._edges_of(wf):
+            if not x["automatic"]:
+                groups = payload.get("exits", {}).get(x["id"], hub._groups_on(f"exit:{wf.id}/{x['id']}", "taker"))
+                blocks.append(self._list_block(f"exit:{x['id']}", f"Way out {x['said']}",
+                                               "With no group chosen, whoever may move such records takes it.", groups, True))
+        return (f'{said}<details><summary>{"Change" if with_ else "Say"} who may take it</summary>'
+                f'<form method="post" action="/workflows/{e(wf.id)}/{v["version"]}/takers" class="card stack access-form">{"".join(blocks)}{NOTE}'
+                f'<div class="filters"><button class="secondary">Propose with this version</button></div></form></details>')
+
+    def post_workflow_takers(self, req, wid, ver):
+        f, hub = self.form(req), self.hub
+        asked = {"start": _many(f.get("start")),
+                 "exits": {k[5:]: _many(v) for k, v in f.items() if k.startswith("exit:")}}
+        wf = hub.workflow(wid, int(ver))[0]
+        for x in hub._edges_of(wf):   # a way with every box left empty sends nothing
+            if not x["automatic"]:
+                asked["exits"].setdefault(x["id"], [])
+        hub.propose_with(req["me"], wid, int(ver), asked, str(f.get("note", "")))
+        from .server import Redirect
+        raise Redirect(f"/workflows/{wid}")
 
     # ------------------------------------------------------------------------------------------ the access page
     def _may_review_access(self, me) -> bool:

@@ -126,7 +126,7 @@ from .under import UnderMixin
 from .space_lists import SpaceListsMixin
 from .shipped import ShippedRecordsMixin
 from .where_used import WhereUsedMixin
-from .access_edit import AccessEditMixin
+from .access_edit import WITH as WITH_LISTS, AccessEditMixin
 from .space_choice import SpaceChoiceMixin
 from .leaveout import LeaveOutMixin
 from . import limits as limitsmod
@@ -5889,14 +5889,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {g for groups in own for g in groups} | (
             permission_lines.on(permission_lines.by_type_of(said.lines_at(self, getattr(step, "under", None)))(rt), "move") if rt is not None else set())
 
-    def waits_under(self, wf, step, record: str | None = None) -> str | None:
+    def waits_under(self, wf, step, record: str | None = None, takers: list[str] | None = None) -> str | None:
         """The group a step's work waits for, to say so and to hold the item: of the groups that take it (``work_takers``), the first that
         can do it. It can where it takes the kind of member the work is for: an agent's task, one that names an agent, a skill, a block or
         what an agent's answer must meet, is not for people only; any other work, a decision or a task for a person or an agent, is not for
         agents only, so the people's group is named. And, where every way out is for groups it names, it is one of them. None fits: the first of them, and
         nobody where ``everyone`` is among them and the work is a person's, who then finds it as work that everyone takes. None too when
         everyone alone takes it, or nobody may."""
-        takers = self.work_takers(step, record)
+        takers = self.work_takers(step, record) if takers is None else takers   # (given: as lists not yet in force would have them)
         groups = [g for g in takers if g != EVERYONE]
         if not groups or len(takers) == 1:
             return groups[0] if groups else None
@@ -14115,6 +14115,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise Invalid(f"version {based_on} was proposed together with {self._others_together(kind, under)}: "
                                   f"a change built on it is proposed together with one built on each of them")
             version = (self.db[table].max("version", {col: did}) or 0) + 1
+            if kind == "workflow":
+                self._take_back_lists(actor, did, f"version {version} was proposed")
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
                                    "approved_by": None, "approved_at": None, "module": module or "",
@@ -14234,11 +14236,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         own_way = "another policy owner approves a setup code for your own account"
         if row.get("kind") == CODE and row.get("key") == actor["id"]:   # (nobody approves a way in to their own account, whatever a workflow says)
             return own_way
-        if not self.second_person_asked(row)[0]:
+        if not self.asked_with(row)[0]:
             return None
         rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
         wrote = [(i, p, who) for r in rows for i, p in enumerate(self._proposal_chain(r))
                  for who in dict.fromkeys((p["author"], (p.get(state_moves.MOVES) or {}).get("by"))) if who]
+        if row.get(WITH_LISTS):   # whoever proposed who may take it is an author of what is approved
+            wrote.append((0, None, row[WITH_LISTS]["by"]))
         if named := self.named_in([("", r) for r in rows]):   # whoever wrote the specification's line, or the rest of its next version
             wrote += [(0, None, who) for who in sorted(self.revision_authors(named["ref"]))]
         for i, proposal, who in wrote:
@@ -14339,7 +14343,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
         rule's words where it refuses and there is no alone."""
         why = self.approval_refusal(actor, row)
-        extra = self._alone_data(actor, alone, bool(why) and self.second_person_asked(row)[1])
+        extra = self._alone_data(actor, alone, bool(why) and self.asked_with(row)[1])
         if why and not extra:
             raise Denied(why)
         return extra
@@ -14481,6 +14485,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Put a proposed version in force, with its signed event. ``together``: the whole set it is approved with, which
         what is signed names (``approve_together``)."""
         table, col = self.KINDS[kind]
+        if row.get(WITH_LISTS) and not row.get("_with_lists"):
+            raise Invalid("who may take it was proposed with this version: approve it on the workflow's page")
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
         newer = self.db[table].find_one({col: did, "status": "active", "version": {"$gt": version}})
         if newer:  # approving it would quietly undo what was approved since
@@ -14493,6 +14499,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if n != 1:  # someone else approved, withdrew or declined it a moment ago
             raise Invalid(f"version {version} is no longer proposed")
         self._settle_approval(self._waits(kind, row))
+        if kind == "workflow":
+            self._take_back_lists(actor, did, f"version {version} is in force", but=version)
         for earlier in self._proposal_chain(row)[1:]:  # what it was built on is in force within it: not left waiting
             if self.db[table].update({col: did, "version": earlier["version"], "status": "proposed"},
                                      {"$set": {"status": "withdrawn", "replaced_by": version}}):
@@ -14527,6 +14535,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db[self.KINDS[k][0]].update({"_id": r["_id"], "status": "proposed"}, {"$set": {"status": "withdrawn"}})
                 self.track.append(actor, f"{k}.withdrawn", f"{k}:{r[self.KINDS[k][1]]}",
                                   data={"version": r["version"], "reason": reason, **({"together": tid} if tid else {})})
+                if k == "workflow":
+                    self._take_back_lists(actor, r["workflow_id"], "the version was withdrawn", only=r["version"])
             if tid:
                 from . import files_in   # (which is written over this module)
                 files_in.withdraw(self, actor, tid, reason)
@@ -15414,24 +15424,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
     def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "", comment: str = "",
-                         records_seen: str | None = None) -> dict:
-        """``records_seen``: what the version says of the records there are (``state_moves.seen_of``), as its page showed it."""
+                         records_seen: str | None = None, lists_seen: str = "") -> dict:
+        """``records_seen``: what the version says of the records there are (``state_moves.seen_of``), as its page showed it.
+        ``lists_seen``: ``lists_digest`` of who may take it, where that was proposed with the version: both are approved, or neither."""
         row = self._approvable("workflow", actor, wid, version, alone, comment=comment)
+        if row.get(WITH_LISTS):
+            if lists_seen != self.lists_digest(row):
+                raise Invalid("who may take it was proposed with this version and is read on the workflow's page: read it there, "
+                              "and approve there")
+            if why := self.policy_ask_refusal(actor, "access"):
+                raise Denied(why)
         try:
             wf = self.check_workflow(row["source"], approving=True, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow no longer validates", exc.problems) from None
-        meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *self.checked_by_words("workflow", wf)])
+        with_lists = ["and who may take it as proposed with it"] if row.get(WITH_LISTS) else []
+        meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *with_lists,
+                                        *self.checked_by_words("workflow", wf)])
         self._check_hand_over(wf, self._workflow_in_force(wid))
         self._check_final_kept(wf, self._workflow_in_force(wid))
         self._refuse_plain_copy(wf)
         with self._definitions_change():
             unread = agent_writes.told(self, wf)
             going, said = state_moves.before_version(self, actor, wid, row, wf, records_seen)
-            self._activate("workflow", actor, wid, version, row, meaning,
+            self._activate("workflow", actor, wid, version, {**row, "_with_lists": True}, meaning,
                            extra={**({"unread": unread} if unread else {}), **state_moves.said_of(said)} or None)
             self._defs_reset()   # it is one of those to choose from now (``kept_workflows``)
             self._sync_starters(wf)
+            if row.get(WITH_LISTS):   # (the ways it names are asked of the version now in force: ``_apply_access``)
+                self._apply_with(actor, wf, row, row.get("_alone") or {})
             if going:   # all of them, or the version does not come into force
                 state_moves.move(self, actor, going, said["map"], lambda g: g.state, {"workflow": wid, "version": version})
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now

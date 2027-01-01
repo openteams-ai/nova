@@ -13,16 +13,18 @@ was given a copy of the lists it shared, in an older Nova, goes on by that copy.
 from __future__ import annotations
 
 import copy
+import json
 
 from . import approved, field_schemes, flows, permission_lines, schema, specifications
 from .authz import LIST_RELATIONS
 from .db import utcnow
 from .policy import OWN_ACCESS_GONE
-from .setup_flow import RULES
+from .setup_flow import RULES, strictest
 from .view_records import is_view_type
 
 EVERYONE = "everyone"
 ACTIONS = ("view", "create", "edit", "delete", "move")
+WITH = "takers"   # on a workflow version that waits: who may take it, proposed with it (``propose_with``)
 LISTS = (*ACTIONS, "limit")   # the lists of a scheme: whoever is on one of the first five may view too. Being on Limit gives nothing else
 POWERS = ("policy_owner", "member_admin", "break_glass")
 VERBS = {"view": "view", "create": "create", "edit": "edit", "delete": "delete", "move": "move", "limit": "limit"}
@@ -443,6 +445,96 @@ class AccessEditMixin:
         return self._policy_propose(actor, "access", key, payload, note, f"A change to {what} waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed a change to {what}. {self.approver_of(RULES, True)} "
                                     f"approves it, {'on its Access tab' if kind == 'workflow' else 'on the page it is read on'}.", self.access_href(key))
+
+    # ------------------------------------------------------------------ proposed with a workflow that waits
+    def propose_with(self, actor: dict, wid: str, version: int, lists: dict, note: str = "") -> None:
+        """Who may start and take each way out of a version of a workflow that waits, kept on the version and no part of its text. The one
+        approval of the version puts both in force (``approve_workflow``), and nothing else does. ``lists``: as for a workflow in
+        ``propose_access``; lists as they are take back what was proposed before."""
+        from .hub import Invalid
+        self._may_propose(actor, "access")
+        with self.db:
+            row = self.db.workflow_versions.find_one({"workflow_id": wid, "version": version})
+            if not row or row["status"] != "proposed":
+                raise Invalid("that version no longer waits for approval")
+            if row.get("together") or row.get("module"):
+                raise Invalid("that version is approved with more than itself: say who may take it once it is in force")
+            wf = self.workflow(wid, version)[0]
+            ways = {x["id"] for x in self._edges_of(wf) if not x["automatic"]}
+            if unknown := sorted(set(lists.get("exits") or {}) - ways):
+                raise Invalid(f"version {version} of {wf.title} has no way out {', '.join(unknown)}")
+            exits = {x: g for x, groups in (lists.get("exits") or {}).items()
+                     if sorted(g := self._clean_groups(groups)) != sorted(self._groups_on(f"exit:{wid}/{x}", "taker"))}
+            payload = {"target": "workflow", "id": wid, "exits": exits}
+            start = self._clean_groups(lists.get("start"))
+            if "start" in lists and start != sorted(self._groups_on(f"workflow:{wid}", "starter")):
+                payload["start"] = start
+            if not exits and "start" not in payload:
+                if not row.get(WITH):
+                    raise Invalid("those are the lists as they are: there is nothing to propose")
+                self._take_back_lists(actor, wid, "the lists are left as they are", only=version)
+                return
+            self.db.workflow_versions.set(row["_id"], {WITH: {"payload": payload, "by": actor["id"], "note": str(note or "")[:300],
+                                                              "rule": self.kept_rule(RULES, row.get(WITH)), "at": utcnow()}})
+            self.track.append(actor, "policy.proposed", f"policy:access:workflow:{wid}",
+                              data={"kind": "access", "key": f"workflow:{wid}", "version": version, "with_version": version,
+                                    "note": str(note or "")[:300], "payload": payload})
+
+    def _take_back_lists(self, actor: dict, wid: str, why: str, *, only: int | None = None, but: int | None = None) -> None:
+        """The lists proposed with versions of a workflow that wait are taken off them, each said on the track."""
+        for row in self.db.workflow_versions.find({"workflow_id": wid, "status": {"$in": ["proposed", "withdrawn"]}}):
+            if not row.get(WITH) or row["version"] == but or only not in (None, row["version"]):
+                continue
+            self.db.workflow_versions.set(row["_id"], {WITH: None})
+            self.track.append(actor, "policy.withdrawn", f"policy:access:workflow:{wid}",
+                              data={"kind": "access", "key": f"workflow:{wid}", "version": row["version"], "with_version": row["version"],
+                                    "reason": why})
+
+    def asked_with(self, row: dict) -> tuple[bool, bool]:
+        """``second_person_asked`` of a version, and of the lists proposed with it: the stricter of the two."""
+        asked = self.second_person_asked(row)
+        return tuple(strictest([asked, row[WITH]["rule"]])) if row.get(WITH) else asked
+
+    def lists_digest(self, row: dict) -> str:
+        """What tells the approver's page from another: the lists proposed with the version and who proposed them."""
+        return self._sha(json.dumps([row[WITH]["by"], row[WITH]["payload"]], sort_keys=True)) if row.get(WITH) else ""
+
+    def with_words(self, wf, payload: dict) -> list[str]:
+        """The lists proposed with a version ``wf`` that waits, in words."""
+        names = self.group_names()
+
+        def said(groups):
+            return ", ".join(names.get(g, g) for g in groups)
+        lines = []
+        if "start" in payload:
+            now = self._groups_on(f"workflow:{wf.id}", "starter")
+            lines.append(f"Who may start {wf.title}: {said(payload['start']) or 'nobody'} (now {said(now) or 'nobody'})")
+            if warn := self.start_warning(wf, payload["start"]):
+                lines.append(f"Take care: {warn}")
+        ways = {x["id"]: x for x in self._edges_of(wf)}
+        for x, groups in payload["exits"].items():
+            now = self._groups_on(f"exit:{wf.id}/{x}", "taker")
+            other = "whoever may move such records"
+            lines.append(f"Who may take the way out {ways[x]['said'] if x in ways else x}: {said(groups) or other} (now {said(now) or other})")
+        return lines
+
+    def _apply_with(self, actor: dict, wf, row: dict, alone: dict) -> None:
+        """The lists approved with a version that is now in force: kept as an approved change to the lists is, and put in force as one."""
+        with_, key = row[WITH], f"workflow:{wf.id}"
+        version = (self.db.policy_changes.max("version", {"kind": "access", "key": key}) or 0) + 1
+        change = {"_id": f"access|{key}@{version}", "kind": "access", "key": key, "version": version, "status": "active",
+                  "payload": with_["payload"], "author": with_["by"], "note": with_["note"], "created_at": with_["at"],
+                  "approved_by": actor["id"], "approved_at": utcnow(), "rule": with_["rule"], "with_version": row["version"]}
+        self._apply_access(actor, change)
+        self.db.policy_changes.update({"kind": "access", "key": key, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+        self.db.policy_changes.insert(change)
+        digest = self._sha(json.dumps(with_["payload"], sort_keys=True))
+        meaning = f"I approve this change to the access list: who may take {wf.title}, with version {row['version']} of it"
+        self.track.append(actor, "policy.approved", f"policy:access:{key}",
+                          data={"kind": "access", "key": key, "version": version, "asked_by": with_["by"], "with_version": row["version"],
+                                "payload_sha256": digest, **alone},
+                          signed={"kind": "access", "key": key, "version": version, "payload_sha256": digest,
+                                  "meaning": self._alone_meaning(meaning) if alone else meaning})
 
     def _field_schemes(self) -> set[str]:
         """The schemes that fields are kept in, apart from their record's."""

@@ -791,6 +791,15 @@ folded under the words (**The text, line by line**). With no version in force, e
 group it will wait for, and for each way out the groups that may take it (a way with no list of its own goes by the
 Move list). It names groups, never a person or a record.
 
+**Who may take it**, proposed with the version. A policy owner can say, on a version that waits, who may start the workflow
+and take each way out of it. The lists are the usual ones (the workflow's **Access** tab), not part of the workflow's text,
+and they are kept beside the version. One approval of the version puts both in force, or neither: it is made on the
+workflow's page, by a policy owner who wrote or sent neither, under the rules for both (where the organization's owner
+approves alone, the reason is recorded for both). The lists have no approval of their own. A newer version, or the version
+being declined or withdrawn, takes them back, and the track says so. A way they name that the version has not is refused
+at the approval. Not for a version proposed together with other definitions, or one a module brings: say who may take it
+once it is in force. Whoever proposes the version and is no policy owner is told that a policy owner says who may take it.
+
 **Start now** stands on the page for whoever may start the workflow by hand, not for one started from a record's own
 page. Where you may not and you read who may do what, the page says that the Start list is on the **Access** tab.
 

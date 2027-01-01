@@ -5449,11 +5449,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                     + hub.action_check_notes(wid, v["version"], me)
                 if (then := hub.workflow(wid, v["version"])[0]).in_spaces:
                     impact = [self.clock_words(me, then), *impact]
-                buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
+                reads = self._may_review_access(me)
+                shown = f'<input type="hidden" name="_lists" value="{e(hub.lists_digest(v))}">' if reads and v.get("takers") else ""
+                buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}", more=shown)
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
                                  f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
-                                 f'{self._takers_said(then)}'
+                                 f'{self._takers_said(then, v["takers"]["payload"] if reads and v.get("takers") else None)}'
+                                 f'{self.with_lists_part(me, then, v)}'
                                  f'{self.version_records(me, v)}'
                                  f'{self.reach_note(me, [("workflow", wid)])}'
                                  f'<div class="filters" style="margin-top:10px">{buttons}</div></div>')
@@ -5552,9 +5555,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return ""
         return "".join(f'<p class="flash warning">{e(x)}.</p>' for x in self.hub.revision_unmoved(wf))
 
-    def _takers_said(self, wf) -> str:
-        """Of a proposed version, whom the work of each state will wait for and who may take each way out, by the lists as they are:
-        groups by name, no record and no person."""
+    def _takers_said(self, wf, proposed: dict | None = None) -> str:
+        """Of a proposed version, whom the work of each state will wait for and who may take each way out, by the lists as they are, or
+        with those ``proposed`` with it: groups by name, no record and no person."""
         hub = self.hub
         states = {w: s.get("label") or s["id"] for s in (wf.shape or {}).get("states") or [] for w in s.get("work") or []}   # by work
         ways = {x["id"]: x.get("label") or x["id"] for x in (wf.shape or {}).get("edges") or []}
@@ -5565,15 +5568,16 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         for step in wf.steps:
             if step.kind not in ("task", "gate") or not step.exits:
                 continue
-            takers = hub.work_takers(step, wf.record)
+            own = {x: (proposed or {}).get("exits", {}).get(x, hub.exit_groups(wf.id, x)) for x in step.exits}
+            may = {x: own[x] or hub.exit_takers(wf.id, x, wf.record, step.under) for x in step.exits}
+            takers = list(dict.fromkeys(g for groups in may.values() for g in groups))
             if step.assign_to or step.for_each:
                 waits = "goes to whom the step names"
             else:
-                under = hub.waits_under(wf, step, wf.record)
+                under = hub.waits_under(wf, step, wf.record, takers)
                 waits = f"waits for {named([under] if under else [g for g in takers if g == EVERYONE])}"
             items = "".join(
-                f'<li>{e(ways.get(x, x))}: {e(named(hub.exit_takers(wf.id, x, wf.record, step.under)))}'
-                f'{"" if hub.exit_groups(wf.id, x) else " (who may move such records)"}'
+                f'<li>{e(ways.get(x, x))}: {e(named(may[x]))}{"" if own[x] else " (who may move such records)"}'
                 f'{e(f". Only {only} may take it.") if (only := self._only_by_words(wf, x)) else ""}</li>' for x in step.exits)
             rows.append(f'<li>{e(states.get(step.id, ""))}, “{e(step.title)}”: {e(waits)}<ul>{items}</ul></li>')
         if not rows:
@@ -6759,7 +6763,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def post_workflow_verb(self, req, wid, ver, verb):
         if verb == "approve":
             self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, f := self.form(req)), comment=f.get("comment", ""),
-                                      records_seen=f.get("_records"))
+                                      records_seen=f.get("_records"), lists_seen=f.get("_lists", ""))
         elif verb == "send":
             self.hub.send_draft(req["me"], "workflow", wid, int(ver), self.form(req).get("note", ""))
         elif verb == "drop":
