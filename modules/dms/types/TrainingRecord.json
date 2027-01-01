@@ -17,7 +17,6 @@
   "label": "Training record",
   "plural": "Training records",
   "scheme": "documents",
-  "date": "due_on",
   "order": 20,
   "title": "{document_title}[, revision {revision}][: {trainee_name}]",
   "unique": [
@@ -56,6 +55,7 @@
         "read, it stays, to show whether it was read in time)"
       ],
       "name": "due_on",
+      "date": true,
       "label": "Due",
       "type": "date",
       "by": "workflow",

@@ -31,7 +31,6 @@
   "label": "Controlled document",
   "plural": "Controlled documents",
   "scheme": "documents",
-  "date": "effective",
   "version": "revision",
   "order": 10,
   "unique": [
@@ -79,6 +78,7 @@
     {
       "remark": "by: the day its approval put this revision in force (dms-document's publish): never typed, as revision",
       "name": "effective",
+      "date": true,
       "label": "Released on",
       "type": "date",
       "by": "workflow"

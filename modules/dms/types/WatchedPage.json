@@ -25,7 +25,6 @@
   "plural": "Watched pages",
   "scheme": "documents",
   "title": "{title}",
-  "date": "checked_at",
   "order": 14,
   "summary": "An outside web page a document or template follows: Nova reads it every day and gives its watcher a task when its text changes.",
   "field": [
@@ -84,6 +83,7 @@
     },
     {
       "name": "checked_at",
+      "date": true,
       "label": "Last checked",
       "type": "datetime",
       "by": "workflow",
