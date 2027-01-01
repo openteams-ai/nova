@@ -141,7 +141,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | the researcher's step: see the end of this page |
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
 | providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
-| providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
+| providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/topic` and `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
 | `AGENT_READS` sbir.bid-workbook | 16/47 | said on the facts workbook (dms) | agent-read rule as JSON |
 | `OUTSIDE` (11) | | in each provider action's definition | G4 |
 | `UNREAD` (7) | | in each action's definition | G5 |
