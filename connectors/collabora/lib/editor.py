@@ -108,6 +108,12 @@ def server(hub) -> "lib.collabora.Collabora | None":
     return lib.collabora.Collabora.from_env(given)
 
 
+def converter(hub) -> str:
+    """The server as this hub reaches it, for conversion: "" while none is set."""
+    got = server(hub)
+    return got.discovery_url.removesuffix("/hosting/discovery") if got else ""
+
+
 def host(hub):
     """This connector's ``Wopi`` for ``hub``, or None: no server is set. Settings that cannot be right end a start in words."""
     collabora = server(hub)
@@ -195,6 +201,7 @@ def threads(data: bytes, name: str, content_type: str) -> list[dict]:
 EDITING = {NAME: {
     "host": host,
     "without": "documents are not edited here: Collabora is not set up",
+    "converter": converter,
     "working": working,
     "open": held_open,
     "save": save,

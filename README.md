@@ -416,7 +416,8 @@ optional and off until you point Nova at a Collabora server; nothing about it is
   `.ppt`, `.doc`, `.rtf`, `.potx`, Visio). `NOVA_COLLABORA_CONVERT_URL` is Collabora as Nova reaches it, for this
   alone: it turns on no Open or Edit buttons and needs no WOPI, so it is the setting for Nova as a Tapas app (Collabora
   cannot reach Nova's WOPI through Tapas's gateway). If only `NOVA_COLLABORA_URL` is set, conversion uses the discovery
-  URL. With neither, Nova reads `.xlsx` and `.pptx` itself (standard library only; the cached values of the cells, the
+  URL. An address given on the Collabora connector's page is used the same way where the server sets none (the server's
+  always wins). With none of the three, Nova reads `.xlsx` and `.pptx` itself (standard library only; the cached values of the cells, the
   text and notes of the slides) and has no text for the older formats. `.docx`, OpenDocument, PDF and plain text are
   always read by Nova. A file over 25 MB is not sent, a conversion that takes over 60 seconds or fails is logged (the
   extension only) and the file is read by Nova when it can be, and a file that had no words is tried again after five

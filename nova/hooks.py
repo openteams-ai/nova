@@ -38,8 +38,9 @@ words a version it makes opens its comment with, or a function giving them).
 registers one entry at most, with all of these; without one, nothing in Nova edits a file, and each place below says so or is
 not shown. Which endings it opens, and the piece of page that shows a file, are the same part's ``VIEWERS``. Two parts that
 edit may open the same ending: the organization's ``file_editor`` setting says which of them does, and until it is set the
-one installed first (:func:`editors`). Four functions may be left out: ``"open"(hub, ref, field, blob)`` (whether somebody has the file open: nothing an action does replaces it
-then), ``"save"(hub, ref)`` (before something else writes a
+one installed first (:func:`editors`). Five functions may be left out: ``"open"(hub, ref, field, blob)`` (whether somebody has the file open: nothing an action does replaces it
+then), ``"converter"(hub) -> str`` (where its server converts files, as this hub reaches it, "" for none: filling templates and
+reading office files use it, ``nova/integrations/convert.py``), ``"save"(hub, ref)`` (before something else writes a
 record's file, or every file with no ``ref``: what people have typed in an open copy is made a version), ``"let_go"(hub, member)`` (the editor is taken out,
 or takes another's place: every open copy is saved and its session ended) and ``"found"(hub) -> (bool, words)`` (whether its
 server answers, for its page).
@@ -222,6 +223,14 @@ def save_open(hub, ref: str | None = None) -> None:
     copy holds. Never fails."""
     for _, spec in editors(hub.pack):
         ask(spec, "save", None, hub, ref)
+
+
+def converter_address(hub) -> str:
+    """Where files are converted, as what edits here says: the one in use first, then another that can."""
+    for _, spec in editors(hub.pack):
+        if got := ask(spec, "converter", "", hub, kind=str):
+            return got
+    return ""
 
 
 def held_open(hub, ref: str, field: str, blob: str) -> bool:
@@ -474,7 +483,7 @@ _EDITING_FNS = {"host": "fn(hub) giving what edits files here, or None", "refusa
                 "new_html": "fn(app, type, record, fields) giving html"}
 
 
-_EDITING_MAY = {"working": "fn(hub, ref, field, blob) giving bytes or None", "open": "fn(hub, ref, field, blob) giving whether somebody has it open", "save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)", "pages": "fn(data, name) giving how many pages, or None"}
+_EDITING_MAY = {"working": "fn(hub, ref, field, blob) giving bytes or None", "open": "fn(hub, ref, field, blob) giving whether somebody has it open", "save": "fn(hub, ref)", "let_go": "fn(hub, member)", "found": "fn(hub) giving (found, words)", "pages": "fn(data, name) giving how many pages, or None", "converter": "fn(hub) -> where its server converts files, or ''"}
 
 
 def read_editing(table, module: str | None, where: str) -> dict:

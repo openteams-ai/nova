@@ -479,6 +479,7 @@ def _nothing_remembered(monkeypatch):
     from nova.integrations import convert
     from nova.web import module_pages, portal_app, prefix
     convert.reset_conversion()    # the 30 s memo that Collabora could not be reached
+    monkeypatch.setattr(convert, "_asked", None)   # and the organization that was asked where its editor is
     web_access.forget_tools()       # what an outside server listed, kept for a while
     models._NEAR.clear()            # hosts found on the premises (a DNS answer)
     prefix.forget()                 # the prefixes a gateway was seen to send

@@ -4,12 +4,13 @@ A converter is any service with Collabora's ``POST <url>/cool/convert-to/<format
 turns a file Nova has no reader of its own for (a spreadsheet, a deck, ``.doc``, ``.rtf``, Visio) into OpenDocument (or a PDF),
 which ``filetext`` then reads, so agents can read those files on any type, whether or not anything edits them.
 
-Configuration is by environment (the names are Collabora's, and stay):
+Where it is has one answer, ``convert_url``: the server's environment, which wins, else what edits office files here says of
+the server it was given in the browser (``editor_is_asked``). By environment (the names are Collabora's, and stay):
 
 * ``NOVA_COLLABORA_CONVERT_URL``: the converter as the hub reaches it. It turns conversion on alone, which is all that
   works where the editor cannot reach the hub (Nova as a Tapas app).
 * Without it, ``NOVA_COLLABORA_URL`` turns it on too, at ``NOVA_COLLABORA_DISCOVERY_URL`` (default: that URL).
-  With neither, nothing is converted.
+  With neither, the address given on the connector's page, and with none of the three nothing is converted.
 
 ``extension`` and ``mime_of`` say what kind of office file a name or content type is. The limits and the pause after the
 converter could not be reached are module values (``MAX_UPLOAD``, ``MAX_CONVERTED``, ``CONVERT_TIMEOUT``, ``DOWN_FOR``), and
@@ -114,12 +115,23 @@ _WORD = {"docx", "docm", "dotx", "dotm"}  # Word's zipped kinds: ``with_last_par
 _failed: dict[tuple[str, str], tuple[str, float]] = {}
 
 
+_asked = None   # () -> the address the editor in force was given, "" for none; None while no organization is open here
+
+
+def editor_is_asked(ask) -> None:
+    """The organization open in this process says where its editor is: ``ask()``, asked each time."""
+    global _asked
+    _asked = ask
+
+
 def convert_url() -> str | None:
     """Collabora as the hub reaches it for conversion, or None when there is none to ask."""
     env = os.environ.get
     url = (env("NOVA_COLLABORA_CONVERT_URL") or "").strip()
     if not url and (env("NOVA_COLLABORA_URL") or "").strip():
         url = (env("NOVA_COLLABORA_DISCOVERY_URL") or "").strip() or env("NOVA_COLLABORA_URL").strip()
+    if not url and _asked is not None:
+        url = (_asked() or "").strip()
     if not url:
         return None
     if not url.startswith(("http://", "https://")):

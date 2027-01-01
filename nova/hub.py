@@ -499,6 +499,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.restrictions = Restrictions(self)  # a subject's limits on who sees what of their file
         self.db.on_begin.append(self._transaction_begun)
         self.db.on_raised.append(self._counters_raised)
+        if database is None:   # (a copy an upgrade is tried on is not the organization this process runs)
+            convert.editor_is_asked(lambda: hooks.converter_address(self) if self.pack else "")
         self._subjects()
         if self.pack and pack is None:
             try:
