@@ -545,7 +545,8 @@ them. A row about a document the reader may not open is left out, and it is said
 has no place for all six fields, and until its fields are written. The upgrade writes the latest score of each package that has one, once, with no new version.
 
 **Scoring a package from a workflow of your own (version 144).** `dms.start-score` begins a round on the package its run is about, from `criteria`
-(`[{name, asks, weight}]`) and `checks` (`[{id, title, asks}]`), at most 50 of each and each named once; given neither, `note` says on the package why there
+(`[{name, asks, weight}]`) and `checks` (`[{id, title, asks}]`; a check with `if_blank` is made only when a document of the package is left blank, and one with `counted` is shown what Nova
+counted over the package's limits), at most 50 of each and each named once; given neither, `note` says on the package why there
 is no score. `dms.save-score` keeps one answer, on the criterion or check that is next (`about`, when given, must name it), and ends the round after the last.
 Both write only the run's own record, only a package, and only while it is a draft. Nothing else writes these fields.
 

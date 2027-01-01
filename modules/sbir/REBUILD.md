@@ -87,7 +87,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | without-dossier | 8/16 | action | the history's own comment (`update_record(comment=)`) |
 | pick-changes | 15/54 | action | G15 |
 | save-changes | 53/414 | action | G1, G5, G8 |
-| start-scoring | 45/131 | action over `dms.start-score` (built) | G3, G15 |
+| start-scoring | 45/131 | `own/start-scoring` and `dms.start-score` (built) | differs: a solicitation profile that a limit holds is not used; something going wrong in it fails the step; weights over 100 are scaled into 100; the organization's own weights are the step's `weights`, not a setting; as `use-template`, it is proposed only where whoever may read a submission may read its profile |
 | save-score | 27/340 | `dms.save-score` (built, dms 144): no own action | differs: no check of statements against company documents, and the documents are one provider read again at each visit |
 | scoring-next | 11/53 | action | only old runs need it |
 | leave-suggestions | 12/38 | action | G1 (comments in files) |

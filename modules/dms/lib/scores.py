@@ -358,7 +358,8 @@ def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(
                    "criteria": [{"name": _one(c["name"], 200), "asks": str(c.get("asks") or "")[:2000], "weight": int(c.get("weight") or 1), "score": None}
                                 for c in criteria],
                    "checks": [{"id": str(c["id"]), "title": _one(c["title"], 200), "done": False,
-                              **({"asks": str(c["asks"])[:2000]} if c.get("asks") else {})} for c in checks]})
+                              **({"asks": str(c["asks"])[:MAX_CHECK_ASKS]} if c.get("asks") else {}),
+                              **({"counted": True} if c.get("counted") else {})} for c in checks]})
     if len(rounds) > MAX_ROUNDS:
         del rounds[1:len(rounds) - MAX_ROUNDS + 1]
     if checks:
@@ -749,7 +750,8 @@ PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
 # ``dms.start-score`` and ``dms.save-score``: the only way an organization's own workflow writes an assessment. Each writes it on the record
 # its run is about and on no other, only where that record is a package that is still open to change.
 MAX_ROWS = 50          # criteria, and checks, of one round
-MAX_ASKS = 2000        # characters of what a criterion or a check asks
+MAX_ASKS = 2000        # characters of what a criterion asks
+MAX_CHECK_ASKS = 40000 # characters of what a check asks: it may hold what the documents are compared with
 
 
 def _open_package(hub, run: dict) -> tuple[str, dict]:
@@ -778,7 +780,7 @@ def _rows(value, what: str) -> list[dict]:
     return value
 
 
-def _named(rows: list[dict], key: str, what: str) -> None:
+def _named(rows: list[dict], key: str, what: str, asks: int = MAX_ASKS) -> None:
     seen = set()
     for row in rows:
         name = " ".join(str(row.get(key) or "").split())
@@ -787,8 +789,8 @@ def _named(rows: list[dict], key: str, what: str) -> None:
         if name.casefold() in seen:
             raise ValueError(f"Two {what}s are named {name}.")
         seen.add(name.casefold())
-        if len(str(row.get("asks") or "")) > MAX_ASKS:
-            raise ValueError(f"What {name} asks is more than {MAX_ASKS} characters.")
+        if len(str(row.get("asks") or "")) > asks:
+            raise ValueError(f"What {name} asks is more than {asks} characters.")
 
 
 def act_start_score(engine, run, step, params, actor):
@@ -798,11 +800,13 @@ def act_start_score(engine, run, step, params, actor):
     ref, _ = _open_package(hub, run)
     criteria, checks = _rows(params.get("criteria"), "criteria"), _rows(params.get("checks"), "checks")
     _named(criteria, "name", "criterion")
-    _named(checks, "title", "check")
+    _named(checks, "title", "check", MAX_CHECK_ASKS)
     _named([{"name": c.get("id")} for c in checks], "name", "check id")
     for c in criteria:
         if c.get("weight") not in (None, "") and not (str(c["weight"]).isdigit() and 1 <= int(c["weight"]) <= 100):
             raise ValueError(f"The weight of {c['name']} is a whole number from 1 to 100.")
+    if not any(lib.left_blank.is_blank(d) for _, d in lib.package_fields.shared_documents(hub, ref)):   # noqa: F821
+        checks = [c for c in checks if not c.get("if_blank")]   # (a check of the documents left blank: none is)
     title, note = _one(params.get("title") or "Score", 100), " ".join(str(params.get("note") or "").split())
     if not criteria and not checks:
         if not note:
@@ -946,6 +950,9 @@ def provide_scoring(engine, run, step, member) -> dict:
            "asks": web_access.framed("what the organization asks to be judged", row.get("asks") or "")}
     if "criterion" in what:
         out["levels"] = {str(n): words for n, words in LEVELS.items()}
+    elif row.get("counted"):   # what the package's own limits are over, as Nova counts it
+        out["counted"] = [w for rows in lib.package_fields.limit_problems(hub, _package(hub, ref), member, shared=True)   # noqa: F821
+                          for w in rows] or ["Nova measured nothing over a limit."]
     documents = [d for d in read_package(hub, ref) if "check" in what or not d.get("blank")]
     mine = [d for d in documents if not member or _may_read(hub, member, d["ref"])]
     given, cut = shown_within(mine, model_room(engine, run, step, member), wide(out))

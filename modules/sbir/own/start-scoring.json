@@ -1,0 +1,84 @@
+{
+  "remark": [
+    "sbir.start-scoring as an action of an organization's own (#770): what the submission is to be scored by and checked for, or why it is not",
+    "scored. It writes nothing: document control's own step (dms.start-score) begins the round with what this gives. The module does not run it yet."
+  ],
+  "id": "sbir.start-scoring",
+  "title": "See what the submission is scored by",
+  "summary": "Reads the solicitation's profile for the criteria of the submission's phase and says which checks are to be made; with nothing to score by, or nobody to score, says why.",
+  "record": "SbirPackage",
+  "refuses": true,
+  "reads": [
+    "solicitation_number",
+    "phase",
+    "assessment"
+  ],
+  "asks": {
+    "SbirSolicitation": [
+      "solicitation_number",
+      "title",
+      "max_proposals",
+      "font",
+      "font_size",
+      "font_size_max",
+      "margins_in",
+      "header",
+      "criteria",
+      "sections",
+      "page_limits",
+      "portal_parts",
+      "options"
+    ]
+  },
+  "asks_agents": [
+    "score",
+    "verify",
+    "rescore"
+  ],
+  "params": [
+    {
+      "name": "after_changes",
+      "type": "boolean"
+    },
+    {
+      "name": "again",
+      "type": "string",
+      "help": "true, or the SME's own choice to have it scored again (score-again)"
+    },
+    {
+      "name": "weights",
+      "type": "string",
+      "help": "the weights for criteria a solicitation gives only in order, most important first, as 3, 2, 1"
+    },
+    {
+      "name": "strict",
+      "type": "boolean"
+    }
+  ],
+  "output": [
+    {
+      "name": "start",
+      "type": "boolean"
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "criteria",
+      "type": "text"
+    },
+    {
+      "name": "checks",
+      "type": "text"
+    },
+    {
+      "name": "said",
+      "type": "string"
+    },
+    {
+      "name": "note",
+      "type": "string"
+    }
+  ]
+}
