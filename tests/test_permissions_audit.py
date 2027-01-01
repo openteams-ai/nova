@@ -35,6 +35,8 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/mcp_files.py", "import_list")],
     "whoever approves a workflow is told, per type and field, what an action reads that an agent may not and writes where it may: no record is there "
     "yet (each record it was given and wrote is asked about again as it runs)": [("nova/agent_writes.py", "_may")],
+    "whether whoever is shown a step, or an agent that would take it, is on the View list of a type its action asks for at all, to say which list "
+    "they are missing from: no record is read or named": [("nova/context_actions.py", "_missing"), ("nova/hub.py", "_no_agent")],
     "whether an old list of a field lets in exactly who its groups hold, before the upgrade moves the field into the specifications: the list is "
     "asked about, and no record is": [("nova/field_schemes.py", "_same_people")],
     "which types someone can search, list, filter or name: their records are found by the hub's own search, which asks about each": [
