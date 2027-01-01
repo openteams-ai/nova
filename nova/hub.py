@@ -11921,7 +11921,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       authors: list[str] | None = None,
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
-                      placed: bool = False, _moved: bool = False, _commented: str | None = None,
+                      placed: bool = False, _moved: bool = False, _commented: str | None = None, _asked_at_a_page: bool = False,
                       _reply: bool = False, comment_links: list[dict] | None = None,
                       wrote: dict | None = None, tell: bool = True, _along: tuple | None = None,
                       _screen: tuple | None = None, agreed: str | None = None, keep_listed: bool = False, copied_from: str | None = None,
@@ -12157,7 +12157,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # carried was taken away
             follows = handed[1] if handed else (rt.workflow or {}).get("id") if hasattr(self.records, "give_workflow") else None
             if moved:   # a person's own move into force, or their signed one, says they have read what an agent wrote
-                agent_writes.moved(self, member, rt, ref, before, moved[1], signed=_signature is not None, cause=cause)
+                agent_writes.moved(self, member, rt, ref, before, moved[1], signed=_signature is not None, cause=cause,
+                                   asked_at_a_page=_asked_at_a_page)
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": follows} if follows else {}),
                                       **({} if self.assignee_of(before) else self._with_first(rt, after, member, cause, run_id)),

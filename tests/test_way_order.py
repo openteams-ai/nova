@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, _workshop, quiet, snapshot_hub, workshop_overlay
-from nova import actions, engine, mcp, mcp_moves, remarks, workflows
+from nova import acting, actions, agent_writes, engine, mcp, mcp_moves, remarks, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from nova.states import changes_signed, moved_first, order_changes
@@ -541,3 +541,17 @@ def test_the_chat_s_answer_to_a_move_says_which_automation_it_moves_after(hub, f
     assert not said.get("isError") and act.seen == [] and stored(hub, ref)["stage"] == "looking"
     assert "“Sweep” moves to Done once “File it” has run" in out, out
     assert said["structuredContent"]["note"] == "“Sweep” moves to Done once “File it” has run"
+
+
+@pytest.mark.parametrize("page", [True, False])
+def test_a_signed_move_asked_for_at_a_page_reads_an_agent_s_words_when_it_is_made_later(hub, filing, page):
+    """Made by what is on no page (a retry), it still counts as asked for at one; asked with a token, the agent's mark stays."""
+    in_force(hub, flow(sign=True))
+    act, ref = filing(hub), looking(hub)
+    agent_writes.mark(hub, ref, by="an agent", step="Write it", run="none", fields=["what"], words=False)
+    with acting.at_a_page(M(hub, "finn") if page else None):
+        signs(hub, ref)
+    assert stored(hub, ref)["stage"] == "looking" and agent_writes.mark_of(hub.records.read(*ref.split("/")))
+    act.fails = False
+    hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
+    assert stored(hub, ref)["stage"] == "done" and (agent_writes.mark_of(hub.records.read(*ref.split("/"))) is None) is page

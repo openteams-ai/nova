@@ -2926,7 +2926,7 @@ class Engine:
         try:
             hub.update_record(mover, ref, self._as_asked_now(asked, ref, rec), cause=cause, run_id=run["id"],
                               comment=asked.get("comment"), _moved=True, _signature=asked["seq"],
-                              _stamp_at=datetime.fromisoformat(asked["at"]), _along=along)
+                              _asked_at_a_page=bool(asked.get("page")), _stamp_at=datetime.fromisoformat(asked["at"]), _along=along)
         finally:
             self._doing = before
         run["steps"][task]["moved_in"] = hub.record_version(ref)  # the move's own write: not the mover's revision

@@ -165,6 +165,7 @@ def test_it_is_said_at_a_page_only(made):
     assert app.handle("POST", f"/records/{ref}/read", signed_in, b"n=1")[0] == 303 and mark(hub, refs) is None
 
 
+@pytest.mark.usefixtures("at_a_page")
 def test_finishing_work_that_showed_the_record_takes_it_off(made):
     hub, refs = made
     run, _ = kept(hub, refs, check={"context": ["write", "record:workshop-service"]})
@@ -191,6 +192,7 @@ def test_finishing_work_that_did_not_show_what_was_written_does_not(made, monkey
 
 
 # ------------------------------------------------------------------------------------------------ 5: into force
+@pytest.mark.usefixtures("at_a_page")
 def test_only_a_person_s_own_move_puts_it_into_force(made):
     hub, refs = made
     run, _ = kept(hub, refs)
@@ -214,6 +216,7 @@ def test_a_person_is_told_before_they_move_it_into_force(made):
     assert "Putting it into force says you have read it" in app.move_confirm(rt, into, rec(hub, ref))
 
 
+@pytest.mark.usefixtures("at_a_page")
 def test_finishing_work_that_puts_it_into_force_is_told_first_and_counts(made):
     hub, refs = made
     run, _ = kept(hub, refs, done={"id": "released", "label": "Released"})
@@ -240,6 +243,21 @@ def test_a_change_of_states_does_not_put_it_into_force(made, monkeypatch):
     group = SimpleNamespace(refs=[refs["sheet"]], new="w", wid="x", state="draft", then=hub.record_type("Sheet"))
     with pytest.raises(Invalid, match="1 of these records would be put into force"):
         state_moves.move(hub, M(hub, "amara"), [group], {"k": "released"}, lambda g: "k", {"workflow": "w", "version": 2})
+
+
+def test_with_a_token_the_work_is_done_and_the_mark_stays(made):
+    hub, refs = made
+    run, _ = kept(hub, refs, check={"context": ["write", "record:workshop-service"]})
+    hub.engine.complete(M(hub, "amara"), world.item(hub, run, "check")["_id"], {})   # (no page: as the API and a job call it)
+    assert hub.engine.run(run["id"])["steps"]["check"]["state"] == "done" and mark(hub, refs)
+
+
+def test_with_a_token_the_move_is_made_and_the_mark_stays(made):
+    hub, refs = made
+    kept(hub, refs)
+    ref = refs["sheet"]
+    hub.move_record(M(hub, "amara"), ref, "released")
+    assert rec(hub, ref)["status"] == "released" and mark(hub, refs)
 
 
 # ------------------------------------------------------------------------------------------------ 6: the approver

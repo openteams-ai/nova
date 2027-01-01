@@ -678,7 +678,7 @@ class MovesMixin:
                                       "Nothing was moved: open it again, then move it"))
                 write = [[rt.lifecycle["path"], to], *[[rt.field(n)["path"], schema.first(after, rt.field(n)["path"])]
                                                        for n in {*values, *self.code_move_writes(rt, t, ref, after)}]]
-                asked = {"by": actor["id"], "seq": seq, "version": self.record_version(ref) + 1, "write": write, "comment": comment,
+                asked = {"by": actor["id"], "page": acting.is_at_a_page(actor), "seq": seq, "version": self.record_version(ref) + 1, "write": write, "comment": comment,
                          "at": (at or self.engine.instant()).isoformat(), **({"sha": self._record_digest(signed_rec)} if seq else {})}
                 self._hold_move(actor, rt, t, after, opened, asked, cause)
                 return self.face_of(actor, self.records.read(rtype, rid))   # where the way's automations have left it

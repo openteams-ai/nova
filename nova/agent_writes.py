@@ -285,12 +285,12 @@ def moving_words(hub, member: dict | None, found: dict) -> str:
 
 
 def finished(engine, member: dict, item: dict, run: dict, step) -> None:
-    """A person finishes work on a record: the mark goes where the work showed them what was written, or where finishing it puts the record into
-    force, which they were told first (:func:`warning`)."""
+    """A person finishes work on a record, on a page of Nova's: the mark goes where the work showed them what was written, or where finishing it
+    puts the record into force, which they were told first (:func:`warning`)."""
     hub, ref = engine.hub, str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     found = mark_of(rec)
-    if not found or not _a_person(member) or not _sees(hub, member, rec, found.get("fields") or []):
+    if not found or not (acting.is_at_a_page(member) and _a_person(member)) or not _sees(hub, member, rec, found.get("fields") or []):
         return
     if leads_into_force(engine, run, step):
         clear(hub, member, ref, "put it into force")
@@ -307,10 +307,11 @@ def force_refusal(hub, member: dict, rt, before: dict, new: str, *, by_hand: boo
             f"by hand, or by saying first that they have read it")
 
 
-def moved(hub, member: dict, rt, ref: str, before: dict, new: str, *, signed: bool, cause=None) -> None:
-    """A person's own move of the record, made: into force, or signed, it says they have read it."""
+def moved(hub, member: dict, rt, ref: str, before: dict, new: str, *, signed: bool, cause=None, asked_at_a_page: bool = False) -> None:
+    """A person's own move of the record, made from a page of Nova's: into force, or signed, it says they have read it. ``asked_at_a_page``:
+    they asked for it there and it is made now, after what runs on the way (``Engine._make_asked_move``)."""
     found = mark_of(before)
-    if found and _a_person(member) and (rt.is_marked(new, "in_force") or signed and _sees(hub, member, before, found.get("fields") or [])):
+    if found and _a_person(member) and (asked_at_a_page or acting.is_at_a_page(member)) and (rt.is_marked(new, "in_force") or signed and _sees(hub, member, before, found.get("fields") or [])):
         clear(hub, member, ref, "signed it" if signed else "put it into force", cause)
 
 
