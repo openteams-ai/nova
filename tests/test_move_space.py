@@ -562,3 +562,71 @@ def test_what_a_type_has_to_say_is_part_of_the_question_and_of_what_is_agreed_to
     monkeypatch.setitem(move_words.ANSWERS, "Task", lambda hub, member, recs, there: [f"{len(recs)} task is counted in {hub.title(there)}."])
     ask = asked(hub, "bo", sign, other)
     assert ask["says"] == [*plain["says"], "1 task is counted in Winter storage."] and ask["mark"] != plain["mark"]
+
+
+# ------------------------------------------------------------------------------- types with no states of their own: the space's workflow
+NOTE = {"id": "Note", "label": "Note", "plural": "Notes", "scheme": "tasks", "title": "{name}", "owner": ["Space"], "parent": "owned_by",
+        "field": [{"name": "name", "label": "Name", "required": True}]}
+
+
+def threads(wid: str, title: str, *states: str) -> dict:
+    return {"id": wid, "title": title, "record": "Note", "start": {"to": states[0]},
+            "state": [{"id": x, "label": x.capitalize(), "terminal": x == states[-1]} for x in states],
+            "edge": [{"id": f"to-{b}", "label": f"To {b}", "from": a, "to": b} for a, b in zip(states, states[1:])]}
+
+
+@pytest.fixture
+def noted(hub):
+    """Notes, which have no states: "plain" in a space that says nothing of them, and threads or ropes where one does."""
+    in_force(hub, "type", NOTE)
+    in_force(hub, "workflow", threads("threads", "Threads", "spun", "wound"))
+    in_force(hub, "workflow", threads("ropes", "Ropes", "spun", "tied", "wound"))
+    return hub, space(hub, "Website"), reviewed(hub, "Loft", "threads", ("Note",)), reviewed(hub, "Dock", "ropes", ("Note",))
+
+
+def note(hub, where: str, name: str = "Wool") -> str:
+    return f"Note/{hub.create_record(M(hub, 'mel'), 'Note', {'name': name, 'owned_by': {'reference': where}})['id']}"
+
+
+def at(hub, ref: str) -> tuple:
+    rec = stored(hub, ref)
+    return rec["meta"].get("workflow"), rec.get("status")
+
+
+def test_a_note_says_its_state_when_it_leaves_plain_for_a_space_s_workflow_and_back(noted):
+    hub, home, loft, _ = noted
+    wool = note(hub, home)
+    assert at(hub, wool) == ("plain", "active")
+    ask = asked(hub, "mel", wool, loft)
+    assert options(ask) == {"Note|plain|active": ("", ["spun", "wound"])} and "Threads" in said(ask)
+    with pytest.raises(Invalid, match="say which state of “Threads” it goes to, “Spun” or “Wound”. Nothing was moved."):
+        hub.place(M(hub, "mel"), wool, loft, agreed=ask["mark"])
+    assert at(hub, wool) == ("plain", "active")
+    over(hub, "mel", wool, loft, states={"Note|plain|active": "spun"})
+    assert at(hub, wool) == ("threads", "spun")
+    ask = asked(hub, "mel", wool, home)
+    key, = options(ask)
+    assert key == "Note|threads|spun" and options(ask)[key][0] == "" and "“Draft, active, archived”" in said(ask)
+    over(hub, "mel", wool, home, states={key: options(ask)[key][1][0]})
+    assert at(hub, wool)[0] == "plain"
+
+
+def test_between_two_space_workflows_a_state_of_the_same_name_is_chosen_beforehand(noted):
+    hub, _, loft, dock = noted
+    wool = note(hub, loft)
+    assert at(hub, wool) == ("threads", "spun")
+    ask = asked(hub, "mel", wool, dock)
+    assert "Ropes" in said(ask) and "Threads" in said(ask)
+    over(hub, "mel", wool, dock)
+    assert at(hub, wool) == ("ropes", "spun")
+
+
+def test_a_change_that_names_the_space_asks_the_same_of_a_note(noted):
+    hub, home, loft, _ = noted
+    wool = note(hub, home)
+    change = {"owned_by": {"reference": loft}}
+    with pytest.raises(MoveAsks) as asks:
+        hub.update_record(M(hub, "mel"), wool, change)
+    assert options(asks.value.ask) == {"Note|plain|active": ("", ["spun", "wound"])} and at(hub, wool) == ("plain", "active")
+    hub.update_record(M(hub, "mel"), wool, change, agreed=asks.value.ask["mark"], states={"Note|plain|active": "spun"})
+    assert at(hub, wool) == ("threads", "spun")

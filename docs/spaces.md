@@ -386,7 +386,8 @@ API and an import do the same. It goes with everything under it, and Nova asks f
 
 - **The key** it gets, and how many under it get new ones. The next number of the space is given; a record that comes back has the
   number it had there. The old key goes on finding it, and History shows both.
-- **The workflow** each kind of record follows there, where the new space gives it another one than the space it leaves:
+- **The workflow** each kind of record follows there, where the new space gives it another one than the space it leaves. This is the
+  same for a kind whose type has no states of its own, whose states are the workflow's the space gives it (`plain`, or another):
   - What has not begun begins at that workflow's first state.
   - What is under way goes on from the state it is in, where the two workflows share it (both use the states their type once listed)
     and a record gets there without anybody being asked for a signature, an approval or a gate.

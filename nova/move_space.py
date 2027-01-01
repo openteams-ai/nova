@@ -174,7 +174,7 @@ class MoveSpaceMixin:
                 continue
             at = (base.id, self.direct_owner(rec, base))
             if at not in gave:
-                gave[at] = self._chosen_workflow(base, rec) if base.workflow else None
+                gave[at] = self._chosen_workflow(base, rec)   # (a type with no states of its own has its space's workflow)
             own = self.type_for(base, rec)
             going.append(Going(
                 r, rec, base, own, gave[at], stop=(stops.get(r) or {}).get("at"), aside=r in aside or self.is_gone(rec, own),
@@ -235,7 +235,7 @@ class MoveSpaceMixin:
                     codes[at] = self.scope_code(g.base, now)
                 if g.was_key.rsplit("-", 1)[0] != codes[at]:
                     g.key = self._key_there(g.ref, codes[at])
-            if not (g.base.workflow and g.base.lifecycle):
+            if not g.rt.lifecycle:   # no states: nothing to take up there
                 continue
             if at not in flows:
                 flows[at] = self._chosen_workflow(g.base, now)
@@ -450,7 +450,7 @@ class MoveSpaceMixin:
     def _workflows_said(self, top: Going, under: list[Going]) -> list[str]:
         changed = [g for g in (top, *under) if g.how]
         if not changed:
-            return ["The workflow stays the same, and the work on it goes on."] if any(g.base.workflow for g in (top, *under)) else []
+            return ["The workflow stays the same, and the work on it goes on."] if any(g.rt.workflow for g in (top, *under)) else []
         out = []
         if top.how:
             new, old, state = self._flow_said(top.flow), self._flow_said(top.follows), top.rt.state_label(top.rt.state_of(top.rec))
