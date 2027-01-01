@@ -704,14 +704,15 @@ class CatalogMixin:
     @contextlib.contextmanager
     def _rows_for_a_walk(self):
         """For the length of one walk over the definitions each row is read once, where no request keeps them (outside one, and in
-        one that has changed a definition). Only the rows: who is reading, and what was kept for them, are as they were after it."""
+        one that has changed a definition). Only the rows: who is reading, and what was kept for them, are as they were after it.
+        Given whether the walk is what keeps them."""
         once = self.__dict__.setdefault("_once", threading.local())
         if getattr(once, "rows", None) is not None:
-            yield
+            yield False
             return
         reach, once.rows = getattr(once, "reach", None), {}
         try:
-            yield
+            yield True
         finally:
             once.rows, once.reach = None, reach
 
@@ -897,9 +898,10 @@ class CatalogMixin:
             return read()
         return self._row_once(("record type", tid, version), read)   # a page asks for the same type many times: once a request
 
-    def _record_type_of(self, tid: str, version: int | None, row: dict | None, ever_defined):
+    def _record_type_of(self, tid: str, version: int | None, row: dict | None, ever_defined, used: bool = True):
         """``record_type`` from the type's row as read (active, or the version asked for) and whether it was ever
-        defined (asked only when there is no row): ``record_types`` reads every type's row at once."""
+        defined (asked only when there is no row): ``record_types`` reads every type's row at once. ``used``: False for a
+        caller that asks only what the type's own text says (``_types_by_name``)."""
         try:
             rt = self._def_of_row("type", row)
         except DefinitionError as exc:
@@ -909,7 +911,7 @@ class CatalogMixin:
             return None
         if rt is not None:  # read now: whatever was said of it before is no longer so
             getattr(self, "broken_types", {}).pop(tid, None)
-        if rt is not None:
+        if rt is not None and used:
             rt = self._as_used(rt, row)
         if rt is not None or version is not None:
             return rt
@@ -926,7 +928,8 @@ class CatalogMixin:
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
         if rt.workflow:
             rt = self._with_workflow_moves(rt, row)
-        if any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ()))):
+        if self._worked_out(("lists provided", id(rt)),   # (the type is kept beside it: its id is never another's)
+                            lambda: (rt, any(c.get("choices_from") for f in rt.fields for c in (f, *f.get("columns", ())))))[1]:
             rt = self._with_provided_choices(rt)
         return self._asking(rt)
 
@@ -1247,7 +1250,8 @@ class CatalogMixin:
         shared one that changes is asked as changed from then on. ``rec``: the record whose screens they are, when there is one: of
         screens chosen by a condition, the one that holds for it as it is kept (without it, all it may be)."""
         rows = (rt.lifecycle or {}).get("transition") or ()
-        names = list(dict.fromkeys(n for t in rows for n in screensmod.named_by(t)))
+        names = self._worked_out(("screens named", id(rt)),   # (kept with the type, as above)
+                                 lambda: (rt, list(dict.fromkeys(n for t in rows for n in screensmod.named_by(t)))))[1]
         if not names:
             return rt
         holds = self.screen_conditions(rt.id, rec) if rec and self._asks_by_condition(rt) else None
@@ -1674,11 +1678,24 @@ class CatalogMixin:
         """One read of every type's rows, those in force and those before them, not one per type (this runs on every record write)."""
         return self._row_once(("rows", "type"), lambda: list(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})))
 
-    def _record_types_read(self, rows: list[dict] | None = None) -> dict[str, schema.RecordType]:
-        with self._rows_for_a_walk():
-            return self._record_types_walked(rows)
+    def _record_types_read(self, rows: list[dict] | None = None, used: bool = True) -> dict[str, schema.RecordType]:
+        with self._rows_for_a_walk() as alone:
+            if alone and used:   # the workflows in force in one read, not one for each that a type names
+                kept = self._once.rows
+                for row in self.db.workflow_versions.find({"status": "active"},
+                                                          fields=["_id", "workflow_id", "version", "source", "status", "moves_after"]):
+                    kept.setdefault(("workflow row", row["workflow_id"]), row)
+            return self._record_types_walked(rows, used)
 
-    def _record_types_walked(self, rows: list[dict] | None) -> dict[str, schema.RecordType]:
+    def _types_by_name(self) -> dict[str, schema.RecordType]:
+        """Every type in force, for a caller that asks only what a type's own text says: which there are, what each is under,
+        whether it is abstract or a subject, and their order. Where no request keeps the walk of them all, each call walks them
+        anew: without what a workflow, a screen or a provider adds to a type, which such a caller never reads."""
+        if getattr(self.__dict__.get("_once"), "rows", None) is not None:
+            return self.record_types()   # a request has them all once
+        return self._record_types_read(used=False)
+
+    def _record_types_walked(self, rows: list[dict] | None, used: bool) -> dict[str, schema.RecordType]:
         col = DEFINITIONS["type"][1]
         active, ever = {}, set()
         for row in self._type_rows() if rows is None else rows:
@@ -1688,18 +1705,18 @@ class CatalogMixin:
         ids = set(active) | set(self.pack.record_types() if self.pack else [])
         out = {}
         for tid in sorted(ids):
-            rt = self._record_type_of(tid, None, active.get(tid), lambda t=tid: t in ever)
+            rt = self._record_type_of(tid, None, active.get(tid), lambda t=tid: t in ever, used)
             if rt is not None:
                 out[tid] = rt
         return dict(sorted(out.items(), key=lambda kv: (kv[1].order, kv[1].label)))
 
     def type_ids(self) -> set[str]:
-        return set(self.record_types())
+        return set(self._types_by_name())
 
     def subject_types(self, retired: bool = False) -> set[str]:
         """The types work is about: those under the core's Subject (or that say ``subject = true``). ``retired``: with those that were
         retired, whose records are still somebody's file."""
-        rts = self.record_types_for_reading() if retired else self.record_types()
+        rts = self.record_types_for_reading() if retired else self._types_by_name()
         out = {t for t, rt in rts.items() if rt.subject or rt.is_a("Subject")}
         if self.pack:
             out |= {sd["type"] for sd in self.pack.subjects if sd["type"] in rts}
@@ -1729,7 +1746,7 @@ class CatalogMixin:
         """A type and every type under it, abstract ones too: what naming the type takes in (by the id it had before a
         module renamed it, too)."""
         tid = self.renamed_type(tid)
-        return [t for t, rt in self.record_types().items() if rt.is_a(tid)] or [tid]
+        return [t for t, rt in self._types_by_name().items() if rt.is_a(tid)] or [tid]
 
     def root_of(self, rt) -> str:
         """The topmost of the hub's types in ``rt``'s chain (``rt`` itself when it extends none of them, or a core
@@ -1750,7 +1767,7 @@ class CatalogMixin:
         rts, out = None, []
         for t in targets:
             if rts is None and t != "*":
-                rts = self.record_types()
+                rts = self._types_by_name()
             members = [c for c, rt in (rts or {}).items() if rt.is_a(t) and not rt.abstract] \
                 if t in (rts or {}) or t in schema.bases() or t == schema.ROOT else [t]
             for c in members:

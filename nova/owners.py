@@ -772,7 +772,7 @@ class OwnersMixin:
         key. No type is named here. Setup (``nova/setup_space.py``) is none of them: nobody works in it, chooses it for a record or gives it
         specifications, so nothing that is offered of spaces has it."""
         def work():
-            types = self.record_types()
+            types = self._types_by_name()
             out = [t for t, rt in types.items() if rt.space and not rt.abstract and not is_setup_type(rt)]
             for t, rt in types.items():
                 if rt.abstract or rt.part_of or not rt.owner or not (rt.navigator or {}).get("says_tops"):
@@ -793,7 +793,7 @@ class OwnersMixin:
         owners, kinds, grew = {space_type}, [], True
         while grew:
             grew = False
-            for t, rt in sorted(self.record_types().items()):
+            for t, rt in sorted(self._types_by_name().items()):
                 if t in kinds or rt.abstract or rt.part_of or not rt.owner:
                     continue
                 if any(self.is_a(o, x) for o in owners for x in rt.owner["target"]):
@@ -807,7 +807,7 @@ class OwnersMixin:
         in the order of the labels: those a space is set up with, so not one that only a workflow makes. Worked out once for the
         definitions as they are: a specification's list of types is read from it with every reading of the types (``kept-types``)."""
         def work():
-            types = self.record_types()
+            types = self._types_by_name()
             kept = {k for s in self.space_types() for k in self.outline_kinds(s) if not types[k].made_by}
             return {t: types[t].label for t in sorted(kept, key=lambda t: types[t].label.casefold())}
         return self._worked_out(("kept in spaces",), work)

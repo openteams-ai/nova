@@ -131,7 +131,7 @@ class PeopleMixin:
         """The type each kind of member's records are of here, by kind. Empty where no records are kept."""
         if not self.pack:
             return {}
-        return self._worked_out(("member kinds",), lambda: {k: t for t, rt in self.record_types().items() if (k := kind_of_type(rt))})
+        return self._worked_out(("member kinds",), lambda: {k: t for t, rt in self._types_by_name().items() if (k := kind_of_type(rt))})
 
     def types_of_members(self) -> list[str]:
         """The types of the members' records Nova keeps: ``Member``, and each kind's. Empty where it keeps none."""

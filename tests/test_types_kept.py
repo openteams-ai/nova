@@ -2,15 +2,18 @@
 definitions change, and one walk of all the types reads each row once. Nothing kept may be stale, and nobody who is handed a type
 may change what is kept. Counted, never timed."""
 import copy
+import json
 from collections import Counter
 
 import pytest
 
-from conftest import M, workshop_overlay
-from nova import engine, schema
+from conftest import M, tree_org, workshop_overlay
+from nova import engine, people, schema
 from nova.hub import Hub, Invalid
 from nova.store import Store
 from test_check_together import in_force, item
+from test_screens import put
+from test_types_once_a_page import BACK
 
 CRATE = {"id": "Crate", "label": "Crate", "plural": "Crates", "scheme": "workshop-service", "title": "{name}",
          "field": [{"name": "name", "label": "Name", "required": True}]}
@@ -142,13 +145,77 @@ def test_one_reading_of_all_the_types_reads_each_row_once(crates, monkeypatch):
     """Outside a request too, where nothing else keeps the rows: two types under one ask for its row once, and the next reading
     reads it anew."""
     in_force(crates, ("type", {**BIG, "id": "TallCrate", "label": "Tall crate", "plural": "Tall crates"}))
-    asked = Counter()
+    asked, inside = Counter(), []
     for table in (crates.db.type_versions, crates.db.workflow_versions):
-        def find_one(flt, *a, _real=table.find_one, _table=table.name, **k):
-            asked[_table, repr(flt)] += 1
-            return _real(flt, *a, **k)
-        monkeypatch.setattr(table, "find_one", find_one)
+        for read in ("find_one", "find"):   # (a walk of its own reads the workflows in force all at once)
+            def counted(flt, *a, _real=getattr(table, read), _table=table.name, **k):
+                if not inside:   # (one may be made with the other)
+                    asked[_table, repr(flt)] += 1
+                inside.append(1)
+                try:
+                    return _real(flt, *a, **k)
+                finally:
+                    inside.pop()
+            monkeypatch.setattr(table, read, counted)
     crates.record_types()
     assert {table for table, _ in asked} == {"type_versions", "workflow_versions"} and max(asked.values()) == 1
     crates.record_types()
     assert set(asked.values()) == {2}
+
+
+# ------------------------------------------------------------------------------- what is looked for in a type, and asked of one by name
+def test_asked_by_name_the_types_are_those_of_the_whole_walk_in_all_their_text_says(hub):
+    """``_types_by_name`` leaves out what a workflow, a screen and a provider add: none of what its callers read may differ."""
+    def says(types):
+        return [(t, rt.label, rt.order, rt.ancestors, rt.abstract, rt.subject, rt.space, rt.part_of, rt.owner, rt.made_by,
+                 rt.navigator, rt.summary, people.kind_of_type(rt)) for t, rt in types.items()]
+    tree_org(hub)
+    assert any(rt.workflow for rt in hub.record_types().values())
+    assert says(hub._types_by_name()) == says(hub.record_types())
+
+
+def test_asked_by_name_a_type_that_came_or_went_is_seen_and_no_provider_is_asked(crates, monkeypatch):
+    asked = []
+    monkeypatch.setitem(engine.CORE_PROVIDERS, "groups", lambda *a: asked.append(1) or ["a"])
+    picked = {"name": "keeper", "label": "Keeper", "type": "choice", "choices_from": "groups"}
+    assert "Bag" not in crates.family("Record")
+    in_force(crates, ("type", {**CRATE, "id": "Bag", "label": "Bag", "plural": "Bags", "field": [*CRATE["field"], picked]}))
+    asked.clear()
+    assert "Bag" in crates.family("Record") and "Bag" in crates.type_ids() and not asked
+    assert crates.record_types()["Bag"].field("keeper")["choices"] == ["a"] and asked
+    crates.retire(M(crates, "rana"), "type", "Bag")
+    crates.approve_retirement(M(crates, "amara"), "type", "Bag")
+    assert "Bag" not in crates.family("Record") and "Bag" not in crates.type_ids()
+
+
+def test_the_workflows_in_force_are_those_of_each_reading(hub):
+    """A walk outside a request reads them all at once, for itself: a new version is in the next one, here and elsewhere."""
+    tree_org(hub)
+    served = Hub(None, pack=workshop_overlay(), database=Store(hub.db.uri, hub.db.name))
+
+    def words(h):
+        return h.record_types()["Document"].lifecycle["labels"]
+    before = dict(words(served))
+    assert words(hub) == before
+    doc = json.loads(hub._active_row("workflow", "dms-document")["source"])
+    doc["state"][0]["label"] = "Being written"
+    in_force(hub, ("workflow", doc))
+    served.sync_modules()
+    assert words(hub) != before and words(served) == words(hub)
+
+
+def test_what_is_looked_for_in_a_type_is_looked_for_in_that_type_and_no_other_of_its_id(crates):
+    """Which lists a provider gives a type, and which screens its moves name, are looked for once for the object: a text that is
+    only shown has the id of the type in force and neither of its answers."""
+    put(crates, "screen", BACK)
+    sack = crates.record_type("Sack")
+    assert sack.field("keeper") is None and not sack.lifecycle
+    draft = crates.draft_type(json.dumps({
+        **SACK, "field": [*SACK["field"], {"name": "keeper", "label": "Keeper", "type": "choice", "choices_from": "groups"},
+                          {"name": "words", "label": "Words"},
+                          {"name": "status", "label": "Status", "type": "choice", "choices": ["out", "back"]}],
+        "screens": {"sign-off": "tool-back"},
+        "lifecycle": {"field": "status", "initial": "out",
+                      "transition": [{"from": "out", "to": "back", "label": "Take back", "screen": "sign-off"}]}}))
+    assert draft.field("keeper")["choices"]
+    assert draft.lifecycle["transition"][0]["asks"] == ["words"]
