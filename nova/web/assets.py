@@ -5224,7 +5224,8 @@ function editor(root, boot) {
       const sk = s.skill && cat.skills[s.skill];
       put(formPick(s));
       put(fieldsEditor(s, "fields", "What it produces",
-        sk ? `Leave empty to use the skill's fields: ${sk.output.join(", ")}.` : ""));
+        !sk ? "" : sk.output.length ? `Leave empty to use the skill's fields: ${sk.output.join(", ")}.`
+          : owner && outOf(owner.id).length === 1 ? "Leave empty: for an agent, taking the way out is its whole answer." : "Leave empty."));
     }
     if (asked) put(asked.main);
     let single = null;

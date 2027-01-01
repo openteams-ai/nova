@@ -13,7 +13,7 @@ from gates_yard import a_task, a_yard, job_flow
 from nova.web.server import App
 from nova.web.workflow_editor import editor_text
 from test_gates_asked import a_job
-from test_workflow_editor_in_browser import editing, model
+from test_workflow_editor_in_browser import READY, editing, model
 from test_workflow_popup_in_browser import PRIMARY, organization_action, press, shut, write
 
 pytestmark = pytest.mark.integration   # a browser
@@ -244,3 +244,18 @@ def test_the_form_a_task_asks_is_picked_from_what_the_run_holds_by_then(hub, mon
         choose(page, ASKED, "")
         leave(page)
         assert "fields_from" not in sent(page)["state"][0]["work"][0]
+
+
+def test_a_task_of_an_agent_with_nothing_to_fill_in_says_that_taking_the_way_is_its_answer(yard, monkeypatch):
+    from test_agent_takes_the_way import SKILL
+    said = {k: v for k, v in SKILL.items() if k != "check"}
+    yard.approve(M(yard, "finn"), "skill", "job-estimate", yard.propose("skill", M(yard, "una"), json.dumps(said))["version"])
+    doc = flow()
+    doc["state"][2]["work"] = [{"id": "work", "title": "Work", "kind": "task", "skill": "job-estimate"}]
+    doc["edge"] = [e for e in doc["edge"] if e["id"] != "drop"]
+    with opened(monkeypatch, yard, doc) as page:
+        page.until(READY)
+        page.run("document.querySelector('#wf-canvas [data-pick=\"work:working:work\"]').focus()")
+        page.key("Enter")
+        page.until("document.querySelector('dialog.sp[open] .ed-fields')")
+        assert "taking the way out is its whole answer" in page.run("document.querySelector('dialog.sp[open]').textContent")
