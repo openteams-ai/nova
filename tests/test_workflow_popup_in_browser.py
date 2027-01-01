@@ -201,6 +201,7 @@ def test_what_has_no_control_is_said_in_words_and_stays_as_it_was_written(hub):
         next(x for x in doc["state"] if x["id"] == "doing")["signatures"] = []
         next(x for x in doc["edge"] if x["id"] == "rejected").update(out_of_use={}, writes="stamp-it")
         page.click("[data-tab=toml]")
+        page.until("!document.querySelector('#wf-text').hidden")   # Nova's own text has come: it would be written over this one
         page.run(f"document.querySelector('#wf-toml').value = {json.dumps(json.dumps(doc))}")
         page.click("[data-tab=visual]")
         page.until("!document.querySelector('#wf-visual').hidden && document.querySelector('#wf-canvas .ng-node')")
