@@ -1,0 +1,12 @@
+{
+  "remark": [
+    "The provider sbir-batch as an action of an organization's own (#770): the review's steps name it, context: [\"action:own.batch-topics\"], and work through its parts",
+    "(in_parts over action:own.batch-topics.parts, keyed by ref). The module does not run it yet."
+  ],
+  "id": "sbir.batch-topics",
+  "title": "The month's topics",
+  "summary": "Each topic of the batch in full, as the agency published it, one at a time.",
+  "record": "SbirBatch",
+  "reads": ["topics", "snapshot"],
+  "outside": "solicitations and topics, written by the agencies and by whoever republished them"
+}
