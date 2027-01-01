@@ -467,8 +467,9 @@ class GatesMixin:
 
     def try_gate(self, member: dict, gid: str, version: int, record: str) -> dict:
         """What the module's gate and the proposed version ``version`` of it each say of a record ``member`` may open: ``{"ref",
-        "theirs", "yours"}``, each the words it refuses with, or None where it lets. Nothing is written. A policy owner's, as trying
-        an action is."""
+        "theirs", "yours"}``, each the words it refuses with, or None where it lets. Where the version asks about a field ``member``
+        may not read there, it isn't asked: ``unseen`` says so, in the place of ``yours``. Nothing is written. A policy owner's, as
+        trying an action is."""
         from . import replaced
         from .hub import Denied, Invalid
         if not replaced.may_try(self, member):
@@ -478,12 +479,49 @@ class GatesMixin:
         if row is None or shipped is None:
             raise Invalid("there is no version of a module's gate waiting to try here")
         yours = parse(row["source"])
-        ref, _ = replaced.record_of(self, member, record, yours.types)
+        ref, shown = replaced.record_of(self, member, record, yours.types)
         rec = self.records.read(*ref.split("/", 1))   # (as a move reads it: each gate is given what it would be then)
         rt = self.record_type(ref.split("/", 1)[0])
         q = _Asked(self, member, None, ref, rt, rec, rec, None, frozenset(), person_paths.People(self))
         said = lambda g: (r := self._ask_gate(q, g, {"gate": gid})) and r.words  # noqa: E731
+        if unseen := self._not_theirs_to_try(member, rt, yours, rec, shown):
+            return {"ref": ref, "theirs": said(shipped), "unseen": unseen}
         return {"ref": ref, "theirs": said(shipped), "yours": said(yours)}
+
+    def _not_theirs_to_try(self, member: dict, rt, g: Gate, rec: dict, shown: dict) -> str | None:
+        """Why ``member`` does not get to ask ``g`` of this record: it asks about a field they may not read there, on the record
+        (``shown``: as they read it) or on a person it names, so its answer would tell them of it. In doubt it does."""
+        read = [p.removeprefix("record.") for p in expr.paths(g.must or "true") if p == "record" or p.startswith("record.")]
+        if g.action:
+            try:
+                read += self.action(g.action)[0].reads
+            except Exception:  # noqa: BLE001 - none to read: asking it says it isn't running
+                pass
+        sees, members = visibility.sees(self, member, rt, where=rec), person_paths.members_type(self.record_type)
+        kept = lambda t: {f["name"] for f in self.fields_not_named(member, t)}  # noqa: E731
+        no = lambda what: f"It asks about {what}, which you may not read here: somebody who may read it can try it."  # noqa: E731
+        unnamed = "It asks about a field you may not read here: somebody who may read it can try it."
+        for p in dict.fromkeys(read):
+            head = p.split(".")[0]
+            if person_paths.reaches(rt, p):
+                try:
+                    through = person_paths.steps(self, rt, p, apart=True)
+                except ValueError:
+                    return unnamed
+                own, beyond = [f for f in through[:1] if f not in person_paths.EVERY], through[1:]
+            else:
+                f = rt.field(head)
+                own, beyond = visibility.fields_at(rt, f["path"] if f else head), []
+                if not own and head not in rt.top_keys():
+                    return unnamed
+            for f in own:
+                if not sees(f) or list(schema.get(rec, f["path"])) != list(schema.get(shown, f["path"])):
+                    return unnamed if f["name"] in kept(rt) else no(f"the {schema.mid_sentence(f['label'])}")
+            theirs = visibility.sees(self, member, members) if beyond else None
+            for n, f in enumerate(beyond, 2):
+                if not theirs(f):
+                    return unnamed if f["name"] in kept(members) else no(person_paths.said(through[:n]))
+        return None
 
     def gate_problems(self, wf) -> list[str]:
         """What is wrong with the gates a workflow's edges name: each is in force and is for its record type, its settings

@@ -179,7 +179,8 @@ class GatePages:
             try:
                 found = hub.try_gate(me, did, v["version"], asked)
                 say = lambda words: f"refuses: “{e(words)}”" if words else "lets it"  # noqa: E731
-                got = (f'<ul><li>The module’s gate {say(found["theirs"])}</li><li>Version {v["version"]} {say(found["yours"])}</li></ul>')
+                mine = e(found["unseen"]) if "unseen" in found else f'Version {v["version"]} {say(found["yours"])}'
+                got = f'<ul><li>The module’s gate {say(found["theirs"])}</li><li>{mine}</li></ul>'
             except (Invalid, Denied) as exc:
                 got = f'<div class="flash error" role="alert"><p>{e(str(exc))}</p></div>'
         return (f'<form method="get" action="/define/gates/{e(did)}#try-{v["version"]}" id="try-{v["version"]}" class="card">'

@@ -1,16 +1,17 @@
 """An organization's own version of a gate a module ships as code (#769): it stands in wherever a workflow asks the module's. The
 organization and the module are test_own_version.py's."""
 import html
+import json
 import re
 
 import pytest
 
-from conftest import M, set_access
-from nova import remarks
+from conftest import M, say_line, set_access
+from nova import remarks, visibility
 from nova.hub import Denied, Invalid
 from test_module_actions import FLOW, greeted, hub  # noqa: F401 - hub is a fixture
-from test_module_kept import _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
-from test_own_version import GREET, TABLES, finish, get, pump, seen, waiting
+from test_module_kept import AUTOMATION, _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
+from test_own_version import GREET, TABLES, finish, get, pump, waiting
 
 SHIPPED = {"id": "pump-ready", "title": "The pump is ready", "summary": "A pump with a name of its own is not.", "about": "record",
            "types": ["Pump"], "code": "pump.ready", "message": "The pump is not ready."}
@@ -26,12 +27,14 @@ NO = 'def run(input):\n    return {"ok": False, "message": "ours says no"}\n'
 YES = 'def run(input):\n    return {"ok": True}\n'
 
 
-def module_gate(tmp_path, mods):  # noqa: F811
+def module_gate(tmp_path, mods, more=()):  # noqa: F811
     flow = waiting()
     flow["edge"][0]["gates"] = [{"gate": "pump-ready"}]
     _, hub = _organization(tmp_path, mods)
     d = _pump(mods, "2")
     (d / "pack.py").write_text((GREET + TABLES + SCRIPT).format(mid="pump"))
+    kind = json.loads((d / "types" / "Pump.json").read_text())
+    (d / "types" / "Pump.json").write_text(json.dumps({**kind, "field": [*kind["field"], *more]}))
     for folder, doc in (("workflows", flow), ("gates", SHIPPED)):
         (d / folder).mkdir(exist_ok=True)
         (d / folder / f"{doc['id']}.json").write_text(remarks.dumps(doc))
@@ -47,7 +50,7 @@ def answering(hub, code):
 
 def ours(**over):
     doc = {k: v for k, v in SHIPPED.items() if k != "code"}
-    return remarks.dumps({**doc, "action": "ready", **over})
+    return remarks.dumps({k: v for k, v in {**doc, "action": "ready", **over}.items() if v is not None})
 
 
 def proposed(hub, source=None):
@@ -95,14 +98,14 @@ def test_a_way_in_a_shut_workflow_is_only_counted(tmp_path, mods, monkeypatch): 
     assert "1 workflow you may not open" in said and "From then on yours guards: Greet a pump" not in said
 
 
-def test_the_approver_tries_both_on_a_record_they_may_open(tmp_path, mods, monkeypatch):  # noqa: F811
+def test_the_approver_tries_both_on_a_record_they_may_open(tmp_path, mods):  # noqa: F811
     hub = module_gate(tmp_path, mods)
     answering(hub, YES)
     n = proposed(hub)
     ref = pump(hub)
     with pytest.raises(Invalid, match="you may open"):
         hub.try_gate(M(hub, "kai"), "pump-ready", n, ref)   # (no list lets a policy owner open a pump)
-    seen(monkeypatch, hub)
+    say_line(hub, "Pump", view=["kit-lead"], create=["kit-lead"])
     assert hub.try_gate(M(hub, "kai"), "pump-ready", n, ref) == {"ref": ref, "theirs": "the module says no", "yours": None}
     nobody = next(m for m in hub.members("person") if not hub.is_policy_owner(m) and m["status"] == "active")
     with pytest.raises(Denied):
@@ -144,3 +147,43 @@ def test_a_check_the_module_s_gate_stood_for_is_not_asked_beside_ours(tmp_path, 
     rt = hub.record_type("Pump")
     assert hub.checks_unasked(rt, [{"gate": "pump-ready"}], {}, {}, True) == []
     assert [g.code for g, _ in hub.checks_unasked(rt, [], {}, {}, True)] == ["pump.ready"]
+
+
+PRICED = ({"name": "price", "type": "number"},)
+
+
+@pytest.mark.parametrize("asks", ["condition", "action", "followed"])
+def test_a_version_that_asks_about_what_its_trier_may_not_read_is_not_tried_for_them(tmp_path, mods, asks):  # noqa: F811
+    hub = module_gate(tmp_path, mods, PRICED)
+    hub.authz.write([("group:agent-sponsor", "member", "member:lee")])
+    hub.authz.delete([("group:agent-sponsor", "member", "member:kai")])
+    limit = {"view": ["agent-sponsor"], "change": ["agent-sponsor"]}
+    say_line(hub, "Pump", view=["kit-lead"], create=["kit-lead"], fields={"Pump": {"price": limit}})
+    ref = f"Pump/{hub.create_record(AUTOMATION, 'Pump', {'name': 'spare', 'price': 7})['id']}"
+    if asks == "action":
+        source = remarks.dumps({"id": "ready", "title": "Cheap", "record": "Pump", "reads": ["price"], "code": NO})
+        hub.approve_action(M(hub, "kai"), "ready", hub.propose_action(M(hub, "lee"), source, "ours")["version"])
+        n = proposed(hub)
+    else:
+        must = "record.price < 5" if asks == "condition" else "record.assignee.name != 'x'"
+        n = proposed(hub, ours(action=None, must=must))
+    if asks == "followed":   # (the name of a person is for the sponsors alone, said after it was proposed)
+        say_line(hub, "Member", fields={"Member": {"name": limit}})
+    said = "a field you may not read"   # (a field the line limits: Nova offers its name to nobody outside the list)
+    got = hub.try_gate(M(hub, "kai"), "pump-ready", n, ref)
+    assert got == {"ref": ref, "theirs": None, "unseen": "It asks about a field you may not read here: somebody who may read it can try it."}
+    page = text(hub, f"/define/gates/pump-ready?try={n}&record={ref}")
+    assert f"It asks about {said} here" in page and f"Version {n} lets it" not in page and f"Version {n} refuses" not in page
+    assert "yours" in hub.try_gate(M(hub, "lee"), "pump-ready", n, ref)
+
+
+@pytest.mark.parametrize("must, said", [("record.price < 5", "the price"), ("record.assignee.name != 'x'", "the assignee's name")])
+def test_a_field_whose_name_they_may_be_told_is_named_with_none_of_its_value(tmp_path, mods, monkeypatch, must, said):  # noqa: F811
+    hub = module_gate(tmp_path, mods, PRICED)
+    say_line(hub, "Pump", view=["kit-lead"], create=["kit-lead"])
+    ref = f"Pump/{hub.create_record(AUTOMATION, 'Pump', {'name': 'spare', 'price': 7})['id']}"
+    n = proposed(hub, ours(action=None, must=must))
+    closed = [f for t in ("Pump", "Member") for f in hub.record_type(t).fields if f["name"] == ("price" if t == "Pump" else "name")]
+    monkeypatch.setattr(visibility, "sees", lambda hub, member, rt, where=None: lambda f: f not in closed)
+    got = hub.try_gate(M(hub, "kai"), "pump-ready", n, ref)
+    assert got["unseen"] == f"It asks about {said}, which you may not read here: somebody who may read it can try it."
