@@ -340,7 +340,10 @@ class OutboxMixin:
         about, *work = self.message_from(row) or [None]
         rt = self.record_type_for_reading(about.split("/", 1)[0]) if work else None
         held = {rt.data_class, *(f["data_class"] for f in field_lines.guarded(self, rt))} if rt else set()
-        return sorted(c for c in self.message_classes_of(row)
+        kept = set(row.get("field_classes") or ())
+        if kept and member.get("kind") == "service" and self.can(member, "sender", f"channel:{row['channel']}"):
+            kept = set()   # (what carries it delivers what the workflow writes to whom it is for)
+        return sorted(c for c in {*self.message_classes_of(row), *kept}
                       if not all(self.reads_class(member, c, ref) for ref in ([about] if not work or c in held else []) + work))
 
     def may_open_outbox(self, member: dict) -> bool:

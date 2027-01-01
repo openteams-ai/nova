@@ -262,7 +262,7 @@ SHAPES = {
     # not the organization's, so no seed carries it
     "agent_workers": ("agent", "agent seen_at where interval"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
-                     "claimed_at done_at done_by note escalated address files names held_for again_at"),
+                     "claimed_at done_at done_by note escalated address files names field_classes held_for again_at"),
     # the portal
     "portal_codes": ("a hash of the sign-in's token", "record code_hash identifier outbox attempts created_at "
                                                       "expires_at used_at"),

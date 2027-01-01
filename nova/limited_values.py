@@ -301,3 +301,32 @@ def says_quoted(engine, wf, step) -> set[str]:
 
 
 TOLD = {"message.send": ("subject", "body"), "notice.send": ("text",)}   # what of each is words people are told
+
+
+def member_at(hub, to: str, address: str | None = None) -> dict | None:
+    """Who of the organization a message to ``to`` (or to the ``address`` taken from the record it names) is to: a member
+    by name, or the one whose account has that address. None: somebody outside."""
+    mid = to.removeprefix("member:").removeprefix("Member/")
+    if "/" not in mid and hub.db.members.exists({"_id": mid}):
+        return hub.member(mid)
+    found = str(address or to).strip().lower()
+    if "@" not in found:
+        return None
+    return next((hub.member(m["_id"]) for m in hub.db.members.find({"email": {"$type": "string"}}, fields=["email"])
+                 if str(m["email"]).strip().lower() == found), None)
+
+
+def goes_outside(hub, wf, step) -> bool:
+    """Whether a ``message.send`` step as written may write to somebody outside: anything but a group, a member, who did
+    or started the work, and who has the record."""
+    to = str((step.params or {}).get("to") or "").strip()
+    if to.startswith(("role:", "member:", "Member/")):
+        return False
+    if not (m := TEMPLATE.fullmatch(to)):
+        return member_at(hub, to) is None
+    head, _, rest = m.group(1).partition(".")
+    if rest in ("by", "started_by", "meta.assignee"):
+        return False
+    rt = hub.record_type_for_reading(wf.record) if wf.record and head == "record" else None
+    f = rt.field(rest) if rt is not None else None
+    return not (f and (f.get("type") == "member" or "Member" in (f.get("target") or ())))

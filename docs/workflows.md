@@ -2811,8 +2811,11 @@ direct copy is; an agent's answer is held so for what its step quotes and for th
 and a person's own answer is theirs.
 What a run shows of its steps (parameters, what they gave back, inputs, why one failed) has the field's name and "not
 shown to you" in place of such a value for who may not read the field; the run keeps the value as it was.
-A message or a notice that quotes one is sent whole to who may read it; anyone else, somebody outside included, gets the
+A message or a notice that quotes one is sent whole to who may read it; another member gets the
 field's name in its place, and whoever approves the workflow reads which step quotes which field. It never fails for it.
+Somebody outside the organization (an address no account has, or an outside party's record) can read no record, and is
+sent what the approved workflow says, whole; in the outbox and on the run it is read only by who may read the field. The
+workflow's approver reads that it goes outside, and so does whoever approves a limit on the field.
 Whoever approves a workflow also reads each place it puts such a field where more people read. A step that quotes the
 field itself into such a place is refused, unless the version in force does so already.
 

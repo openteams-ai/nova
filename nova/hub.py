@@ -14990,7 +14990,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.workflows():
             wf = row["workflow"]
             out[f"the workflow {wf.title}"] = {*self._own_action_problems(wf), *self._block_problems(wf, approving=True),
-                                              *self._taken_problems(wf), *self._kept_apart_problems(wf)}
+                                              *self._taken_problems(wf), *self._kept_apart_problems(wf), *self._sent_outside(wf)}
             try:   # (what reads a person through the record, in a condition, a placeholder or a gate)
                 self.check_workflow(row["row"]["source"], approving=True)
             except wfmod.DefinitionError as exc:
@@ -15014,6 +15014,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                                                    wf, words, for_each=s.for_each))
                 out += [f"step {s.id}: {why}"] if why else []
         return out
+
+    def _sent_outside(self, wf: wfmod.Workflow) -> list[str]:
+        """The limited fields a workflow's messages take to somebody outside, as the fields are limited."""
+        return [f"step {s.id}: sends {found} outside" for s in (*wf.steps, *wf.on_cancel)
+                if s.action == "message.send" and limited_values.goes_outside(self, wf, s)
+                for found in sorted(limited_values.says_quoted(self.engine, wf, s))]
 
     def _refuse_plain_copy(self, wf: wfmod.Workflow) -> None:
         """Refuse a workflow whose step copies a limited field itself where more people read: it could only ever stop there.

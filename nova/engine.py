@@ -127,7 +127,8 @@ def act_message_send(engine, run, step, params, actor):
 
     names = _records_read(engine, run, step, [to, subject, body])
 
-    def put(recipient, subject, body, classes, files=()):
+    def put(recipient, subject, body, classes, files=(), fields=()):
+        # ``fields``: the access classes of limited fields the words quote; kept from who may not read one here, never from what carries it
         oid = hub.db.next_seq("outbox")
         row = {"_id": oid, "id": oid, "at": utcnow(), "channel": channel,
                "recipient": str(recipient), "subject": subject,
@@ -135,7 +136,8 @@ def act_message_send(engine, run, step, params, actor):
                "status": "queued", "classes": sorted(classes), "claimed_by": None,
                "claimed_at": None, "done_at": None, "done_by": None, "note": "", "escalated": 0,
                "purpose": purpose, "address": to_address["address"] if to_address else None, "names": names,
-               "files": [{k: f[k] for k in ("blob", "name", "contentType", "size")} for f in files]}
+               "files": [{k: f[k] for k in ("blob", "name", "contentType", "size")} for f in files],
+               **({"field_classes": sorted(fields)} if fields else {})}
         limited = hub.messages_limited([row], {run["id"]: run}).get(oid)   # (asked again when it is sent)
         hub.db.outbox.insert({**row, **(outbox.held(limited) if limited else {})})
         if limited:
@@ -145,17 +147,18 @@ def act_message_send(engine, run, step, params, actor):
     wf = hub.workflow_of(run)[0] if step else None
     limited = limited_values.quoted_in(engine, run, wf, step, ("subject", "body"), each_record)
 
-    def told(m: dict | None):
-        """The subject, the body and the classes of the message as it goes to ``m``."""
+    def told(m: dict | None, outside: bool = False):
+        """The subject, the body, the classes and the limited fields' classes of the message as it goes to ``m``. Somebody
+        ``outside`` can read no record and is written what the approved workflow says."""
         if not limited:
-            return subject, body, classes
-        if limited_values.withheld(hub, m, run, limited) is None:   # they read it all: kept from who may not, as it is listed
-            return subject, body, classes | {c for found in limited for c in field_lines.guards_of(hub, found)}
+            return subject, body, classes, ()
+        if outside or limited_values.withheld(hub, m, run, limited) is None:
+            return subject, body, classes, {c for found in limited for c in field_lines.guards_of(hub, found)}
         ctx = engine.telling_ctx(run)
         said = [str(limited_values.words_for(engine, m, run, wf, step, k, v, ctx, each_record)) for k, v in (("subject", subject), ("body", body))]
         if gap and gap not in said[1]:
             said[1] = f"{said[1].rstrip()}\n\n{gap}"
-        return said[0], said[1], classes
+        return said[0], said[1], classes, ()
 
     split = _split_for_directive(hub, run, str(to), names)
     if split is None and limited and str(to).startswith("role:"):   # those who may read it get it whole, the others its name
@@ -163,11 +166,12 @@ def act_message_send(engine, run, step, params, actor):
         if holders and len({told(m)[:2] for m in holders}) > 1:
             split = [(m, None) for m in holders]
     if split is None:
-        who = str(to).split(":", 1)[-1]
-        reader = next(iter(hub.active_holders(str(to)[5:], persons_only=True)), None) if str(to).startswith("role:") else \
-            hub.member(who) if hub.db.members.exists({"_id": who}) else None
-        said = told(reader)
-        out = {"message_id": put(to, said[0], said[1], said[2], files), "to": to}
+        if str(to).startswith("role:"):
+            said = told(next(iter(hub.active_holders(str(to)[5:], persons_only=True)), None))
+        else:
+            reader = limited_values.member_at(hub, str(to), to_address["address"] if to_address else None)
+            said = told(reader, outside=reader is None)
+        out = {"message_id": put(to, said[0], said[1], said[2], files, said[3]), "to": to}
         return {**out, "address": to_address["address"]} if to_address else out
     # a message to a role about a file whose directive keeps it from some who hold the role: each holder gets their
     # own, and those it is kept from are told only that there is one, and to open it on the hub
@@ -189,7 +193,8 @@ def act_message_send(engine, run, step, params, actor):
             ids.append(put(f"member:{m['id']}", neutral_scope if kept == "reach" else neutral_subject,
                            NEUTRAL_SCOPE_BODY if kept == "reach" else NEUTRAL_BODY, base))
         else:
-            ids.append(put(f"member:{m['id']}", *told(m), files))
+            each = told(m)
+            ids.append(put(f"member:{m['id']}", each[0], each[1], each[2], files, each[3]))
     return {"message_id": ids[0] if ids else None, "message_ids": ids, "to": to}
 
 

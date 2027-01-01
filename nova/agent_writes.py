@@ -788,12 +788,18 @@ def told(hub, wf) -> list[str]:
     steps of the organization's own actions."""
     out = web_access.unread_in(wf, hub.pack)
     out += apart_lines(hub, wf)
-    for s in wf.steps:
+    for s in (*wf.steps, *wf.on_cancel):
         for found in sorted(limited_values.says_quoted(hub.engine, wf, s)):
             tid, _, name = found.partition(".")
             rt = hub.record_type_for_reading(tid)
             f = next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)
-            if f is not None:
+            if f is None:
+                continue
+            if s.action == "message.send" and limited_values.goes_outside(hub, wf, s):
+                who = _who_reads(hub, rt, f)
+                out.append(f"“{s.title}” sends the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)} to somebody outside. "
+                           f"{who[0].upper()}{who[1:]} it here.")
+            else:
                 what = "a message" if s.action == "message.send" else "a notice"
                 out.append(f"“{s.title}” puts the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)} in {what}. Only some "
                            "may read it: everyone else is told that it is not shown to them.")
