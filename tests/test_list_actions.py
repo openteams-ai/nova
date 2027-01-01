@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import M
+from conftest import M, off_the_list
 from nova import actions, context_actions, gates, list_actions
 from nova.hub import Invalid
 from nova.web.server import App, make_handler
@@ -74,6 +74,13 @@ def test_a_row_about_a_record_the_person_may_not_open_is_not_there(listed):
     hub, refs = listed
     naming(hub, refs["audit_bolt"], refs["audit_cove"], "Audit/nothing")
     assert rows(hub, "amara", refs["slip"]) == [f"words about {refs['audit_cove']}"]
+
+
+def test_a_list_of_a_type_the_person_may_not_read_says_which_list_to_be_put_on(listed, monkeypatch):
+    hub, refs = listed
+    off_the_list(hub, monkeypatch, ["Audit"], "liam")
+    with pytest.raises(list_actions.Failed, match="may not read audits. A policy owner puts .* on the View list of Audit"):
+        rows(hub, "liam", refs["slip"])
 
 
 def test_only_a_person_is_given_a_list(listed):

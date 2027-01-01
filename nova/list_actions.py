@@ -96,7 +96,9 @@ def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
     except Failed:
         raise
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
-        log.warning("the list %s was not worked out: %s", key, type(exc).__name__)
+        log.warning("the list %s was not worked out: %s: %s", key, type(exc).__name__, exc)
+        if why := context_actions._missing(hub, member, getattr(exc, "not_read", ())):
+            raise Failed(f"This list couldn't be worked out: {why}") from None
         slow = "ran longer than" in str(exc) or time.monotonic() - began > WITHIN
         raise Failed("This list took too long to work out." if slow else "This list couldn't be worked out.") from None
     for read in [*([ref] if record else []), *block.given]:
