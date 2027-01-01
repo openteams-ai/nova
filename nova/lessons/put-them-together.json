@@ -84,7 +84,7 @@
       }
     },
     {
-      "say": "Sarah Martin reads all five on one page and presses Approve all. Then a space can be made with it.",
+      "say": "Sarah Martin reads all five on one page and presses Approve all. If you are the only one who can approve, say why on that page and press \"Approve alone\". Then a space can be made with it.",
       "do": "read"
     }
   ]

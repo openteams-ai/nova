@@ -23,7 +23,7 @@
       "if_shown": true
     },
     {
-      "say": "A new type of record is closed until somebody says who may use it. A permission specification says that. Open Setup.",
+      "say": "A new type of record is closed until somebody says who may use it. A permission specification says that. It names groups, here Caretakers and Coordinator: add them and their people in Setup first, if you have not. Open Setup.",
       "do": "press",
       "at": {
         "link": "Setup",

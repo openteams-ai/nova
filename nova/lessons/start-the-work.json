@@ -127,7 +127,7 @@
       }
     },
     {
-      "say": "Once it is approved, the check comes every Monday at 8:00 in the spaces whose workflow specification names the workflow.",
+      "say": "Whoever approves it first says what happens to the repairs that are there already, on the same page. Once it is approved, the check comes every Monday at 8:00 in the spaces whose workflow specification names the workflow.",
       "do": "read"
     }
   ]

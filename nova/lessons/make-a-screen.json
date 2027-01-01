@@ -133,7 +133,7 @@
       }
     },
     {
-      "say": "The screen waits to be approved. Next, you see what somebody reads before they approve it.",
+      "say": "The screen waits to be approved. Next, you see what somebody reads before they approve it. If you are the only one who can approve, do it on this page: say why and press \"Approve alone\".",
       "do": "read"
     }
   ]

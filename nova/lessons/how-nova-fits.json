@@ -34,7 +34,7 @@
       }
     },
     {
-      "say": "Config comes first: you make the parts. Here they are a record type for a repair, how it moves, a screen and a group of caretakers. Nova uses each part once it is approved.",
+      "say": "Config comes first: you make the parts. Here they are a record type for a repair, how it moves, a screen and a group of caretakers. Nova uses each part once it is approved. The lessons do not make the groups: in an empty Nova, add the groups Coordinator and Caretakers in Setup (Add, then Group), add your people (Add, then Person), and put each in a group on their own page.",
       "do": "read",
       "at": {
         "part": "#setup-config"

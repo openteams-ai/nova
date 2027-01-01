@@ -283,7 +283,7 @@
       }
     },
     {
-      "say": "The workflow waits to be approved. In the spaces whose workflow specification names it, Nova then moves each repair along it and asks the right person at each state. The page warns that nobody may take the work yet: that is right for now, as the permission specification comes in a later lesson.",
+      "say": "The workflow waits to be approved. In the spaces whose workflow specification names it, Nova then moves each repair along it and asks the right person at each state. The page warns that nobody may take the work yet: that is right for now, as the permission specification comes in a later lesson. Have it approved, as you did the type.",
       "do": "read"
     }
   ]

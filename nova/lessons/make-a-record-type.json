@@ -70,6 +70,11 @@
       "text": "what"
     },
     {
+      "say": "Nobody should report a repair without saying what is broken. Tick \"Required\".",
+      "do": "press",
+      "at": {"choice": "Required", "in": "#b-f0"}
+    },
+    {
       "say": "Add a second field, for the place.",
       "do": "press",
       "at": {
@@ -192,7 +197,7 @@
       }
     },
     {
-      "say": "The type waits for a second coordinator to approve it. The lesson \"Approve a change\" shows how. The type holds fields only: who may see and change repairs is said later, in a permission specification.",
+      "say": "The type waits to be approved, by a second coordinator. If you are the only one who can approve, say why on this page and press \"Approve alone\". Have it approved before you make the workflow. The lesson \"Approve a change\" shows what to read first. The type holds fields only: who may see and change repairs is said later, in a permission specification.",
       "do": "read"
     }
   ]

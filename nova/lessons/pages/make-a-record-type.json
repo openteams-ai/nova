@@ -1,6 +1,6 @@
 {
   "remark": "Made by scripts/lessons/record.py: never edited by hand.",
-  "lesson": "25bd0f1cd6dd9647",
+  "lesson": "dfe838cb9f484339",
   "asked": [
     {
       "step": 0,
@@ -1561,10 +1561,10 @@
       ]
     },
     {
-      "step": 7,
+      "step": 8,
       "method": "POST",
       "path": "/define/types/build",
-      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=1&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
+      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=1&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.required=1&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
       "page": true,
       "status": 200,
       "lines": [
@@ -1813,7 +1813,7 @@
         "<input type=\"hidden\" name=\"f.n\" value=\"2\">",
         "<p class=\"muted\">Who may read or change one field is said in a <a href=\"/records/PermissionSpecification\">permission specification</a>.</p>",
         "<div class=\"fb-field fb-fd\" id=\"b-f0\">",
-        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text</span></summary>",
+        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text · required</span></summary>",
         "<div class=\"fb-body\" role=\"group\" aria-label=\"What is broken\">",
         "<div class=\"fb-grid\">",
         "<div class=\"field\">",
@@ -1840,7 +1840,7 @@
         "<option value=\"boolean\">Yes or no</option></select></label></div>",
         "<div class=\"field fb-req\">",
         "<label class=\"switch-row\">",
-        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\"> Required</label></div></div>",
+        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\" checked> Required</label></div></div>",
         "<div class=\"fb-when\" data-fb-for=\"string number decimal date datetime choice member reference\">",
         "<label class=\"switch-row\">",
         "<input type=\"checkbox\" class=\"switch\" name=\"f.0.unique\" value=\"1\" id=\"b-f0-unique\"> No two records may have the same</label></div>",
@@ -2144,10 +2144,10 @@
       ]
     },
     {
-      "step": 10,
+      "step": 11,
       "method": "POST",
       "path": "/define/types/build",
-      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=2&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
+      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=2&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.required=1&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
       "page": true,
       "status": 200,
       "lines": [
@@ -2396,7 +2396,7 @@
         "<input type=\"hidden\" name=\"f.n\" value=\"3\">",
         "<p class=\"muted\">Who may read or change one field is said in a <a href=\"/records/PermissionSpecification\">permission specification</a>.</p>",
         "<div class=\"fb-field fb-fd\" id=\"b-f0\">",
-        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text</span></summary>",
+        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text · required</span></summary>",
         "<div class=\"fb-body\" role=\"group\" aria-label=\"What is broken\">",
         "<div class=\"fb-grid\">",
         "<div class=\"field\">",
@@ -2423,7 +2423,7 @@
         "<option value=\"boolean\">Yes or no</option></select></label></div>",
         "<div class=\"field fb-req\">",
         "<label class=\"switch-row\">",
-        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\"> Required</label></div></div>",
+        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\" checked> Required</label></div></div>",
         "<div class=\"fb-when\" data-fb-for=\"string number decimal date datetime choice member reference\">",
         "<label class=\"switch-row\">",
         "<input type=\"checkbox\" class=\"switch\" name=\"f.0.unique\" value=\"1\" id=\"b-f0-unique\"> No two records may have the same</label></div>",
@@ -2862,10 +2862,10 @@
       ]
     },
     {
-      "step": 16,
+      "step": 17,
       "method": "POST",
       "path": "/define/types/build",
-      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=3&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&f.2.name=urgent&f.2.label=How+urgent&f.2.type=choice&f.2.add=low%2C+soon%2C+today&f.2.holds=&f.2.scale=&f.2.unit=&f.2.d.bool=&f.2.d.choice=&f.2.c.n=0&f.2.min_rows=&f.2.max_rows=&f.2.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
+      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=3&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.required=1&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&f.2.name=urgent&f.2.label=How+urgent&f.2.type=choice&f.2.add=low%2C+soon%2C+today&f.2.holds=&f.2.scale=&f.2.unit=&f.2.d.bool=&f.2.d.choice=&f.2.c.n=0&f.2.min_rows=&f.2.max_rows=&f.2.help=&op=add-field&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=",
       "page": true,
       "status": 200,
       "lines": [
@@ -3114,7 +3114,7 @@
         "<input type=\"hidden\" name=\"f.n\" value=\"4\">",
         "<p class=\"muted\">Who may read or change one field is said in a <a href=\"/records/PermissionSpecification\">permission specification</a>.</p>",
         "<div class=\"fb-field fb-fd\" id=\"b-f0\">",
-        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text</span></summary>",
+        "<details><summary><b>1. What is broken</b> <code>what</code> <span class=\"muted\">Short text · required</span></summary>",
         "<div class=\"fb-body\" role=\"group\" aria-label=\"What is broken\">",
         "<div class=\"fb-grid\">",
         "<div class=\"field\">",
@@ -3141,7 +3141,7 @@
         "<option value=\"boolean\">Yes or no</option></select></label></div>",
         "<div class=\"field fb-req\">",
         "<label class=\"switch-row\">",
-        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\"> Required</label></div></div>",
+        "<input type=\"checkbox\" class=\"switch\" name=\"f.0.required\" value=\"1\" checked> Required</label></div></div>",
         "<div class=\"fb-when\" data-fb-for=\"string number decimal date datetime choice member reference\">",
         "<label class=\"switch-row\">",
         "<input type=\"checkbox\" class=\"switch\" name=\"f.0.unique\" value=\"1\" id=\"b-f0-unique\"> No two records may have the same</label></div>",
@@ -3724,15 +3724,15 @@
       ]
     },
     {
-      "step": 22,
+      "step": 23,
       "method": "POST",
       "path": "/define/types/build",
-      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=4&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&f.2.name=urgent&f.2.label=How+urgent&f.2.type=choice&f.2.choices=low&f.2.choices=soon&f.2.choices=today&f.2.add=&f.2.holds=&f.2.scale=&f.2.unit=&f.2.d.bool=&f.2.d.choice=&f.2.c.n=0&f.2.min_rows=&f.2.max_rows=&f.2.help=&f.3.name=photo&f.3.label=Photo&f.3.type=attachment&f.3.add=&f.3.holds=&f.3.scale=&f.3.unit=&f.3.d.bool=&f.3.d.choice=&f.3.c.n=0&f.3.min_rows=&f.3.max_rows=&f.3.help=&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=To+keep+track+of+repairs&op=propose",
+      "body": "t.did=&t.label=Repair&t.plural=&t.key=&t.id=Repair&t.made=Repair&t.summary=&t.extends=&f.n=4&f.0.name=what&f.0.label=What+is+broken&f.0.type=string&f.0.required=1&f.0.add=&f.0.holds=&f.0.scale=&f.0.unit=&f.0.d.bool=&f.0.d.choice=&f.0.c.n=0&f.0.min_rows=&f.0.max_rows=&f.0.help=&f.1.name=where&f.1.label=Where&f.1.type=string&f.1.add=&f.1.holds=&f.1.scale=&f.1.unit=&f.1.d.bool=&f.1.d.choice=&f.1.c.n=0&f.1.min_rows=&f.1.max_rows=&f.1.help=&f.2.name=urgent&f.2.label=How+urgent&f.2.type=choice&f.2.choices=low&f.2.choices=soon&f.2.choices=today&f.2.add=&f.2.holds=&f.2.scale=&f.2.unit=&f.2.d.bool=&f.2.d.choice=&f.2.c.n=0&f.2.min_rows=&f.2.max_rows=&f.2.help=&f.3.name=photo&f.3.label=Photo&f.3.type=attachment&f.3.add=&f.3.holds=&f.3.scale=&f.3.unit=&f.3.d.bool=&f.3.d.choice=&f.3.c.n=0&f.3.min_rows=&f.3.max_rows=&f.3.help=&t.fresh=1&t.kept_was=space&t.kept_for=&t.kept=space&t.owner=Space&t.title_shown=1&t.keep=%7B%22owner%22%3A+%22Space%22%7D&note=To+keep+track+of+repairs&op=propose",
       "status": 303,
       "sent": true
     },
     {
-      "step": 22,
+      "step": 23,
       "method": "GET",
       "path": "/define/types/Repair",
       "page": true,
@@ -3964,7 +3964,8 @@
         "<p class=\"muted\">What people will see. Nothing here can be filled in.</p>",
         "<fieldset class=\"card preview-form\" disabled><legend>Preview: create a repair</legend>",
         "<p class=\"muted req-note\"><span class=\"req\" aria-hidden=\"true\">*</span> required</p>",
-        "<label>What is broken<input type=\"text\" name=\"what\" id=\"f-what-2\" value=\"\" maxlength=\"500\"></label>",
+        "<label>What is broken<span class=\"req\" aria-hidden=\"true\"> *</span>",
+        "<input type=\"text\" name=\"what\" id=\"f-what-2\" value=\"\" maxlength=\"500\" required></label>",
         "<div class=\"field\">",
         "<label>Belongs to<span class=\"req\" aria-hidden=\"true\"> *</span>",
         "<select name=\"owned_by\" id=\"f-owned_by-3\" aria-describedby=\"f-owned_by-3-help\" required>",
@@ -3985,7 +3986,7 @@
         "<p>A new record type, Repair: nobody may see or make its records until a permission specification says who.</p></div>",
         "<details><summary>Changes to the text</summary><pre class=\"diff\"><span class=\"\">--- in force</span>\n",
         "<span class=\"\">+++ v1</span>\n",
-        "<span class=\"\">@@ -0,0 +1,27 @@</span>\n",
+        "<span class=\"\">@@ -0,0 +1,28 @@</span>\n",
         "<span class=\"add\">+{</span>\n",
         "<span class=\"add\">+  &quot;label&quot;: &quot;Repair&quot;,</span>\n",
         "<span class=\"add\">+  &quot;id&quot;: &quot;Repair&quot;,</span>\n",
@@ -3994,7 +3995,8 @@
         "<span class=\"add\">+  &quot;field&quot;: [</span>\n",
         "<span class=\"add\">+    {</span>\n",
         "<span class=\"add\">+      &quot;name&quot;: &quot;what&quot;,</span>\n",
-        "<span class=\"add\">+      &quot;label&quot;: &quot;What is broken&quot;</span>\n",
+        "<span class=\"add\">+      &quot;label&quot;: &quot;What is broken&quot;,</span>\n",
+        "<span class=\"add\">+      &quot;required&quot;: true</span>\n",
         "<span class=\"add\">+    },</span>\n",
         "<span class=\"add\">+    {</span>\n",
         "<span class=\"add\">+      &quot;name&quot;: &quot;where&quot;,</span>\n",
