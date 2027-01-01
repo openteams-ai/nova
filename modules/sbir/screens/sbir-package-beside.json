@@ -9,8 +9,19 @@
     {
       "label": "Beside",
       "fields": [
-        {"widget": "list", "title": "Ready in time?", "action": "sbir.still-open", "empty": "hide", "see": "sbir-still-open"},
-        {"widget": "list", "title": "Documents, and who must answer", "action": "sbir.open-documents", "empty": "hide"},
+        {
+          "widget": "list",
+          "title": "Ready in time?",
+          "action": "sbir.still-open",
+          "empty": "hide",
+          "see": "sbir-still-open"
+        },
+        {
+          "widget": "list",
+          "title": "Documents, and who must answer",
+          "action": "sbir.open-documents",
+          "empty": "hide"
+        },
         {
           "widget": "list",
           "title": "Intentionally left blank, not part of what is sent",
@@ -18,7 +29,12 @@
           "where": "record.owned_by under of and record.left_blank != null and record.left_blank != ''",
           "columns": ["title", "blank_because", "blank_by", "blank_on"]
         },
-        {"widget": "list", "title": "Open tracked changes", "action": "dms.open-changes", "when": "record.has_changes"}
+        {
+          "widget": "list",
+          "title": "Open tracked changes",
+          "action": "dms.open-changes",
+          "when": "record.has_changes"
+        }
       ]
     }
   ]

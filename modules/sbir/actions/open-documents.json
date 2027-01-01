@@ -9,7 +9,15 @@
   "gives": "list",
   "reads": [],
   "asks": {
-    "SbirPackage": ["assessment", "limits", "sme", "submitted_on", "result", "made_from", "close_date"],
+    "SbirPackage": [
+      "assessment",
+      "limits",
+      "sme",
+      "submitted_on",
+      "result",
+      "made_from",
+      "close_date"
+    ],
     "Document": ["title", "file", "left_blank", "owned_by"],
     "SbirTemplate": ["field_definitions"]
   },

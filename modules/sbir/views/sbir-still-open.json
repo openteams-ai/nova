@@ -13,29 +13,62 @@
       "limit": 1000,
       "columns": [
         "title",
-        {"path": "status", "label": "Stage"},
-        {"label": "Who has it now", "holder": true},
-        {"path": "close_date", "label": "Closes"},
-        {"label": "Days left", "days_until": "close_date"},
-        {"path": "sme", "label": "Answers for it"},
-        {"path": "score", "label": "Score"}
+        {
+          "path": "status",
+          "label": "Stage"
+        },
+        {
+          "label": "Who has it now",
+          "holder": true
+        },
+        {
+          "path": "close_date",
+          "label": "Closes"
+        },
+        {
+          "label": "Days left",
+          "days_until": "close_date"
+        },
+        {
+          "path": "sme",
+          "label": "Answers for it"
+        },
+        {
+          "path": "score",
+          "label": "Score"
+        }
       ],
       "empty": "No submission is being worked on.",
-      "grid": {"x": 0, "y": 0, "w": 12, "h": 4}
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      }
     },
     {
       "kind": "list",
       "title": "Ready in time?",
       "action": "sbir.still-open",
       "empty": "Nothing is open or over.",
-      "grid": {"x": 0, "y": 4, "w": 12, "h": 5}
+      "grid": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 5
+      }
     },
     {
       "kind": "list",
       "title": "Documents, and who must answer",
       "action": "sbir.open-documents",
       "empty": "No document has anything open.",
-      "grid": {"x": 0, "y": 9, "w": 12, "h": 5}
+      "grid": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 5
+      }
     }
   ]
 }
