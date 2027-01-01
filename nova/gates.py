@@ -62,7 +62,7 @@ from . import actions as actionsmod, context_actions
 from . import acting, definitions, expr, person_paths, remarks, schema, visibility
 from . import pack as packmod
 from .db import utcnow
-from .fields import coerce
+from .fields import ONCE, coerce
 from .people import MEMBER_TYPE
 from .states import ARRIVE, marked_states, ways
 from .store import DESC, RUNS_NEWEST
@@ -1024,7 +1024,9 @@ class GatesMixin:
             return f"The check “{title}” itself failed ({failed}), so the answer is not taken."
         if not told:
             return f"The check “{title}” does not take the answer."
-        return f"Words from the organization's own code, its check “{title}”: {said}"
+        # (a check's words that begin with ``ONCE`` refuse an agent once, as a guard's do: ``Engine._to_refuse``)
+        once = ONCE if (said or "").startswith(ONCE) else ""
+        return f"{once}Words from the organization's own code, its check “{title}”: {(said or '')[len(once):]}"
 
     def _check_me(self, by: dict) -> dict:
         return {"id": by.get("id"), "kind": by.get("kind"), "groups": sorted(self.roles_of(by["id"])) if by.get("kind") in ("person", "agent") else []}

@@ -421,6 +421,8 @@ given `answer`, `inputs` (what the step shows whoever answers), and for an agent
 addresses), `named` (the addresses its searches and pages named) and `documents` (the organization's documents it was shown),
 all of this visit of the step, and `kept` (the sections of the agent's scratchpad written at the step); with them `me` (id, kind, groups), `settings`, `today` and `now`. Not ok: the agent is told the
 message, marked as words from the organization's own code and at most 1,000 characters, and may try again as after a guard. A
+message that begins with `once: ` refuses only an agent, and only once on a take of the work, as such a line of a guard does:
+what is still wrong when it answers again is for the step's own action to leave out. A
 check that fails or runs too long refuses, and says that the check itself failed. A new version of the action is approved as any
 is, and may still only answer.
 

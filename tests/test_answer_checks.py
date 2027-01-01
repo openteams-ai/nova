@@ -311,3 +311,16 @@ def test_the_workflow_pages_say_which_action_checks_the_start(hub, server):  # n
     code, body = call(server, "GET", "/workflows/yard-look", token(hub, "finn"))
     assert code == 200 and "Its start is checked by the action “Ready to look at”." in body
     assert [sorted(x["types"]) for x in hub.start_checks() if x["id"] == "may-start"] == [["BigJob", "Job"]]
+
+
+def test_words_that_begin_with_once_refuse_an_agent_once_and_a_person_not_at_all(hub):
+    code = ANSWER_CODE.replace('"No job takes more than a day."', '"once: No job takes more than a day."')
+    approve_action(hub, sane(code=code))
+    ref, item = working(hub)
+    no = refused(answer, hub, item, hours=20)
+    assert no.problems == ["Words from the organization's own code, its check “A sane estimate”: No job takes more than a day."] and no.once
+    answer(hub, item, hours=20)   # still wrong: taken
+    assert stored(hub, ref)["stage"] == "done"
+    ref, item = working(hub)
+    answer(hub, item, "bo", hours=20)
+    assert stored(hub, ref)["stage"] == "done"
