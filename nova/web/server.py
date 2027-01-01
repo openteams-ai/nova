@@ -57,7 +57,7 @@ from .. import schema
 from .. import state_keys
 from ..setup_flow import AGENTS, PEOPLE, another, second
 from ..setup_space import SETUP_REF
-from ..states import changes_signed, order_changes
+from ..states import ARRIVE, changes_signed, order_changes
 from .. import screens as screensmod
 from .. import space_starts
 from .. import shown as shownmod
@@ -259,6 +259,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
         self._local = threading.local()  # per request (one thread each): who is reading
         self._opens: dict[str, tuple[str, float]] = {}  # who a screen is to open for: the work it is, and when it was shown (``_opens_now``)
+        self._moving: dict[str, tuple[str, str, float]] = {}   # who is to be told where a record they moved is (``_moving_now``)
         self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
         hub.pages_app = self   # what a chat's reading of a page is drawn by (``nova/web/page_text.py``)
         self.routes = []
@@ -726,12 +727,15 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if is_api or method != "POST" or not me or me.get("kind") != "person" or acting.is_model(me):
             yield
             return
-        with self.hub.engine.someone_there(me) as opens:
+        moving: list = []
+        with self.hub.engine.someone_there(me, moving) as opens:
             try:
                 yield
             finally:
                 if opens:   # one act opens one: the others wait in Your work
                     self._opens[me["id"]] = (opens[0], time.monotonic())
+                if moving:
+                    self._moving[me["id"]] = (*moving[0], time.monotonic())
 
     OPENS_FOR = 60   # seconds a screen shown because of what someone did waits for the page they are sent to
 
@@ -747,6 +751,38 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return ""
         return (f'<p class="flash open-now" role="status"><a href="/items/{e(iid)}/answer" data-modal data-open-now>{e(item["title"])}</a>'
                 f' <span class="muted">It is in Your work until you have.</span></p>')
+
+    def _moving_now(self, me: dict) -> str:
+        """What came of the task ``me`` has just finished whose record moves once the way's automations have run
+        (``Step.held``), as a line at the top of the page they are sent to: where the record is now, or which automation it
+        moves after. "" when there is none, once said, after a minute, and where the task is open again or an automation
+        failed (the record's page says why)."""
+        run_id, sid, at = self._moving.pop(me["id"], (None, None, 0))
+        if run_id is None or time.monotonic() - at > self.OPENS_FOR:
+            return ""
+        hub = self.hub
+        run = hub.engine.run(run_id)
+        ref = str(run.get("record") or "")
+        if "/" not in ref or not self._may_read(me, ref):
+            return ""
+        wf, viewer = hub.workflow_of(run)[0], Viewer(hub, me)
+        step, state = wf.step(sid), lambda s: (run["steps"].get(s.id) or {}).get("state")
+        way = [s for s in wf.steps if s.on_edge == step.on_edge and not s.at_state]
+        if state(step) != "done" or any(state(s) == "failed" for s in way) or not viewer.step_visible(wf, sid)[0]:
+            return ""
+        raw = hub.records.read(*ref.split("/", 1))
+        rec = hub.read_record(me, ref, stored=True)
+        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), raw)
+        words, now = f"{step.title}: done.", rt.state_of(rec)
+        if now is not None:
+            left = [s for s in way if state(s) not in ("done", "skipped")]
+            if left and now != step.state:
+                first = next((s for s in left if s.id != ARRIVE.format(edge=step.on_edge)), None)
+                after = f"“{first.title}” has run" if first and viewer.step_visible(wf, first.id)[0] else "what follows has run"
+                words += f" “{hub.title(rec)}” moves to {rt.state_label(step.state)} once {after}."
+            else:
+                words += f" “{hub.title(rec)}” is now {rt.state_label(now)}."
+        return f'<div class="flash info" role="status"><p>{e(words)}</p></div>'
 
     SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -1397,7 +1433,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         foot = f'<p class="legal main-legal">{legal}</p>' if legal else ""
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
-                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{self._opens_now(me)}{page}{foot}</main></div></body></html>')
+                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else " class=record" if frame else ""}>{self._opens_now(me)}{self._moving_now(me)}{page}{foot}</main></div></body></html>')
 
     def _in_setup(self, path: str) -> bool:
         """Whether a page is of Setup or of what is found in it: a settings page, for how the organization works is not among its work."""
@@ -4383,6 +4419,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         "record.listed": "added to another space", "record.unlisted": "took out of another space",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
         "run.stopped": "stopped this work", "step.withdrawn": "took back a step no longer needed", "step.sign_again": "asked for a signature again",
+        "step.move_again": "asked for the move again",
         "step.timed_out": "went on, as the time to wait was over", "step.later": "goes on with a step later",
         "item.completed": "finished the work", "item.asked_again": "asked the agent to do the work again",
         "item.model_used": "used a model for the work", "item.blocked": "noted that nobody free to do the work may see it",

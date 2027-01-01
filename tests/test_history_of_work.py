@@ -167,26 +167,21 @@ sheet = "Closed"
 
 
 def test_a_move_by_hand_that_did_a_task_carries_what_the_workflow_ran_after_it_and_not_a_change_that_changed_nothing(hub):
-    """Finishing the job by hand does its task and the edge's automations follow: they are told under that move. An
-    automation that only cleared what the record never held changed nothing and is not told. The workflow's version is one in
-    force from before a record moved once its way's automations have run, which keeps its order: the task's move is made first,
-    by hand too (the order of a newer version: ``test_way_order``)."""
+    """Finishing the job by hand does its task, and the job moves once the way's automations have run: History tells the way
+    taken by that person, with what ran on it. An automation that only cleared what the record never held changed nothing and
+    is not told."""
     assert "Stamp the sheet" in FLOW_THAT_STAMPS
     _walked_jobs(hub, FLOW_THAT_STAMPS, JOB_WITH_SHEET)
-    hub.db.workflow_versions.update({"workflow_id": "job-flow"}, {"$unset": {"moves_after": ""}}, many=True)
-    hub._defs_reset()
     ref, run = _job(hub)
     amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.move_record(amara, ref, "doing")
     hub.move_record(liam, ref, "done", {"outcome": "New seal fitted", "hours": 3})
     assert hub.records.read(*ref.split("/"))["sheet"] == "Closed"
     j = hub.record_journey(amara, ref)
-    finish = [m for st in j["stages"] for m in st["moves"] if m["label"] == "Finish"][0]
-    assert finish["how"] == "hand" and finish["by"]["name"] == liam["name"]
-    (then,) = finish["then"]
-    assert [s["title"] for s in then["steps"]] == ["Stamp the sheet", "Move to done"]  # not the clearing that changed nothing
-    assert [ln["title"] for st in j["stages"] for ln in st["lines"] if ln["kind"] == "work" and ln["via_move"]] == [
-        "Do the work"]
+    finish = [m for st in j["stages"] for m in st["moves"] if m["label"] == "Finished"][0]
+    assert finish["how"] == "edge" and finish["by"]["name"] == liam["name"] and finish["to"] == "done"
+    assert [s["title"] for s in finish["steps"]] == ["Stamp the sheet", "Move to done"]  # not the clearing that changed nothing
+    assert "Do the work" in [ln["title"] for st in j["stages"] for ln in st["lines"] if ln["kind"] == "work"]
 
 
 # ------------------------------------------------------------------------------------------------ what ended a wait

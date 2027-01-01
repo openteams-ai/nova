@@ -943,7 +943,7 @@ def changes_signed(wf) -> list[str]:
     move waits for it): the signature would not cover what it wrote, so the person is asked to sign again."""
     out = []
     for edge in (wf.shape or {}).get("edges") or []:
-        if not any(s.held and s.on_edge == edge["id"] for s in wf.steps):
+        if not edge.get("sign") or not any(s.held and s.on_edge == edge["id"] for s in wf.steps):
             continue
         for a in edge.get("do") or []:
             params = a.get("params") or {}
@@ -1308,10 +1308,10 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             if in_order and compiled:   # it waits for the piece before it, and for the script that keeps that one's answer
                 w["follows"] = [compiled[-1].get("id"), *[a.get("id") for a in scripts.get(sid, []) if a["answers"] == compiled[-1].get("id")]]
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
-                    and (not waits(outs[0]) or after and outs[0].get("sign")):
+                    and (not waits(outs[0]) or after and (outs[0].get("sign") or not _may_divert(outs[0]))):
                 # one way on: the task is that move, so moving the record along it on its page does the task
                 w["state"], w["on_edge"] = outs[0]["to"], outs[0]["id"]
-                if after and outs[0]["do"]:   # signed there, and made once the way's automations have run
+                if after and outs[0]["do"]:   # asked for (and signed) there, and made once the way's automations have run
                     w["held"] = True
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
@@ -1321,7 +1321,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             if script:
                 script["place"] = w["place"]
                 scripts.setdefault(sid, []).append(script)
-                for k in ("state", "on_edge", *(["edge_label"] if w.get("subtasks") else [])):   # its way out is taken once it is kept
+                for k in ("state", "on_edge", "held", *(["edge_label"] if w.get("subtasks") else [])):   # its way out is taken once it is kept
                     w.pop(k, None)
             compiled.append(w)
             placed(problems, before, *w["place"])

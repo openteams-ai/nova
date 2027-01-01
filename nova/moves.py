@@ -666,15 +666,18 @@ class MovesMixin:
                                                 **self._signed_extra(signed_rec)})
             elif sig:
                 raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
-            if t.get("sign") and (opened := self.open_step(rt, ref)) and opened[2].held and self.step_makes_move(opened[2], to):
+            opened = self.open_step(rt, ref) if actor.get("kind") != "automation" else None
+            if opened and opened[2].held and self.step_makes_move(opened[2], to):   # the way's automations run first
                 now = str((rec.get("meta") or {}).get("versionId", ""))
                 if expected_version is not None and str(expected_version) != now:
-                    raise Conflict(f"this record was changed while you were reading it (it is now version {now}). Nothing was "
-                                   f"signed: open it again, then sign what it says now")
+                    raise Conflict(f"this record was changed while you were reading it (it is now version {now}). "
+                                   + ("Nothing was signed: open it again, then sign what it says now" if seq else
+                                      "Nothing was moved: open it again, then move it"))
                 write = [[rt.lifecycle["path"], to], *[[rt.field(n)["path"], schema.first(after, rt.field(n)["path"])]
                                                        for n in {*values, *self.code_move_writes(rt, t, ref, after)}]]
-                self._hold_signed(actor, rt, t, after, opened, {"by": actor["id"], "seq": seq, "version": version, "at": at.isoformat(),
-                                                                "sha": self._record_digest(signed_rec), "write": write, "comment": comment})
+                asked = {"by": actor["id"], "seq": seq, "version": self.record_version(ref) + 1, "write": write, "comment": comment,
+                         "at": (at or self.engine.instant()).isoformat(), **({"sha": self._record_digest(signed_rec)} if seq else {})}
+                self._hold_move(actor, rt, t, after, opened, asked, cause)
                 return self.face_of(actor, self.records.read(rtype, rid))   # where the way's automations have left it
             going = None
             if rtype in (specifications.WORKFLOWS, specifications.RECORDS):
@@ -708,14 +711,14 @@ class MovesMixin:
         self.engine.complete(member, item["id"], answer)
         return True
 
-    def _hold_signed(self, member: dict, rt, t: dict, rec: dict, opened, signed: dict) -> None:
-        """A signed move of a task whose way has automations: the signature does the task now, and the run keeps the move
-        (``signed``) to make once they have run (``Engine._make_signed_move``)."""
+    def _hold_move(self, member: dict, rt, t: dict, rec: dict, opened, asked: dict, cause) -> None:
+        """A move of a task whose way has automations, signed or not: asking for it does the task now, and the run keeps the
+        move (``asked``) to make once they have run (``Engine._make_asked_move``)."""
         _, answer = self._answer_by_move(rt, rec, t, opened)
         run, _, step, item = opened
-        run["steps"][step.id]["signed"] = signed
+        run["steps"][step.id]["held_move"] = asked
         self.db.runs.set(run["id"], {"steps": run["steps"]})
-        self.engine.complete(member, item["id"], answer)
+        self.engine.complete(member, item["id"], answer, cause=cause)
 
     def _answer_by_move(self, rt, rec: dict, t: dict, opened) -> tuple[set, dict]:
         """``(the names of the open step's fields, its answer)`` when the move ``t`` does it, ``rec`` being the record as moved."""

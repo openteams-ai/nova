@@ -3,12 +3,13 @@ run, also where it is the only way out; a version in force from before keeps the
 (``moves_after`` on its row). In the yard of ``test_work_in_places.py``: Finn looks at a chore."""
 import copy
 import json
+import urllib.parse
 from pathlib import Path
 
 import pytest
 
 from conftest import M, _workshop, quiet, snapshot_hub, workshop_overlay
-from nova import engine, remarks, workflows
+from nova import actions, engine, mcp_moves, remarks, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from nova.states import changes_signed, moved_first, order_changes
@@ -38,16 +39,23 @@ def test_the_task_s_end_moves_nothing_on_a_way_with_automations(skill):
     if skill:
         doc["state"][1]["work"][0]["skill"] = skill
     now, before = parsed(doc), parsed(doc, after=False)
-    assert now.step("look").state is None and before.step("look").state == "done"
+    assert (now.step("look").held, before.step("look").held) == (True, False)   # the automation moves it, not the task's end
     assert (moved_first(now), moved_first(before)) == (set(), {"good"})
     assert order_changes(before, now) == ["The record now moves after the automations on the way “Good”."]
     assert order_changes(now, parsed(doc)) == []
 
 
-def test_a_signed_task_keeps_its_move_and_holds_it():
-    step = parsed(flow(sign=True)).step("look")
+@pytest.mark.parametrize("sign", [False, True])
+def test_a_task_on_the_one_way_out_is_that_move_and_holds_it(sign):
+    step = parsed(flow(sign=sign)).step("look")
     assert (step.state, step.held) == ("done", True)
-    assert not parsed(flow(sign=True), after=False).step("look").held
+    assert not parsed(flow(sign=sign), after=False).step("look").held
+
+
+def test_a_way_whose_automations_may_send_the_record_elsewhere_is_not_offered_by_hand():
+    doc = flow()
+    doc["edge"][-1]["do"][0]["refuses"] = True
+    assert parsed(doc).step("look").state is None
 
 
 def test_a_way_with_no_automation_is_as_it_was():
@@ -90,13 +98,23 @@ def test_the_shipped_workflows_that_read_differently_in_the_two_orders():
 # ---- in an organization
 @pytest.fixture
 def hub(tmp_path_factory, monkeypatch):
-    kind = {**CHORE, "signature": [{"meaning": MEANS}],
-            "lifecycle": {**CHORE["lifecycle"], "transition": CHORE["lifecycle"]["transition"][1:]}}
+    return built(tmp_path_factory, monkeypatch, "way-order")
+
+
+@pytest.fixture
+def requiring(tmp_path_factory, monkeypatch):
+    """The same yard, its chore's move to done requiring the ``verdict``."""
+    return built(tmp_path_factory, monkeypatch, "way-order-requires", [{**CHORE["lifecycle"]["transition"][0], "requires": ["verdict"]}])
+
+
+def built(tmp_path_factory, monkeypatch, key, first=()):
+    kind = {**CHORE, "signature": [{"meaning": MEANS}], "field": [*CHORE["field"], {"name": "verdict", "label": "Verdict"}],
+            "lifecycle": {**CHORE["lifecycle"], "transition": [*first, *CHORE["lifecycle"]["transition"][1:]]}}
 
     def edit(doc):
         doc["access"]["workflows"]["yard-chore"] = {"start": ["shipwright", "yard-lead"],
                                                     "exits": {e: ["everyone"] for e in ("look-at", "as-is", "good")}}
-    return a_yard(tmp_path_factory.getbasetemp() / "way-order", monkeypatch, key="way-order", edit=edit,
+    return a_yard(tmp_path_factory.getbasetemp() / key, monkeypatch, key=key, edit=edit,
                   files={"types/Dock.json": DOCK, "types/Rack.json": RACK, "types/Chore.json": kind, "workflows/yard-chore.json": FLOW})
 
 
@@ -132,14 +150,17 @@ def answer(hub, ref, by, **values) -> None:
 
 @pytest.fixture
 def filing(monkeypatch):
-    """``File it`` fails while ``fails`` is true; ``seen`` is the chore's stage each time it ran."""
+    """``File it`` fails while ``fails`` is true (``refuses``: it answers with a refusal instead); ``seen`` is the chore's
+    stage each time it ran."""
     class Filing:
-        fails, seen = True, []
+        fails, seen, refuses = True, [], None
     good = engine.CORE_ACTIONS["context.set"]
 
     def act(eng, run, step, params, actor):
         if step.id == "file":
             Filing.seen.append(stored(eng.hub, run["record"])["stage"])
+            if Filing.refuses:
+                raise actions.Refusal(Filing.refuses)
             if Filing.fails:
                 raise ValueError("the cabinet is locked")
         return good(eng, run, step, params, actor)
@@ -314,3 +335,171 @@ def test_the_strip_of_a_record_with_waiting_work_opens_also_after_a_form_was_sen
     req = {"me": M(hub, "finn"), "query": {}, "path": "/" + ref, **({"_work": sent_back} if sent_back else {})}
     page = App(hub, dev=True).page_record(req, *ref.split("/"))
     assert "Look at it" in str(page)
+
+
+# ---- a move by hand along the one way out, unsigned: asked for as ever, made once the way's automations have run
+def asking(doc=None) -> dict:
+    """The way, which the task's page moves by hand too, asks the record's ``verdict``, which the task's own form has."""
+    doc = doc or flow()
+    doc["edge"][-1].update({"by_hand": True, "asks": ["verdict"]})
+    doc["state"][1]["work"][0].update({"moves": ["done"], "fields": [{"name": "note", "type": "text"}, {"name": "verdict", "type": "text"}]})
+    return doc
+
+
+def moves(hub, ref, **more) -> None:
+    hub.move_record(M(hub, "finn"), ref, "done", {"verdict": "sound"}, comment="all good", **more)
+
+
+def last_write(hub, ref) -> dict:
+    return hub.db.record_versions.find_one({"type": "Chore", "id": ref.split("/")[1]}, sort=[("version", -1)])
+
+
+def test_a_move_by_hand_does_the_task_and_is_made_after_the_automation_as_whoever_asked(hub, filing):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    moves(hub, ref)
+    assert act.seen == ["looking"] and stored(hub, ref)["stage"] == "looking" and "verdict" not in stored(hub, ref)
+    assert run_of(hub, ref)["steps"]["look"]["state"] == "done"
+    act.fails = False
+    hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
+    assert (stored(hub, ref)["stage"], stored(hub, ref)["verdict"]) == ("done", "sound")
+    made = last_write(hub, ref)
+    assert (made["actor"], made["comment"]) == ("finn", "all good")
+    assert hub.db.events.count({"action": "record.signed", "subject": ref}) == 0
+
+
+def test_a_move_by_hand_is_not_made_of_a_record_somebody_else_changed_since(hub, filing):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    moves(hub, ref)
+    hub.update_record(M(hub, "bo"), ref, {**stored(hub, ref), "what": "Scrub"})
+    act.fails = False
+    hub.engine.retry(M(hub, "finn"), run_of(hub, ref)["id"], "file", "unlocked")
+    assert stored(hub, ref)["stage"] == "looking"
+    said = (f"{M(hub, 'bo')['name']} changed the record after {M(hub, 'finn')['name']} asked for this move: "
+            f"read it again and move it")
+    assert run_of(hub, ref)["steps"]["look"]["again"] == said and "sign" not in said and said in told(hub)
+    assert hub.db.events.count({"action": "step.move_again", "subject": "step:look"}) == 1
+    moves(hub, ref)
+    assert (stored(hub, ref)["stage"], stored(hub, ref)["what"]) == ("done", "Scrub")
+
+
+def test_what_the_way_s_own_automation_writes_does_not_stop_the_move(hub):
+    doc = asking(writes("{{run.record}}", ("what", "Filled in")))
+    del doc["edge"][-1]["sign"]
+    assert changes_signed(parsed(doc)) == []
+    in_force(hub, doc)
+    ref = looking(hub)
+    moves(hub, ref)
+    assert (stored(hub, ref)["stage"], stored(hub, ref)["what"]) == ("done", "Filled in")
+
+
+def test_a_move_by_hand_an_automation_refuses_leaves_the_task_open(hub, filing):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    act.refuses = "there is no room in the cabinet"
+    moves(hub, ref)
+    assert stored(hub, ref)["stage"] == "looking"
+    look = run_of(hub, ref)["steps"]["look"]
+    assert look["state"] == "active" and "no room in the cabinet" in look["again"] and "held_move" not in look
+    act.refuses, act.fails = None, False
+    moves(hub, ref)
+    assert stored(hub, ref)["stage"] == "done"
+
+
+def test_a_page_s_version_is_asked_of_a_move_by_hand(hub, filing):
+    in_force(hub, asking())
+    ref = looking(hub)
+    with pytest.raises(Invalid, match="Nothing was moved"):
+        moves(hub, ref, expected_version="1")
+    assert "held_move" not in run_of(hub, ref)["steps"]["look"]
+
+
+def test_a_way_said_by_hand_is_offered_on_the_record_s_page_a_board_and_the_chat(hub, filing):
+    in_force(hub, asking())
+    ref = looking(hub)
+    finn, rt = M(hub, "finn"), hub.record_type("Chore")
+    assert "done" in [m["to"] for m in hub.transition_screen(finn, ref)["may"]]
+    assert "done" in App(hub, dev=True)._record_moves(rt, stored(hub, ref), finn)
+    way = mcp_moves._way(hub, finn, hub.type_for(rt, stored(hub, ref)), ref, stored(hub, ref), "done")
+    assert way["t"]["to"] == "done"
+
+
+def test_the_one_way_out_is_offered_on_a_board_and_the_chat_and_moves_once_the_automation_has_run(hub, filing):
+    in_force(hub, flow())
+    act, ref = filing(hub), looking(hub)
+    finn, rt = M(hub, "finn"), hub.record_type("Chore")
+    offer = App(hub, dev=True)._record_moves(rt, stored(hub, ref), finn)["done"]
+    assert offer["how"] == "screen" and offer["href"].startswith("/items/")   # the task has a field to fill in first
+    item = offer["href"].split("/")[2]
+    assert mcp_moves._way(hub, finn, hub.type_for(rt, stored(hub, ref)), ref, stored(hub, ref), "done")["step"].id == "look"
+    assert posted(App(hub, dev=True), f"/items/{item}/complete", note="fine", _back=f"/records/{ref}")[0] == 303
+    assert act.seen == ["looking"] and stored(hub, ref)["stage"] == "looking"
+    act.fails = False
+    hub.engine.retry(finn, run_of(hub, ref)["id"], "file", "unlocked")
+    assert stored(hub, ref)["stage"] == "done"
+
+
+def test_a_task_done_by_its_own_form_writes_what_the_way_asks(hub, filing):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    act.fails = False
+    answer(hub, ref, "finn", note="fine", verdict="sound")
+    assert (stored(hub, ref)["stage"], stored(hub, ref)["verdict"]) == ("done", "sound")
+
+
+@pytest.mark.parametrize("filled", [True, False])
+def test_a_field_the_move_requires_is_asked_of_the_task_s_form_unless_an_automation_writes_it(requiring, filled):
+    doc = asking()
+    if filled:
+        doc["edge"][-1]["do"] = [{"id": "file", "title": "Fill it in", "action": "record.update",
+                                  "params": {"ref": "{{run.record}}", "set": {"verdict": "filled"}}}]
+    in_force(requiring, doc)
+    ref = looking(requiring)
+    if filled:
+        answer(requiring, ref, "finn", note="fine")
+        assert (stored(requiring, ref)["stage"], stored(requiring, ref)["verdict"]) == ("done", "filled")
+    else:
+        with pytest.raises(Invalid, match="(?i)verdict"):
+            answer(requiring, ref, "finn", note="fine")
+
+
+def posted(app, path, **values):
+    return app.handle("POST", path, {"cookie": "nova_as=finn", "sec-fetch-site": "same-origin",
+                                     "content-type": "application/x-www-form-urlencoded"}, urllib.parse.urlencode(values).encode())
+
+
+def page_after(app, ref) -> str:
+    return app.handle("GET", "/records/" + ref, {"cookie": "nova_as=finn", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+
+
+@pytest.mark.parametrize("waits", [False, True])
+def test_whoever_moved_it_reads_where_the_record_is(hub, filing, monkeypatch, waits):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    act.fails = False
+    if waits:   # as a block or an own action does: a worker runs it, after the click
+        def queued(run, wf, step, actor, cause):
+            run["steps"][step.id] = {"state": "queued"}
+            hub.engine._save(run)
+        monkeypatch.setattr(hub.engine, "_in_background", lambda step: step.id == "file")
+        monkeypatch.setattr(hub.engine, "_queue_job", queued)
+    app = App(hub, dev=True)
+    code = posted(app, f"/records/{ref}/move", to="done", verdict="sound", _comment="all good")[0]
+    assert code == 303
+    after = page_after(app, ref)
+    if waits:
+        assert stored(hub, ref)["stage"] == "looking" and act.seen == []
+        assert "Look at it: done. “Sweep” moves to Done once “File it” has run." in after
+    else:
+        assert stored(hub, ref)["stage"] == "done" and "Look at it: done. “Sweep” is now Done." in after
+    assert "Look at it: done." not in page_after(app, ref)   # said once
+
+
+def test_an_agent_s_words_from_outside_move_nothing_by_a_kept_move(hub, filing, monkeypatch):
+    in_force(hub, asking())
+    act, ref = filing(hub), looking(hub)
+    act.fails = False
+    monkeypatch.setattr(hub.engine, "_outside_work_behind", lambda run, step: True)
+    moves(hub, ref)
+    assert stored(hub, ref)["stage"] == "looking" and hub.db.events.count({"action": "step.not_moved"}) == 1

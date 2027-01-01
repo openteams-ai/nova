@@ -508,7 +508,7 @@ class Step:
     on_edge: str | None = None
     edge_label: str | None = None    # the words of the one edge a task with one way on does: its button says them
     at_state: str | None = None
-    held: bool = False               # the move is signed as the task's, and made once its way's automations have run
+    held: bool = False               # the task's move is kept when asked for, and made once its way's automations have run
     exits: list = field(default_factory=list)   # the edges out of its state (``access`` may list who takes each one)
     workflow: str = ""               # the id of the workflow it is a step of, set when the workflow is read
     outcome_when: dict = field(default_factory=dict)
@@ -638,7 +638,7 @@ class Workflow:
         return ((self.shape or {}).get("start") or {}).get("makes")
 
     def moves_order(self) -> tuple:
-        """Which pieces of work move the record as they end, and which keep a signed move for later: one text compiles to different
+        """Which pieces of work move the record as they end, and which keep their move for later: one text compiles to different
         steps in the two orders (``moves_after``), so whatever is kept by the text is kept by this too."""
         return tuple((s.id, s.held) for s in self.steps if s.state and s.at_state)
 

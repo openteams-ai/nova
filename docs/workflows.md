@@ -250,9 +250,18 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   was in force before that keeps the order it came into force with (its record moves as the task ends, and the
   automations run after): the next version gets the new order, its approver reads "The record now moves after the
   automations on the way …", and the automation's details say "Before the record moves" or "After the record has
-  moved". A way taken by hand is made first. Where the way is signed, the task's move is signed on the record's page
-  as before and made, by whoever signed, once the automations have run; if one fails nothing moves, and if anybody else
-  changes the record meanwhile the signed move is not made (cancel the work and sign again). An automation may have its own `when`: it runs only on this edge, and only then.
+  moved". A way taken by hand that is not a task's way out is made first.
+- **Moving by hand along the one way out of a task's state.** The move is offered and asked as for any way: its
+  gates, the Move list, the fields its window asks for, its comment and, where it is signed, the signature. Asking for it
+  does the task; the record moves once the way's automations have run, as whoever asked, with their comment and the
+  fields they gave, and the page they are sent to says where the record is, or which automation it moves after. If the
+  record was changed meanwhile the move is not made and the task is open again, saying who changed it: where the way is
+  signed, any change of what was signed counts, also one the way's own automations made; else only a change by somebody
+  or something other than the way's automations. A refusal opens the task again too (below), and an automation that
+  fails stops the way until it is tried again. An own action on the way runs after the click, as everywhere. A way that
+  may send the record elsewhere or refuse (`to`, `on_fail`, `refuses`) is not taken this way unless it is signed. A task
+  done by its own form, a board's card or the chat, rather than by a move of the record, moves it as Nova's automation
+  once the automations have run, with the fields the way asks for. An automation may have its own `when`: it runs only on this edge, and only then.
   The editor shows "Also waits for" with each earlier automation ticked, and "Run anyway when an earlier automation
   fails" unticked.
 - **An automation may refuse the answer.** With `"refuses": true` an action that fails refuses the answer that took the edge, in its own words: an export that
