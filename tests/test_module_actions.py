@@ -2,6 +2,7 @@
 organization's own: in the same list, run in the same way, changed and approved in the same way. The organization is
 tests/test_module_kept.py's: "harbour", with the module pump beside it; lee and kai are its policy owners."""
 import json
+import re
 
 import pytest
 
@@ -163,7 +164,8 @@ def test_who_approves_a_version_that_reads_or_changes_more_reads_which_workflows
     v = hub.propose_action(M(hub, "lee"), json.dumps({**HELLO, "reads": [], "code": CODE.replace('input["record"]["fields"]["name"]', '""')}))["version"]
     code, _, body = App(hub, dev=True).handle("GET", "/actions/pump.hello", {"cookie": "nova_as=kai", "sec-fetch-site": "same-origin"}, b"")
     page = body.decode()
-    assert code == 200 and "New runs of these workflows will use it: Greet a pump." in page
+    card = page[page.index("Once approved it runs in place of the module’s here"):]   # the steps it will run at, by their workflow
+    assert code == 200 and re.search(r'<a href="/workflows/[\w-]+">Greet a pump: [^<]+</a>', card[:600])
     assert "What it reads of the record it works on changes. Until now: name." in page
     hub.approve_action(M(hub, "kai"), "pump.hello", v)
 
