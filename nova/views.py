@@ -1329,7 +1329,7 @@ def where_of(f: dict, source: str | None = "records") -> str:
         path, op = str(r.get("path") or ""), r.get("op", "==")
         if not path:
             continue
-        if path == expr.WORK and op == "==" and r.get("value") in ("open", "finished"):
+        if path == expr.WORK and op == "==" and r.get("value") in ("open", "finished", expr.IN_FORCE):
             parts.append(f"{pre[:-1]} is {r['value']}")
             continue
         if not PATH.fullmatch(path) or op not in OPS:
@@ -1376,6 +1376,8 @@ def _rule(node, pre: str, rows: bool = False) -> dict | None:
                                                         or rows and node[2][1].startswith("row.")):
         return None
     op, path, right = node[1], node[2][1] if rows and node[2][1].startswith("row.") else node[2][1][len(pre):], node[3]
+    if path == expr.FORCE:   # picked as the open and the finished are, from the one list
+        path = expr.WORK
     if right == ("path", "me") and op in ("==", "!="):  # the reader's own: it is written back as ``me``
         return {"path": path, "op": op, "me": True}
     if right == ("path", "of") and op in ("==", "!=", "under"):
@@ -1787,7 +1789,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None, seen=None, lef
             def held(r: dict) -> dict:
                 if flows and (wid := flows.flow(r, rt.id)) and (st := schema.first(r, flows.path(rt))):
                     r = schema.put(r, flows.path(rt), f"{wid}/{st}")
-                r = {**r, expr.WORK: work.of(r)} if work else r
+                r = {**r, **work.said(r)} if work else r
                 r = people.reading(r, rt) if through else r
                 return {"record": r, "row": r, "today": today, **scope(ctx),
                         **({"it": r[views_rows.LINE]} if table else {})}

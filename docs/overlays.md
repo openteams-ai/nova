@@ -3539,6 +3539,7 @@ In the condition of a widget of records, and in a board's quick filters, a recor
 |---|---|
 | `record is open` | whose work is not finished yet |
 | `record is finished` | in a state their type or their workflow marks as finished (`terminal`, "Where the work is finished" above) |
+| `record is in force` | in a state their workflow or type marks as in force, or being revised beside a version that is |
 
 ```json
 {

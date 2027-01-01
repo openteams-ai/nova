@@ -850,7 +850,7 @@ def _core_tools(member: dict) -> list[dict]:
                         "not empty, text ~ \"words\", under \"name\" (all that a space, a folder or another record holds, however deep: "
                         "ask what is in a space so, never by the field that owns a record), in folder \"name\" (what it holds itself, "
                         "nothing further down). type, key, state, updated, text, "
-                        "due, finished (yes or no), assignee and reporter are of every type; for any other field name the type first. A dot goes on from a "
+                        "due, finished and in_force (yes or no), assignee and reporter are of every type; for any other field name the type first. A dot goes on from a "
                         "person to what is known of them: assignee.manager = me. Values: me, myGroups(), today, today - 7d, "
                         "startOfWeek(), startOfMonth(), endOfMonth(), 2026-01-31, or words in quotes. Gives each record's ref, "
                         "key, title and state, the columns asked for, and how many there are in all. A query that cannot be "

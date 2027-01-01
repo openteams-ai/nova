@@ -67,7 +67,7 @@ from . import schema
 from . import state_keys
 from . import views_query as vq
 from . import visibility
-from .finished import FINISHED, Finished
+from .finished import FINISHED, IN_FORCE, Finished
 from .person_paths import BY_NAME, EVERY, MEMBER_TYPE, members_type, person_field
 from .records import TooCostly  # noqa: F401 - what a caller of ``run`` catches
 from .setup_space import SETUP_REF
@@ -83,10 +83,11 @@ NOT_YET = {"state_changed": "when a record entered its state is not in the langu
 KEYWORDS = {"and", "or", "not", "in", "is", "empty", "order", "by", "asc", "desc", "under", "folder"}
 FUNCTIONS = ("myGroups", "startOfWeek", "startOfMonth", "endOfMonth")
 VALUE_WORDS = ("me", "today", "true", "false", "null")
-BUILTIN = ("type", "key", "state", "updated", "due", "finished")
+BUILTIN = ("type", "key", "state", "updated", "due", "finished", "in_force")
 # what every record has too, whatever its type: a field of the type by that name is the one meant
 OWN_FIRST = {**BY_NAME, "due": {"name": "due", "path": "", "type": "date", "label": "Due"},
-             "finished": {"name": "finished", "path": "", "type": "boolean", "label": "Finished"}}
+             "finished": {"name": "finished", "path": "", "type": "boolean", "label": "Finished"},
+             "in_force": {"name": "in_force", "path": "", "type": "boolean", "label": "In force"}}
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATES = ("date", "datetime")
 NUMBERS = ("number", "decimal")
@@ -634,7 +635,8 @@ class _Compiler:
         readers = {}
         if low in OWN_FIRST:
             kinds = [t for rt in self.scope for t in self.hub.family(rt.id)] or self.readable_types()   # (a type under another may say it otherwise)
-            self.exprs[low] = self.due(kinds) if low == "due" else self.finished(kinds)
+            self.exprs[low] = self.due(kinds) if low == "due" else self.finished(kinds) if low == "finished" else \
+                {"$eq": [self.live(kinds), IN_FORCE]}
             nothing = SimpleNamespace(id="", lifecycle=None)   # no type's own field: they are read alike of any
             readers = {"": listing._Reader(self.hub, self.member, nothing, OWN_FIRST[low], self.today.isoformat())}
         kind = OWN_FIRST[low]["type"] if low in OWN_FIRST else "datetime" if low == "updated" else "string"
@@ -660,6 +662,12 @@ class _Compiler:
         too), by the marks of its own type and of the workflow it follows; None for one with no states. ``ends`` says it of a record read."""
         self.ends = Finished(self.hub, self.member, dict.fromkeys(kinds))
         return self.ends.expression(lambda v, rt, path: self.columns(rt).pipe.masked(v, rt, path, "$subject", "$_id"))
+
+    def live(self, kinds):
+        """Whether each record of ``kinds`` is ``in force`` (``Finished.in_force``), or null. ``ends`` says it of a record read."""
+        self.ends = Finished(self.hub, self.member, dict.fromkeys(kinds))
+        return self.ends.live_expression(
+            lambda v, rt, path: self.columns(rt).pipe.masked(v, rt, path, "$subject", "$_id"))
 
     def finished(self, kinds):
         """The same as yes or no: one whose type has no states never is finished."""

@@ -379,8 +379,8 @@ class SearchPages:
                     + "".join(option(Choice(v, w, (lines or {}).get(v, "")), v == chosen) for v, w in options)
                     + "</select></label>")
         fields = [(f["name"], f["label"]) for f in query_help.shared_fields(hub, me, types)]
-        fields += [(n, w) for n, w in (("state", "State"), ("due", "Due"), ("finished", "Finished"), ("updated", "Updated"), ("key", "Key")) if n not in dict(fields)]
-        sorts = [(n, w) for n, w in fields if n in ("state", "due", "finished", "updated", "key")
+        fields += [(n, w) for n, w in (("state", "State"), ("due", "Due"), ("finished", "Finished"), ("in_force", "In force"), ("updated", "Updated"), ("key", "Key")) if n not in dict(fields)]
+        sorts = [(n, w) for n, w in fields if n in ("state", "due", "finished", "in_force", "updated", "key")
                  or (query_help._field(hub, me, types, n) or {}).get("type") in query_help.listing.SORT_TYPES
                  and not query_help._field(hub, me, types, n).get("list")]
         kinds = {rt.label if query.find_type(hub, me, rt.label) is rt else rt.id: rt for rt in query_help.readable(hub, me)}

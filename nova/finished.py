@@ -17,9 +17,10 @@ from __future__ import annotations
 from . import expr, schema, visibility
 
 OPEN, FINISHED = "open", "finished"
+IN_FORCE = expr.IN_FORCE
 # how the view editor offers it: a condition of its own, beside the fields of a type
 FIELD = {"name": expr.WORK, "path": expr.WORK, "label": "The work on it", "type": "choice", "ops": ["=="],
-         "choices": [OPEN, FINISHED], "labels": {OPEN: "open", FINISHED: "finished"}, "filter": True}
+         "choices": [OPEN, FINISHED, IN_FORCE], "labels": {OPEN: "open", FINISHED: "finished", IN_FORCE: "in force"}, "filter": True}
 
 
 def staged(hub, tid: str) -> bool:
@@ -44,14 +45,18 @@ class Finished:
         self.states: dict[str, dict] = {}
         self.idle: dict[str, dict] = {}   # the same of the states there is no work in: neither open nor finished
         self.apart: dict[str, str] = {}   # by reference: the answer for a record that is asked by itself
+        # the same for ``in force``: the states so marked, and by reference the records answered by themselves
+        self.live: dict[str, dict] = {}
+        self.live_apart: dict[str, bool] = {}
         with hub.definitions_read_once():
             for t, rt in self.types.items():
                 types = {None: rt, **{w: hub.type_for(rt, {"resourceType": t, "meta": {"workflow": w}})
                                       for w in sorted(hub.carried_workflows(rt)) if w != (rt.workflow or {}).get("id")}}
-                said = {w: (self._states(x), self._idle(x)) for w, x in types.items()}
+                said = {w: (self._states(x), self._idle(x), self._live(x)) for w, x in types.items()}
                 by = {w: s for w, s in said.items() if w is None or s != said[None]}
                 self.states[t] = {w: s[0] for w, s in by.items()}
                 self.idle[t] = {w: s[1] for w, s in by.items()}
+                self.live[t] = {w: s[2] for w, s in by.items()}
             refs = sorted({ref for t, rt in self.types.items() for ref in self._asked_alone(t, rt)})
             for i in range(0, len(refs), 1000):
                 recs = [r["data"] for r in hub.db.records.find({"_id": {"$in": refs[i:i + 1000]}}, fields=["data"])]
@@ -59,12 +64,18 @@ class Finished:
                 for r in recs:
                     ref, own = f"{r['resourceType']}/{r['id']}", hub.type_for(self.types[r["resourceType"]], r)
                     self.apart[ref] = FINISHED if ref in done else OPEN if own.counts(own.state_of(r)) else None
+                    self.live_apart[ref] = own.is_marked(own.state_of(r), "in_force")
             for ref, row in hub.faces(member, list(self.types)).items():
                 t = ref.partition("/")[0]
                 rt = hub.as_held(self.types[t], row["data"])
                 mine = self.states[t]
                 said = mine.get((row["data"].get("meta") or {}).get("workflow"), mine[None])
                 self.apart[ref] = self._answer(t, row["data"], rt.state_of(row["data"]))
+                self.live_apart[ref] = self._marked(t, row["data"], rt.state_of(row["data"]))
+            # one being revised beside a version in force is in force, for whoever is shown its draft too
+            for t, rt in self.types.items():
+                if rt.lifecycle.get("in_use"):
+                    self.live_apart.update(dict.fromkeys(hub.in_force_refs(t), True))
 
     @staticmethod
     def _states(rt) -> tuple:
@@ -73,6 +84,28 @@ class Finished:
     @staticmethod
     def _idle(rt) -> tuple:
         return tuple(st for st in rt.states() if not rt.is_terminal(st) and not rt.counts(st))
+
+    @staticmethod
+    def _live(rt) -> tuple:
+        return tuple(st for st in rt.states() if rt.is_marked(st, "in_force"))
+
+    def _marked(self, t: str, rec: dict, st) -> bool:
+        mine = self.live[t]
+        return st in mine.get((rec.get("meta") or {}).get("workflow"), mine[None])
+
+    def in_force(self, rec: dict) -> str | None:
+        """``in force``, of a record as the reader is shown it, or None."""
+        t = rec.get("resourceType")
+        rt = self.types.get(t)
+        if rt is None or schema.first(rec, rt.lifecycle["path"]) is None and visibility.withheld(rec):
+            return None
+        ref = f"{t}/{rec.get('id')}"
+        yes = self.live_apart[ref] if ref in self.live_apart else self._marked(t, rec, rt.state_of(rec))
+        return IN_FORCE if yes else None
+
+    def said(self, rec: dict) -> dict:
+        """What a condition reads of ``rec``, by the names ``expr`` gives them."""
+        return {expr.WORK: self.of(rec), expr.FORCE: self.in_force(rec)}
 
     def _answer(self, t: str, rec: dict, st) -> str | None:
         """What the state says of a record that follows the workflow ``rec`` carries."""
@@ -128,9 +161,8 @@ class Finished:
         ref = f"{t}/{rec.get('id')}"
         return self.apart[ref] if ref in self.apart else self._answer(t, rec, rt.state_of(rec))
 
-    def expression(self, masked) -> dict:
-        """The same of a stored record, for the database. ``masked(value, rt, path)``: the value at a path of a record of ``rt``, or
-        null where it is withheld from the reader."""
+    def _status(self, masked) -> tuple[dict, dict]:
+        """The status of a stored record as an expression, by the types that keep it alike; ({}, {}) with no type."""
         from .views_query import _walk
         said: dict[str, list] = {}   # each way a type says its status: most say it in the one field, so the database tries few
         for t, rt in self.types.items():
@@ -138,17 +170,38 @@ class Finished:
             e = masked({"$ifNull": [_walk("$data", path, index=False), rt.lifecycle.get("initial") or ""]}, rt, path)
             said.setdefault(repr(e), [e, []])[1].append(t)
         if not said:
+            return {}
+        return {"$ifNull": [{"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
+                                         "default": None}}, None]}
+
+    @staticmethod
+    def _by_flow(states: dict) -> list[dict]:
+        """One condition for each type and workflow whose ``states`` the status ``$$st`` is one of."""
+        return [{"$and": [{"$eq": ["$type", t]}, {"$in": ["$$st", list(some)]},
+                          {"$eq": ["$workflow", w]} if w else {"$not": [{"$in": ["$workflow", [x for x in by if x]]}]}]}
+                for t, by in states.items() for w, some in by.items() if some]
+
+    def live_expression(self, masked) -> dict:
+        """``in force`` or null, of a stored record (``expression``)."""
+        if not (st := self._status(masked)):
             return {"$literal": None}
-        ends = [{"$and": [{"$eq": ["$type", t]}, {"$in": ["$$st", list(states)]},
-                          {"$eq": ["$workflow", w]} if w else {"$not": [{"$in": ["$workflow", [x for x in by if x]]}]}]}
-                for t, by in self.states.items() for w, states in by.items() if states]
-        idle = [{"$and": [{"$eq": ["$type", t]}, {"$in": ["$$st", list(states)]},
-                          {"$eq": ["$workflow", w]} if w else {"$not": [{"$in": ["$workflow", [x for x in by if x]]}]}]}
-                for t, by in self.idle.items() for w, states in by.items() if states]
+        yes, no = (sorted(ref for ref, said in self.live_apart.items() if said is want) for want in (True, False))
+        ends = self._by_flow(self.live)
+        return {"$let": {"vars": {"st": st}, "in": {"$switch": {"branches": [
+            {"case": {"$eq": ["$$st", None]}, "then": None},
+            *([{"case": {"$in": ["$_id", {"$literal": yes}]}, "then": IN_FORCE}] if yes else []),
+            *([{"case": {"$in": ["$_id", {"$literal": no}]}, "then": None}] if no else []),
+            *([{"case": {"$or": ends}, "then": IN_FORCE}] if ends else [])], "default": None}}}}
+
+    def expression(self, masked) -> dict:
+        """The same of a stored record, for the database. ``masked(value, rt, path)``: the value at a path of a record of ``rt``, or
+        null where it is withheld from the reader."""
+        if not (st := self._status(masked)):
+            return {"$literal": None}
+        ends, idle = self._by_flow(self.states), self._by_flow(self.idle)
         apart = {a: sorted(ref for ref, said_ in self.apart.items() if said_ == a) for a in (FINISHED, OPEN, None)}
         return {"$let": {
-            "vars": {"st": {"$ifNull": [{"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
-                                                     "default": None}}, None]}},
+            "vars": {"st": st},
             "in": {"$switch": {"branches": [
                 {"case": {"$eq": ["$$st", None]}, "then": None},
                 *({"case": {"$in": ["$_id", {"$literal": refs}]}, "then": a} for a, refs in apart.items() if refs),

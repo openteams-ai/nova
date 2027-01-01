@@ -51,6 +51,7 @@ SHIFT = re.compile(r"([+-])\s*(\d{1,4})\s*([dwmy])")
 TOTALS = ("sum", "min", "max", "count")
 CALLS = (*TOTALS, "round")
 WORK = "$work"  # ``record is open``: read as this of the record being ``open``. No condition can name it: ``$`` isn't in the language
+FORCE, IN_FORCE = "$force", "in force"   # ``record is in force``: read as this of the record being ``in force``
 
 
 class ExprError(ValueError):
@@ -131,8 +132,12 @@ class Parser:
         if (kind, val) == ("word", "is") and left in (("path", "record"), ("path", "row")):
             self.take()
             said = self.peek()[1]
+            if said == "in" and self.toks[self.i + 1][1] == "force":
+                self.take(), self.take()
+                return ("cmp", "==", ("path", f"{left[1]}.{FORCE}"), ("lit", IN_FORCE))
             if said not in ("open", "finished"):
-                raise ExprError(f"{left[1]} is open, or {left[1]} is finished: nothing else is asked with is" + (f" ({said})" if said else ""))
+                raise ExprError(f"{left[1]} is open, {left[1]} is finished or {left[1]} is in force: nothing else is asked with is"
+                                + (f" ({said})" if said else ""))
             self.take()
             return ("cmp", "==", ("path", f"{left[1]}.{WORK}"), ("lit", said))
         return ("truthy", left)
@@ -359,7 +364,7 @@ def evaluate(node, ctx: dict):
     if op == "or":
         return bool(evaluate(node[1], ctx)) or bool(evaluate(node[2], ctx))
     if op == "cmp":
-        if of_work(node) and WORK not in (ctx.get(node[2][1].partition(".")[0]) or {}):
+        if of_work(node) and node[2][1].rpartition(".")[2] not in (ctx.get(node[2][1].partition(".")[0]) or {}):
             raise ExprError(NO_WORK)
         a, b = _comparable(evaluate(node[2], ctx)), _comparable(evaluate(node[3], ctx))
         sym = node[1]
@@ -431,8 +436,8 @@ def check(src: str, *, reader: bool = False, places: bool = False) -> None:
 
 
 def of_work(node) -> bool:
-    """Whether a comparison is ``record is open`` or ``record is finished``."""
-    return node[0] == "cmp" and node[2][0] == "path" and node[2][1].endswith("." + WORK)
+    """Whether a comparison is ``record is open``, ``record is finished`` or ``record is in force``."""
+    return node[0] == "cmp" and node[2][0] == "path" and node[2][1].rpartition(".")[2] in (WORK, FORCE) and "." in node[2][1]
 
 
 def asks_work(node) -> bool:
@@ -496,6 +501,8 @@ def words(src: str, name=None, value=None, given=None) -> str:
     def say_path(p: str) -> str:
         if p.endswith("." + WORK):
             return "the work on it"
+        if p.endswith("." + FORCE):
+            return "it"
         got = name(p) if name else None
         if got:
             return got

@@ -3209,7 +3209,7 @@ class CatalogMixin:
                         root, _, rest = p.partition(".")
                         if rt and root in ("record", "row") and person_paths.reaches(rt, rest):
                             continue  # said below
-                        if rt and root in ("record", "row") and rest and rest != expr.WORK and rest.split(".")[0] not in names:
+                        if rt and root in ("record", "row") and rest and rest not in (expr.WORK, expr.FORCE) and rest.split(".")[0] not in names:
                             problems.append(f"{where}: quick filter {i}: where: {rt.label} has no field "
                                             f"{rest.split('.')[0]!r} (its fields: "
                                             f"{', '.join(f['name'] for f in rt.fields)})")

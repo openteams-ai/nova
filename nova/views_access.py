@@ -117,7 +117,7 @@ class _Asks:
                 if what:
                     return what
                 continue
-            what = None if not rest else self.status(kinds) if rest == expr.WORK else self.field(kinds, rest) if root in ("record", "row") else \
+            what = None if not rest else self.status(kinds) if rest in (expr.WORK, expr.FORCE) else self.field(kinds, rest) if root in ("record", "row") else \
                 self.field(kinds, f"{rows['path']}.*.{rest}") if root == "it" and rows else \
                 self.field([of], rest) if root == "of" and of else None
             if what:

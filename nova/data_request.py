@@ -54,7 +54,7 @@ _TOTAL = re.compile(r"(sum|avg|min|max)\s*\(\s*([^()\s]+)\s*\)")
 RECORD = "record"
 KINDS = {"number": "number", "decimal": "number", "date": "date", "datetime": "time", "boolean": "yes or no"}
 UNSEEN = "A record you may not read"   # a record a reference names that the reader may not open: never its name, its key or its address
-BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "due": "Due", "finished": "Finished", "updated": "Updated"}
+BUILTIN = {RECORD: "Name", "key": "Key", "type": "Type", "state": "Status", "due": "Due", "finished": "Finished", "in_force": "In force", "updated": "Updated"}
 
 
 class RequestError(ValueError):
@@ -410,6 +410,8 @@ def _value(hub, names, rec: dict, it: Item):
         from .any_record import due_of
         if info.name == "finished":
             return names.ends.of(rec) == FINISHED
+        if info.name == "in_force":
+            return names.ends.in_force(rec) is not None
         return clock.shown(due_of(hub, rec) or "", hub.engine.zone())[:10] or None
     f = next((f for t, f in info.per if rt is not None and (f in EVERY or rt.is_a(t.id))), None)
     if f is None or not schema.shows(rt, f, rec):

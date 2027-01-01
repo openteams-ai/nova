@@ -84,7 +84,7 @@ def problems(rt, w: dict, rows: dict | None, where: str) -> list[str]:
         for case in c.get("cases") or []:
             for p in _reads(case):
                 path = _field(p, rows)
-                if path is None or path == expr.WORK or path == "title" or path in rt.top_keys():
+                if path is None or path in (expr.WORK, expr.FORCE) or path == "title" or path in rt.top_keys():
                     continue
                 head, _, rest = path.partition(".")
                 f = names.get(head) or next((g for g in rt.fields if g["path"] == head), None)
@@ -97,7 +97,7 @@ def problems(rt, w: dict, rows: dict | None, where: str) -> list[str]:
 def readable(asks, kinds, c: dict, rows: dict | None) -> bool:
     """Whether the viewer may read, in every record of these kinds, all that the column's cases read."""
     paths = [_field(p, rows) for case in c.get("cases") or [] for p in _reads(case)]
-    return not any(asks.status(kinds) if p == expr.WORK else asks.field(kinds, p) for p in paths if p)
+    return not any(asks.status(kinds) if p in (expr.WORK, expr.FORCE) else asks.field(kinds, p) for p in paths if p)
 
 
 # ------------------------------------------------------------------------------------------------------------- the cells
@@ -187,7 +187,7 @@ def values(hub, member: dict, w: dict, rows_of: dict | None, records: list[dict]
         return value
     held = holders(hub, member, records) if any(c.get("holder") for c in cols.values()) else {}
     today = hub.engine.now().date().isoformat()
-    asks_work = any(expr.WORK in _reads(x) for c in cols.values() for x in c.get("cases") or [])
+    asks_work = any({expr.WORK, expr.FORCE} & set(_reads(x)) for c in cols.values() for x in c.get("cases") or [])
     work = None
     if asks_work:
         from .finished import Finished
@@ -207,7 +207,7 @@ def values(hub, member: dict, w: dict, rows_of: dict | None, records: list[dict]
         gone = {*left, *schema.rows_left_out(r)}
         if visibility.withheld(r) or any(f.split(".*")[0] in gone for f in tables):
             return None
-        rec = {**r, expr.WORK: work.of(r)} if work else r
+        rec = {**r, **work.said(r)} if work else r
         ctx = {"record": rec, "row": rec, "today": today, **scope, **({"it": r[LINE]} if LINE in r else {})}
         for x in c["cases"]:
             when = x.get("when")

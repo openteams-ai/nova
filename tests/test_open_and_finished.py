@@ -9,7 +9,7 @@ from nova import data_request, expr, query, views as viewmod
 from nova.finished import Finished
 from test_carried_workflow import BY_HAND, lend, lending  # noqa: F401 - lending is a fixture
 from test_check_together import FLOW, in_force
-from test_dms_revision import _released_then_revised, dms  # noqa: F401 - dms is a fixture
+from test_dms_revision import _released_then_revised, doc, dms, pdf, ref, space  # noqa: F401 - dms is a fixture
 from test_where_a_record_is import open_item, to_the_check, yard as job_yard  # noqa: F401 - a fixture
 from yardspace import CHORE, basins, names, shown, view_of
 
@@ -163,4 +163,31 @@ def test_the_view_is_accepted_and_its_editor_offers_the_condition(yard):
                                                                  {"kind": "count", "type": "Chore", "where": "record is open"}]}
     hub.save_view(hub.member("una"), json.dumps(doc), "what is left")
     offers = {t["id"]: t["work"] for t in App(hub, dev=False)._dashboard_catalog()["types"]}
-    assert offers["Record"] == offers["Chore"] and offers["Chore"]["choices"] == ["open", "finished"] and offers["YardNote"] is None
+    assert offers["Record"] == offers["Chore"] and offers["Chore"]["choices"] == ["open", "finished", "in force"] and offers["YardNote"] is None
+
+
+# ------------------------------------------------------------------------------------------------------ in force
+def found_in_force(hub, who: str, tid: str = "Document") -> set:
+    """The records of ``tid`` in force, asked every way, which agree."""
+    me = M(hub, who)
+    listed = {f"{tid}/{r['id']}" for r in shown(hub, who, type=tid, columns=["title"], where="record is in force")["rows"]}
+    across = {f"{tid}/{r['id']}" for r in shown(hub, who, where=f"record is in force and record.type == '{tid}'")["rows"]}
+    searched = {f"{tid}/{r['id']}" for r in query.run(hub, me, f"type = {tid} AND in_force", limit=100).rows}
+    asked = Finished(hub, me, [tid])
+    one_by_one = {f"{tid}/{r['id']}" for r in hub.search_records(me, tid, limit=None) if asked.in_force(r)}
+    assert listed == across == searched == one_by_one
+    assert shown(hub, who, kind="count", type=tid, where="record is in force")["total"] == len(listed)
+    return listed
+
+
+def test_what_is_in_force_is_asked_of_any_state_so_marked_and_of_a_revision_beside_it(dms):  # noqa: F811
+    h = dms
+    d, *_ = _released_then_revised(h)
+    draft = ref(doc(h, "sam", "Not yet", space(h, "Drafts"), ("n.pdf", pdf("not yet")), keeper="sam"))
+    for who in ("sam", "liam"):   # who writes the draft, and who is shown the released one only
+        got = found_in_force(h, who)
+        assert d in got and draft not in got, who
+        assert draft not in {f"Document/{r['id']}" for r in shown(h, who, where="record is in force")["rows"]}
+    assert expr.words("record is in force") == "it is in force"
+    rules = viewmod.where_parts("record is in force")["rules"]
+    assert viewmod.where_of({"rules": rules}) == "record is in force"

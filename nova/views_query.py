@@ -1104,10 +1104,11 @@ class Pipeline:
         return {"$let": {"vars": {"m": v}, "in": {"$cond": [ok("$$m"), "$$m", None]}}}
 
     def where_col(self, path: str):
-        if path == expr.WORK and path not in self.where_cols:   # whether the work on it is finished: each kind by its own marks
-            kin = self.hub.readable_family(self.member, self.rt.id)
-            self.where_cols[path] = (f"w{len(self.where_cols)}", Finished(self.hub, self.member, kin).expression(
-                lambda v, rt, at: self.masked(v, self.rt, at, "$subject", "$_id")))
+        if path in (expr.WORK, expr.FORCE) and path not in self.where_cols:   # whether the work on it is finished, or it is in
+            kin = self.hub.readable_family(self.member, self.rt.id)          # force: each kind by its own marks
+            ends = Finished(self.hub, self.member, kin)
+            made = ends.expression if path == expr.WORK else ends.live_expression
+            self.where_cols[path] = (f"w{len(self.where_cols)}", made(lambda v, rt, at: self.masked(v, self.rt, at, "$subject", "$_id")))
         if path not in self.where_cols:
             if person_paths.reaches(self.rt, path):
                 try:

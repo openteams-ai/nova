@@ -203,7 +203,7 @@ def asked(n, fixed: dict, places):
     if op != "cmp":
         raise ValueError(f"a condition compares one of {_names('ops')} with a value")
     if expr.of_work(n):
-        return ("work", n[3][1])
+        return ("work", n[2][1].rpartition(".")[2], n[3][1])
     sym, a, b = n[1:]
     if a == LISTED:
         if (sym, b) != ("==", ("path", "of")):
@@ -352,8 +352,9 @@ class _Condition(query._Compiler):
 
     def rewrite(self, n):
         if n[0] == "work":
-            self.exprs[expr.WORK] = self.work(self.kinds)
-            return ("cmp", "==", ("path", f"record.{expr.WORK}"), ("lit", n[1]))
+            what = n[1]
+            self.exprs[what] = self.work(self.kinds) if what == expr.WORK else self.live(self.kinds)
+            return ("cmp", "==", ("path", f"record.{what}"), ("lit", n[2]))
         if n[0] == "listed":
             self.exprs["$ref"] = "$_id"
             return ("cmp", "in", ("path", "record.$ref"), ("lit", n[1]))
