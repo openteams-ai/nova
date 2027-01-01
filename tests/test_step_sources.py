@@ -554,6 +554,24 @@ def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
             schema.parse(json.dumps({**base, "pattern_field": bad}))
 
 
+def test_a_field_says_itself_that_its_box_makes_a_record_a_pattern():
+    from nova import schema
+    marked = [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean", "pattern": True}]
+    base = {"id": "Form", "label": "Form", "scheme": "documents", "field": marked}
+    assert schema.parse(json.dumps(base)).pattern_field == "blank"
+    other = {"name": "sample", "type": "boolean"}
+    for more, says in (({"field": [*marked, {**other, "pattern": True}]}, "one field of a type says it"),
+                       ({"field": [*marked, other], "pattern_field": "sample"}, "one field of a type says it"),
+                       ({"field": [{"name": "title", "type": "string", "pattern": True}]}, "for a yes/no field")):
+        with pytest.raises(schema.DefinitionError) as refused:
+            schema.parse(json.dumps({**base, **more}))
+        assert says in " ".join(refused.value.problems)
+    parent = schema.parse(json.dumps(base))
+    kind = {"id": "Kind", "extends": "Form", "label": "Kind", "field": [other]}
+    assert schema.parse(json.dumps(kind), parent=parent).pattern_field == "blank"
+    assert schema.parse(json.dumps({**kind, "pattern_field": "sample"}), parent=parent).pattern_field == "sample"   # (the key holds, as before)
+
+
 # ------------------------------------------------------------------------------- reading more at once (#270)
 def key_of_file(h, ref):
     """The key a step's tools name the Word file of the document ``ref`` by."""

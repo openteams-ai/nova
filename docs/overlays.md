@@ -1617,17 +1617,18 @@ A type's text may still say it itself, as it did before: `"made_by": {"workflow"
 Where a module's new version of a type no longer says it and the organization has its own version of the workflow, the type
 goes on with what it said until a version of the workflow says it, and the type's page says so.
 
-### A type whose records may be only patterns: `pattern_field`
+### A type whose records may be only patterns: `pattern`
 
-A type names the yes/no field that marks a record as only a pattern to make others from (a template), so a step's broad
+A yes/no field says that a record with its box ticked is only a pattern to make others from (a template), so a step's broad
 source does not hand it to an agent as company knowledge:
 
 ```json
-{ "pattern_field": "template" }
+{ "name": "template", "type": "boolean", "pattern": true }
 ```
 
 A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
-names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
+names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the mark. One field of a type says it. A type's key `pattern_field = "<field>"`, which said it
+before, is read as it was.
 
 ### Deleting a record, and restoring it
 

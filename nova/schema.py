@@ -992,7 +992,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
-              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search", "unique"},
+              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search", "unique", "pattern"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "uncounted", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -1013,7 +1013,7 @@ KEYS = {
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
                "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change",
-               "search", "unique")
+               "search", "unique", "pattern")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1126,7 +1126,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "made_from", "rank", "section", "same",
-                      "default", "change_by", "back", "office", "attach", "accept", "self_change", "search")
+                      "default", "change_by", "back", "office", "attach", "accept", "self_change", "search", "pattern")
                      if k in raw]
         if "unique" in raw:
             problems.append(f"{where}: unique is for a field with one value per record, not for a column of a table")
@@ -1349,6 +1349,9 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if raw.get("note") is True and table is None and (by != "workflow" or raw.get("pin") is True
                                                       or "*" in str(raw.get("path") or "")):
         problems.append(_not_a_note(where))
+    if raw.get("pattern") is True and (typ != "boolean" or table is not None or raw.get("list")):
+        problems.append(f"{where}: pattern (a record with the box ticked is only a pattern to make others from) is for a yes/no "
+                        f"field of one value")
     if raw.get("self_change") is True and (typ == "member" or by != "anyone" or raw.get("change_by") is not None):
         problems.append(f"{where}: self_change (the person a record is about may change the field themselves) is not for a "
                         f"field that names a member, nor for one with by or change_by of its own")
@@ -1403,6 +1406,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "empty": str(raw.get("empty") or "").strip() or None, "note": raw.get("note") is True,
          "form_default": raw["default"] if raw.get("default") is not None else None,
          "self_change": raw.get("self_change") is True, "search": raw.get("search") is not False,
+         "pattern": raw.get("pattern") is True and typ == "boolean" and table is None,
          "back": back.strip() if isinstance(back, str) and back.strip() else None,
          "change_by": ({"fields": list(raw["change_by"].get("fields") or []), "roles": list(raw["change_by"].get("roles") or [])}
                        if _change_by_shape(raw.get("change_by")) else None)}
@@ -2176,8 +2180,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_change_kind_by(rt, doc["change_kind_by"])
     if doc.get("made_by") is not None:
         problems += _check_made_by(rt, doc["made_by"])
-    if doc.get("pattern_field") is not None:
-        problems += _check_pattern_field(rt, doc["pattern_field"])
+    problems += _check_pattern(rt, doc, own)
     if doc.get("instead_of") is not None:
         problems += _check_instead_of(rt, doc["instead_of"], own.get("instead_of"))
     adds = doc.get("adds")
@@ -3255,13 +3258,24 @@ def _check_made_by(rt: RecordType, raw) -> list[str]:
     return []
 
 
-def _check_pattern_field(rt: RecordType, raw) -> list[str]:
-    """``pattern_field = "<field>"``: the yes/no field that marks a record of the type as only a pattern to make others
-    from (a blank form kept to copy): a broad source of a step (``type:Type``) leaves such a record out, while a
-    source that names it still reads it. Sets ``rt.pattern_field`` (the field's path)."""
-    f, why = _one_field(rt, raw, "a yes/no field of one value", ("boolean",), "pattern_field")
+def _check_pattern(rt: RecordType, doc: dict, own: dict) -> list[str]:
+    """``"pattern": true`` on a yes/no field: a record of the type with the box ticked is only a pattern to make others from (a
+    blank form kept to copy): a broad source of a step (``type:Type``) leaves such a record out, while a source that names it
+    still reads it. One field says it. The type's key ``pattern_field = "<field>"`` says the same, as it did before the mark, and
+    holds over a mark a type above brings. Sets ``rt.pattern_field`` (the field's path)."""
+    marked = [f["path"] for f in rt.fields if f.get("pattern")]
+    if len(marked) > 1:
+        return [f"pattern: one field of a type says it, and {' and '.join(marked)} do"]
+    rt.pattern_field = marked[0] if marked else None
+    if doc.get("pattern_field") is None:
+        return []
+    f, why = _one_field(rt, doc["pattern_field"], "a yes/no field of one value", ("boolean",), "pattern_field")
     if why:
         return [why]
+    mine = {x.get("name") for x in own.get("field") or [] if isinstance(x, dict) and x.get("pattern") is True}
+    if own.get("pattern_field") is not None and mine - {f["name"]}:
+        return [f"pattern: one field of a type says it, and pattern_field names {f['name']} while {', '.join(sorted(mine))} "
+                f"is marked"]
     rt.pattern_field = f["path"]
     return []
 
