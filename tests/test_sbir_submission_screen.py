@@ -370,6 +370,16 @@ def test_the_view_lists_every_submission_under_way_the_nearest_closing_date_firs
     assert got and all(r["cells"][0] for r in got)
 
 
+def test_a_document_controller_who_is_nothing_else_opens_the_view(drafting, web):  # noqa: F811
+    h = drafting
+    h._create_member(h.member("priya"), {"id": "dana", "kind": "person", "name": "Dana Roy", "roles": ["document-controller"]})
+    status, html = call(web, "GET", f"/views/{VIEW}", token(h, "dana"))
+    assert status == 200 and "Submissions under way" in html
+    assert not h.search_records(h.member("dana"), "SbirPackage")   # this firm's submissions are not theirs to read:
+    assert not listed(h, FACTS, "dana", "")["rows"] and not listed(h, DOCUMENTS, "dana", "")["rows"]   # so they are told of none
+    assert h.key_of(h.ref) not in html
+
+
 def test_the_record_page_links_the_view_and_the_old_address_leads_to_it(drafting, web):  # noqa: F811
     h = drafting
     status, html = call(web, "GET", f"/records/{h.ref}", token(h, "ethan"))

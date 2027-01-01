@@ -408,7 +408,7 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 Whoever opens a submission sees what is in the way, without opening each document. Beside its page, the card **Ready in time?** says what is open or over: the fields still to fill and who must answer them, the price against the cap where a workbook has one, and the documents over their page limit; a second card lists the documents with something open. A card with nothing to say isn't there. Both are worked out as the person looking, by two actions of the module (`sbir.still-open`, `sbir.open-documents`) that only read.
 
-The card links to the view **What is still open in each submission** (`/views/sbir-still-open`, linked from the plain list of submissions too, and open to the roles sbir-lead, sbir-manager and sbir-sme). Its table has who has each submission now, in which state, and by when; under it the same two lists over every submission the agency does not have yet, the soonest to close first. A submission's signatures are the work on its own page, on the strip of its workflow and the Signatures tab; its score is among its details.
+The card links to the view **What is still open in each submission** (`/views/sbir-still-open`, linked from the plain list of submissions too, and open to the roles sbir-lead, sbir-manager and sbir-sme and to document controllers, who approve and release). Its table has who has each submission now, in which state, and by when; under it the same two lists over every submission the agency does not have yet, the soonest to close first. A submission's signatures are the work on its own page, on the strip of its workflow and the Signatures tab; its score is among its details.
 
 | Line | Where it is read from |
 |---|---|
