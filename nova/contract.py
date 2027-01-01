@@ -220,7 +220,15 @@ from . import decimals
 #   module's comes to say ``agent_reads`` (#770). A state's ``signatures`` may say of a meaning who signs it (``{"meaning", "by", "not_by"}``, in
 #   ``signers`` of the shape; ``everyone`` for whoever may read the record), and ``Hub.signing_type`` answers by the workflow a record follows
 #   (#783). The question before a picture moves names the other spaces that show it (#511). ``Hub.came_from`` is gone
-CORE_CONTRACT = "1.384"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.385: a shown screen may hold a picture as a view does (``{"widget": "picture", "picture": "SpacePicture/<id>", "version"}``, #511). A
+#   module or connector no longer brings a side panel or a page of its own (``PANELS``, ``PAGES``): one read to be put in force with either
+#   is refused and told what takes its place, one in force runs on without them, and ``MOVED`` says where an old page's address leads. A list
+#   an action gives may name the view that says it all (``see``); such an action, shown to a person, and a widget's ``when`` are told the
+#   stage of the record's workflow as that person's page says it (``record.stage``) (#770). A lesson may say where "Learn this" offers it
+#   (``offer``, #789). ``RecordType.unstaged``: none of its states is a piece of work (#768). A workflow that is checked is taken by the
+#   Move list of its record type under every permission specification a record of it may stand under (#770), and what a module's upgrade
+#   brings is checked as a module's (#783)
+CORE_CONTRACT = "1.385"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

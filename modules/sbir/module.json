@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.384",
+    "requires_core": "1.385",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "65",
+    "version": "66",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "66: what is still open in a submission is a list beside its page, and for every submission under way a view (sbir-still-open), both given by actions anybody can read; the side panel and the old page are gone, and the old address leads to the view. A released batch may be archived and brought back. An agency is archived instead of marked as retired; the upgrade archives those marked so. Needs core 1.385.",
       "65: the workflows say that they are the usual ones of their record types and which records start them; the record types no longer name a workflow. Nothing changes for anybody. Needs core 1.384.",
       "64: the data providers say what they only look at and what they use that no record holds, for an organization that writes its own version of one. No stored data changes. Needs core 1.383.",
       "63: whether a submission was withdrawn is asked of its workflow, and no longer of the name of its state. No stored data changes. Needs core 1.382.",
