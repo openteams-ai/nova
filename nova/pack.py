@@ -2578,11 +2578,14 @@ def check_provider_gives(table: dict, own: set | None, where: str) -> None:
         raise ValueError(f"{where}: PROVIDER_GIVES names {', '.join(map(str, bad))}, which this part does not give (PROVIDERS)")
     for name, said in table.items():
         more = said.get("beyond", []) if isinstance(said, dict) else []
-        if not (isinstance(said, dict) and set(said) - {"beyond"} == {"gives", "of", "asks"} and isinstance(said["gives"], str) and said["gives"].strip()
+        looked = said.get("reads", []) if isinstance(said, dict) else []
+        if not (isinstance(said, dict) and set(said) - {"beyond", "reads"} == {"gives", "of", "asks"} and isinstance(said["gives"], str) and said["gives"].strip()
                 and isinstance(said["of"], list) and all(isinstance(t, str) for t in said["of"]) and isinstance(said["asks"], bool)
-                and isinstance(more, list) and all(isinstance(w, str) and w.strip() for w in more)):
+                and isinstance(more, list) and all(isinstance(w, str) and w.strip() for w in more)
+                and isinstance(looked, list) and all(isinstance(t, str) for t in looked)):
             raise ValueError(f"{where}: PROVIDER_GIVES {name}: it says gives (words), of (a list of record types) and asks (true or false), "
-                             f"and may say beyond (a list of words: what it also uses that no record of those types holds)")
+                             f"and may say reads (a list of record types it looks at and gives nothing of), "
+                             f"and beyond (a list of words: what it also uses that no record of those types holds)")
 
 
 def too_old(m: Pack, versions: dict) -> list[str]:

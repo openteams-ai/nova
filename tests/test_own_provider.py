@@ -290,3 +290,30 @@ def test_the_editor_of_a_version_asks_nothing_it_would_be_refused_for(tmp_path, 
         assert f'name="{name}"' not in editor, name
     for name in ("provider_gives", "reads", "outside", "within", "code", "note"):
         assert f'name="{name}"' in editor, name
+
+
+@pytest.mark.parametrize("looks", [False, True])
+def test_a_type_the_module_only_looks_at_may_be_read_and_the_approver_is_told(tmp_path, mods, looks):  # noqa: F811
+    code = CODE.replace('"of": ["Pump"]', '"of": ["Pump"], "reads": ["Person"]') if looks else CODE
+    hub = organization(tmp_path, mods, code=code)
+    over = {"asks": {"Person": ["name"]}, "code": ["def run(input, nova):", '    return {"sections": []}']}
+    if not looks:
+        with pytest.raises(Invalid):
+            propose(hub, **over)
+        return
+    page = get(hub, "/actions/provider.pump-facts", "lee")
+    assert "reads records of pumps and people only" in page and "only looks at people" in page
+    version = propose(hub, **over)
+    card = get(hub, "/actions/provider.pump-facts", "kai")
+    assert "The module’s only looks at people to work out what it gives; yours may give any field it lists of them." in card
+    approve(hub, version)
+    _, item = run_of(hub)
+    newer(hub, mods, "3", code.replace('"reads": ["Person"]', '"reads": []'), FLOW)
+    _put_in(hub, "pump")
+    assert "could not be worked out" in given(hub, item)["action:provider.pump-facts"]["not_shown"]
+
+
+def test_a_version_that_reads_only_what_the_module_gives_of_says_nothing_of_the_others(tmp_path, mods):  # noqa: F811
+    hub = organization(tmp_path, mods, code=CODE.replace('"of": ["Pump"]', '"of": ["Pump"], "reads": ["Person"]'))
+    propose(hub)
+    assert "only looks at people to work out what it gives; yours" not in get(hub, "/actions/provider.pump-facts", "kai")

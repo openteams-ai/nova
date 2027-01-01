@@ -4,7 +4,8 @@ It is an action that shows a step (``nova/context_actions.py``) and stands in fo
 nowhere else. **It gives no more than the module's is declared to give** (``PROVIDER_GIVES``):
 
 - it reads as whoever does the step, never as the workflow;
-- it reads records of the declared types (``of``), or of types under them, and no organization setting, group or agent;
+- it reads records of the declared types (``of``, and ``reads``: those the module's only looks at), or of types under them, and
+  no organization setting, group or agent;
 - where the module's holds words from outside (``OUTSIDE``), it says ``outside`` too.
 
 Any field of those types that the doer may open it may give: the sentence of what it gives is its author's, and a person judges it
@@ -92,7 +93,7 @@ def beyond(hub, name: str, a, part=None) -> list[str]:
     if said is None:
         return ["the module no longer says what this gives a step"]
     outside = name in ((part.outside if part else hub.pack.outside) or {})
-    of = [t for t in said["of"] if hub.record_type(t) is not None]
+    of = [t for t in (*said["of"], *said.get("reads", ())) if hub.record_type(t) is not None]
     kinds = " or ".join(hub.record_type(t).label for t in of) or "no record"
     out = [f"{key}: the module’s is declared to give of {kinds} only, and this reads {t}"
            for key, types in (("record", [a.record] if a.reads else []), ("asks", sorted(a.asks)))
@@ -197,6 +198,9 @@ def said_to_approver(hub, actor: dict, a, name: str) -> list[str]:
            f"The module’s is given as: {said['gives']}.",
            f"Yours says it gives: {a.provider_gives}",
            f"Yours may give any field it lists of {types}, to whoever does the step and may open it."]
+    if looked := [hub.record_type(t).plural.lower() for t in said.get("reads", ()) if hub.record_type(t) is not None
+                  and any(hub.is_a(x, t) and not any(hub.is_a(x, y) for y in said["of"]) for x in [*([a.record] if a.reads else []), *a.asks])]:
+        out.append(f"The module’s only looks at {' and '.join(looked)} to work out what it gives; yours may give any field it lists of them.")
     if not said["asks"]:
         out.append("The module’s may give what whoever does the step may not open; yours won’t.")
     named, shut = [], []
@@ -216,8 +220,13 @@ def cannot_reach(hub, name: str) -> str:
     said = hub.pack.provider_gives.get(name) if hub.pack else None
     if said is None:
         return ""
-    kinds = " and ".join(rt.plural.lower() for t in said["of"] if (rt := hub.record_type(t)) is not None) or "no records"
+    def plurals(types) -> str:
+        return " and ".join(rt.plural.lower() for t in types if (rt := hub.record_type(t)) is not None)
+
+    kinds = plurals([*said["of"], *said.get("reads", ())]) or "no records"
     text = f"A version of yours reads records of {kinds} only, as whoever does the step may."
+    if looked := plurals(said.get("reads", ())):
+        text += f" The module’s only looks at {looked} to work out what it gives."
     if said.get("beyond"):
         text += f" It cannot reach what the module’s also uses: {'; '.join(said['beyond'])}."
     return text
