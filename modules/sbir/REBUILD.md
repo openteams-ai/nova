@@ -140,7 +140,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 |---|---|---|---|
 | providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | built |
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
-| providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
+| providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | `own/research-areas`, `own/dossier-shown` (both dossier providers): written; see below | built |
 | providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/topic` and `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
 | `AGENT_READS` sbir.bid-workbook | 16/47 | said on the facts workbook (dms) | agent-read rule as JSON |
 | `OUTSIDE` (11) | | in each provider action's definition | G4 |
@@ -316,3 +316,20 @@ control's `dms-scoring`, `dms-changes`, `dms.save-changes` and `dms.leave-sugges
 - `own/scoring-solicitation` writes `own/start-scoring`'s reading of the profile a second time (an own action imports nothing).
 - A check is shown no statements of what the submission says of the company, and no reasons of documents left blank beyond their own words.
 - `before-approval` is the step's `warn` listing the three providers of document control, which is what the module's provider calls.
+
+## What the fill and the deep research are shown, and the checks of their answers
+
+Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-shown` (sbir-asks), `own/research-areas`, `own/dossier-shown`
+(sbir-dossier and sbir-dossier-notes), `own/check-fill` (the guard sbir-fill: a skill's `check: check-fill`) and `own/check-deep-research`
+(the guard sbir-dossier). sbir-solicitation was already `own/solicitation-text`. `tests/test_sbir_fill_shown_own.py` and
+`tests/test_sbir_checks_own.py` hold them to the module's. Each reads as whoever does the step. They differ in this:
+
+- the facts: an agent that may not open the workbook is shown none, and where the module is installed it is given the file only in part, so the action cannot open it for an agent;
+- the facts: **an organization without the module has no `AGENT_READS`**, so its agent can search and read the rows of the workbook that may not be cited;
+- the facts: it asks only that the submission names an SME, not that they are still switched on; a workbook being revised gives nothing;
+- what the solicitation asks: only to who may read its profile; in the test organization the analyst agent may not, and is told no profile is in force;
+- what the solicitation asks: "nobody has written in the document" is judged by its filled fields alone (none but what Nova writes of the topic), so words a person wrote outside them, or over such a value, do not stop it;
+- the areas: no addresses earlier areas opened, and no area is marked to be done again from a person's `again:`; what the solicitation asks only to who may read the profile; each is one part of at most 30,000 characters, so the topic is cut sooner;
+- the research in full: given at the step called `fill`; the areas are chosen by the document's and fields' titles alone, not by the words around the fields or their definitions;
+- the check of a filled part: it reads the form's lines, not the template's definitions; a field only a person answers is refused as one not shown; a figure is checked for its shape, and what draws it says the rest as it is written;
+- the check of the deep research: a page counts as opened when it was read in this visit of the step, or the areas shown name it.
