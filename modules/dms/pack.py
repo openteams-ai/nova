@@ -386,7 +386,7 @@ def _refuse_unread(hub, docs: list, closer: set) -> None:
         named.append(f"{others} {'other ' if named else ''}document{'' if others == 1 else 's'}")
     said = ", ".join(named[:-1]) + (" and " if len(named) > 1 else "") + named[-1]
     raise ValueError(f"Nothing was released: an agent wrote into {said} and nobody has read that yet. A person opens "
-                     f"{'it' if len(unread) == 1 else 'each'} and says “I have read it”, and then the release is run again")
+                     f"{'it' if len(unread) == 1 else 'each'} and says “I have read it”, and then a policy owner retries the release")
 
 
 def act_release_package(engine, run, step, params, actor):
