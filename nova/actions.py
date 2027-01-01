@@ -127,6 +127,7 @@ class Action:
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
+    asks_shown: list[str] = field(default_factory=list)   # the works it may ask what their agent was shown (``nova.shown``)
     leaves_out: list[str] = field(default_factory=list)   # of ``asks``, the types whose records it may not be given are left out, unsaid
     asks_agents: list[str] = field(default_factory=list)   # the works it may ask about: can an agent here do them (``nova.agent_for``)
     limits_from: list[str] = field(default_factory=list)   # the spaces, ``Type/id``, whose limits a space it makes may take
@@ -168,6 +169,11 @@ class Action:
         """What it may learn of the organization's agents, for its approver."""
         return (f"whether an agent here can do the work {', '.join(self.asks_agents)} of the workflow it runs in, and search the web "
                 f"there, and how much text its model holds (never who)")
+
+    def shown_in_words(self) -> str:
+        """What it may learn of what an agent was shown, for its approver."""
+        return (f"which documents the agent doing the work {', '.join(self.asks_shown)} of the workflow it runs in was shown (their keys, "
+                f"never their words; one the action may not be given is only counted)")
 
     def fetches_in_words(self) -> list[str]:
         """Each place it may fetch from, and why, for its approver."""
@@ -364,7 +370,8 @@ def parse(source: str) -> Action:
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True, notice=writes.get("notice") is True, creates=creates,
                change=_by_type(writes.get("change"), "writes.change", problems), organization=_names(doc.get("organization"), "organization", problems),
                groups=_names(doc.get("groups"), "groups", problems),
-               asks_agents=_names(doc.get("asks_agents"), "asks_agents", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
+               asks_agents=_names(doc.get("asks_agents"), "asks_agents", problems),
+               asks_shown=_names(doc.get("asks_shown"), "asks_shown", problems), comments=_names(writes.get("comments"), "writes.comments", problems),
                tell_groups=_names(tells.get("groups"), "writes.tells.groups", problems),
                tell_people=_names(tells.get("people"), "writes.tells.people", problems),
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
@@ -380,6 +387,8 @@ def parse(source: str) -> Action:
         problems.append(f"limits_from: at most {MAX_LIMITS_FROM} spaces, each as \"Type/id\"")
     if len(a.asks_agents) > MAX_AGENT_WORKS:
         problems.append(f"asks_agents: at most {MAX_AGENT_WORKS} works")
+    if len(a.asks_shown) > MAX_AGENT_WORKS:
+        problems.append(f"asks_shown: at most {MAX_AGENT_WORKS} works")
     if len(a.groups) > MAX_GROUPS:
         problems.append(f"groups: at most {MAX_GROUPS}")
     if len(a.organization) > MAX_ORGANIZATION:
@@ -391,7 +400,7 @@ def parse(source: str) -> Action:
         problems += check_code(a.code, "action")
         if any(protocols.read(a.code)):
             problems.append("code: an action is given the record's fields it lists in `reads`, in `input`: write `def run(input):`")
-        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups), ("asks_agents", a.asks_agents),
+        for where in [w for w, on in (("asks", a.asks), ("writes.change", a.change), ("fetches", a.fetches), ("goes_on", a.goes_on), ("groups", a.groups), ("asks_agents", a.asks_agents), ("asks_shown", a.asks_shown),
                                      ("limits_from", a.limits_from)) if on and not takes_nova(a.code)]:
             problems.append(f"{where}: it asks through the second thing `run` is given: write `def run(input, nova):`")
     if problems:
@@ -567,7 +576,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.agent_for": ("work",), "nova.limited": ("ref",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -593,6 +602,10 @@ def undeclared_asks(hub, a: Action) -> list[str]:
         if n.func.attr == "agent_for":
             if isinstance(named := given.get("work"), ast.Constant) and named.value not in a.asks_agents:
                 problems.append(f"code: line {n.lineno}: it asks whether an agent can do {named.value!r}, which is not in asks_agents")
+            continue
+        if n.func.attr == "shown":
+            if isinstance(named := given.get("work"), ast.Constant) and named.value not in a.asks_shown:
+                problems.append(f"code: line {n.lineno}: it asks what was shown at {named.value!r}, which is not in asks_shown")
             continue
         if n.func.attr == "group":
             if isinstance(named := given.get("id"), ast.Constant) and named.value not in a.groups:

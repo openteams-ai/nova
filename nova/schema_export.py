@@ -212,12 +212,13 @@ def _action() -> dict:
                                           "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
                                           "move": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "asks_agents", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code", "within", "gives"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "asks_agents", "asks_shown", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code", "within", "gives"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec),
                   "reads": {**names, "title": f"The fields of its record it is given; a file field is given as name, type and size, and its bytes by nova.file: at most "
                                               f"{actions.MAX_FILE_BYTES // 2**20} MB a file and {actions.MAX_FILES_BYTES // 2**20} MB a run, read or written"},
                   "groups": {**names, "title": "The groups whose people it may ask the names of"},
+                  "asks_shown": {**names, "title": "The works whose agent's shown documents it may ask the keys of: nova.shown"},
                   "asks_agents": {**names, "title": "The works of which it may ask whether an agent here can do them: nova.agent_for"},
                   "limits_from": {**names, "title": "Spaces, as Type/id, whose limits a space it makes may take"},
                   "goes_on": {"type": "boolean", "title": "It may go on later: nova.later"},

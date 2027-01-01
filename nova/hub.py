@@ -14174,12 +14174,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces, actor)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and that it may ask {d.agents_in_words()}" if d.asks_agents else "")
+                    + (f"; and that it may ask {d.shown_in_words()}" if d.asks_shown else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
                     + (f". My note: {meaning.strip()}" if meaning.strip() else ""),
                     {"code_sha256": d.code_sha256, "writes": d.declared_writes(), "flows": flows, **({"asks": d.asks} if d.asks else {}),
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
-                     **({"asks_agents": d.asks_agents} if d.asks_agents else {}), **({"leaves_out": d.leaves_out} if d.leaves_out else {}),
+                     **({"asks_agents": d.asks_agents} if d.asks_agents else {}), **({"asks_shown": d.asks_shown} if d.asks_shown else {}), **({"leaves_out": d.leaves_out} if d.leaves_out else {}),
                      **({"outside": d.outside} if d.outside else {}),
                   **({"limits_from": spaces} if spaces else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
@@ -15191,6 +15192,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
         if old is not None and set(old.asks_agents) != set(new.asks_agents):
             notes.append(f"What it may ask about the agents here changes. Until now: {old.agents_in_words() if old.asks_agents else 'nothing'}.")
+        if old is not None and set(old.asks_shown) != set(new.asks_shown):
+            notes.append(f"What it may ask of what agents were shown changes. Until now: {old.shown_in_words() if old.asks_shown else 'nothing'}.")
         if old is not None and old.goes_on != new.goes_on:
             notes.append(f"Now {actionsmod.GOES_ON}." if new.goes_on else "It no longer goes on by itself.")
         if old is not None and old.outside != new.outside:

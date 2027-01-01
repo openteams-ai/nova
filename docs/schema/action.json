@@ -52,6 +52,13 @@
       },
       "title": "The works of which it may ask whether an agent here can do them: nova.agent_for"
     },
+    "asks_shown": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "The works whose agent's shown documents it may ask the keys of: nova.shown"
+    },
     "code": {
       "anyOf": [
         {

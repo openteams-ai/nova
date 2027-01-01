@@ -134,7 +134,8 @@ def lines(hub, wf, step) -> list[str]:
         types.setdefault(t, []).extend([n] if n else [])
     reads = "; ".join(f"{agent_writes._said(hub, t)} ({', '.join(names) or 'that they are there'})" for t, names in types.items())
     chosen = [str(v) for k, v in (step.params or {}).items() if k in spec.get("target", ())]
-    where = (f"into whichever draft documents {a.title} names, chosen from the agent's answer: {into}" if any("{{" in v for v in chosen) else
+    where = (f"into {into} of the document the writing action itself picks" if not chosen else
+             f"into whichever draft documents {a.title} names, chosen from the agent's answer: {into}" if any("{{" in v for v in chosen) else
              f"into {into} the step names")
     out = [f"workflow {wf.id}: {step.title}: {' and '.join(answers) or 'what the step is given'} goes through {a.title}, which changes "
            f"nothing, {where}, only while each is a draft, and each then says that nobody has read it yet, until a person has",

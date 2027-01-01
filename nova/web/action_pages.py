@@ -36,13 +36,15 @@ ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.re
              "nova.limited": "whether a limit on who may see holds for a record: limited(\"Report/report-3\")",
              "nova.group": "the names of the people and agents in a group the definition names (groups): group(\"manager\")",
              "nova.agent_for": "whether an agent here can do a work of the workflow, and search the web there (asks_agents): agent_for(\"dossier\")",
+             "nova.shown": "the keys of the documents the agent of a work was shown (asks_shown): shown(\"draft\") gives {\"keys\", \"others\"}",
              "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
 # every key an action's definition has: a file that says anything else is refused, so nothing stands in one that no page shows
 FILE_KEYS = ("id", "title", "summary", "record", "params", "output", "settings", "reads", "organization", "asks", "writes", "fetches",
-             "groups", "asks_agents", "limits_from", "within", "goes_on", "outside", "gives", "code", "remark")
+             "groups", "asks_agents", "asks_shown", "limits_from", "within", "goes_on", "outside", "gives", "code", "remark")
 # what few actions say: under "More about what it may do" on the form
 MORE_NAMES = (("groups", "Groups whose people it may ask the names of", "separated by commas"),
               ("asks_agents", "Workflow steps it may ask whether an agent here can do, and search the web there", "their ids, separated by commas; yes or no, never who"),
+              ("asks_shown", "Workflow steps whose agent's shown documents it may ask the keys of", "their ids, separated by commas; keys only"),
               ("limits_from", "Spaces whose limits a space it makes may take", "each as Type/id, separated by commas"),
               ("outside", "Where its words from outside the organization come from", "for one that shows a step what people outside wrote: what, and who wrote it"))
 MORE_TICKS = (("within", "Of what it asks for, it is given only records of the space the work is in"),
@@ -266,6 +268,7 @@ class ActionPages:
                     "code": str(f.get("code", "")).replace("\r\n", "\n")})
         if "more" in f:   # the form that has these controls (an unticked box is not sent)
             said = {"groups": self._name_list(f.get("groups")), "asks_agents": self._name_list(f.get("asks_agents")),
+                    "asks_shown": self._name_list(f.get("asks_shown")),
                     "limits_from": self._name_list(f.get("limits_from")),
                     "outside": str(f.get("outside") or "").strip(), "within": actionsmod.OWN_SPACE if f.get("within") else "",
                     "goes_on": bool(f.get("goes_on")), "gives": actionsmod.LIST if f.get("gives") else ""}
@@ -416,7 +419,7 @@ class ActionPages:
         """The fields of the controls under "More about what it may do", and the notes."""
         def names(x) -> str:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
-        return {"groups": names(doc.get("groups")), "asks_agents": names(doc.get("asks_agents")),
+        return {"groups": names(doc.get("groups")), "asks_agents": names(doc.get("asks_agents")), "asks_shown": names(doc.get("asks_shown")),
                 "limits_from": names(doc.get("limits_from")), "outside": str(doc.get("outside") or ""),
                 "within": bool(doc.get("within")), "goes_on": bool(doc.get("goes_on")), "gives": bool(doc.get("gives")),
                 "remark": ActionPages._remark_words(doc)}
@@ -556,6 +559,8 @@ class ActionPages:
         who = f"<p>It may ask who is in {e(a.groups_in_words(self.hub))}: their names, and which of them are agents, those whoever set it going may see.</p>" if a.groups else ""
         if a.asks_agents:
             who += f"<p>It may ask {e(a.agents_in_words())}.</p>"
+        if a.asks_shown:
+            who += f"<p>It may ask {e(a.shown_in_words())}.</p>"
         limited = ""
         if a.limits_from:
             try:

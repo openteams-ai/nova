@@ -208,8 +208,14 @@ class Asks:
         """Whether it is left without this record, as its ask says (``leaves_out``): one whose words could not be written on the record it
         works on, so that being given it would have every write there refused (``Engine._own_writes_kept``). It is as if there were none:
         nothing of it is remembered, counted or said."""
+        if not any(self.hub.is_a(face["resourceType"], t) for t in self.a.leaves_out):
+            return False
+        return self._kept_from_here(face, ref, fields)
+
+    def _kept_from_here(self, face: dict, ref: str, fields: list[str]) -> bool:
+        """Whether what this record says (``fields``; none: that it is there) may not be written on the record the action works on."""
         hub = self.hub
-        if not self.ref or not any(hub.is_a(face["resourceType"], t) for t in self.a.leaves_out):
+        if not self.ref or ref == self.ref:
             return False
         if hub.restrictions.restricted(face) or hub.in_force_rows([face]):
             return True
@@ -630,6 +636,32 @@ class Asks:
                 + (len(web_access.framed(self.a.outside, "")) if self.a.outside else 0))
         return min(self.hub.models.text_room(self.hub.models.spec_of(m), used) for m in agents)
 
+    def shown(self, member: dict, work=None) -> dict:
+        """The documents the agent working ``work`` (a work of the workflow this runs in) was shown a passage of, as Nova keeps it
+        (``Engine.sources_shown``): ``{"keys": [...], "others": n}``, the keys of those the one it runs for may open and whose key could
+        be written on the record it works on; the others are only counted. No word of any of them is given."""
+        from .hub import Denied, NotFound
+        hub = self.hub
+        if work not in self.a.asks_shown:
+            raise Refused(f"it asks what was shown at {str(work)[:48]!r}, which its definition does not name (asks_shown)")
+        run = self.run or (hub.engine.run(self.run_id) if self.run_id else None)
+        if not run or hub.workflow_of(run)[0].step(str(work)) is None:
+            raise Refused(f"the workflow it runs in has no work {str(work)[:48]!r}")
+        keys, others = [], 0
+        for d in hub.engine.sources_shown(run, str(work)):
+            ref = str(d.get("ref") or "")
+            t, _, rid = ref.partition("/")
+            rt = hub.record_type(t)
+            try:
+                face = self._read(member, rt, rid) if rt and rid else None
+            except (Refused, Denied, NotFound):
+                face = None
+            if face is None or (visibility.withheld(face) or {}).get("whole") or self._kept_from_here(face, ref, []):
+                others += 1
+            else:
+                keys.append(str(d.get("key") or "") or hub.key_of(ref) or ref)
+        return {"keys": keys, "others": others}
+
     def group(self, member: dict, id=None) -> list[dict]:
         """Who is in a group the definition names, by name: the people and agents switched on whose own record the one it runs for may read
         (the clock: every one). Their name and which they are, and nothing else of them. It gives nobody work."""
@@ -670,7 +702,7 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 

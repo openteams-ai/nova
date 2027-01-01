@@ -10,6 +10,7 @@ workflow reads the draft's own fields, a person or an agent holding document-aut
 Collabora's side of it is ``collabora.py``, beside this file; what a template is, who may fill one and where the result
 goes is said here."""
 
+import contextlib
 import io
 import json
 import re
@@ -1317,20 +1318,32 @@ def _notes_to_leave(params: dict, data: bytes, ext: str, values: dict, shown: li
     a note said only of a value the document refuses, or of a field left unanswered, is of this very write."""
     pf = lib.package_fields   # noqa: F821
     would = set(pf.fill_file(data, ext, values, mark=set(shown))[2])   # the fields that will be left marked
-    given = [{"field": str(n.get("field") or "").strip(), "words": _words_on_a_line(n.get("words")), "when": str(n.get("when") or "always")}
-             for n in _lines(params, "notes")]
+    folded = {t.casefold(): t for t in shown}
+
+    def tags(said) -> list[str]:
+        """The fields a note is at: one tag, or a list of them (the first asks); none named, the first field this write is of."""
+        named = [str(t).strip() for t in (said if isinstance(said, list) else [said or ""])]
+        return list(dict.fromkeys(folded[t.casefold()] for t in named if t.casefold() in folded)) if any(named) else shown[:1]
+    given = []
+    for n in _lines(params, "notes"):
+        words, when = _words_on_a_line(n.get("words")), str(n.get("when") or "always")
+        if when == "unanswered" and not n.get("field"):   # each field of this write left unanswered, one note each
+            given += [{"keys": [t], "words": words, "when": when} for t in shown]
+        else:
+            given.append({"keys": tags(n.get("field")), "words": words, "when": when})
     if wrong := next((n["when"] for n in given if n["when"] not in SAY_WHEN), ""):
         raise ValueError(f"notes: {wrong!r} is not one of {', '.join(SAY_WHEN)}")
-    said = {n["field"] for n in given if n["when"] == "always"}
+    said = {t for n in given if n["when"] == "always" for t in n["keys"]}
     answered = {t for t, v in values.items() if str(v or "").strip()}
     out = []
     for n in given:
-        tag, when = n["field"], n["when"]
+        keys, when = n["keys"], n["when"]
+        tag = keys[0] if keys else ""
         holds = (when == "always" or when == "refused" and tag in would and tag in answered
                  or when == "unanswered" and tag in would and tag not in answered and tag not in said
                  or when == "written" and tag in answered and tag not in would)
-        if holds and tag in shown and n["words"]:
-            out.append({"keys": [tag], "text": n["words"]})
+        if holds and keys and n["words"]:
+            out.append({"keys": keys, "text": n["words"]})
     return out
 
 
@@ -1436,6 +1449,9 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
     tags = [f["key"] for f in pf.file_fields(data, ext) or []]
     shown = [str(f["key"]) for f in chunk["fields"]] if chunk else tags
     raw = params.get("values")
+    if chunk and isinstance(raw, str) and raw.lstrip().startswith("{"):   # (as an action gives it back)
+        with contextlib.suppress(ValueError):
+            raw = json.loads(raw)
     if chunk and isinstance(raw, dict):   # (a value for a field of another part is for that part's turn)
         raw = {t: v for t, v in raw.items() if t in shown}
     values, problems = ({}, []) if raw in (None, "", {}) else _given({**params, "values": raw}, tags, partial=True)
@@ -1444,24 +1460,45 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
     values = {t: v for t, v in values.items() if str(v or "").strip()}
     theirs = _kept_for_a_person(hub, doc, data, ext, values) if _by_agent(engine, params) else {}   # never written by an agent
     values = {t: v for t, v in values.items() if t not in theirs}
-    bold = _bold_tags(hub, run, step, params)
+    unread = engine.writing_unread() is not None
+    bold = unread or _bold_tags(hub, run, step, params)   # what goes through an action is made of somebody's answer
     by_name = str((hub.db.members.get(by) or {}).get("name") or by)
     sources = {str(r.get("field") or ""): [s.strip() for s in str(r.get("from") or "").split(",") if s.strip()] for r in _lines(params, "sources")}
-    rows, left_out = [], []
+    rows, left_out, more_notes, wrong_rows = [], [], [], []
     if given := _lines(params, "table_rows"):
         tables = chunk.get("tables") or [] if chunk else pf.tables_shown(hub, doc, shown)
         asked = [{"table": str(r.get("table") or ""), "cells": [c.strip() for c in str(r.get("cells") or "").split(CELL_BAR)],
                   "from": [s.strip() for s in str(r.get("from") or "").split(",") if s.strip()]} for r in given]
         rows, wrong = pf.sort_rows(hub, doc, tables, asked, values)
         left_out = [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in wrong]
-    notes = _notes_to_leave(params, data, ext, values, shown)
+        wrong_rows = [(str(r.get("table") or ""), f"“{' | '.join(r['cells'])[:80]}” {why}") for r, why in wrong]
+    figures = None
+    if unread and (given_figures := _figures_given(params)) is not None:   # one that cannot be drawn costs only itself, and is noted
+        takes = [str(f["key"]) for f in (chunk["fields"] if chunk else []) if f.get("figure")] or ([] if chunk else tags)
+        figures, bad = sort_figures(given_figures, takes, shown)
+        for tag, spec in list(figures.items()):   # what sorting cannot see, such as no Graphviz: drawn here, and nothing written yet
+            if problems := parse_figures({tag: spec})[1]:
+                bad.append((tag, " ".join(problems).removeprefix(f"Figure {tag}: ")))
+                del figures[tag]
+        for tag, why in bad:   # why may quote what was answered: no address, no mention, cut short
+            why = " ".join(re.sub(r"\S+://\S+|www\.\S+", "(an address)", str(why)).replace("@", "").split())[:280]
+            more_notes.append({"field": tag, "words": f"Please check: a figure for this field was left out, for a person to draw if it "
+                                                      f"needs one. {why}"} if tag in shown else
+                              {"field": "", "words": f"Please check: a figure was left out, for a person to make.{f' {tag}:' if tag else ''} {why}"})
+    for table, said_of in wrong_rows if unread else ():   # said where the table is
+        more_notes.append({"field": table if table in shown else "",
+                           "words": f"Please check: a row for this table was left out, for a person to add if it is needed. {said_of}"})
+    notes = _notes_to_leave({**params, "notes": [*_lines(params, "notes"), *more_notes]} if more_notes else params, data, ext, values, shown)
     said = str(params.get("said") or "Filled")
-    if engine.writing_unread() is not None:   # (the history names nobody by what an action gave)
+    if unread:   # (the history names nobody by what an action gave)
         said = _words_on_a_line(said)[:200]
     got = pf.fill_document(hub, actor, ref, doc, values, mark=set(shown) if params.get("mark") in (True, "true") else False,
-                           run_id=run.get("id"), said=said, source=sources if "sources" in params else "",
-                           by=by_name, notes=notes if "notes" in params else None, rows=rows, bold=bold is True or bool(bold),
+                           run_id=run.get("id"), said=said, source=sources if params.get("sources") not in (None, "") else "",
+                           by=by_name, notes=notes if "notes" in params or more_notes else None, rows=rows, bold=bold is True or bool(bold),
                            held=list(theirs))
+    if unread and chunk and not (got or {}).get("filled") and not (got or {}).get("marked"):
+        # (a step that fills part by part would be given the same part for ever)
+        raise KeptApart("nothing could be written into the document: the answer changed none of its fields")
     got = got or {}
     left_out += [f"“{' | '.join(r['cells'])[:200]}” {why}" for r, why in got.get("rows_left") or []]
     unplaced = [f"{', '.join(n.get('keys') or [])}: {n.get('text')}" for n in got.get("unplaced") or []]
@@ -1469,6 +1506,7 @@ def _fill_fully(engine, run, step, params: dict, actor) -> dict:
     filled, marked = list(got.get("filled") or []), list(got.get("marked") or [])
     person = list(dict.fromkeys([*(got.get("person") or []), *theirs.values()]))
     return {"document": ref, "reference": ref, "filled": filled, "marked": marked, "rows": int(got.get("rows") or 0),
+            **({"figures_to_draw": figures} if figures is not None else {}),
             "noted": int(got.get("noted") or 0), "unplaced": " ".join(unplaced), "rows_left": " ".join(left_out), **(found or {}),
             **({"more": pf.next_to_fill(hub, str(run["record"])) is not None} if chunk else {}),
             **({"person": person, "for_a_person": len(person)} if person else {}),
@@ -1490,7 +1528,8 @@ def act_fill_document(engine, run, step, params, actor):
     # (an agent's answer worked out by an action is written by the fuller fill, by its checks: only its figures are drawn by the other)
     if any(params.get(k) not in (None, "", False, []) for k in BEYOND) or engine.writing_unread() and _figures_given(params) is None:
         got = _fill_fully(engine, run, step, params, actor)
-        if figures_wanted := _figures_given(params):   # drawn into what was just written, after its own checks
+        sorted_ = got.pop("figures_to_draw", None)
+        if (figures_wanted := _figures_given(params) if sorted_ is None else sorted_) and got["document"]:   # drawn into what was just written
             act_fill_document(engine, run, step, {"document": got["document"], "figures": figures_wanted}, actor)
         return got
     hub = engine.hub

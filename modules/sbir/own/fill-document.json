@@ -1,0 +1,80 @@
+{
+  "id": "fill-document",
+  "title": "Work out what goes into the submission's next document",
+  "record": "SbirPackage",
+  "summary": "Works out, from the answer the analyst handed in for one part of the fields, the words, rows, comments and sources that go into that part's draft document. It changes nothing: what writes them is document control's fill.",
+  "params": [
+    {
+      "name": "fields",
+      "type": "list"
+    },
+    {
+      "name": "rows",
+      "type": "list"
+    },
+    {
+      "name": "notes",
+      "type": "list"
+    },
+    {
+      "name": "gaps",
+      "type": "text"
+    },
+    {
+      "name": "figures",
+      "type": "text",
+      "max_length": 1000000
+    },
+    {
+      "name": "left_blank",
+      "type": "text"
+    },
+    {
+      "name": "agent",
+      "type": "string"
+    },
+    {
+      "name": "by_kind",
+      "type": "string"
+    }
+  ],
+  "asks": {
+    "Document": {
+      "fields": ["file", "owned_by"],
+      "leaves_out": true
+    }
+  },
+  "asks_shown": ["fill"],
+  "writes": {},
+  "output": [
+    {
+      "name": "values",
+      "type": "text"
+    },
+    {
+      "name": "notes",
+      "type": "text"
+    },
+    {
+      "name": "table_rows",
+      "type": "text"
+    },
+    {
+      "name": "sources",
+      "type": "text"
+    },
+    {
+      "name": "said",
+      "type": "string"
+    },
+    {
+      "name": "left_blank",
+      "type": "text"
+    },
+    {
+      "name": "figures",
+      "type": "text",
+      "max_length": 1000000
+    }
+  ]
+}
