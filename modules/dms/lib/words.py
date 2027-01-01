@@ -276,6 +276,3 @@ def act_write_words(engine, run, step, params, actor):
             "summary": "Wrote the words into the document." + used
                        + (f" {gone} address(es) that had not been opened were taken out." if gone else "")
                        + (f" {lost} link(s) to a document that had not been shown were left as words." if lost else "")}
-
-
-ACTIONS = {"dms.write-words": act_write_words}

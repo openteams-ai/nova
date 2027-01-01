@@ -239,6 +239,11 @@ def research_text(sections: list[dict], params: dict, opened: dict[str, str], wh
     return text + (f"\n\n## What it could not establish\n\n{for_word(gaps)}" if gaps else "")
 
 
+def appended(hub, data: bytes, markdown: str) -> bytes:
+    """The Word file with ``markdown`` after everything else in it (document control's own, ``dms`` ``lib/words.py``)."""
+    return _lb().pages._words(hub).appended(data, markdown)
+
+
 def act_write_research(engine, run, step, params, actor):
     """``sbir.write-research``: the unread automation of the edge out of the research (``UNREAD`` in ``pack.py``). What the
     researcher kept for each topic goes to the end of the batch's Word document as a part of its own (:data:`HEADING`) while the
@@ -266,7 +271,7 @@ def act_write_research(engine, run, step, params, actor):
     text = research_text(sections, params, opened, who[:1].upper() + who[1:], pages._today(engine),
                          [p["topic"] for p in topics if p["topic"] not in done] + over)
     title, word = _one(batch.get("title")) or "SBIR batch", pages._word(hub)
-    data = pages._words(hub).appended(data, text) if data is not None else word.document(f"# {_escaped(title)}\n\n{text}", title=title)
+    data = appended(hub, data, text) if data is not None else word.document(f"# {_escaped(title)}\n\n{text}", title=title)
     kept = [{"topic_number": s["row"].get("topic_number") or "", "solicitation_number": s["row"].get("solicitation_number") or "",
              "topic": s["topic"], "heading": heading_of(s), "parts": s["parts"]} for s in sections]
     name = f"sbir-{batch.get('period') or 'month'}{'-' + str(batch['run']) if batch.get('run') else ''}-research.json"

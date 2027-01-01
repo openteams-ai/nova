@@ -1259,13 +1259,13 @@ ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
            "dms.publish": act_publish, "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
            "dms.notify": act_notify, "dms.close-dropped": act_close_dropped,
-           "dms.start-score": lib.scores.act_start_score, "dms.save-score": lib.scores.act_save_score}   # noqa: F821
+           "dms.start-score": lib.scores.act_start_score, "dms.save-score": lib.scores.act_save_score,   # noqa: F821
+           "dms.write-words": lib.words.act_write_words}   # noqa: F821 - words into a document's own Word file (lib/words.py)
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
 ACTIONS.update(lib.left_blank.ACTIONS)   # noqa: F821 - a document of a package intentionally left blank (lib/left_blank.py)
-ACTIONS.update(lib.words.ACTIONS)   # noqa: F821 - words into a document's own Word file (lib/words.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
