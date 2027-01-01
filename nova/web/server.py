@@ -3230,7 +3230,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 + "</div>")
         return self.layout(req, "Start work", body, crumbs=[("/", "Organization"), ("", "Start work")])
 
-    def page_start_one(self, req, wid, kept: dict | None = None, error: Exception | None = None):
+    def page_start_one(self, req, wid, kept: dict | None = None, error: Exception | None = None, or_attach: str = ""):
         me, hub, q = req["me"], self.hub, req["query"]
         wf = hub.workflow(wid)[0]
         if not hub.can(me, "starter", f"workflow:{wf.id}"):
@@ -3276,7 +3276,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 f'<button class="primary">Start</button>{anyway}'
                 f'<a class="btn secondary" href="{e(self.record_href(about)) if about else "/start"}" data-modal-close>'
                 f'Cancel</a>' + ("" if about else '<a class="btn subtle back" href="/start" data-modal>← Back</a>')
-                + '</div></form></div>')
+                + '</div></form>'
+                + (f'<p><a href="{e(or_attach)}" data-modal>Or add one with a completed file</a></p>' if or_attach else "") + '</div>')
         return self.layout(req, wf.title, body, crumbs=[("/", "Organization"), ("/start", "Start work"), ("", wf.title)])
 
     @staticmethod

@@ -18,7 +18,7 @@ from .. import pack as packmod
 from .. import agent_reads, connectors, module_package
 from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
-from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
+from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, template_starts, visibility
 from .. import screens as screensmod
 from .. import board_rest, screen_rows, screen_widgets, written_for
 from .. import query as querymod, query_help
@@ -2060,7 +2060,7 @@ class RecordPages:
         req = " required" if f.get("required") else ""
         return self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps)
 
-    def _new_files_html(self, rt, me, kept: dict | None, rec: dict | None = None) -> str:
+    def _new_files_html(self, rt, me, kept: dict | None, rec: dict | None = None, blank: bool = True) -> str:
         """A file box for each of them; a form shown again after a refusal asks for its files again (a browser
         never fills a file box in). A single office field also offers a blank file to start from: one drop-down of the
         blank kinds on offer (``_blanks_for``) and "Attach a completed file", which shows the file box; the first
@@ -2070,7 +2070,7 @@ class RecordPages:
             name = f["path"].removesuffix(".*")
             helps = ([f["help"]] if f.get("help") else []) + [f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB"] + (
                 ["choose the file again"] if (kept or {}).get("_files") else [])
-            blanks = [] if f["path"].endswith(".*") else self._blanks_for(f)
+            blanks = self._blanks_for(f) if blank and not f["path"].endswith(".*") else []
             if not blanks:
                 out.append(self._file_box(f, name, helps))
                 continue
@@ -3024,7 +3024,13 @@ class RecordPages:
         own += f'<input type="hidden" name="_in" value="{e(place)}">' if rt.owner else ""
         own += self.draft_mark(me, rtype, q, kept)
         own += self.copy_link(me) if rtype == specifications.SPACE else ""
-        files = self._new_files_html(rt, me, kept, self._kept_in(rt, place))
+        flow, sure = template_starts.for_new(self.hub, me, rt, self._kept_in(rt, place))   # it is made from a template: Add starts that
+        may, space = self._may_start_new(me, flow, place) if flow else (False, None)
+        if may and sure and kept is None and error is None and q.get("file") != "attach":
+            attach = f"/records/{rtype}/new?{urllib.parse.urlencode({**q, 'file': 'attach'})}" if self._new_files(rt, me, self._kept_in(rt, place)) else ""
+            return self.page_start_one({**req, "query": {"space": space or ""}}, flow.id, or_attach=attach)
+        own += self._made_by_start(rt, flow, sure, may, space) if flow else ""
+        files = self._new_files_html(rt, me, kept, self._kept_in(rt, place), blank=flow is None)
         limit = self.limit_at_start(me, rt, (kept or {}).get("_limit"))
         enc = ' enctype="multipart/form-data"' if files else ""
         if rt.space and (specifications.SPACE in specifications.fields_of(rt) or specifications.through_permissions(specifications.fields_of(rt))) \
@@ -3040,6 +3046,27 @@ class RecordPages:
                 f'<div class="filters"><button class="primary">{verb}</button>'
                 f'<a class="btn secondary" href="{cancel}" data-modal-close>Cancel</a>{back}</div></form></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body, crumbs=crumbs)
+
+    def _may_start_new(self, me, wf, place: str) -> tuple[bool, str | None]:
+        """Whether a page offers this member to start ``wf`` for a record added in ``place``, and the space it then starts in."""
+        hub = self.hub
+        if not hub.start_offered(me, wf):
+            return False, None
+        if not wf.in_spaces:
+            return True, None
+        if not place:
+            return bool(space_starts.startable(hub, me, wf)), None
+        space = space_starts.space_of(hub, hub.records.read(*place.split("/", 1)))
+        return bool(space) and space_starts.used_by(hub, wf, space) and space_starts.may_start_in(hub, me, wf, space), space
+
+    def _made_by_start(self, rt, wf, sure: bool, may: bool, space: str | None) -> str:
+        """On a create form that offers no blank file: where a record made from a template is started."""
+        one = a_an(self._lower(rt.label))
+        one = one[0].upper() + one[1:]
+        said = f"{one} is" if sure else f"In some spaces {one[0].lower()}{one[1:]} is"
+        link = (f'<a href="/start?{e(urllib.parse.urlencode({"workflow": wf.id, **({"space": space} if space else {})}))}" data-modal>'
+                f'Start “{e(wf.title)}”</a>' if may else "You may not start it here.")
+        return f'<p class="muted">{e(said)} made from a template by “{e(wf.title)}”. {link}</p>'
 
     def _seed_like(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> tuple[dict | None, str]:
         """A space made like another one (``?like=<its reference>``, from that one's menu): the form starts with the specifications that one is

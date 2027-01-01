@@ -168,6 +168,12 @@ shows the file box; a PDF, which Nova cannot edit, goes in that way). The first 
 makes the file named after the title, keeps it in the field and opens it in the editor; a blank chosen with a file also sent is
 refused ("choose one"). With no blank kind on offer, or no Collabora, only the file box shows.
 
+**A type made from a template by its workflow** (its `start.makes` step is an action that marks its template parameter
+`"from_template"`, as `dms.fill-template`, `dms.use-template` and `dms.make-package` do) offers no blank file. **Add** opens that
+workflow's start form, for whoever may start it, with a link to add one with a completed file instead. Who may not is told so on
+the create form. Where spaces give the type different workflows and the place is not said yet, the form names the workflow and
+links to it. A list's title box is a link to the form for such a type (#792).
+
 Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
 edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page
 shows a `.docx` or `.xlsx` live and a draft is edited in the same frame ([tapas.md](tapas.md#collabora-in-the-app)).

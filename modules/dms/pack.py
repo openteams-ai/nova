@@ -1511,7 +1511,7 @@ ACTION_PARAMS = {
          "help": "the draft template whose field list is brought in step with its documents; this record when not given; one that is not a draft is refused"},
     ],
     "dms.fill-template": [
-        {"name": "template", "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable", "named_by": "template_named",
+        {"name": "template", "from_template": True, "label": "Template", "type": "record", "of": "Document", "offer": "dms.fillable", "named_by": "template_named",
          "help": "the released template that is filled; this record when not given"},
         {"name": "template_named", "label": "Or the template of this name in the space", "type": "string",
          "help": "instead of a template: the one released template with exactly this title kept in the space the run is in, in any folder of it; the step fails when there is none or more than one"},
@@ -1540,7 +1540,7 @@ ACTION_PARAMS = {
          "help": "the record the new document is made for; the step does not read it, so it only keeps what the workflow says"},
     ],
     "dms.use-template": [
-        {"name": "template", "label": "Template", "type": "record", "of": "Template", "offer": "dms.released",
+        {"name": "template", "from_template": True, "label": "Template", "type": "record", "of": "Template", "offer": "dms.released",
          "help": "the released template the documents are made from; this record when not given"},
         {"name": "into", "label": "Make the documents in this package", "type": "record", "of": "DocumentPackage",
          "help": "the package the run is about ({{run.record}}): its documents are made in it and no new package is made"},
@@ -1580,7 +1580,7 @@ ACTION_PARAMS = {
          "help": "the member who keeps the template and its documents (the one who runs the step when not given)"},
     ],
     "dms.make-package": [
-        {"name": "template", "label": "Template", "type": "record", "of": "Template", "offer": "dms.released", "by_name": True, "required": True,
+        {"name": "template", "from_template": True, "label": "Template", "type": "record", "of": "Template", "offer": "dms.released", "by_name": True, "required": True,
          "help": "the template a package is made from"},
         {"name": "into", "label": "Where it is kept", "type": "record", "of": ["Space", "DocumentFolder"], "by_name": True, "required": True,
          "help": "a space or folder; a path such as Quality manual/Procedures (the space, then folders) may be written by hand"},

@@ -14,7 +14,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import places, schema, specifications, visibility
+from .. import places, schema, specifications, template_starts, visibility
 from ..hub import Conflict, Denied, Invalid, NotFound
 from .picker import Choice, option
 
@@ -42,7 +42,7 @@ class AddHere:
         held = self._place_open(me, place) if place else None
         if place and held is None:
             return ""
-        kinds, back = [], self.here(req)
+        kinds, back, templated = [], self.here(req), []
         for t in types:
             rt = hub.record_type(t)
             f = schema.typed_title(rt) if rt is not None and not rt.abstract else None
@@ -51,9 +51,16 @@ class AddHere:
                 continue
             if held is not None and (places.home_field(rt, hub.record_type(held["resourceType"])) is None or not self.offered_in(rt, held)):
                 continue
-            kinds.append((rt, f))
+            new = {"resourceType": rt.id}
+            if held is not None:
+                new = schema.put(new, places.home_field(rt, hub.record_type(held["resourceType"]))["path"], {"reference": place})
+            if template_starts.for_new(hub, me, rt, new)[0] is None:
+                kinds.append((rt, f))
+            else:
+                templated.append(rt)
+        linked = "".join(self._add_link(rt, given, held, place) for rt in templated)
         if not kinds:
-            return ""
+            return linked
         rt, f = kinds[0]
         said = f"Add {schema.a_an(self._lower(rt.label))}" if len(kinds) == 1 else "Add a record"
         hidden = {**{rt.field(n)["path"]: v for n, v in given.items()}, **({"_in": place} if place else {}), "_back": back}
@@ -63,7 +70,15 @@ class AddHere:
         return (f'<form method="post" action="/records/{e(rt.id)}/add" class="aip" data-aip="{e(self._box_key(rt, given, place, where))}">'
                 + "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k, v in hidden.items()) + pick
                 + f'<input type="text" name="{e(name)}" placeholder="+ {e(said)}" aria-label="{e(said + (f" to {where}" if where else ""))}"'
-                  f' autocomplete="off" enterkeyhint="done" required><button class="secondary">Add</button></form>')
+                  f' autocomplete="off" enterkeyhint="done" required><button class="secondary">Add</button></form>' + linked)
+
+    def _add_link(self, rt, given: dict, held: dict | None, place: str | None) -> str:
+        """In place of the box for a type made from a template: a title alone would make an empty one, so the create form is opened."""
+        to = dict(given)
+        if held is not None:
+            to[places.home_field(rt, self.hub.record_type(held["resourceType"]))["name"]] = place
+        query = f"?{urllib.parse.urlencode(to)}" if to else ""
+        return f'<p class="aip"><a href="/records/{e(rt.id)}/new{e(query)}" data-modal>+ Add {e(schema.a_an(self._lower(rt.label)))}</a></p>'
 
     @staticmethod
     def _box_key(rt, given: dict, place: str | None, where: str) -> str:
