@@ -21,4 +21,3 @@ def test_its_moves_are_offered_and_where_it_is_is_said(hub, server):
     hub.move_record(liam, ref, "resting")
     now = hub.records.read("Heading", made["id"])
     assert hub.stage_of(liam, [now]) == {ref: "Resting"}
-    assert hub.came_from(liam, ref) == "active"

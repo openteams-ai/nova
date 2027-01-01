@@ -365,13 +365,6 @@ def status_at(shape: dict, state: str, statuses, initial: str | None) -> str | N
     return state if state in statuses else status_inside(shape, state, statuses, initial)
 
 
-def came_along(shape: dict, stop: str) -> str | None:
-    """Where every edge into ``stop`` comes from, when they all come from one state (None for a stop entered from
-    several, or by the start alone): where a run at it came from, when it did not keep that itself (``run.came``)."""
-    froms = {e.get("from") for e in shape.get("edges") or [] if stop in (e.get("lands") or [e.get("to")])}
-    return next(iter(froms)) if len(froms) == 1 and None not in froms else None
-
-
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
 WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels", "answers", "follows", "held")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored

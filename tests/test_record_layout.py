@@ -104,7 +104,6 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_moves_t
     assert stages_of(strip) == [("past", "Draft"), ("now", "Review"), ("future", "Published")]
     assert "Starts here" not in strip and "Ends here" not in strip
     assert "Send back" in strip.split('class="wfs-acts"', 1)[1]
-    assert hub.came_from(jo, ref) == "draft"
     # and the moves were not changed: made from the strip, they ask and refuse as before
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "draft"})
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"

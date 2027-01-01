@@ -23,7 +23,7 @@ from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
 from .states import ARRIVE
-from .store import ASC, DESC, RUNS_NEWEST, utcnow
+from .store import ASC, RUNS_NEWEST, utcnow
 
 
 class MovesMixin:
@@ -1035,35 +1035,6 @@ class MovesMixin:
         status = rt.status_label(st) if st is not None and st in rt.states() else None
         here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
         return schema.stage_words(status, (here or {}).get("label") or stop["at"])
-
-    def came_from(self, viewer: dict, ref: str) -> str | None:
-        """The state a record was in before the one it is in now: while its own work keeps it at a stop its status
-        has no value for (``stops_of``: a decision stop, an outcome), the state or stop that work came to it from
-        (``run.came``, else where every edge into the stop comes from); else, from its history, where its latest move
-        into the state it holds came from. None for a record that has never moved, or that sits in a state no move
-        brought it to. Read as the viewer may read the record (a record out of their reach is refused as everywhere)."""
-        from .states import came_along
-        rtype, _, rid = ref.partition("/")
-        rt = self.type_for(self._type(rtype), self.records.read(rtype, rid))
-        if not rt.lifecycle:
-            return None
-        self.require_reach(viewer, ref)  # a record out of their reach is refused, as reading it is
-        raw = self.records.read(rtype, rid)
-        if raw is None:
-            return None
-        stop = self.stops_of(viewer, [raw]).get(ref)
-        if stop is not None:
-            came = stop["run"].get("came") or came_along(stop["wf"].shape or {}, stop["at"])
-            if came and came != stop["at"]:
-                return came
-        now = schema.first(raw, rt.lifecycle["path"])
-        for ev in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"},
-                                      sort=[("seq", DESC)], limit=20, fields=["seq", "data.from", "data.to"]):
-            data = ev.get("data") or {}
-            if data.get("to") == now:
-                before = data.get("from")
-                return before if before and before != now else None
-        return None
 
     def states_been(self, viewer: dict | None, rt, ref: str) -> list[dict] | None:
         """Every state the record came to, oldest first, each time it did: ``[{"state", "at"}]``. Its status from its own
