@@ -1531,7 +1531,11 @@ it is given them. A skill's check of that step is given the sections as `kept`; 
 **Writing words into a document.** `dms.write-words` (document control) writes into the Word file of the run's record, or of a draft
 document the step names, only as a `through` step when nobody has read the words. `how: anew` makes the file again, from the released
 template of `template_named` in the space (`values` for its fields, `places` for its longer texts), or from `words` alone; `how: append`
-adds `words` under `heading` at the end, and nothing when that part is there. Nova writes who wrote it and that no person has checked
+adds `words` under `heading` at the end, and nothing when that part is there; `how: after-note` adds it right after the note.
+`how: fill` gives the fields of the file that nobody has filled their `values`, and `how: note` puts `words`, a paragraph a line, in place of the
+note's. These three take a person's or the organization's own words, never an agent's. `dms.write-table` writes the rows of a table field of the
+run's record, a draft document, into its Word file: `columns` (`label`, `field`, and `link`, `group` for a drop-down of its people, `none`,
+`weight`), `key`, `place`, `heading`, `size`, `make`. A table field that some who open the document may not read is not written. Nova writes who wrote it and that no person has checked
 it. An agent's words are held to what it had: an address it did not open is taken out, a `[[link]]` to a document it was not shown
 becomes its words, and pictures and HTML go. `known_in`, written out, names a file field of the run's record that only a
 workflow writes: an address standing in that file stays, as one the agent opened does, unless the field holds an agent's words nobody
