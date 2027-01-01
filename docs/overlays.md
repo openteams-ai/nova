@@ -1825,7 +1825,10 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   has an inherited move that signs it is refused at load ("<Type> drops the signature '<meaning>' that its move '<name>' signs"):
   drop the move as well, so no move signs a meaning its type cannot sign (and a signed move whose signature cannot be found is refused,
   never passed).
-- **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
+- **Its lifecycle's moves may be narrowed, where its parent's type lists them.** A parent that says no states (a controlled document, a template
+  and a package, an SBIR batch: their workflows do) leaves nothing to narrow, and a `lifecycle` in a kind of it is refused. Give the kind a
+  workflow of its own in the workflow specification and draw only the ways its records have. Under a parent that lists its states, a kind
+  whose records never make one of its moves says so in a
   `lifecycle` of only `transition` (and `abandoned`): each row names a parent's move by its label and drops it
   (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states
   (`"from"`). Its pages, boards and the strip then never offer or name it. A label names every move of the parent's called so (one the parent makes from different states in different ways is written once for each): drop and by apply to all of them; from may name states the halves are made from between them (each half keeps the states of the row it is made from, and a half made from none of them is dropped). A move's own label is its name; a move without one is named by its state's words only when no move is labelled so, and then a from that leaves one such move out leaves it as it was. A state only its workflow leaves once
