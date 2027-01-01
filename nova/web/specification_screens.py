@@ -184,6 +184,7 @@ class SpecificationScreens:
         words = f"As usual: {self._usual_screen(me, rt, name)}" if rt is not None else "Nothing" if tid == schema.ROOT else "As usual"
         ways = [("", usual, words if usual or rt is None else "As usual: its own" if rt.own_screen(name) is not None else "As usual: its fields")]   # (short: a list is narrow)
         any_record = self._beside_any() if tid == schema.ROOT else []
+        off = []   # (listed, greyed, with why: a screen for a new one that leaves out a required field)
         for c in hub.kept_screens():
             sid = c["value"]
             if sid == usual or self._shut_definition(me, "screen", sid):
@@ -191,15 +192,17 @@ class SpecificationScreens:
             if (tid == schema.ROOT and sid in any_record) or (rt is not None and not screensmod.misfits(rt, name, hub.screen(sid))
                                                               and (name != "view" or hub.can_be_page(hub.screen(sid)))):
                 ways.append((sid, sid, c["label"]))
+            elif name == "create" and rt is not None and sid != held and (gone := screensmod.left_out_of_new(rt, hub.screen(sid))):
+                off.append(Choice(sid, c["label"], off=f"leaves out {', '.join(gone)}, which is required", origin=hub.origin("screen", sid)))
         if held and held not in [v for v, *_ in ways]:
             ways.append((f"{self.KEPT}{at.rpartition('.')[2]}" if self._shut_definition(me, "screen", held) else held, held,
                          self._screen_called(me, held) + (", also when its usual one changes" if held == usual else "")))
-        if len(ways) == 1:
+        if len(ways) == 1 and not off:
             return f'<span class="spec-usual">{e(words)}</span>'
         now = next((w for w in ways if w[0] and w[1] == held), ways[0]) if held else ways[0]
         was = standard.get((tid, name), usual) if standard is not None else None
         opts = "".join(option(Choice(v, said, origin=hub.origin("screen", v and sid)), (v, sid, said) == now,
-                              " data-unlike" if standard is not None and sid != was else "") for v, sid, said in ways)
+                              " data-unlike" if standard is not None and sid != was else "") for v, sid, said in ways) + "".join(map(option, off))
         what = f"{schema.mid_sentence(specifications.label(hub, tid))}: {schema.mid_sentence(SLOTS.get(name, name))}"
         return (f'<input type="hidden" name="{e(at)}.type" value="{e(tid)}"><input type="hidden" name="{e(at)}.action" value="{e(name)}">'
                 f'<select name="{e(at)}.screen" aria-label="The screen of {e(what)}">{opts}</select>'

@@ -198,6 +198,12 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
     return out
 
 
+def left_out_of_new(rt, sc: Screen) -> list[str]:
+    """The labels of the required fields the screen leaves out, when that alone keeps the type from showing it for a new one; else none."""
+    left = schema.left_off_create(rt.fields, rt.lifecycle, set(as_shown(rt, "create", sc).fields))
+    return [rt.field(n)["label"] for n in left] if left and len(misfits(rt, "create", sc)) == len(left) else []
+
+
 # ------------------------------------------------------------------------------------------------ on a move and on work
 def left_out(rt, t: dict, shown) -> list[str]:
     """The fields the move ``t`` needs and nothing of it asks: neither ``shown`` (its screens' fields) nor its own ``asks``. Not one

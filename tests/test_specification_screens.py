@@ -126,3 +126,11 @@ def test_a_column_somebody_added_brings_that_table_s_grid_back(yard):
     f = next(f for f in rt.fields if f["name"] == "panel")
     assert app._drawn_as(rt, f) and not app._drawn_as(rt, {**f, "columns": [*f["columns"], {"name": "why", "type": "string"}]})
     assert 'value="Sketch"' in _get(yard, "liam", f"/records/{SCREENS}/new")
+
+
+def test_a_screen_for_a_new_one_that_leaves_out_a_required_field_is_listed_greyed_with_why(yard):
+    form = line(_get(yard, "liam", f"/records/{SCREENS}/new"), "Equipment loan")
+    offered = re.findall(r'<select name="screens\.\d+\.screen" aria-label="The screen of equipment loan: a new one">(.*?)</select>', form)[0]
+    greyed = re.findall(r'<option value="loan-other"[^>]* disabled[^>]*>Loan, item alone \(leaves out ([^<]*), which is required\)', offered)
+    assert greyed == ["Belongs to"]
+    assert "words" not in re.findall(r'<option value="([^"]*)"', offered)   # it shows a field the type has not: it is not one of its screens
