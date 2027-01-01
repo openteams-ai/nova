@@ -1473,8 +1473,8 @@ class CatalogMixin:
     def _covers_itself(self, rt, wf) -> bool:
         """``_says_itself`` for ``package.signed``: a type of the organization's own, ``rt`` or one above it, says which signature
         covers what it holds, and ``wf`` is a module's workflow."""
-        row = self._active_row("workflow", wf.id)
-        if not row or not row.get("module"):
+        if not wf.shape.get("covers") \
+                or not any(r["workflow_id"] == wf.id and r["status"] == "active" and r["module"] for r in workflow_says.rows(self)):
             return False
         return any(mine and not mine.get("module") and (remarks.loads(mine["source"]).get("package") or {}).get("signed")
                    for mine in (self._active_row("type", tid) for tid in (rt.id, *rt.ancestors)))
