@@ -669,9 +669,10 @@ def told(hub, wf) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ what the agent kept, and was shown
-# ``{{<step>.kept}}``, ``{{<step>.shown}}`` and ``{{<step>.opened}}``: the sections the agent kept in its scratchpad while it worked that step,
-# the references of the documents it was shown a passage of, and the addresses of the pages it opened on the web. They are worked out as the unread action after it is run, and kept nowhere: not in the run, not
-# on the track. What the action says where others read it (its refusal, its failure, its log) is not recorded.
+# ``{{<step>.kept}}``, ``{{<step>.shown}}`` and ``{{<step>.opened}}``: the sections the agent kept in its scratchpad while it worked that step, the
+# references of the documents it was shown a passage of, and the addresses of the pages it opened on the web. They are worked out as the unread action
+# after it is run, and kept nowhere: not in the run, not on the track. What the action says where others read it (its refusal, its failure, its log)
+# is not recorded.
 KEPT, SHOWN, OPENED = "kept", "shown", "opened"
 CHECK_NOT_SAID = "the answer did not pass the step's checks; what was said is not recorded, since a check was given what the agent kept"
 NOT_SAID = "the action that was given what an agent kept or was shown failed; what it said is not recorded"
