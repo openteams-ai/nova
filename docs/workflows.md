@@ -2534,6 +2534,10 @@ field of the same name; an event of the record or a schedule also takes a field'
 would refuse every such start, so the check refuses the workflow and names the field: do not require it, give it a default, or
 add the field to the record type. By hand the form is asked as it is.
 
+A `record.create` automation's `data` holds the new record as it is kept; a field kept inside another may also be named by
+its dotted path (`"name.0.family"`), as the editor names it. Every field the type requires must be given there, or the
+check refuses the workflow.
+
 A workflow may refuse a start in its own words: `"trigger": { "start_guard": "<guard>" }` names a guard in a module's pack.py `GUARDS`
 (the organization's or a module's), a function `(values, ctx)` (and `hub`, if it takes it) that returns a list of
 problems. It is given the start form's values and `ctx` with `run` (`record`, `subject`, `started_by`, `workflow`),

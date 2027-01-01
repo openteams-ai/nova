@@ -331,9 +331,19 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         page.click("dialog.sp [data-key='schedule event:schedule'] + span")
         page.until("document.querySelector(\"dialog.sp [data-key='schedule:mon']\").checked")
         option(page, "dialog.sp [data-k=type] select", "Customer")
-        press(page, "+ Add")
-        option(page, "dialog.sp [data-k=data] select[aria-label=name]", "Family name")
-        write(page, "dialog.sp [data-k=data] input[aria-label='value of name.0.family']", "Monday pack")
+        # a Customer requires these: each is given here, or the proposal is refused
+        for row, (label, path, value) in enumerate((("Family name", "name.0.family", "Monday pack"), ("Given name", "name.0.given.0", "Weekly"),
+                                                    ("Date of birth", "birthDate", "2000-01-03"))):
+            # the button is there once the choice before it has drawn the popup again
+            page.until("[...document.querySelectorAll('dialog.sp .sp-body button')].some((b) => b.textContent === '+ Add')")
+            press(page, "+ Add")
+            option(page, f"dialog.sp [data-k=data] .obj-row:nth-child({row + 1}) select[aria-label=name]", label)
+            box = f"dialog.sp [data-k=data] input[aria-label='value of {path}']"
+            if path == "birthDate":   # a date box: its value set as its picker sets it (what is typed in it follows the machine's locale)
+                page.until(f"document.querySelector(\"{box}\")")
+                page.run(f"(() => {{ const d = document.querySelector(\"{box}\"); d.value = '{value}'; d.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+            else:
+                write(page, box, value)
         press(page, "Add an automation")
         page.until("document.querySelector('dialog.sp [data-back]')")
         write(page, NAME, "Make the quality package")
@@ -378,7 +388,8 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
     assert proposed["status"] == "proposed" and doc["title"] == "Monday quality pack" and doc["deadline"] == {"within": "5d"}
     assert doc["trigger"] == {"schedule": "weekly mon 08:00"} and doc["record"] == "Customer"
     first, second = doc["start"]["do"]
-    assert doc["start"]["makes"] == first["id"] and first["params"] == {"type": "Customer", "data": {"name.0.family": "Monday pack"}}
+    assert doc["start"]["makes"] == first["id"] and first["params"] == {"type": "Customer", "data": {
+        "name.0.family": "Monday pack", "name.0.given.0": "Weekly", "birthDate": "2000-01-03"}}
     assert second["action"] == "dms.make-package" and second["params"] == {
         "template": "Quality pack", "into": "Station documents/Quality", "make_folders": True, "title": "Weekly quality pack"}
     task = doc["state"][0]["work"][0]

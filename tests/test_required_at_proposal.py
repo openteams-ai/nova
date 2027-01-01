@@ -280,3 +280,15 @@ def test_a_field_made_required_is_told_of_the_kinds_under_the_type_too(town):
                           town.propose_workflow(M(town, "rana"), flow(type="Weekly"), "x")["version"])
     version = town.propose("type", M(town, "rana"), json.dumps(REPORT), "x")["version"]
     assert f"The Weekly report workflow would fail when it runs: {NEEDS.replace('Sales', 'Weekly')}" in town.impact("type", "Report", version)
+
+
+def test_a_field_named_by_its_path_as_the_editor_names_it_is_given_and_the_step_makes_the_record(town):
+    put(town, with_fields({"name": "city", "label": "City", "type": "string", "path": "venue.city", "required": True}))
+    source = flow({"name": "The week", "week": "{{run.today}}", "venue.city": "Moncton"})
+    assert said(town, source) == []
+    town.approve_workflow(M(town, "amara"), "weekly-report", town.propose_workflow(M(town, "rana"), source, "x")["version"])
+    run = town.engine.start(NOVA, "weekly-report", via_automation=True)
+    made = town.engine.run(run["id"])["steps"]["make"]
+    assert made["state"] == "done", made
+    (report,) = town.records.search("Report")
+    assert report["venue"] == {"city": "Moncton"}

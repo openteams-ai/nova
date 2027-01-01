@@ -4691,6 +4691,17 @@ def place(rec: dict, f: dict, value) -> dict:
     return _place(rec, f, value)
 
 
+def from_paths(rt: RecordType, data: dict) -> dict:
+    """``data``, a record of ``rt`` as it is kept, where a value may also be given under its field's dotted path
+    (``name.0.family``, as the workflow editor names a field): each put where that field keeps it."""
+    nested = {f["path"]: f for f in rt.fields if "." in f["path"] and "*" not in f["path"]}
+    out = {k: v for k, v in data.items() if k not in nested}
+    for path in sorted((k for k in data if k in nested), key=len):   # (a whole list before a part of it)
+        if data[path] not in (None, ""):
+            out = place(out, nested[path], data[path])
+    return out
+
+
 def _place(rec: dict, f: dict, value) -> dict:
     parts = f["path"].split(".")
     if "*" in parts:

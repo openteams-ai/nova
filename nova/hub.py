@@ -14522,7 +14522,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = record_type(tid) if tid and "{{" not in tid else None
             if rt is None or rt.abstract or not isinstance(data, dict) or any("{{" in str(k) for k in data):
                 continue
-            if left := self._left_out(wf, rt, data):
+            if left := self._left_out(wf, rt, schema.from_paths(rt, data)):
                 them = "it" if len(left) == 1 else "them"
                 out.append(f"step {s.id}: {schema.a_an(rt.label)} requires {_and(left)}, and this step does not give "
                            f"{them}: give {them} here, or do not require {them} on the type")
