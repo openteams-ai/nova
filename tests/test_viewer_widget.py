@@ -276,3 +276,7 @@ def test_the_view_editor_opens_one_with_a_viewer_and_knows_its_kind(hub):
     hub.save_view(M(hub, "amara"), json.dumps(paper_view()))
     got = _page(App(hub, dev=True), "/define/views/binder-paper/edit", "amara")
     assert got[0] == 200 and "Document viewer" in got[2].decode()
+
+
+def test_in_a_view_of_a_space_it_is_left_as_written(hub):
+    assert hub.widget_here(paper_view()["widget"][0]) == paper_view()["widget"][0]

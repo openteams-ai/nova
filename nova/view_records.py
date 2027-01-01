@@ -281,7 +281,8 @@ class ViewRecordsMixin:
 
     def widget_here(self, w):
         """A widget of a space's view, as :meth:`as_in_space` has it."""
-        if not isinstance(w, dict) or w.get("source", "records") != "records" or w.get("kind") in viewmod.UNSOURCED:
+        if not isinstance(w, dict) or w.get("source", "records") != "records" or w.get("kind") in viewmod.UNSOURCED \
+                or schema.viewer_part(str(w.get("kind"))):
             return w
         rt = self.record_type(w["type"]) if isinstance(w.get("type"), str) and w["type"] != schema.ROOT else None
         kept = f"record.{rt.owner['field'] if rt is not None and rt.owner else 'place'} under of"
