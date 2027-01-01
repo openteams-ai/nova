@@ -1476,8 +1476,8 @@ class CatalogMixin:
         if not wf.shape.get("covers") \
                 or not any(r["workflow_id"] == wf.id and r["status"] == "active" and r["module"] for r in workflow_says.rows(self)):
             return False
-        return any(mine and not mine.get("module") and (remarks.loads(mine["source"]).get("package") or {}).get("signed")
-                   for mine in (self._active_row("type", tid) for tid in (rt.id, *rt.ancestors)))
+        mine = (next((r for r in self._type_history().get(tid, []) if r["status"] == "active"), None) for tid in (rt.id, *rt.ancestors))
+        return any(r and not r.get("module") and (remarks.loads(r["source"]).get("package") or {}).get("signed") for r in mine)
 
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow

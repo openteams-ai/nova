@@ -318,6 +318,11 @@
                         "type": "string"
                       }
                     },
+                    "covers": {
+                      "enum": [
+                        "contents"
+                      ]
+                    },
                     "meaning": {
                       "type": "string"
                     },

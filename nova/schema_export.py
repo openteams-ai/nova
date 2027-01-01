@@ -96,7 +96,8 @@ def _workflow() -> dict:
     asked = {"anyOf": [{"type": "string"}, _list(_table({"when", "screen"}, {"when": {"type": "string"}, "screen": {"type": "string"}}, closed=True))]}
     work = _table(k["work"], {"instructions": TEXT, "screen": asked, "fields": {"type": "array"}, "subtasks": {"type": "string"}, "save": save, "gates": _list({"type": "object"})}, closed=True)
     auto = _table(k["automation"], {"params": {"type": "object"}, "reads": _list({"type": "string"}), "writes": _list({"type": "string"})}, closed=True)
-    signed = _table({"meaning", "by", "not_by"}, {"meaning": {"type": "string"}, "by": _list({"type": "string"}), "not_by": _list({"type": "string"})}, closed=True)
+    signed = _table({"meaning", "by", "not_by", "covers"}, {"meaning": {"type": "string"}, "by": _list({"type": "string"}), "not_by": _list({"type": "string"}),
+                                                              "covers": {"enum": ["contents"]}}, closed=True)
     signed["required"] = ["meaning", "by"]
     state = _table({"id", "label", "tone", "help", "work", "in_order", "terminal", "uncounted", "final", "edit_by", "comment_by", "in_force", "locked", "put_aside", "contents", "contents_go_on", "signatures", "remark"}, {"work": _list(work), "id": {"type": "string"}, "in_order": {"type": "boolean"}, "terminal": {"type": "boolean"}, "final": {"type": "boolean"},
                     "uncounted": {"type": "boolean"}, "within": {"type": "string"},
