@@ -401,10 +401,14 @@ class View:
 PERIOD_KEYS = ("from", "through", "before")
 
 
-def editor_spec() -> dict:
-    """What the graphical editor offers, from this module's own lists."""
+def editor_spec(doc: dict | None = None) -> dict:
+    """What the graphical editor offers, from this module's own lists. ``doc``: the view being edited: a connector's viewer that it
+    names is a kind too, one written in the view's text, so that the editor keeps it as it is."""
     from .views_query import BUCKETS, MEASURES
-    return {"kinds": {k: {**v, "sources": list(v["sources"])} for k, v in KINDS.items()},
+    viewers = {str(w.get("kind")): {"label": "Document viewer", "about": "The file a field of the record holds", "sources": [],
+                                    "options": [], "size": [6, 8], "palette": False}
+               for w in (doc or {}).get("widget") or [] if schema.viewer_part(str(w.get("kind")))}
+    return {"kinds": {k: {**v, "sources": list(v["sources"])} for k, v in {**KINDS, **viewers}.items()},
             "sources": SOURCE_LABELS, "item_status": list(ITEM_STATUS), "run_status": list(RUN_STATUS),
             "row_fields": ROW_FIELDS, "ops": OPS, "columns": COLUMNS, "max_height": MAX_HEIGHT,
             "measures": list(MEASURES), "buckets": list(BUCKETS)}
@@ -425,6 +429,18 @@ def _grid(g, where: str, problems: list[str]) -> dict | None:
     return {"x": x, "y": y, "w": w, "h": h}
 
 
+def _viewer(w: dict, i: int, where: str) -> tuple[dict, list[str]]:
+    """A connector's viewer on a view of one record (``{"kind": "collabora.viewer", "of": "file"}``, #771): it lists nothing, and shows
+    the file the named field of that record holds."""
+    # (what every widget holds, as one that lists nothing has it)
+    one, problems = widget({"kind": "links", "title": w.get("title", ""), "grid": w.get("grid"), "links": [{"label": "-", "href": "/"}]}, i)
+    problems += [f"{where}: a document viewer shows a file, so it has no {k}" for k in w
+                 if k not in ("kind", "title", "grid", "of", "remark") and w[k] not in (None, "", [], False)]
+    if not isinstance(w.get("of"), str) or not w["of"]:
+        problems.append(f'{where}: say which field holds the file it shows ("of": "file")')
+    return {**one, "kind": w["kind"], "links": [], "of": str(w.get("of") or "")}, problems
+
+
 def widget(w, i: int) -> tuple[dict | None, list[str]]:
     """One widget as the hub uses it, and what is wrong with it (in words, naming it)."""
     problems: list[str] = []
@@ -432,7 +448,11 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
         return None, [f"widget {i + 1}: a widget is a table of keys ([[widget]])"]
     where = f"widget {w.get('title') or i + 1}"
     kind = w.get("kind", "table")
+    if isinstance(kind, str) and schema.viewer_part(kind):
+        return _viewer(w, i, where)
     src = "action" if "action" in w else None if kind in UNSOURCED else w.get("source", "records")
+    if w.get("of") is not None:
+        problems.append(f"{where}: of is for a document viewer: the field whose file it shows")
     for k in w:
         if k not in WIDGET_KEYS and not (k == "closed" and kind == "picture"):   # (a text as told to who may not open the picture: ``pictures.told``)
             import difflib
@@ -1177,7 +1197,7 @@ TOP = ("id", "title", "summary", "of", "period", "lead", "nav", "roles", "defaul
 WIDGET_KEYS = ("kind", "title", "source", "type", "via", "workflow", "role", "status", "where", "rows", "measure", "x",
                "series", "columns", "group_by", "lanes", "stack", "days", "window", "kept", "guide", "sort", "descending", "limit",
                "links", "grid", "column", "order", "sections", "unsectioned", "quick", "start", "end", "date", "add", "empty",
-               "progress", "every_kind", "edit", "picture", "version", "query", "action")
+               "progress", "every_kind", "edit", "picture", "version", "query", "action", "of")
 def _prefix(source: str | None) -> str:
     return "row." if source in ("items", "runs", "signatures") else "record."
 
@@ -2357,6 +2377,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             continue
         if w["kind"] == "picture":
             out.append(_picture(hub, member, w, view.space))
+            continue
+        if schema.viewer_part(w["kind"]):   # the file of the record the view is of, drawn by whoever shows it
+            out.append({**w, "note": None, "total": 0, "rows": [], "value": _value, "rec": ctx["of"]})
             continue
         if w["source"] == "action":   # worked out where it is read, after the page (``nova/web/list_pages.py``)
             out.append({**w, "of_view": view.id, "note": "it is a list an action works out, which is read on the view's page", "total": 0,

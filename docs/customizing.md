@@ -1135,6 +1135,9 @@ its `email` field is narrowed here: write only what changes):
   refused.
 - **Keep as a draft** or **Propose** it for approval, as any definition. Nothing takes effect before it is approved.
 
+  A view of one record (`"of"`) may name it too, written in the view's text: `{"kind": "collabora.viewer", "of": "file",
+  "title": "The scan"}`. A view with one is not drawn again by itself when something changes, so that an open document stays.
+
 - A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
   carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
   approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft

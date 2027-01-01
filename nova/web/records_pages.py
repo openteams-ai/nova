@@ -6004,6 +6004,8 @@ class RecordPages:
         self.widget_locks(me, computed, (ctx or {}).get("ref") or "")
         if live and any(w["kind"] == "picture" for w in computed):
             req["_pictured"] = True   # the page needs what draws them (``pictured``)
+        if any(schema.viewer_part(w["kind"]) for w in computed):
+            live = False   # (drawing it again would take the open document with it)
         followed = (lambda drawn: self.view_followed(me, v.id, area.format(drawn), mark)) if live else area.format
         if not computed:
             return ""   # nothing to show: its page says so
@@ -6020,10 +6022,21 @@ class RecordPages:
                               f'grid-column:{g["x"] + 1}/span {g["w"]};grid-row:{top + 1}/span {bottom - top}'))
         return followed(f'<div class="dash-grid">{"".join(cells)}</div>')
 
+    def _viewer_of_view(self, me, w, fallback: str) -> str:
+        """A viewer widget of a view: as on a record's screen, of the record the view is of."""
+        rec = w["rec"]
+        rt = self.hub.record_type_for_reading(rec.get("resourceType") or "")
+        unseen = visibility.hidden_fields(self.hub, me, rt, where=rec)
+        shown = self._viewer_widget(me, rt, {"widget": w["kind"], "of": w["of"], "title": w["title"]}, rec, unseen) if rt else ""
+        return shown or f"<div class='section'><h2>{e(w['title'] or fallback)}</h2><p class='muted'>There is nothing here that you may see.</p></div>"
+
     def view_widget(self, req, me, w, fallback: str = "", *, live: bool = True) -> str:
         """One computed widget (``views.compute``) as HTML."""
         from .. import views as viewmod
         hub = self.hub
+        if schema.viewer_part(w["kind"]):
+            return self._viewer_of_view(me, w, fallback) if "rec" in w else (
+                f"<div class='section'><h2>{e(w['title'] or fallback)}</h2><p class='muted'>Not shown: {e(w['note'])}.</p></div>")
         if w["kind"] == "picture":
             return self.picture_tile(me, w, fallback, live=live and not req.get("_again")) if w["rec"] else ""
         if w["source"] == "action":   # its rows are asked for once the page is drawn (``list_pages.py``)

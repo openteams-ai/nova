@@ -3,6 +3,7 @@ stays the frame it was while a save of the file has the rest of the page drawn a
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 import base64
+import json
 import os
 
 import pytest
@@ -17,6 +18,7 @@ from test_viewer_widget import BINDER, binder, installed, page_screen, scan
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("field_lists_of_old")]   # a browser
 
+VIEW = {"id": "binder-paper", "title": "Paper", "of": "Binder", "widget": [{"kind": "collabora.viewer", "title": "The scan", "of": "scan"}]}
 FRAME = 'document.querySelector(".rec-tab iframe.doc-office")'
 
 
@@ -63,3 +65,27 @@ def test_a_viewer_is_placed_and_its_frame_stays_while_the_page_is_drawn_again(hu
         tab.until(FRAME)
         picture(tab, "record-390")
         assert tab.run("document.documentElement.scrollWidth") <= 390
+
+
+def test_the_view_editor_keeps_one_and_says_which_field_it_shows(hub, server):
+    installed(hub)
+    put(hub, "type", BINDER)
+    hub.save_view(M(hub, "amara"), json.dumps(VIEW))
+    with opened(hub) as tab:
+        tab.go("/define/views/binder-paper/edit", "amara")
+        tab.until('document.querySelector("#dz-canvas .dz-w")')
+        tab.run('document.querySelector("#dz-canvas .dz-w").focus()')
+        press(tab, "Enter")
+        tab.until('document.getElementById("dz-w-title")?.value === "The scan"')
+        assert "It shows the file in the field scan" in tab.run("document.body.innerText")
+        tab.until('document.getElementById("dz-canvas").textContent.includes("The file in the field scan of the record is shown here.")')
+        assert "Document viewer" in tab.run("document.body.innerText")
+        picture(tab, "view-editor-1440")
+        tab.run('(() => { const i = document.getElementById("dz-w-title"); i.value = "Paper"; i.dispatchEvent(new Event("input")); })()')
+        tab.until('document.querySelector("#dz-status .done")')
+        done(tab)
+        tab.fill("note", "a shorter title")
+        tab.press("#dz-propose button.primary")
+        tab.until('location.pathname === "/views/binder-paper"')
+    saved, = json.loads(hub.view("binder-paper").source)["widget"]
+    assert {k: v for k, v in saved.items() if k != "grid"} == {**VIEW["widget"][0], "title": "Paper"}

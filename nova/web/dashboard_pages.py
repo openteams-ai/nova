@@ -203,7 +203,7 @@ class DashboardPages:
         except DefinitionError as exc:  # text the canvas cannot read: the text editor, with why
             return self.page_definition_edit(req, "views", did, source=source, note=note,
                                              problems=list(problems or []) + exc.problems)
-        boot = {"doc": doc, "spec": viewmod.editor_spec(), "catalog": self._dashboard_catalog(req["me"], space),
+        boot = {"doc": doc, "spec": viewmod.editor_spec(doc), "catalog": self._dashboard_catalog(req["me"], space),
                 "locked_id": bool(did), "asks_groups": now is None or not now.ref or bool(now.roles), "problems": problems or []}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
@@ -245,6 +245,9 @@ class DashboardPages:
         one, wrong = viewmod.widget(raw, i)
         if one and not wrong and space:   # what it lists there: only what is kept in the space
             one, wrong = viewmod.widget(hub.widget_here(raw), i)
+        if one and not wrong and schema.viewer_part(one["kind"]):   # of the record the view is of: none is at hand here
+            return {"total": 0, "note": None, "where": None,
+                    "html": f'<p class="muted">The file in the field {e(one["of"])} of the record is shown here.</p>'}
         view = viewmod.View(id="draft", title="draft", widgets=[one], of=space.partition("/")[0] if space else None, space=space)
         if one and not wrong:
             wrong = hub.check_view(view)

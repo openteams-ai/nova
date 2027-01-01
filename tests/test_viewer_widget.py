@@ -11,6 +11,7 @@ import pytest
 from conftest import M
 from dmslib import collabora as cool
 from nova import hooks, schema_export, screens
+from nova.hub import Invalid
 from nova.web.server import App
 from test_collabora_connector import _install, _remove, mock_cool, server  # noqa: F401 - fixtures
 from test_screen_canvas import checked, opened, saved_unchanged
@@ -213,3 +214,65 @@ def saved_source(hub, source: str) -> str:
     code, _, said = saves(hub, screen="binder-page", **{"for": "Binder"}, source=source, keep="1", note="")
     assert code == 303, said[:2000]
     return mine(hub, "binder-page")["source"]
+
+
+# ---------------------------------------------------------------------------------------------------- on a view
+def paper_view(**over) -> dict:
+    return {"id": "binder-paper", "title": "Paper", "of": "Binder",
+            "widget": [{"kind": "collabora.viewer", "title": "The scan", "of": "scan"}], **over}
+
+
+def _view(hub, who, rec) -> str:
+    code, _, said = _page(App(hub, dev=True), f"/views/binder-paper?of=Binder/{rec['id']}", who)
+    assert code == 200, (code, said[:300])
+    return said.decode()
+
+
+def test_a_view_of_one_record_shows_its_file_where_it_names_the_viewer(hub, server):
+    installed(hub)
+    put(hub, "type", BINDER)
+    hub.save_view(M(hub, "amara"), json.dumps(paper_view()))
+    held = scan(hub)
+    rec = binder(hub, scan=held)
+    got = _view(hub, "amara", rec)
+    assert frames(got) == [f"/records/Binder/{rec['id']}/office/scan/{held['blob']}?embed=1"]
+    assert '<h3 class="det-title">The scan</h3>' in got
+    # the editor saves it as it was written
+    assert json.loads(hub.view("binder-paper").source)["widget"][0] == paper_view()["widget"][0]
+
+
+def test_a_view_s_viewer_has_a_name_and_a_download_without_the_connector(hub, server):
+    put(hub, "type", BINDER)
+    hub.save_view(M(hub, "amara"), json.dumps(paper_view()))
+    got = _view(hub, "amara", binder(hub, scan=scan(hub)))
+    assert "<b>Scan.odt</b>" in got and " download>Download</a>" in got and not frames(got)
+
+
+def test_a_view_s_viewer_of_a_file_the_reader_may_not_read_shows_nothing(hub, server):
+    installed(hub)
+    put(hub, "type", BINDER)
+    hub.save_view(M(hub, "amara"), json.dumps(paper_view(widget=[{"kind": "collabora.viewer", "of": "quiet_scan"}])))
+    rec = binder(hub, quiet_scan=scan(hub, "Quiet.odt"))
+    got = _view(hub, "rana", rec)
+    assert "Quiet" not in got and not frames(got) and "nothing here that you may see" in got
+
+
+@pytest.mark.parametrize("over, says", [
+    ({"of": None}, "a file of the record a view is of"),
+    ({"widget": [{"kind": "collabora.viewer", "of": "name"}]}, "has no field 'name' that holds a file"),
+    ({"widget": [{"kind": "collabora.viewer"}]}, "say which field holds the file"),
+    ({"widget": [{"kind": "collabora.viewer", "of": "scan", "columns": ["name"]}]}, "shows a file, so it has no columns"),
+    ({"widget": [{"kind": "table", "type": "Binder", "of": "scan"}]}, "of is for a document viewer"),
+])
+def test_a_view_says_one_wrongly_and_is_refused_in_words(hub, over, says):
+    put(hub, "type", BINDER)
+    with pytest.raises(Invalid) as exc:
+        hub.save_view(M(hub, "amara"), json.dumps({k: v for k, v in paper_view(**over).items() if v is not None}))
+    assert says in " / ".join(exc.value.problems), exc.value.problems
+
+
+def test_the_view_editor_opens_one_with_a_viewer_and_knows_its_kind(hub):
+    put(hub, "type", BINDER)
+    hub.save_view(M(hub, "amara"), json.dumps(paper_view()))
+    got = _page(App(hub, dev=True), "/define/views/binder-paper/edit", "amara")
+    assert got[0] == 200 and "Document viewer" in got[2].decode()

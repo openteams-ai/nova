@@ -8291,7 +8291,7 @@ function viewKind(c) {
   const typeOf = (w) => cat.types.find((t) => t.id === w.type);
   // the types a widget may be of: "any type of record" only for the kinds of widget it is for (its kinds)
   const typesFor = (w) => cat.types.filter((t) => !t.kinds || t.kinds.includes(w.kind));
-  const src = (w) => (["links", "picture"].includes(w.kind) ? null : w.action ? "action" : w.source || "records");
+  const src = (w) => (["links", "picture"].includes(w.kind) || w.kind.endsWith(".viewer") ? null : w.action ? "action" : w.source || "records");
   const lists = (w) => ["table", "list"].includes(w.kind);
   // a table's or list's lines may be the rows of a table: then its picks have that table's columns (row.<column>) too
   const rowFields = (w) => (rowsOf(w) ? rowsOf(w).fields : []);
@@ -8388,6 +8388,7 @@ function viewKind(c) {
     panel.append(field("Kind", select_(Object.entries(spec.kinds).map(([k, x]) => [k, x.label]), w.kind, (v) => {
       if (v !== "list") fromAction(w);
       w.kind = v;
+      if (!v.endsWith(".viewer")) delete w.of;
       const allowed = spec.kinds[v].sources;
       if (allowed.length && !allowed.includes(src(w) || "records")) w.source = allowed[0];
       if (v !== "picture") { delete w.picture; delete w.version; } else { w.title = ""; delete w.links; delete w.empty; }
@@ -8402,6 +8403,10 @@ function viewKind(c) {
     }, undefined), ks.about));
     if (w.kind === "links") return linksPanel(panel, w);
     if (w.kind === "picture") return picturePanel(panel, w);
+    if (w.kind.endsWith(".viewer")) {  // (which field's file it shows is written in the view's text)
+      panel.append(el("p", { class: "muted" }, "It shows the file in the field " + w.of + " of the record the view is of."));
+      return;
+    }
     const gives = cat.gives || [], action = w.action !== undefined;
     const listing = w.kind === "list" && !root.dataset.space && !c.doc.of;  // (what an action gives is for a view of no record)
     if ((ks.sources.length > 1 || listing) && !root.dataset.space) {  // (a space holds records alone)
@@ -8844,7 +8849,7 @@ function viewKind(c) {
     duplicate: (copy, w) => { copy.title = (w.title || kindOf(w).label) + " (copy)"; },
     panelWhole: drawViewPanel, panelBlock: drawWidgetPanel,
     problem: (x) => x.replace(/^widget [^:]*: /, ""),
-    count: (w, p) => (["links", "picture"].includes(w.kind) || w.action !== undefined ? "" : String(p.total)),
+    count: (w, p) => (["links", "picture"].includes(w.kind) || w.kind.endsWith(".viewer") || w.action !== undefined ? "" : String(p.total)),
     opens: () => true,
     reread: () => {},
     words: { untitled: "Untitled", whole: "View settings", remove: "Remove this widget",

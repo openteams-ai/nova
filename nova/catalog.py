@@ -3023,7 +3023,7 @@ class CatalogMixin:
             sees = self.record_type(v.of)
             label = schema.mid_sentence(sees.label if sees else v.of)
             ties = [w for w in v.widgets if w.get("via") or w.get("under_of")   # a widget of what is anywhere under it
-                    or w["kind"] in viewmod.UNSOURCED]                          # or one that lists nothing: links, or a picture, which says itself what it is of
+                    or w["kind"] in viewmod.UNSOURCED or schema.viewer_part(w["kind"])]                          # or one that lists nothing: links, or a picture, which says itself what it is of
             if not ties:
                 problems.append(f"of: a view is of a record work is about ({', '.join(sorted(self.subject_types()))}); "
                                 f"{v.of} is not one (or say via in a widget: the field of its records that points "
@@ -3045,6 +3045,13 @@ class CatalogMixin:
         for i, w in enumerate(v.widgets):
             where = f"widget {w['title'] or i + 1}"
             w = views_rows.resolved(self, w)
+            if schema.viewer_part(w["kind"]):
+                rt = self.record_type(v.of) if v.of in types else None
+                if not v.of:
+                    problems.append(f"{where}: a document viewer shows a file of the record a view is of (say \"of\" = the type)")
+                elif rt is not None and (rt.field(w["of"]) or {}).get("type") != "attachment":
+                    problems.append(f"{where}: {rt.label} has no field {w['of']!r} that holds a file")
+                continue
             if w["kind"] == "picture":
                 if w["closed"]:   # one the writer may not open, by its mark: put back as it was when the view is saved
                     continue
