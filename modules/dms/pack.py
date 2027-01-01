@@ -1290,7 +1290,8 @@ UNREAD = {"dms.fill-document": {
     "words": "saves an agent's score of the package its run is about, and its suggestions, on the package, labelled as an agent's estimate and "
              "as words nobody has read, every quoted passage that is not in its document and every suggestion whose place is not there left out; "
              "it changes no document and stops nothing",
-    "into": {"DocumentPackage": ["assessment"]}}}
+    "into": {"DocumentPackage": ["assessment", "score", "score_about", "score_by_criterion", "score_passages", "score_not_read",
+                                 "suggestions"]}}}
 
 ACTION_PARAMS = {
     "dms.start-score": [

@@ -2,6 +2,7 @@
 ``dms-scoring``. The package of ``tests/test_dms_scores.py``; everything is invented."""
 import json
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,7 +11,7 @@ from builders.agent_writes import AGENT, SKILL
 from conftest import M, private, set_access
 from dmstree import read, ref
 from nova import agent_writes, web_access
-from nova.hub import Invalid
+from nova.hub import Conflict, Denied, Invalid
 from test_dms_scores import dlib, docs_of, dms, pkg  # noqa: F401 - dms and pkg are fixtures
 from test_internet_isolation import internet_on  # noqa: F401 (a fixture)
 
@@ -222,3 +223,137 @@ def test_the_approver_reads_that_the_score_is_saved_unread(bid):
     h, _ = bid
     wid = world.in_force(h, flow())
     assert "saves an agent's score" in " ".join(agent_writes.told(h, h.workflow(wid)[0]))
+
+
+def agents(h, run, by=AGENT):
+    """The run as it is when ``by`` has answered the work that scores, and the step that saves it."""
+    step = h.workflow_of(run)[0].step("save-score")
+    return {**run, "ctx": {"score": {"by": by}}, "steps": {**run["steps"], "score": {"by": by}}}, step
+
+
+def save_now(h, run, step, params):
+    return dlib(h).scores.act_save_score(h.engine, run, step, params, h.engine.automation_actor(run))
+
+
+@pytest.mark.parametrize("closed", ["assessment", "score_passages", "suggestions"])
+def test_every_field_a_score_is_said_in_is_asked_who_may_read_it(bid, monkeypatch, closed):
+    h, pkg = bid
+    scores = dlib(h).scores
+    assert scores.WRITES_FIELDS == ["assessment", *scores.SAID] == scores.act_start_score.into["DocumentPackage"]
+    assert h.pack.unread["dms.save-score"]["into"] == {"DocumentPackage": scores.WRITES_FIELDS}
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+    shown = docs_of(h, pkg)["Proposal"][0]
+    monkeypatch.setattr(h.engine, "sources_shown", lambda run, sid: [{"ref": shown}])
+    monkeypatch.setattr(scores.flows, "lets", lambda hub, sources, target, fields=(), **kw: closed not in fields)
+    before = read(h, pkg)
+    with pytest.raises(ValueError, match="Not everybody who may open"):
+        save_now(h, fake, step, good(h, pkg))
+    with pytest.raises(ValueError, match="Not everybody who may open"):   # (the round's start too, by what its parameters quote)
+        scores.act_start_score(h.engine, fake, SimpleNamespace(params={"title": "{{score.why}}"}), {"criteria": CRITERIA},
+                               h.engine.automation_actor(run))
+    assert read(h, pkg) == before
+
+
+def test_a_write_made_between_the_read_and_the_write_is_read_again_and_nothing_is_lost(bid, monkeypatch):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+    scores = dlib(h).scores
+    real, calls = scores.sort_answer, []
+
+    def between(*a):
+        if not calls:
+            h.update_record(M(h, "sam"), pkg, {"title": "Harbour bid, renamed"})
+        calls.append(1)
+        return real(*a)
+    monkeypatch.setattr(scores, "sort_answer", between)
+    save_now(h, fake, step, good(h, pkg))
+    assert len(calls) == 2 and held(h, pkg)["rounds"][-1]["criteria"][0]["score"] == 4
+
+
+def test_another_s_score_saved_meanwhile_stands_and_this_one_is_refused_in_words(bid, monkeypatch):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+    scores = dlib(h).scores
+    real_open, real_save, reads = scores._open_package, scores.save_answer, []
+
+    def meanwhile(hub, r):   # another's answer is there when the package is read again
+        reads.append(1)
+        if len(reads) == 2:
+            real_save(h, h.engine.automation_actor(run), pkg, score=2, by="Sam", run_id=run["id"])
+        return real_open(hub, r)
+
+    def clash(*a, **kw):
+        raise Conflict("changed meanwhile")
+    monkeypatch.setattr(scores, "_open_package", meanwhile)
+    monkeypatch.setattr(scores, "save_answer", clash)
+    with pytest.raises(ValueError, match="Technical merit was answered meanwhile"):
+        save_now(h, fake, step, good(h, pkg))
+    assert len(reads) == 2
+
+
+def test_a_refusal_of_the_write_is_said_as_it_is_and_nothing_is_written(bid, monkeypatch):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+
+    def no(*a, **kw):
+        raise Denied("not yours to change")
+    before = read(h, pkg)
+    monkeypatch.setattr(h, "update_record", no)
+    with pytest.raises(Denied):
+        save_now(h, fake, step, good(h, pkg))
+    assert read(h, pkg) == before
+
+
+def test_what_went_wrong_is_told_to_the_run_and_not_on_the_package(bid, monkeypatch):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+
+    def fail(*a, **kw):
+        raise RuntimeError("a secret word")
+    monkeypatch.setattr(dlib(h).scores, "sort_answer", fail)
+    got = save_now(h, fake, step, good(h, pkg))
+    assert "a secret word" in got["summary"] and "a secret word" not in json.dumps(read(h, pkg), default=str)
+    assert held(h, pkg)["note"] == "The scoring stopped, because something in Nova went wrong."
+
+
+@pytest.mark.parametrize("by_kind", ["person", "agent", ""])
+def test_the_scorer_is_who_nova_says_answered_whatever_the_step_types(bid, by_kind):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run)
+    save_now(h, fake, step, {**good(h, pkg), "agent": "Sam", "by_kind": by_kind})
+    assert held(h, pkg)["rounds"][-1]["by"] == M(h, AGENT)["name"] and agent_writes.mark_of(read(h, pkg))["by"] == M(h, AGENT)["name"]
+
+
+def test_a_person_s_answer_is_theirs_by_name_unless_the_step_says_it_is_an_agent_s(bid):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run, "sam")
+    save_now(h, fake, step, {**good(h, pkg), "agent": "Somebody else", "by_kind": "agent"})
+    assert held(h, pkg)["rounds"][-1]["by"] == M(h, "sam")["name"] and agent_writes.mark_of(read(h, pkg))
+
+
+def test_with_nobody_known_only_what_everybody_who_opens_the_package_may_read_is_looked_in(bid, monkeypatch):
+    h, pkg = bid
+    run = begun(h, pkg)
+    fake, step = agents(h, run, None)
+    scores = dlib(h).scores
+    proposal = docs_of(h, pkg)["Proposal"][0]
+    monkeypatch.setattr(scores.flows, "lets", lambda hub, sources, target, fields=(), **kw: proposal not in sources)
+    save_now(h, fake, step, good(h, pkg))
+    first = held(h, pkg)["rounds"][-1]["criteria"][0]
+    assert first["passages"] == [] and first["dropped"] == 1 and agent_writes.mark_of(read(h, pkg))
+
+
+def test_all_a_round_asks_is_bounded(bid):
+    h, pkg = bid
+    run = {"id": "run-made", "record": pkg}
+    checks = [{"id": f"c{i}", "title": f"Check {i}", "asks": "x" * 40000} for i in range(6)]
+    with pytest.raises(ValueError, match="at most 200000 characters"):
+        dlib(h).scores.act_start_score(h.engine, run, None, {"checks": checks}, {"id": "x"})
+    assert not held(h, pkg)["rounds"]

@@ -132,8 +132,8 @@ from . import decimals
 #        of the ways its own step takes, never those of a way somebody takes by hand.
 # 1.364: ``{{<work>.kept}}`` and ``{{<work>.shown}}``: the unread action after an agent's work, or the one it goes ``through``, is given
 #        what the agent kept in its scratchpad there and the documents it was shown, and its skill's check is given what it kept (#770).
-# 1.365: an unread action may say what it writes of the run's record (``UNREAD[action]["into"]``), asked at proposal against what the
-#        answer may be made of (#770).
+# 1.365: a module's action may say what it writes of the run's record (``UNREAD[action]["into"]``, or ``into`` on its code), asked at
+#        proposal against what its parameters may be made of (#770).
 CORE_CONTRACT = "1.365"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record

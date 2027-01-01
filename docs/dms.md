@@ -548,7 +548,8 @@ has no place for all six fields, and until its fields are written. The upgrade w
 (`[{name, asks, weight}]`) and `checks` (`[{id, title, asks}]`; a check with `if_blank` is made only when a document of the package is left blank, and one with `counted` is shown what Nova
 counted over the package's limits), at most 50 of each and each named once; given neither, `note` says on the package why there
 is no score. `dms.save-score` keeps one answer, on the criterion or check that is next (`about`, when given, must name it), and ends the round after the last.
-Both write only the run's own record, only a package, and only while it is a draft. Nothing else writes these fields.
+Both write only the run's own record, only a package, and only while it is a draft, and only what everybody who may read each of the score's fields
+may read. A round asks at most 200,000 characters. Nothing else writes these fields. Who scored is who Nova says answered, not what the step types.
 
 The work that scores reads the package by the provider `provider:dms-scoring` (what is next, the five levels and the documents, cut to what the model holds;
 one that whoever does the step may not open is left out and said so, and no passage is looked for in it) and is split into sub-tasks by

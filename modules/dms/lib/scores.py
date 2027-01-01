@@ -30,7 +30,8 @@ import re
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from nova import acting, agent_writes, clock, filetext, flows, keep, models, schema, visibility, web_access
+from nova import acting, agent_writes, clock, filetext, flows, keep, models, schema, store, visibility, web_access
+from nova.hub import Conflict, Denied, Invalid
 from nova.workflows import TEMPLATE
 
 FIELD = "assessment"
@@ -370,7 +371,7 @@ def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(
 
 
 def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passages=(), suggestions=(), by: str = "", cut=(), run_id=None,
-                version=None, reader=None) -> dict:
+                version=None, may=None) -> dict:
     """Keep one answer in the open round of a package: for the criterion or the check that is next (:func:`next_of`). ``passages`` and
     ``suggestions`` are the lines :func:`sort_answer` takes; what is not in the documents is left out and counted (``dropped``). Each suggestion is
     said to be for an agent or a person by what stands at its place now. ``cut`` is what the reviewer was not shown (:func:`shown_package`): the
@@ -382,7 +383,7 @@ def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passag
         raise ValueError("There is nothing left to score or check in this round.")
     got = assessment_of(rec)
     now = got["rounds"][-1]
-    documents = [d for d in read_package(hub, pkg) if not reader or _may_read(hub, reader, d["ref"])]
+    documents = [d for d in read_package(hub, pkg) if may is None or may(d["ref"])]
     good, ideas, problems = sort_answer(documents, passages, suggestions)
     if "criterion" in what:
         row = now["criteria"][what["at"] - 1]
@@ -752,6 +753,8 @@ PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
 MAX_ROWS = 50          # criteria, and checks, of one round
 MAX_ASKS = 2000        # characters of what a criterion asks
 MAX_CHECK_ASKS = 40000 # characters of what a check asks: it may hold what the documents are compared with
+MAX_ROUND_ASKS = 200000 # characters of all that a round asks: a package keeps its rounds
+WRITES_FIELDS = [FIELD, *SAID]   # what a write of the assessment fills: who may read each is asked
 
 
 def _open_package(hub, run: dict) -> tuple[str, dict]:
@@ -807,6 +810,9 @@ def act_start_score(engine, run, step, params, actor):
             raise ValueError(f"The weight of {c['name']} is a whole number from 1 to 100.")
     if not any(lib.left_blank.is_blank(d) for _, d in lib.package_fields.shared_documents(hub, ref)):   # noqa: F821
         checks = [c for c in checks if not c.get("if_blank")]   # (a check of the documents left blank: none is)
+    if sum(len(str(row.get("asks") or "")) for row in [*criteria, *checks]) > MAX_ROUND_ASKS:
+        raise ValueError(f"What one round asks is at most {MAX_ROUND_ASKS} characters in all.")
+    _may_go_on(engine, run, ref, _answerers(run, step)[1])
     title, note = _one(params.get("title") or "Score", 100), " ".join(str(params.get("note") or "").split())
     if not criteria and not checks:
         if not note:
@@ -822,17 +828,40 @@ def _next_word(hub, ref: str) -> str:
     return "score" if "criterion" in what else "check" if "check" in what else ""
 
 
-def _answerers(run: dict, step) -> list[dict]:
-    """What the work the step quotes answered."""
-    heads = dict.fromkeys(m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(step.params or {}, default=str)))
+def _may_go_on(engine, run: dict, ref: str, heads: list[str]) -> None:
+    """Whether what the quoted steps were given and shown may be read by everybody who may read each field a score is said in."""
+    hub, kept, sources = engine.hub, (run.get("ctx") or {}).get("run") or {}, {}
+    for sid in heads:
+        for d in engine.sources_shown(run, sid):
+            if d.get("ref"):
+                sources[d["ref"]] = None
+        for held in (kept.get("read_for"), kept.get("read_by")):
+            for r, names in ((held or {}).get(sid) or {}).items():
+                if r != ref and sources.get(r, ()) is not None:
+                    sources[r] = sorted({*sources.get(r, ()), *names})
+    if sources and not flows.lets(hub, sources, ref, WRITES_FIELDS):
+        raise ValueError("Not everybody who may open this package may read what was used here, so it is not kept on it.")
+
+
+def _answerers(run: dict, step) -> tuple[list[dict], list[str]]:
+    """``(what the work the step quotes answered, the ids of the steps it quotes)``."""
+    heads = dict.fromkeys(m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(getattr(step, "params", None) or {}, default=str)))
     return [got for sid in heads if isinstance(got := (run.get("ctx") or {}).get(sid), dict) and sid in (run.get("steps") or {})], list(heads)
 
 
+def _opens(hub, member: dict | None, pkg: str):
+    """``f(document)``: whether ``member`` may open it; with no member, whether everybody who may open the package may."""
+    if member:
+        return lambda ref: _may_read(hub, member, ref)
+    return lambda ref: flows.lets(hub, {ref: None}, pkg, WRITES_FIELDS)
+
+
 def _stopped(hub, actor, ref: str, exc: Exception, run_id, what: str = "stopped") -> str:
-    """Say on the package that the scoring {what}, because something in Nova went wrong. The words said."""
-    words = f"The scoring {what}, because something in Nova went wrong ({' '.join(str(exc).split())[:200] or type(exc).__name__})."
+    """Say on the package that the scoring {what}, because something in Nova went wrong. The words for the run's step, which add what went
+    wrong: that is read only by who may read the run."""
+    words = f"The scoring {what}, because something in Nova went wrong."
     no_score(hub, actor, ref, words, run_id=run_id)
-    return words
+    return f"{words} ({' '.join(str(exc).split())[:200] or type(exc).__name__})"
 
 
 def _finish(hub, actor, ref: str, run_id) -> str:
@@ -840,6 +869,8 @@ def _finish(hub, actor, ref: str, run_id) -> str:
     try:
         with hub.db:
             got = close_round(hub, actor, ref, run_id=run_id)
+    except store.Transient:
+        raise   # (the whole step is run again)
     except Exception as exc:  # noqa: BLE001 - whatever it is, the answers there are stay
         return _stopped(hub, actor, ref, exc, run_id, "could not be finished")
     return ((f"Scored {got['total']} of 5, an agent's estimate" if got["total"] else "No score") + f", with {got['suggestions']} open suggestion(s)."
@@ -851,43 +882,50 @@ def act_save_score(engine, run, step, params, actor):
     the round when nothing is left. What an agent wrote is marked as unread; a person who does the step in its place with no score (or on a
     check) ends the scoring there. ``about``, when given, names what was answered: an answer to anything but what is next is refused.
     ``{"next": "score", "check" or "", "summary"}``."""
-    try:
-        with engine.hub.db:
-            return _save_score(engine, run, step, params, actor)
-    except ValueError:
-        raise   # (refused in words: what a person can put right)
-    except Exception as exc:  # noqa: BLE001 - whatever else it is, what waits on the score is not held up
-        return {"next": "", "summary": _stopped(engine.hub, actor, _open_package(engine.hub, run)[0], exc, run.get("id"))}
+    seen: dict = {}
+    for again in (False, True):
+        try:
+            with engine.hub.db:
+                return _save_score(engine, run, step, params, actor, seen)
+        except Conflict:   # somebody else wrote on the package meanwhile: read it again, once
+            if again:
+                raise
+        except (Denied, Invalid, ValueError, store.Transient):
+            raise   # (refused in words, or the whole step is run again)
+        except Exception as exc:  # noqa: BLE001 - whatever else it is, what waits on the score is not held up
+            return {"next": "", "summary": _stopped(engine.hub, actor, _open_package(engine.hub, run)[0], exc, run.get("id"))}
 
 
-def _save_score(engine, run, step, params, actor) -> dict:
+def _save_score(engine, run, step, params, actor, seen: dict) -> dict:
     hub = engine.hub
     ref, rec = _open_package(hub, run)
     what = next_of(rec)
     if what is None:
         return {"next": "", "summary": "Nothing was left to score."}
     answers, heads = _answerers(run, step)
+    # (who answered is Nova's to say: what the step types of it stands only where Nova knows nobody, and may only make it stricter)
+    member = next((m for sid in heads if (m := hub.db.members.get(((run.get("ctx") or {}).get(sid) or {}).get("by") or ""))), None)
     by = agent_writes.author(engine, run, step, None) or (f"a model acting for {actor.get('name')}" if acting.current() else "")
-    who = " ".join(str(params.get("agent") or "").split()) or by or "the reviewer"
-    person = not by and str(params.get("by_kind") or "") != "agent"
+    who = by or (member or {}).get("name") or " ".join(str(params.get("agent") or "").split()) or "the reviewer"
+    person = not by and (member or {}).get("kind") == "person" and str(params.get("by_kind") or "") != "agent"
     if person and ("check" in what or score_problem(params.get("score"))):
         words = f"The reviewer agent did not finish its scoring, and {who} went on without the rest."
         no_score(hub, actor, ref, words, run_id=run.get("id"))
         return {"next": "", "summary": words}
     row = what.get("criterion") or what["check"]
     name = row.get("name") or row["title"]
+    if seen.setdefault("name", name) != name:
+        raise ValueError(f"{seen['name']} was answered meanwhile: {name} is what is next.")
     if (about := " ".join(str(params.get("about") or "").split())) and about.casefold() not in (name.casefold(), str(row.get("id") or "").casefold()):
         raise ValueError(f"{_one(about, 100)} is not what is scored next in this round: {name} is.")
-    if not person:   # what the agent was shown goes on the package only where everybody who may open it may read that
-        item_docs = [d["ref"] for sid in heads for d in engine.sources_shown(run, sid) if d.get("ref")]
-        if not flows.lets(hub, {d: None for d in item_docs}, ref, [FIELD]):
-            raise ValueError("Not everybody who may open this package may read what was used to answer, so it is not kept on it.")
+    if not person:
+        _may_go_on(engine, run, ref, heads)
     cut = _not_shown_to(engine, run, heads)
     got = save_answer(hub, actor, ref, score=params.get("score"), why=str(params.get("why") or ""), passages=params.get("passages") or [],
                       suggestions=params.get("suggestions") or [], by=who, cut=cut, run_id=run.get("id"),
                       version=(rec.get("meta") or {}).get("versionId"),
                       # (a line is held to what whoever answered may open, so that nothing is learnt of another by what is kept of it)
-                      reader=next((m for sid in heads if (m := hub.db.members.get(((run.get("ctx") or {}).get(sid) or {}).get("by") or ""))), None))
+                      may=_opens(hub, member, ref))
     if not person:
         outside = True   # (the documents an agent reads here were written after outside words)
         keep.mark_kept(hub, ref, by=who, outside=outside)
@@ -954,7 +992,8 @@ def provide_scoring(engine, run, step, member) -> dict:
         out["counted"] = [w for rows in lib.package_fields.limit_problems(hub, _package(hub, ref), member, shared=True)   # noqa: F821
                           for w in rows] or ["Nova measured nothing over a limit."]
     documents = [d for d in read_package(hub, ref) if "check" in what or not d.get("blank")]
-    mine = [d for d in documents if not member or _may_read(hub, member, d["ref"])]
+    may = _opens(hub, member, ref)
+    mine = [d for d in documents if may(d["ref"])]
     given, cut = shown_within(mine, model_room(engine, run, step, member), wide(out))
     if len(mine) < len(documents):
         cut.append("A document you may not open was not shown.")
@@ -992,6 +1031,7 @@ def _not_shown_to(engine, run, heads) -> list[str]:
     return out
 
 
+act_start_score.into = {"DocumentPackage": WRITES_FIELDS}   # what a proposed step's parameters are asked against (save-score's: UNREAD)
 ACTIONS = {"dms.start-score": act_start_score, "dms.save-score": act_save_score}
 PROVIDERS = {"dms-package-score": provide_summary, PROVIDER: provide_scoring, "dms-left-to-score": provide_left_to_score,
              "dms-left-to-check": provide_left_to_check}

@@ -753,14 +753,16 @@ def kept_problems(hub, wf, step, a) -> list[str]:
 
 
 def into_problems(hub, wf) -> list[str]:
-    """What an unread step's action says it writes of the run's record (``UNREAD[action]["into"]``), asked against what the answer may be
-    made of as a proposal is read, as ``through`` asks it of a document (``through.answer_problems``; the record itself at the write)."""
+    """What a step's action says it writes of the run's record (``UNREAD[action]["into"]`` for an unread step, else the ``into`` of the
+    action's code), asked against what its parameters may be made of as a proposal is read, as ``through`` asks it of a document
+    (``through.answer_problems``; the records themselves at the write)."""
     from . import through, web_access
     out, rt = [], hub.record_type(wf.record) if wf.record else None
     table = web_access.unread_of(hub.pack) if hub.pack else {}
     for s in wf.steps:
         spec = table.get(s.action or "") or {}
-        if s.unread and not s.through and rt is not None and spec.get("into"):
-            into = {wf.record: [n for names in spec["into"].values() for n in names]}
+        said = spec.get("into") if s.unread else getattr((hub.pack.actions if hub.pack else {}).get(s.action or ""), "into", None)
+        if not s.through and rt is not None and said:
+            into = {wf.record: [n for names in said.values() for n in names if rt.field(n)]}
             out += [f"step {s.id}: {p}" for p in through.answer_problems(hub, wf, s, rt, into)]
     return out
