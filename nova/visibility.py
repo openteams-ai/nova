@@ -440,19 +440,7 @@ def _rows_back(was: list, sent: list, whole, item) -> list:
     an item that was. An item is the one it equals, else the one of those left that it shares most with."""
     each = [(i, x, item(x)) for i, x in enumerate(was)]
     seen = [z for z in each if z[2] is not _GONE]
-    at: dict[int, int] = {}   # where each of ``was`` is in ``sent``
-    asked, bare = [_bare(s) for s in sent], {i: _bare(y) for i, _, y in seen}
-    for n, s in enumerate(asked):
-        if (i := next((i for i in bare if i not in at and bare[i] == s), None)) is not None:
-            at[i] = n
-    left, new = [z for z in seen if z[0] not in at], [n for n in range(len(sent)) if n not in at.values()]
-    if len(left) == len(new):
-        at |= {z[0]: n for z, n in zip(left, new)}
-    else:
-        for n in new:
-            if left and _shared(bare[(best := max(left, key=lambda z: _shared(bare[z[0]], asked[n])))[0]], asked[n]):   # noqa: B023 - called at once
-                at[best[0]] = n
-                left.remove(best)
+    at = _matched({i: _bare(y) for i, _, y in seen}, [_bare(s) for s in sent])   # where each of ``was`` is in ``sent``
     out = list(sent)
     for i, x, y in seen:
         if i in at and y != x:
@@ -465,6 +453,60 @@ def _rows_back(was: list, sent: list, whole, item) -> list:
         if y is _GONE and x not in out:
             after.setdefault(next((at[j] for j in range(i, -1, -1) if j in at), -1), []).append(x)
     return [x for n in range(-1, len(out)) for x in ([out[n]] if n >= 0 else []) + after.get(n, [])]
+
+
+def _matched(shown: dict, asked: list, at: dict | None = None) -> dict:
+    """Where each item of ``shown`` (by its number) is in ``asked``: the one it equals, else the one of those left that it shares most with.
+    ``at``: what is matched already."""
+    at = dict(at or {})
+    for n, s in enumerate(asked):
+        if n not in at.values() and (i := next((i for i in shown if i not in at and shown[i] == s), None)) is not None:
+            at[i] = n
+    left, new = [i for i in shown if i not in at], [n for n in range(len(asked)) if n not in at.values()]
+    if len(left) == len(new):
+        return at | dict(zip(left, new))
+    for n in new:
+        if left and _shared(shown[(best := max(left, key=lambda i: _shared(shown[i], asked[n])))], asked[n]):   # noqa: B023 - called at once
+            at[best] = n
+            left.remove(best)
+    return at
+
+
+def keep_gone_cells(hub, member: dict, rt, before: dict, sent: dict, whole: bool = False) -> dict:
+    """``sent``, a save's values, with what the rows of its tables hold under a column the type no longer has in the rows it sends back: a
+    form or a tool names the columns there are, and the rest stays with its row. A row that sends such a column anew, as something other than
+    what the member was shown of it, is refused, so that nobody learns what they aren't shown by sending it. What they aren't shown is put back
+    as the rest of it is (:func:`put_back`). ``whole``: a workflow's write, which is of the record as held."""
+    from .hub import Invalid
+    told = None
+    for f in rt.fields:
+        if f["type"] != "table" or "*" in f["path"]:
+            continue
+        rows = schema.first(sent, f["path"])
+        here = {c["name"] for c in f["columns"]}
+        if not isinstance(rows, list) or not any(isinstance(r, dict) and set(r) - here for r in (*rows, *(schema.first(before, f["path"]) or ()))):
+            continue
+        told = (before if whole else redact(hub, member, before)) if told is None else told
+        shown = [r for r in schema.first(told, f["path"]) or () if isinstance(r, dict)]
+        bare = {i: _bare(r) for i, r in enumerate(shown)}
+        asked = [_bare(r) if isinstance(r, dict) else r for r in rows]
+        at: dict[int, int] = {}
+        for n, row in enumerate(asked):   # whole first, then by the columns there are
+            if (i := next((i for i in bare if i not in at and bare[i] == row), None)) is not None:
+                at[i] = n
+        cut = lambda row: {k: v for k, v in row.items() if k in here} if isinstance(row, dict) else row   # noqa: E731
+        at = _matched({i: cut(r) for i, r in bare.items()}, [cut(r) for r in asked], at)
+        was = {n: shown[i] for i, n in at.items()}
+        out = []
+        for n, row in enumerate(rows):
+            if isinstance(row, dict):
+                old = was.get(n) or {}
+                if anew := sorted(k for k in set(row) - here if k not in old or _bare(old[k]) != _bare(row[k])):
+                    raise Invalid(f"{f['label']}, row {n + 1}: {', '.join(anew)} {'is not a column' if len(anew) == 1 else 'are not columns'}")
+                row = {**{k: v for k, v in old.items() if k not in here}, **row}
+            out.append(row)
+        sent = schema.put(sent, f["path"], out)
+    return sent
 
 
 def _shared(a, b) -> int:

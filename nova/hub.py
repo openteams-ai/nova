@@ -11850,6 +11850,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 rt = self.type_for(rt.as_named or rt, before) if went else rt
                 if went and all(before.get(k) == v for k, v in data.items() if k not in ("resourceType", "id", "meta")):
                     return self.redact(member, before)
+            data = visibility.keep_gone_cells(self, member, rt, before, data, whole=self._by_workflow(member, run_id))
             after = {**before, **{k: v for k, v in data.items() if k not in ("resourceType", "id", "meta")}}
             after = {k: v for k, v in after.items() if v is not None}  # None clears a field
             after = schema.exact(rt, after)

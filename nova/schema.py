@@ -5077,6 +5077,21 @@ def field_problems(rt: RecordType, rec: dict, names, *, members=None, is_a=None)
             for p in [_field_problem(rt, f, rec, True, members, is_a)] if p]
 
 
+def _without_held_cells(rt: RecordType, rec: dict, before: dict) -> dict:
+    """``rec`` without what a table's rows hold under a column the type no longer has, where a row held just that before: as a field that has
+    gone, it is kept and refuses no save. What is new or changed there stays, and is refused."""
+    for f in rt.fields:
+        rows = first(rec, f["path"]) if f["type"] == "table" else None
+        if not isinstance(rows, list):
+            continue
+        here = {c["name"] for c in f["columns"]}
+        held = [(k, v) for r in first(before, f["path"]) or () if isinstance(r, dict) for k, v in r.items() if k not in here]
+        if held:
+            rec = put(rec, f["path"], [{k: v for k, v in r.items() if k in here or (k, v) not in held} if isinstance(r, dict) else r
+                                       for r in rows])
+    return rec
+
+
 def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None,
              before: dict | None = None) -> list[str]:
     """Every problem with ``rec`` as a record of type ``rt``. ``is_a(type, target)``: whether a type stands for a
@@ -5089,6 +5104,8 @@ def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=Non
         if extra:
             problems.append(f"{rt.label}: {', '.join(extra)} {'is not a field' if len(extra) == 1 else 'are not fields'}"
                             f" of this record type")
+    if before:
+        rec = _without_held_cells(rt, rec, before)
     for f in rt.fields:
         p = _field_problem(rt, f, rec, partial_ok, members, is_a)
         if p:
