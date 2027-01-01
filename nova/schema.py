@@ -668,8 +668,6 @@ class RecordType:
     screen_adds: dict = field(default_factory=dict)  # name -> the tabs that end a shared screen it takes from its parent: the
     #   fields it and the types between add
     parent: str | None = None  # the path of a reference to its own type: its records form a tree
-    part_of: dict | None = None  # {"field", "path", "target"}: the reference to the one record that owns it, for a type
-    #   whose records are reached only through their owner (``part_of``, or ``owner`` with ``hidden = true``)
     owner: dict | None = None  # {"field", "path", "target", "hidden"}: ``owner = ...``: the types that may own a record
     #   of it and the required reference field (``owned_by``) that names which does
     links: list[dict] = field(default_factory=list)  # [{rel, label, to, many, help, back}]: links a person may make
@@ -718,6 +716,13 @@ class RecordType:
     #   own fields, in the base's order, on every type of the chain
     doc: dict = field(default_factory=dict, repr=False, compare=False)  # its definition merged with its parents'
     chain: tuple = field(default=(), repr=False, compare=False)  # ((id, version, sha), ...): itself and its parents
+
+    @property
+    def part_of(self) -> dict | None:
+        """``{"field", "path", "target"}``: where the records are kept, for a type whose records are reached only through
+        that one (``owner`` with ``hidden``); None for any other type. The older ``part_of = "<field>"`` is read into ``owner``."""
+        kept = self.owner
+        return {k: kept[k] for k in ("field", "path", "target")} if kept and kept["hidden"] else None
 
     def own_screen(self, name: str) -> Screen | None:
         """The screen of its own under a name: the one shown for that action, else the one of that id. A shared screen may have the
@@ -2325,18 +2330,16 @@ def _owner_field_raw(raw: dict, owners: list[str], problems: list) -> dict:
 
 
 def _check_owner(rt: "RecordType", doc: dict, owners: list[str] | None, base_map: dict, kin: set) -> list[str]:
-    """Sets ``rt.owner`` (and ``rt.part_of``, for a type whose records are reached only through their owner: ``hidden
-    = true``, or the older ``part_of``). ``part_of = "<field>"`` is ``owner`` over a field of the type's own, which
-    holds the one record that owns it; it is hidden, never of its own kind, and must be required."""
+    """Sets ``rt.owner``, ``hidden`` where its records are reached only through their owner (``hidden = true``, or the
+    older ``part_of``). ``part_of = "<field>"`` is ``owner`` over a field of the type's own, which holds the one record
+    that owns it; it is hidden, never of its own kind, and must be required."""
     if owners:
         pf = rt.field(OWNER_FIELD)
         if pf is None:  # the field was refused: its problems are said
             return []
         rt.owner = {"field": pf["name"], "path": pf["path"], "target": list(owners), "hidden": doc.get("hidden") is True}
-        if rt.owner["hidden"]:
-            if kin & set(owners):
-                return ["hidden: a record is not hidden under its own kind; for a tree, say parent"]
-            rt.part_of = {"field": pf["name"], "path": pf["path"], "target": list(owners)}
+        if rt.owner["hidden"] and kin & set(owners):
+            return ["hidden: a record is not hidden under its own kind; for a tree, say parent"]
         return []
     if not doc.get("part_of"):
         return []
@@ -2349,8 +2352,7 @@ def _check_owner(rt: "RecordType", doc: dict, owners: list[str] | None, base_map
         return [f"part_of: {name!r} must be required: {a_an(mid_sentence(rt.label))} never exists without its owner"]
     if kin & set(pf["target"]):
         return ["part_of: a record is not part of its own kind; for a tree, say parent"]
-    rt.part_of = {"field": pf["name"], "path": pf["path"], "target": list(pf["target"])}
-    rt.owner = {**rt.part_of, "hidden": True}
+    rt.owner = {"field": pf["name"], "path": pf["path"], "target": list(pf["target"]), "hidden": True}
     return []
 
 
