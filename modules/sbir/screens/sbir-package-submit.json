@@ -1,0 +1,17 @@
+{
+  "remark": "asked as the lead submits it to the agency (the workflow's way out Submitted to the agency)",
+  "id": "sbir-package-submit",
+  "title": "SBIR submission: submitted to the agency",
+  "for": "SbirPackage",
+  "as": [
+    "submit"
+  ],
+  "shows": false,
+  "tab": [
+    {
+      "fields": [
+        "portal_checklist"
+      ]
+    }
+  ]
+}

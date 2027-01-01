@@ -4856,18 +4856,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         schema.parse(self._def_row("type", tid)["source"], self)
                     except wfmod.DefinitionError as exc:
                         raise Invalid(f"the record type {tid} in {p.id} has problems", exc.problems) from None
-            for p, _ in parts:
-                for sid, src in p.screen_sources.items():
-                    sc = self._def_parse("screen", src, None)
-                    if sc.suggested and (problems := self.check_screen(sc)):   # (no type names it, so it is asked itself)
-                        raise Invalid(f"the screen {sid} in {p.id} has problems", problems)
         finally:
             self._installing = self._codes_to_come = False
 
     def _check_codes(self, parts) -> None:
-        """The types of each part that are keyed from another record's code, checked once what the modules add to each other's types is
-        in: the code may be a field one of them adds."""
+        """What of each part is checked once all of it is in: a screen that says what it is shown for, and the types that are keyed
+        from another record's code, which may be a field one of the modules adds."""
         for p in parts:
+            for sid, src in p.screen_sources.items():
+                sc = self._def_parse("screen", src, None)
+                # no type names it, so it is asked itself, once the workflows that bring fields are in
+                if sc.suggested and (problems := self.check_screen(sc)):
+                    raise Invalid(f"the screen {sid} in {p.id} has problems", problems)
             for tid in p.type_sources:
                 rt = self._def_get("type", tid)
                 if rt is not None and rt.key_from and (problems := self._key_from_problems(rt)):
