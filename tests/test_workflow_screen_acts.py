@@ -168,3 +168,33 @@ def test_the_keyboard_alone_gets_to_the_canvas_from_every_page_that_leads_there(
             page.until(f"location.pathname === {json.dumps(there)} && document.readyState === 'complete'")
         page.until(CANVAS)
         reach(page, ".dz-palette [data-kind]")
+
+
+def working(screen) -> dict:
+    """``FLOW`` with a piece of work in its first state that asks ``screen``."""
+    work = {"id": "do-it", "title": "Sound it", "kind": "task", "fields": [{"name": "done", "type": "boolean", "label": "Done"}], "screen": screen}
+    return {**FLOW, "state": [{**FLOW["state"][0], "work": [work]}, FLOW["state"][1]]}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("screen", ["create", [{"when": "record.depth > 8", "screen": "create"}, {"screen": ""}]], ids=["one", "by-condition"])
+def test_a_piece_of_work_and_each_row_of_a_choice_by_condition_have_the_two_buttons(hub, screen):
+    from test_workflow_editor_in_browser import editing, pick
+    specs.lending(hub)
+    yard_of(hub)
+    flow = working(screen if screen == "create" else [screen[0], {"screen": "create"}])
+    version = hub.propose_workflow(M(hub, "rana"), json.dumps(flow))["version"]
+    hub.approve_workflow(M(hub, "amara"), flow["id"], version)
+    rows = "[...document.querySelectorAll('dialog[open] .wf-screen-acts')].map((n) => [...n.querySelectorAll('a')].map((a) => a.getAttribute('href')))"
+    with editing(hub, "/workflows/berth-flow/edit", who="amara") as page:
+        page.click(pick("work:open:do-it"))
+        page.until("document.querySelector('dialog[open] .wf-screen-acts a')")
+        got = page.run(rows)
+        assert len(got) == (1 if screen == "create" else 2), got
+        for edit, new in got:
+            assert edit == "/define/screens/berth-create/edit?for=Berth" and new.endswith("&use=create"), got
+        if screen != "create":   # a row whose screen is taken back offers a new one alone, under a name after the work
+            page.run("(() => { const s = [...document.querySelectorAll('dialog[open] select[data-screens]')].pop(); s.value = ''; "
+                     "s.dispatchEvent(new Event('change', {bubbles: true})); })()")
+            first, last = page.run(rows)
+            assert len(first) == 2 and len(last) == 1 and last[0].endswith("&use=sound-it"), (first, last)
