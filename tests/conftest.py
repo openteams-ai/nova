@@ -99,9 +99,19 @@ def _the_process_clock():
         clock.real = was
 
 
+@pytest.fixture
+def standing():
+    """What every test stands on (its database, its clock, caches that never run out, the organization a fixture makes) is patched
+    here and not with ``monkeypatch``: a test that undoes its own patches half way (``monkeypatch.undo()``) would take these away
+    with them, and go on with caches that run out after seconds of real time, on the shell's own database."""
+    patches = Patches()
+    yield patches
+    patches.undo()
+
+
 @pytest.fixture(autouse=True)
-def _the_clock(monkeypatch):
-    monkeypatch.setattr(clock, "real", _CLOCK.read)
+def _the_clock(standing):
+    standing.setattr(clock, "real", _CLOCK.read)
 
 
 @pytest.fixture
@@ -423,11 +433,11 @@ def _answered() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _database(monkeypatch, request):
+def _database(standing, request):
     _TEST.update(names={}, used=[], bare=set())
     standin.NotInStandin.said.clear()
-    monkeypatch.setenv("NOVA_DATABASE", TEST_URI)
-    monkeypatch.setenv("NOVA_DATABASE_NAME", _ASIDE)  # the name itself: a subprocess opens it too
+    standing.setenv("NOVA_DATABASE", TEST_URI)
+    standing.setenv("NOVA_DATABASE_NAME", _ASIDE)  # the name itself: a subprocess opens it too
     import nova.store as st
     real = st.Store.__init__
 
@@ -437,13 +447,13 @@ def _database(monkeypatch, request):
             real(self, uri, _given(self.name), **k)
         if _BARE.fullmatch(self.name):
             _TEST["bare"].add(self.name)
-    monkeypatch.setattr(st.Store, "__init__", given)
+    standing.setattr(st.Store, "__init__", given)
 
     def asked_once(self, spec):
         asked = _Asked()
         ENSURE(SimpleNamespace(db=asked), spec)
         _index(self.db, asked, self.uri)
-    monkeypatch.setattr(st.Store, "ensure_indexes", asked_once)
+    standing.setattr(st.Store, "ensure_indexes", asked_once)
     try:
         yield
         _answered()
@@ -463,7 +473,7 @@ def _database(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
-def _nothing_remembered(monkeypatch):
+def _nothing_remembered(standing):
     """Every cache that lives in a module, or on a class, for the whole process starts each test empty, so what a test
     sees never depends on which tests ran before it in this process (a split of the suite into shards changes which
     do). What a Hub (or an Engine, a Restrictions, a ModelGateway, an App) keeps on itself needs nothing here: each
@@ -479,16 +489,16 @@ def _nothing_remembered(monkeypatch):
     from nova.integrations import convert
     from nova.web import module_pages, portal_app, prefix
     convert.reset_conversion()    # the 30 s memo that Collabora could not be reached
-    monkeypatch.setattr(convert, "_asked", None)   # and the organization that was asked where its editor is
+    standing.setattr(convert, "_asked", None)   # and the organization that was asked where its editor is
     web_access.forget_tools()       # what an outside server listed, kept for a while
     models._NEAR.clear()            # hosts found on the premises (a DNS answer)
     prefix.forget()                 # the prefixes a gateway was seen to send
     remarks._told.clear()           # the TOML files already warned about, once per process
     mcp_client._TEST_ALLOW.clear()
-    monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset())
+    standing.setattr(internet, "_TEST_REACHABLE", frozenset())
     for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"):  # the shell's own way out is no part of a test
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.lower(), raising=False)
+        standing.delenv(name, raising=False)
+        standing.delenv(name.lower(), raising=False)
     # and no cache runs out of time in the middle of a test: a count of reads, or a value read, would then depend on how
     # long the test took (a 2 s cache expiring between two askings made a read count 10 or 11). A cache here is kept
     # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.
@@ -497,7 +507,7 @@ def _nothing_remembered(monkeypatch):
                         (convert, "DOWN_FOR"),
                         (web_access, "KEEP_SECONDS"), (web_access, "KEEP_FAILED_SECONDS"), (models.ModelGateway, "OFFERED_FOR"),
                         (models.LiteLLM, "ROUTES_FOR"), (module_pages, "SAID_FOR"), (portal_app, "CONFIG_SECONDS")]:
-        monkeypatch.setattr(owner, name, forever)
+        standing.setattr(owner, name, forever)
     # the editor's discovery is kept by a class of the document control module, and each organization loads its own copy
     load = packmod._load_module
 
@@ -507,7 +517,7 @@ def _nothing_remembered(monkeypatch):
         if cool is not None:
             cool.Collabora.TTL = cool.Collabora.RETRY = forever
         return got
-    monkeypatch.setattr(packmod, "_load_module", loaded)
+    standing.setattr(packmod, "_load_module", loaded)
 
 
 def one_item_per_run(db) -> None:
@@ -1054,27 +1064,27 @@ def _worked(h):
 
 
 @pytest.fixture
-def tapas_runtime(monkeypatch):
+def tapas_runtime(standing):
     """What a hub needs to open in Tapas mode (``NOVA_AUTH=tapas``): it keeps nothing on disk, so ``NOVA_SECRET`` is
     required (a random one here, unless the test already has one) and, with a state folder, ``NOVA_ANCHORS`` must be a
     Mongo address: a scratch database of its own on the test Mongo, dropped after. It does not turn Tapas mode on."""
     import secrets
     import urllib.parse
     if not os.environ.get("NOVA_SECRET"):
-        monkeypatch.setenv("NOVA_SECRET", secrets.token_hex(16))
+        standing.setenv("NOVA_SECRET", secrets.token_hex(16))
     name = f"anchors_scratch_{secrets.token_hex(5)}"
     parts = urllib.parse.urlsplit(TEST_URI)
     url = urllib.parse.urlunsplit(parts._replace(path=f"/{name}"))
-    monkeypatch.setenv("NOVA_ANCHORS", url)
+    standing.setenv("NOVA_ANCHORS", url)
     yield url
     from nova.store import client_for
     client_for(TEST_URI).drop_database(name)
 
 
 @pytest.fixture
-def hub(monkeypatch, request):
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
+def hub(standing, request):
+    standing.setenv("NOVA_SECRET", "test-secret")
+    standing.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
     if "worked" in request.fixturenames:  # the test wants the worked hub: copy that one, and worked() returns it
         h = snapshot_hub("worked", workshop_overlay(), _worked)
         h._test_worked = True
@@ -1739,6 +1749,7 @@ def kit(hub, code, *rows, by="rana"):
 @pytest.fixture
 def field_lists_of_old(monkeypatch):
     """As an organization from before #782 could make them: a proposed type may give a field an access list of its own. For what Nova
-    goes on doing with such a field, which it keeps reading (``nova/field_schemes.py``); that none is made now has its own test."""
+    goes on doing with such a field, which it keeps reading (``nova/field_schemes.py``); that none is made now has its own test, which lifts
+    this with ``monkeypatch.undo()``: so it is patched with the test's own."""
     from nova.hub import Hub
     monkeypatch.setattr(Hub, "_new_field_lists", lambda self, rt: [])

@@ -1,5 +1,6 @@
 """The clock the tests read (tests/conftest.py): one clock, ``clock.real``, which a test can stop. A result that compares two
 dates must not depend on the day or the time it runs."""
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -62,3 +63,13 @@ def test_back_dating_counts_from_the_test_clock(hub, frozen_clock):
     with clock.back_dated(then):
         assert clock.instant() == then
         assert clock.instant().astimezone(HALIFAX).strftime("%Y-%m-%d %H:%M") == day.strftime("%Y-%m-%d %H:%M")
+
+
+def test_a_test_that_undoes_its_own_patches_keeps_what_every_test_stands_on(monkeypatch):
+    from nova import restrictions
+    from nova.engine import Engine
+    was = (restrictions._TTL, Engine.ZONE_FOR, clock.real, os.environ["NOVA_DATABASE"])
+    assert was[0] == was[1] == 1e9
+    monkeypatch.setattr(restrictions, "_TTL", 1.0)
+    monkeypatch.undo()
+    assert (restrictions._TTL, Engine.ZONE_FOR, clock.real, os.environ["NOVA_DATABASE"]) == was
