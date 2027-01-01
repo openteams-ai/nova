@@ -18,7 +18,7 @@
     "owner: not hidden: a document is listed and searched as any record is",
     "unique: no two documents share a document number (any kind of document); the refusal names the one that holds it and its status; a discarded draft (gone) frees its number, a superseded one keeps it",
     "pattern (the field template): a document ticked as a template is a form, not company knowledge: an agent step's broad source (type:Document) leaves it out, while a source that names it still reads it",
-    "change_kind_by: only the keeper or a document controller changes the kind of a document (core 1.27); never while a run is open on it, nor to a kind with another lifecycle"
+    "only the keeper or a document controller changes the kind of a document (the workflow Control a document says so, core 1.27); never while a run is open on it, nor to a kind with another lifecycle"
   ],
   "id": "Document",
   "dropped_notes": ["to_fill"],
@@ -43,10 +43,6 @@
     "when": "record.status in ['draft', 'review', 'released', 'retiring']"
   },
   "layout": "record",
-  "change_kind_by": {
-    "fields": ["keeper"],
-    "roles": ["document-controller"]
-  },
   "summary": "A policy, procedure or form under document control.",
   "field": [
     {

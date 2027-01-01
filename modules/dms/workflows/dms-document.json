@@ -17,6 +17,12 @@
     "proposed for withdrawal)."
   ],
   "record": "Document",
+  "change_kind_by": {
+    "Document": {
+      "fields": ["keeper"],
+      "roles": ["document-controller"]
+    }
+  },
   "start": {
     "to": "draft",
     "label": "Taken under control",
