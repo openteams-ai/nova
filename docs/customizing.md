@@ -1703,9 +1703,32 @@ record. An action is in one place or the other, never in both.
 
 **Actions** shows these too, in a second table, **From modules**: every action that is Python in the package of a module, a connector or
 the organization's own, with what it does, where it comes from and how many steps use it. Each has a page to read: what it does (the first
-paragraph of the function's docstring), what it is given (`ACTION_PARAMS`), every step that uses it and the function's code. Nothing is
-changed there. Whoever may read the organization's action definitions reads these, and a workflow they may not open isn't named. A function
-that stands in for another says which with `functools.wraps`, so that the page shows the code that does the work.
+paragraph of the function's docstring), what it is given (`ACTION_PARAMS`), what it gives back (`ACTION_OUTPUT`), every step that uses it
+and the function's code. Whoever may read the organization's action definitions reads these, and a workflow they may not open isn't
+named. A function that stands in for another says which with `functools.wraps`, so that the page shows the code that does the work.
+
+**An organization can make its own version of a module's action**, which stands in for the module's everywhere a step names it; no
+workflow is changed. **Make your own version** on the action's page opens the editor with what the module says goes in and comes out.
+
+- The version takes every parameter and gives back every output of the module's, under the same name and kind; it may give more.
+- It is an own action in every other way: it reads, asks for and writes what its definition names, and no more.
+- It is judged where it is approved, for nobody approves the workflows again. The approver reads every workflow and step it will run in
+  (those they may not open only counted), and it passes each check a workflow's proposal makes of an own action there, or it is refused
+  and the step is named. A step written for the module names nothing to ask Nova for (`reads`), so a version that asks is refused there.
+- Work under way finishes with the one it began with. **Back to the default** puts the module's own back, approved like any change.
+
+Some can't be replaced yet, and the action's page says why: one whose module doesn't declare what it takes and gives back; one that
+writes an agent's words before anybody has read them; and one a workflow runs when work is cancelled, once for each item of a list, to
+keep each answer as it is handed in, or with a refusal of the answer. An action in two files (`actions/`) says in its definition what it
+takes and gives, so the same rule holds for a new version of it, and **Back to the default** puts the module's text back. The module's
+own page lists what was changed here.
+
+A module declares, in `pack.py` beside `ACTION_PARAMS`, a literal table of what each action gives back, field specs as an own action's
+`output` (`[]`: nothing):
+
+```python
+ACTION_OUTPUT = {"visitors.sign-out": [{"name": "summary", "type": "text"}]}
+```
 
 **An action can be what a gate asks**: one that only answers `{"ok": true}` or `{"ok": false, "message": "..."}`, writes nothing and asks Nova for nothing ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)).
 
