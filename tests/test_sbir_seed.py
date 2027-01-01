@@ -5,7 +5,7 @@ import secrets
 import pytest
 
 from conftest import TEST_URI, snapshot_onto
-from nova import cli
+from nova import cli, list_actions
 from nova.hub import Hub
 from nova.store import client_for
 from oldhub import pinned
@@ -66,14 +66,15 @@ def test_an_export_gives_the_same_organization_back_and_its_submission_goes_on(l
 def test_its_two_pages_and_its_card_say_the_same_there(loaded):
     """Undo: leave the open work (``items``) out of what a seed saves, and the month page no longer says who has the submission."""
     h, two, ref = loaded
-    for who in ("priya", "ethan", "daniel"):
-        for said in (lambda x: x.pack.pages["sbir.still-open"]["show"](x, x.member(who), {}), lambda x: month(x, who)):
-            here = said(h)
-            assert h.key_of(ref) in str(here) and said(two) == here, who
     for x in (h, two):   # two fields open again, so that the card has something to say: a file as its template gave it
         cert = package_docs(x, ref)["Certifications"].split("/", 1)
         was = x.db.record_versions.find({"type": cert[0], "id": cert[1]}, sort=[("version", 1)])[0]["data"]["file"]
         x.records.update(*cert, {**x.records.read(*cert), "file": was})
     for who in ("priya", "ethan", "daniel"):
-        shown = [x.pack.panels["sbir.still-open"]["show"](x, x.member(who), ref, x.redact(x.member(who), read(x, ref))) for x in (h, two)]
-        assert shown[0] and shown[0] == shown[1], who
+        lists = lambda x: [list_actions.worked_out(x, x.member(who), a, "") for a in ("sbir.still-open", "sbir.open-documents")]   # noqa: E731
+        for said in (lists, lambda x: month(x, who)):
+            here = said(h)
+            assert h.key_of(ref) in str(here) and said(two) == here, who
+    for who in ("priya", "ethan", "daniel"):
+        shown = [list_actions.worked_out(x, x.member(who), "sbir.still-open", ref) for x in (h, two)]
+        assert shown[0]["rows"] and shown[0] == shown[1], who

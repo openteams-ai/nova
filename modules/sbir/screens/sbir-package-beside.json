@@ -1,0 +1,25 @@
+{
+  "remark": "the cards beside a submission's page: its own two, then what stands beside every package's page (document control's screen for a package)",
+  "id": "sbir-package-beside",
+  "title": "SBIR submission: beside its page",
+  "for": "SbirPackage",
+  "as": ["beside"],
+  "shows": true,
+  "tab": [
+    {
+      "label": "Beside",
+      "fields": [
+        {"widget": "list", "title": "Ready in time?", "action": "sbir.still-open", "empty": "hide", "see": "sbir-still-open"},
+        {"widget": "list", "title": "Documents, and who must answer", "action": "sbir.open-documents", "empty": "hide"},
+        {
+          "widget": "list",
+          "title": "Intentionally left blank, not part of what is sent",
+          "type": "Document",
+          "where": "record.owned_by under of and record.left_blank != null and record.left_blank != ''",
+          "columns": ["title", "blank_because", "blank_by", "blank_on"]
+        },
+        {"widget": "list", "title": "Open tracked changes", "action": "dms.open-changes", "when": "record.has_changes"}
+      ]
+    }
+  ]
+}

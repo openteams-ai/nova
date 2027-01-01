@@ -4,12 +4,15 @@ import re
 LIVE = ("drafting", "review", "approved", "released")
 FILLING = ("template-missing", "template-coming", "researching", "dossier-failed", "filling", "finding", "to-research", "next")
 PRICE, CAP = "total_price", "price_cap"
+SHOWN, COUNTED, ASKS = 10, 6, 140   # in every submission: how many are listed, files whose pages are counted, documents looked into
+ONLY = "It counts only the documents you may open, and not those left blank on purpose."
 MARK = "{REQUIRES INPUT}"
 SIGNS = re.compile(r"(?<![a-z])(?:signatures?|signed[\s_-]+(?:by|on|for)|date[\s_-]+signed|sign[\s_-]+here|certify|certifies|attests?)(?![a-z])", re.I)
 AMOUNT = re.compile(r"\$?\s*(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?")
 ADDED = re.compile(r"^(.+)\.row(\d+)$")
 OFFICE = ("docx", "xlsx", "pptx")
 NOT_WORD, FAILED = "Not a Word document, so not counted", "The office editor could not count the pages (it may not be set up)"
+LATER = "Not counted here: its own page counts them"
 
 
 def some(n, one):
@@ -94,15 +97,15 @@ def documents(ref, nova):
     return sorted((d for d in found if not d["fields"].get("left_blank")), key=lambda d: (len(d["key"] or ""), d["key"] or "", d["ref"]))
 
 
-def look(ref, record, nova, state):
-    """What each document of the submission has open, and what its workbooks name as price and cap."""
+def look(ref, record, nova, state, found, room):
+    """What each document of the submission has open, and what its workbooks name as price and cap. ``room``: how many more page counts."""
     defs = definitions(record, nova)
     agent, person = people(record, nova)
     if state not in FILLING:
         agent = ""
     most = {str(k).strip().casefold(): int(v) for k, v in ((record.get("limits") or {}).get("pages") or {}).items()}
     docs, cells = [], []
-    for d in documents(ref, nova):
+    for d in found:
         title = d["fields"].get("title") or ""
         key = d["key"] or ""
         name = f"{key} {title}" if key and key not in title else title or key
@@ -123,7 +126,10 @@ def look(ref, record, nova, state):
         if one["most"]:
             if ext != "docx":
                 one["why"] = NOT_WORD
+            elif not room[0]:
+                one["why"] = LATER
             else:
+                room[0] -= 1
                 one["pages"] = nova.pages(d["ref"], "file")
                 one["why"] = "" if one["pages"] is not None else FAILED
         if ext == "xlsx" and fields is not None:
@@ -196,20 +202,42 @@ def pages(docs):
     return row("Pages against the limit", f"{some(len(over), 'document')} over", "attention", " ".join(said))
 
 
-def run(input, nova):
-    record = input["record"]
-    if not record:
-        return {"rows": []}
-    fields, state = record["fields"], record["state"]
+def under_way(record, state):
     status = state if state in LIVE else "drafting" if state in FILLING else state
-    if status not in LIVE or fields.get("submitted_on") or fields.get("result"):
-        return {"rows": []}
-    agent, docs, cells = look(record["ref"], fields, nova, state)
+    return status in LIVE and not record.get("submitted_on") and not record.get("result")
+
+
+def rows_of(ref, record, state, found, room, nova):
+    agent, docs, cells = look(ref, record, nova, state, found, room)
     rows = []
     if any(d["open"] or d["unread"] for d in docs):
-        rows.append(still_open(fields, agent, docs))
+        rows.append(still_open(record, agent, docs))
     if any(PRICE in c for _, c in cells):
         rows.append(price(cells))
     if any(d["most"] and d["pages"] is not None and d["pages"] > d["most"] for d in docs):
         rows.append(pages(docs))
-    return {"rows": rows}
+    return rows
+
+
+def run(input, nova):
+    here, room = input["record"], [COUNTED]
+    if here:
+        one = nova.records.one(here["ref"])
+        if one is None or not under_way(one["fields"], one["state"]):
+            return {"rows": []}
+        rows = rows_of(here["ref"], one["fields"], one["state"], documents(here["ref"], nova), room, nova)
+        return {"rows": [{"submission": None, **r} for r in rows], "notes": [ONLY] if rows else []}
+    mine = [r for r in every(nova, "SbirPackage") if under_way(r["fields"], r["state"])]
+    mine.sort(key=lambda r: (str(r["fields"].get("close_date") or "9999"), r["ref"]))
+    out, looked_into, shown = [], 0, 0
+    for r in mine:
+        if shown == SHOWN or looked_into >= ASKS:
+            break
+        found = documents(r["ref"], nova)
+        looked_into += len(found)
+        shown += 1
+        out += [{"submission": r["ref"], **row_} for row_ in rows_of(r["ref"], r["fields"], r["state"], found, room, nova)]
+    notes = [ONLY] if out else []
+    if len(mine) > shown:
+        notes.append(f"The {shown} that close first are here: {some(len(mine) - shown, 'more submission')} can be read on {'its' if len(mine) - shown == 1 else 'their'} own page.")
+    return {"rows": out, "notes": notes}

@@ -9,7 +9,8 @@ space, whatever record the page is of. Whoever may not open it gets nothing in i
 is (:func:`told`, :func:`kept`).
 
 A list may name an action of the organization's that gives one instead (``{"widget": "list", "action": "own.still-open"}``,
-``nova/list_actions.py``), and then says nothing else of what it shows: only ``empty``, words for when there is no row, or ``"hide"``.
+``nova/list_actions.py``), and then says nothing else of what it shows: only ``empty``, words for when there is no row, or ``"hide"``,
+and ``see``, the id of a view that says it all, linked by its title under the rows for whoever may open it.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from . import expr, hooks, pictures, remarks, schema, visibility
 from . import views as viewmod
 
 KINDS = {"list": "list", "board": "board", "number": "count", "picture": "picture"}   # a screen's name for it -> the view's
-SAYS = {"list": ("type", "via", "where", "columns", "sort", "descending", "empty", "action"),
+SAYS = {"list": ("type", "via", "where", "columns", "sort", "descending", "empty", "action", "see"),
         "board": ("type", "via", "where", "columns", "group_by", "empty"),
         "number": ("type", "via", "where", "measure"),
         "picture": ("picture", "version", "closed")}   # ``closed``: one its reader may not open (:func:`told`)
@@ -44,8 +45,10 @@ def read(x: dict, what: str, problems: list[str]) -> dict:
     name = x["widget"]
     out = {"widget": name, "title": str(x.get("title") or "").strip(), "said": {k: x[k] for k in SAYS[name] if x.get(k) is not None}}
     if "action" in out["said"]:
-        if name != "list" or set(out["said"]) - {"action", "empty"} or not all(isinstance(v, str) for v in out["said"].values()):
+        if name != "list" or set(out["said"]) - {"action", "empty", "see"} or not all(isinstance(v, str) for v in out["said"].values()):
             problems.append(f'{what}: a list that an action gives says "action" and nothing of what it shows (no type, via, where, columns)')
+    elif "see" in out["said"]:
+        problems.append(f'{what}: "see" names the view that says it all, and goes with a list an action gives')
     elif name != "picture" and not isinstance(out["said"].get("type"), str):
         problems.append(f'{what}: say which record type it shows ("type")')
     else:

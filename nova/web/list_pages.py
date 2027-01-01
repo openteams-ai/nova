@@ -43,7 +43,7 @@ class ListPages:
     def listed_screen_address(self, sid: str, key: str, ref: str) -> str:
         return f"/listed/screen/{sid}/{key}?{urllib.parse.urlencode({'of': ref})}"
 
-    def _listed_rows(self, me, key: str, ref: str, *, all_at: str = "", empty: str = "") -> str:
+    def _listed_rows(self, me, key: str, ref: str, *, all_at: str = "", empty: str = "", see: str = "") -> str:
         """The rows, for ``me``. ``all_at``: where every row is, and then only the first :data:`FIRST` are here. ``empty``: what the widget says
         with no row, or ``"hide"``: the card goes. One that failed, or left rows out, is never hidden."""
         try:
@@ -65,6 +65,8 @@ class ListPages:
         if len(got["rows"]) > len(rows):
             out += f"<p class='col-rest'><a href=\"{e(all_at)}\">All of it</a></p>"
         out += "".join(f"<p class='muted small'>{e(n)}</p>" for n in got["notes"])
+        if see and (v := self.hub.view(see)) is not None and self.hub.views_open_to(me, [v]):
+            out += f"<p class='small'><a href=\"/views/{e(see)}\">{e(v.title)}</a></p>"
         if got["outside"]:
             out += f"<p class='muted small'>Holds words from outside the organization: {e(got['outside'])}.</p>"
         return out
@@ -91,11 +93,11 @@ class ListPages:
                  for c, v in zip(columns[rest:], cells[rest:]) if v is not None]
         return head + "".join(f"<br><span class='muted small'>{x}</span>" for x in under)
 
-    def _listed_page(self, req, key: str, ref: str, title: str, address: str, crumbs=(), empty: str = ""):
+    def _listed_page(self, req, key: str, ref: str, title: str, address: str, crumbs=(), empty: str = "", see: str = ""):
         """What both addresses answer: the rows alone (``part``), or the page that asks for all of them."""
         part = req["query"].get("part")
         if part in ("first", "all"):
-            return self._listed_rows(req["me"], key, ref, all_at=address if part == "first" else "", empty=empty)
+            return self._listed_rows(req["me"], key, ref, all_at=address if part == "first" else "", empty=empty, see=see)
         return self.layout(req, title, f"<div class='section' data-listed><div data-listed-rows><p class='muted' role='status'>Working it out.</p>"
                                        f"<p><a href=\"{e(address + ('&' if '?' in address else '?') + 'part=all')}\">Show it</a></p></div></div>"
                                        f"<p class='muted small'>{NOT_ALL}</p>",
@@ -121,7 +123,8 @@ class ListPages:
         beside = hub.screen_for(rt, schema.BESIDE, hub.records.read(rtype, rid))
         return self._listed_page(req, key, ref, title, self.listed_screen_address(sid, key, ref),
                                  crumbs=((hub.labelled(rec, short=True, seen=True), self.record_href(ref)),),
-                                 empty=widget.get("said", {}).get("empty") or (HIDE if beside is not None and beside.id == sid else ""))
+                                 empty=widget.get("said", {}).get("empty") or (HIDE if beside is not None and beside.id == sid else ""),
+                                 see=widget.get("said", {}).get("see") or "")
 
     def page_listed_view(self, req, vid, key):
         v = self._view_here(req["me"], vid)

@@ -710,7 +710,6 @@
   "tests/test_sbir_states.py": 0.0,
   "tests/test_sbir_states_let_go.py": 66.3,
   "tests/test_sbir_step_sources.py": 146.1,
-  "tests/test_sbir_still_open_own.py": 190.4,
   "tests/test_sbir_submission.py": 1512.9,
   "tests/test_sbir_submission_screen.py": 425.5,
   "tests/test_sbir_submit_screen.py": 116.7,

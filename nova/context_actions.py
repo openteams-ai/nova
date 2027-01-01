@@ -708,7 +708,7 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
     answers = answering(hub, block, ref, member)
     answers.run = of_run   # what ``agent_for`` finds the work in
     record = None
-    if a.reads and "/" in ref and hub.is_a(ref.split("/")[0], a.record):
+    if (a.reads or a.gives) and "/" in ref and hub.is_a(ref.split("/")[0], a.record):   # a list is told which record it is on, fields or none
         rt = hub.record_type(ref.split("/")[0])
         try:
             seen = answers._read(member, rt, ref.split("/", 1)[1])

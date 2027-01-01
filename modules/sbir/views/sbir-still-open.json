@@ -1,0 +1,41 @@
+{
+  "id": "sbir-still-open",
+  "title": "What is still open in each submission",
+  "summary": "Each submission the agency does not have yet, the soonest to close first: its state and who has it now, what is open in it, and the documents with something open.",
+  "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Submissions under way",
+      "type": "SbirPackage",
+      "where": "record is open and record.submitted_on == null",
+      "sort": "close_date",
+      "limit": 1000,
+      "columns": [
+        "title",
+        {"path": "status", "label": "Stage"},
+        {"label": "Who has it now", "holder": true},
+        {"path": "close_date", "label": "Closes"},
+        {"label": "Days left", "days_until": "close_date"},
+        {"path": "sme", "label": "Answers for it"},
+        {"path": "score", "label": "Score"}
+      ],
+      "empty": "No submission is being worked on.",
+      "grid": {"x": 0, "y": 0, "w": 12, "h": 4}
+    },
+    {
+      "kind": "list",
+      "title": "Ready in time?",
+      "action": "sbir.still-open",
+      "empty": "Nothing is open or over.",
+      "grid": {"x": 0, "y": 4, "w": 12, "h": 5}
+    },
+    {
+      "kind": "list",
+      "title": "Documents, and who must answer",
+      "action": "sbir.open-documents",
+      "empty": "No document has anything open.",
+      "grid": {"x": 0, "y": 9, "w": 12, "h": 5}
+    }
+  ]
+}

@@ -1428,7 +1428,7 @@ record of the page; in a view `{"kind": "list", "action": "own.open-visits"}`, w
 It is worked out **as the person looking**, with what they may read and no more, after the page is drawn: the page stands while it works,
 and says so in a sentence when it fails or takes more than a few seconds. A row that names a record they may not open is left out, and
 nothing of what it gave is kept. With no row the card says so (the widget's `empty` words), or with `"empty": "hide"` is not there (so is one beside a page that says no words); one that
-failed, was slow or left rows out is never hidden (core 1.334). A card shows the first 20 rows and the way to all of them. Words it read from outside the organization
+failed, was slow or left rows out is never hidden (core 1.334). A card shows the first 20 rows and the way to all of them. A list widget of a screen may name a view (`"see": "<view id>"`): the card links to it by its title, for a person who may open it. Words it read from outside the organization
 are said to be so under the list. Its approver reads "gives a list; changes nothing".
 
 #### Showing something worked out on a step

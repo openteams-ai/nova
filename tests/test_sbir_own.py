@@ -16,7 +16,7 @@ REFUSED = []
 PARTIAL = {
     "type SbirBatch": [],
     "type SbirPackage": [],
-    **{f"view sbir-{v}": ["who it is for: saved on its page, not from a chat"] for v in ("batches", "month", "solicitations", "submissions")},
+    **{f"view sbir-{v}": ["who it is for: saved on its page, not from a chat"] for v in ("batches", "month", "solicitations", "still-open", "submissions")},
 }
 
 

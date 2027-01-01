@@ -16,7 +16,7 @@ def test_the_submission_has_the_page_and_the_questions_its_type_drew(firm):  # n
     for name in ("view", "submit"):
         assert firm.screen_for(rt, name).tabs == before.own_screen(name).tabs, name
     assert {r["action"]: r["screen"] for r in firm.records.read("ScreenSpecification", "standard")["screens"] if r["type"] == "SbirPackage"} \
-        == {"view": "sbir-package-view", "submit": "sbir-package-submit"}
+        == {"view": "sbir-package-view", "submit": "sbir-package-submit", "beside": "sbir-package-beside"}
 
 
 def test_a_space_s_own_screen_specification_may_name_the_submission_which_only_a_workflow_makes(firm):  # noqa: F811

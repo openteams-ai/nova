@@ -14,7 +14,7 @@
         },
         {
           "label": "What is still open in each submission",
-          "href": "/pages/sbir/still-open"
+          "href": "/views/sbir-still-open"
         }
       ],
       "grid": {

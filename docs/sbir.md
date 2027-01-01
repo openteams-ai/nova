@@ -42,7 +42,7 @@ module's tests run on.
 | `sbir-reviewer`, `sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
 | `sbir-batches`, `sbir-submissions` | The views of each |
 | SBIR topics and submissions (`/views/sbir-month`) | A view: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
-| The card "Ready in time?" on a submission, and the page `/pages/sbir/still-open` | What is still open in a submission ("What is still open", below) |
+| The card "Ready in time?" on a submission, and the view `/views/sbir-still-open` | What is still open in a submission ("What is still open", below) |
 | Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), under **Records** in Setup. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each submission are controlled documents (a submission a package of them), so they have the document lifecycle (draft, review, released and the rest),
@@ -406,22 +406,19 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 ## What is still open
 
-Whoever opens a submission sees what is in the way, without opening each document (`modules/sbir/lib/screen.py`). The card "Ready in time?" on the submission's own page names only what is open or over: the fields still to fill and who must answer them, and the documents over their page limit, with the price where a workbook has one. It isn't there when it has nothing to say, or before the submission has documents. The closing date is among the submission's details, the signatures are on the strip of its workflow and the Signatures tab, and the score is among its details too.
+Whoever opens a submission sees what is in the way, without opening each document. Beside its page, the card **Ready in time?** says what is open or over: the fields still to fill and who must answer them, the price against the cap where a workbook has one, and the documents over their page limit; a second card lists the documents with something open. A card with nothing to say isn't there. Both are worked out as the person looking, by two actions of the module (`sbir.still-open`, `sbir.open-documents`) that only read.
 
-The card links to the page "What is still open in each submission" (`/pages/sbir/still-open`, linked from the plain list of submissions too). The page says six things of each submission the agency does not have yet, the nearest closing date first, then each document with something open and who must answer it. Adding `?of=SBIR-12` to its address shows that submission alone.
+The card links to the view **What is still open in each submission** (`/views/sbir-still-open`, linked from the plain list of submissions too, and open to the roles sbir-lead, sbir-manager and sbir-sme). Its table has who has each submission now, in which state, and by when; under it the same two lists over every submission the agency does not have yet, the soonest to close first. A submission's signatures are the work on its own page, on the strip of its workflow and the Signatures tab; its score is among its details.
 
 | Line | Where it is read from |
 |---|---|
-| Closing date | the submission's `close_date`, in days from today in the organization's own time zone |
 | Fields still to fill | the documents' files, by the rule that stops a submission from being sent on; a field the template says may stay empty is counted apart. While the analyst agent is still filling, its own fields wait for it. A field that is marked `{REQUIRES INPUT}`, that signs, or that the template says a person answers waits for the SME, or for anyone in the group when no SME is named |
 | Price against the cap | two cells of the submission's cost workbook, by their names: `total_price` and `price_cap` |
-| Pages against the limit | the limits the submission was made with, and the page count of the check that stops it. Counting makes the office editor lay the document out, which takes seconds, so only the page counts, at most six documents at a time; the card shows the count from then on, until the file changes |
-| Signatures | the signatures the workflow asks for in this pass: one given before the submission was sent back does not count, nor one whose submission has changed since |
-| Score | the total of the latest score, and how many suggestions are open |
+| Pages against the limit | the limits the submission was made with, and the page count of the check that stops it. Counting makes the office editor lay the document out, which takes seconds, so at most six documents are counted at a time; a document over the count says so on the submission's own page |
 
 **To show the price**, name two cells in the cost workbook of the template (in Excel, Formulas, Define Name): `total_price` for the total, `price_cap` for the most the agency pays. Either may begin with `fill_`, when a person or the analyst fills it. Nova shows what the workbook worked out and adds nothing up. While a cell of the workbook is left empty for a person, the total leaves it out: the price is said to be so far, and that it may be short. A solicitation's profile has no field for the cap.
 
-What is not known is said in words, never as 0: no closing date, no approved profile, no page limit in it, no cell of that name, a name that points to no cell or to several, a total that shows an error. A document you may not open is left out without a word. On the card, what is not known is left out unless someone has to act on it. The card is gone once the agency has the submission or it is withdrawn. Nothing here writes a record, and no model is asked; that a person saw the submission is written down as when they open it.
+What is not known is said in words, never as 0: no cell of that name, a name that points to no cell or to several, a total that shows an error. A document you may not open is left out without a word. The card is gone once the agency has the submission or it is withdrawn. Nothing here writes a record, and no model is asked; that a person saw the submission is written down as when they open it.
 
 ## A submission's details
 

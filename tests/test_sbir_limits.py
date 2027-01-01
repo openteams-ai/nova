@@ -53,9 +53,16 @@ class Firm:
         return self.keep(f"submission {n}", f"SbirPackage/{got['id']}", "ethan")
 
 
+STILL = [f"/listed/view/sbir-still-open/{a}?part=all" for a in ("sbir.still-open", "sbir.open-documents")]   # the two lists of the view
+
+
+def beside(ref: str) -> list[str]:
+    return [f"/listed/screen/sbir-package-beside/{a}?of={ref}&part=all" for a in ("sbir.still-open", "sbir.open-documents")]
+
+
 def pages(f: Firm, who: str) -> dict[str, tuple[int, str]]:
     app, refs = App(f.hub, dev=True), list(f.at.values())
-    urls = ["/", "/views/sbir-month", "/pages/sbir/still-open", f"/pages/sbir/still-open?of={f.hub.key_of(f.at['open'])}", "/tasks", "/runs?all=1", "/board", "/records?all=1",
+    urls = ["/", "/views/sbir-month", "/views/sbir-still-open", *STILL, *beside(f.at["open"]), "/tasks", "/runs?all=1", "/board", "/records?all=1",
             f"/search?q={WORD}", f"/search/suggest?q={WORD}", "/records/SbirPackage", "/records/SbirPackage?group=status", "/records/SbirPackage/export?format=csv", "/records/SbirPackage/export?all=1&format=csv", "/api/places?type=Document"]
     urls += [f"/records/{r}{x}" for r in refs for x in ("", "/edit", "/history.csv", "/export", "?tab=links", "?tab=history", "?tab=documents")] + [f"/api/records/{r}" for r in refs]
     out = {u: asked(app, who, u) for u in urls} | tools_asked(f, who, refs, (WORD, "submission"))
@@ -80,28 +87,13 @@ def test_the_pages_of_the_module_leave_out_a_submission_under_a_limit_and_count_
     f.another(2)
     after = pages(f, "sophie")
     for got in (before, after):
-        code, page = got["/views/sbir-month"]
-        got["/views/sbir-month"] = code, re.sub(r'data-view-tag="[^ >]*', "", page)
+        for u in ("/views/sbir-month", "/views/sbir-still-open"):
+            code, page = got[u]
+            got[u] = code, re.sub(r'data-view-tag="[^ >]*', "", page)
     assert (f.told(after), differs(before, after)) == ({}, {}), json.dumps(differs(before, after), indent=1)
     assert re.search(r"Submissions under way</h2>(?:<[^>]*>|\s)*1<", before["/views/sbir-month"][1])
     told = tells(f, pages(f, "priya"), (WORD, "submission"))
-    assert {"/views/sbir-month", "/pages/sbir/still-open", "/records/SbirPackage", "/records/SbirPackage/export?format=csv", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
-
-
-def test_the_page_of_what_is_still_open_answers_the_key_of_a_limited_submission_as_a_key_of_nothing(firm):   # noqa: F811
-    h = firm
-    subs = made(h, fielded=True)
-    f = Firm(h, open=subs[A])
-    key = h.key_of(f.keep("second", subs[B], "chloe"))
-    show = h.pack.pages["sbir.still-open"]["show"]
-    said = []
-    for of in (key, "SBIR-9999"):
-        try:
-            said.append(json.dumps(show(h, M(h, "sophie"), {"of": of}), default=str).replace(of, "KEY"))
-        except HubError as exc:
-            said.append(f"{type(exc).__name__}: {exc}".replace(of, "KEY"))
-    assert said[0] == said[1]
-    assert h.short_title(read(h, subs[B])) in json.dumps(show(h, M(h, "priya"), {"of": key}), default=str)
+    assert {"/views/sbir-month", "/views/sbir-still-open", "/records/SbirPackage", "/records/SbirPackage/export?format=csv", f"/api/records/{f.at['batch']}"} <= set(told), sorted(told)
 
 
 def test_a_document_of_a_submission_under_a_limit_is_in_no_count_of_what_is_still_open(firm):   # noqa: F811
@@ -110,14 +102,14 @@ def test_a_document_of_a_submission_under_a_limit_is_in_no_count_of_what_is_stil
     f = Firm(h, open=subs[A])
     may_limit(h, "Document", "sbir-lead")
     app = App(h, dev=True)
-    urls = ["/pages/sbir/still-open", f"/pages/sbir/still-open?of={h.key_of(subs[A])}", f"/records/{subs[A]}"]
+    urls = [*STILL, *beside(subs[A]), f"/records/{subs[A]}"]
     costs = package_docs(h, subs[A])["Cost workbook"]
     h.records.place(*costs.split("/", 1), {**read(h, costs), "title": f"{WORD} workbook"})
     whole = {u: asked(app, "sophie", u) for u in urls}
     f.keep("costs", costs, "ethan")
     f.blobs.append(read(h, costs)["file"]["blob"])
     assert tells(f, {u: asked(app, "sophie", u) for u in urls}) == {}
-    assert set(tells(f, whole)) == set(urls)
+    assert set(tells(f, whole)) >= {STILL[1], beside(subs[A])[1]}
 
 
 # ------------------------------------------------------------------------------------------------ what is written on a batch
@@ -325,8 +317,8 @@ ASKED = {  # every page, panel and provider of the modules, and the test that as
     "test_limits_packages.py": {"dms-still-to-fill", "dms-package-left",
                                 "dms-next-to-fill", "dms-left-to-fill", "dms-left-blank", "dms-figures-drawn", "dms-package-score", "dms-template-undefined",
                                 "dms-scoring"},
-    "a page that is now a view, and shows nothing of its own": {"sbir.month"},
-    "test_sbir_limits.py": {"sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
+    "a page that is now a view, and shows nothing of its own": {"sbir.month", "sbir.still-open"},
+    "test_sbir_limits.py": {"sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
     "of the run's own record alone": {"dms-document-fields", "sbir-batch", "sbir-topic", "sbir-research-topics", "sbir-research-areas", "sbir-dossier", "sbir-dossier-notes", "sbir-solicitation"},
     "of the assessment of the run's own record, which leaves limited documents out as it is written": {"sbir-changes", "sbir-scoring-next", "sbir-left-to-score", "sbir-left-to-check",
                                                                                               "dms-left-to-score", "dms-left-to-check", "dms-changes"},
