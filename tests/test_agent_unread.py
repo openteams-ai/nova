@@ -252,12 +252,33 @@ def test_with_a_token_the_work_is_done_and_the_mark_stays(made):
     assert hub.engine.run(run["id"])["steps"]["check"]["state"] == "done" and mark(hub, refs)
 
 
-def test_with_a_token_the_move_is_made_and_the_mark_stays(made):
+def test_with_a_token_other_moves_are_made_and_none_into_force(made):
     hub, refs = made
     kept(hub, refs)
-    ref = refs["sheet"]
-    hub.move_record(M(hub, "amara"), ref, "released")
-    assert rec(hub, ref)["status"] == "released" and mark(hub, refs)
+    ref, amara = refs["sheet"], M(hub, "amara")
+    with pytest.raises(Invalid, match="nobody has read it yet: only a person puts it into"):
+        hub.move_record(amara, ref, "released")
+    with pytest.raises(Invalid, match="nobody has read it yet"):   # nor by a plain write of the state, as an import's
+        hub.update_record(amara, ref, {**rec(hub, ref), "status": "released"})
+    hub.update_record(amara, ref, {**rec(hub, ref), "title": "Another"})
+    hub.move_record(amara, ref, "held")
+    assert rec(hub, ref)["status"] == "held" and mark(hub, refs)
+    with acting.at_a_page(amara):
+        hub.move_record(amara, ref, "draft")
+        hub.move_record(amara, ref, "released")
+    assert rec(hub, ref)["status"] == "released" and mark(hub, refs) is None
+
+
+def test_with_a_token_work_that_leads_into_force_is_not_finished(made):
+    hub, refs = made
+    run, _ = kept(hub, refs, done={"id": "released", "label": "Released"})
+    check = world.item(hub, run, "check")["_id"]
+    with pytest.raises(Invalid, match="nobody has read it yet: only a person puts it into"):
+        hub.engine.complete(M(hub, "amara"), check, {})
+    assert world.item(hub, run, "check")["_id"] == check and rec(hub, refs["sheet"])["status"] == "draft" and mark(hub, refs)
+    with acting.at_a_page(M(hub, "amara")):
+        hub.engine.complete(M(hub, "amara"), check, {})
+    assert rec(hub, refs["sheet"])["status"] == "released" and mark(hub, refs) is None
 
 
 # ------------------------------------------------------------------------------------------------ 6: the approver

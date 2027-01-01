@@ -85,6 +85,18 @@ def test_the_owner_puts_all_of_it_in_force_alone_on_their_own_review(waits):
             assert data["alone"] == "owner" and "approved alone" in data["signed"]["meaning"], (action, data.get("module"))
 
 
+def test_the_command_line_upgrades_past_a_record_nobody_has_read(waits):
+    """``nova upgrade`` is on no page: it changes the record as before, and the agent's mark stays on it."""
+    state, hub, refs = waits
+    pump = refs[0] if isinstance(refs, (list, tuple)) else next(iter(refs.values()))
+    hub.records.mark_unread(*pump.split("/"), {"by": "an agent", "step": "Write", "run": "none", "at": "2026-12-01T00:00:00Z",
+                                               "n": 1, "fields": ["name"], "words": False})
+    reviewed(hub)
+    cli.main(["--state", str(state), "upgrade", "--as", "kai"])
+    hub = Hub(state)
+    assert hub.what_waits()["parts"] == [] and hub.records.read(*pump.split("/"))["meta"]["unread"]["n"] == 1
+
+
 def test_what_fails_in_one_leaves_all_as_they_were(waits, mods):  # noqa: F811
     state, hub, refs = waits
     kind = mods / "anchor" / "types" / "Anchor.json"

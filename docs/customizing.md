@@ -1629,7 +1629,8 @@ action that isn't there, or leaves out a type the action needs, is refused when 
   before their work on it began still says the same. A send-back, a decision that is not signed, takes nothing off.
 - A comment such a step writes is said to have been written after reading words from outside, on the page and to a chat.
 - It goes when a person who may edit the record presses **I have read it**, finishes work that shows them what was written, or puts the
-  record into force or signs a move of it themselves. No agent, automation or chat takes it off.
+  record into force or signs a move of it themselves, each on a page of Nova's. No agent, automation, chat, token or command line takes it off,
+  and none of them puts the record into force while it is there.
 - **I have read it** is there while the record is locked too, by its own state or by a package in review that holds it: reading changes
   nothing in the record. It is not there on one a withdrawn package keeps as it was. A package's release refuses while one of its
   documents is unread, naming by key what every reader of the package may open, and whoever is about to approve it is told so first.

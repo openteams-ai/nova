@@ -3046,6 +3046,23 @@ class Engine:
         moved = self.hub.stamped(rt, t, moved, member or {})  # as the move would stamp it, made by whoever does it
         return self.hub.move_check_refusal(rt, ref, t, schema.exact(rt, moved), bare=True, member=member)
 
+    def into_force_by(self, run: dict, step, values: dict) -> tuple | None:
+        """``(the type, the state)`` in force that finishing this work would put its record into: by the state the step moves it to, or the
+        way its answer chose (with one way out, that one). None: none, or it is in force already."""
+        ref = run.get("record") or ""
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
+        if rec is None:
+            return None
+        rt = self.hub.type_for(rt, rec)
+        now = schema.first(rec, rt.lifecycle["path"])
+        wf = self.hub.workflow_of(run)[0]
+        targets = [step.state] if step.state else []
+        for e in (wf.shape or {}).get("edges", []):
+            if e.get("from") == step.at_state and values.get("outcome") in (None, e.get("id")):
+                targets += [*(e.get("lands") or [e.get("to")]), *(s.state for s in wf.steps if s.on_edge == e["id"])]
+        return next(((rt, to) for to in targets if to and rt.is_marked(to, "in_force") and not rt.is_marked(now, "in_force")), None)
+
     def _into_force(self, run: dict, step, values: dict) -> str | None:
         """Why finishing a task would put its record into force (``mcp.puts_in_force``), in words, or None: by the
         state the step moves it to, or the edge its outcome chose and that edge's automations."""
@@ -9048,7 +9065,7 @@ class Engine:
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
             self._require_links(run, step)
-            agent_writes.finished(self, member, item, run, step)
+            agent_writes.finished(self, member, item, run, step, values)
             if acting.is_model(member) and (why := self._into_force(run, step, values)):
                 raise Invalid(self.cant(step, why))
             if item["status"] == "open":  # Done on an open item takes it first, on the record: nobody presses
@@ -9189,7 +9206,7 @@ class Engine:
                     **taken(guard, hub=hub)) or [])
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
-            agent_writes.finished(self, member, item, run, step)
+            agent_writes.finished(self, member, item, run, step, values)
             refused = self._refused_move(run, step, values, member)
             if refused:  # as a task's finish: the move it makes would be refused after it, so nothing is signed
                 raise Invalid(self.cant(step, refused))

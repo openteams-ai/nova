@@ -11840,7 +11840,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             and str(v.get("comment") or "").startswith(edited_by) for v in later)
 
     def _ask_move(self, member: dict, rt, ref: str, t: dict, before: dict, after: dict, stamp, *, run_id: str | None = None,
-                  along: tuple | None = None, signature: int | None = None, asked: bool = False, comment: str | None = None) -> dict:
+                  along: tuple | None = None, signature: int | None = None, asked: bool = False, comment: str | None = None, asked_at_a_page: bool = False) -> dict:
         """What the move ``t`` asks of whoever puts a record in the state it leads to, whichever way they do: a move by hand, a
         workflow's, a plain write of the state (``update_record``), or a record made there (``create_record``: ``before`` is then the
         record as it would stand in its first state). ``after``: the record as it would be; ``stamp``: gives it as the move stamps it,
@@ -11886,7 +11886,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if why:
                 raise Invalid(why)
         self._move_signed(rt, t, signature)
-        if why := agent_writes.force_refusal(self, member, rt, before, new, by_hand=by_hand or signature is not None):
+        if why := agent_writes.force_refusal(self, member, rt, before, new, by_hand=by_hand or signature is not None,
+                                           asked_at_a_page=asked_at_a_page):
             raise Invalid(why)
         if signature is None:  # a signature is a person's own act
             self._no_model_into_force(rt, old, new)
@@ -12105,7 +12106,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                      f"{schema.mid_sentence(rt.state_label(new))}")
                     after = self._ask_move(
                         member, rt, ref, t, before, after, lambda rec: self.stamped(rt, t, rec, _mover or member, _stamp_at),
-                        run_id=run_id, along=_along, signature=_signature, asked=_moved, comment=comment)
+                        run_id=run_id, along=_along, signature=_signature, asked=_moved, comment=comment,
+                        asked_at_a_page=_asked_at_a_page)
                     moved = (old, new)
             if rt.is_a("Booking"):
                 held, now_held = self._held_time(rt, before), self._held_time(rt, after)

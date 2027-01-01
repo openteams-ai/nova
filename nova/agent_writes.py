@@ -284,13 +284,21 @@ def moving_words(hub, member: dict | None, found: dict) -> str:
     return f"{SAID}: {found['by']} wrote into it{at}. Putting it into force says you have read it."
 
 
-def finished(engine, member: dict, item: dict, run: dict, step) -> None:
+def finished(engine, member: dict, item: dict, run: dict, step, values: dict) -> None:
     """A person finishes work on a record, on a page of Nova's: the mark goes where the work showed them what was written, or where finishing it
-    puts the record into force, which they were told first (:func:`warning`)."""
+    puts the record into force, which they were told first (:func:`warning`). Off a page (a token, the command line) the mark stays, and work
+    that would put the record into force with it is not finished."""
     hub, ref = engine.hub, str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     found = mark_of(rec)
-    if not found or not (acting.is_at_a_page(member) and _a_person(member)) or not _sees(hub, member, rec, found.get("fields") or []):
+    if not found or not _a_person(member):
+        return
+    if not acting.is_at_a_page(member):
+        if into := engine.into_force_by(run, step, values):
+            from .hub import Invalid
+            raise Invalid(engine.cant(step, _only_by_hand(*into)))
+        return
+    if not _sees(hub, member, rec, found.get("fields") or []):
         return
     if leads_into_force(engine, run, step):
         clear(hub, member, ref, "put it into force")
@@ -299,10 +307,15 @@ def finished(engine, member: dict, item: dict, run: dict, step) -> None:
         clear(hub, member, ref, f"finished {step.title}")
 
 
-def force_refusal(hub, member: dict, rt, before: dict, new: str, *, by_hand: bool) -> str | None:
-    """Why a record an agent wrote into that nobody has read does not go into the state ``new`` this way, or None."""
-    if not mark_of(before) or not rt.is_marked(new, "in_force") or by_hand and _a_person(member):
+def force_refusal(hub, member: dict, rt, before: dict, new: str, *, by_hand: bool, asked_at_a_page: bool = False) -> str | None:
+    """Why a record an agent wrote into that nobody has read does not go into the state ``new`` this way, or None. ``by_hand`` counts where a
+    person does it from a page of Nova's, or asked for it there (:func:`moved`): not a token's move, nor the command line's."""
+    if not mark_of(before) or not rt.is_marked(new, "in_force") or by_hand and _a_person(member) and (asked_at_a_page or acting.is_at_a_page(member)):
         return None
+    return _only_by_hand(rt, new)
+
+
+def _only_by_hand(rt, new: str) -> str:
     return (f"it was written by an agent and nobody has read it yet: only a person puts it into {schema.mid_sentence(rt.state_label(new))}, "
             f"by hand, or by saying first that they have read it")
 

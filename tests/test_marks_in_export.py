@@ -7,7 +7,7 @@ import pytest
 from builders import agent_writes as world
 from builders.agent_writes import AGENT, rec
 from conftest import M, _workshop, snapshot_hub, workshop_overlay
-from nova import agent_writes, export, importer, visibility
+from nova import acting, agent_writes, export, importer, visibility
 from nova.hub import Invalid
 
 UNREAD = {"by": "Admin agent", "step": "Keep it", "run": "run-elsewhere", "at": "2026-03-02T10:00:00Z", "n": 3,
@@ -61,7 +61,8 @@ def test_an_export_carries_both_marks_and_the_import_of_it_restores_them(marked)
     assert rec(other, ref)["meta"]["unread"] == UNREAD and rec(other, ref)["meta"]["kept"] == KEPT
     with pytest.raises(Invalid, match="nobody has read it yet"):   # not without a person
         other.update_record(M(other, "amara"), ref, {**rec(other, ref), "status": "released"}, run_id="run-elsewhere")
-    other.move_record(M(other, "amara"), ref, "released")   # a person's own move
+    with acting.at_a_page(M(other, "amara")):
+        other.move_record(M(other, "amara"), ref, "released")   # a person's own move, on a page
     assert agent_writes.mark_of(rec(other, ref)) is None
 
 
@@ -101,6 +102,19 @@ def test_a_new_record_nobody_has_read_is_not_brought_in_as_in_force(marked):
         {"title": "Forged", "summary": "x", "status": "released", "meta": {"unread": UNREAD}}).encode())
     assert not got["written"] and "nobody has read it yet" in got["problems"][0], got
     assert not hub.records.search("Card", limit=None)
+
+
+def test_an_import_by_the_command_line_writes_an_unread_record_and_does_not_put_it_into_force(marked):
+    """``nova import`` is on no page: what it changes of an unread record is written, and a row that would release it is refused, with
+    nothing written."""
+    hub, refs = marked
+    rid = refs["sheet"].split("/")[1]
+    spec = {"match": "id", "on_match": "update", "columns": {"id": "id", "summary": "summary", "status": "status"}, "set": {}}
+    got = bring(hub, [{"id": rid, "summary": "Order the mops", "status": "draft"}], **spec)
+    assert got["written"] and rec(hub, refs["sheet"])["summary"] == "Order the mops", got
+    got = bring(hub, [{"id": rid, "summary": "Order the pails", "status": "released"}], **spec)
+    assert not got["written"] and "nobody has read it yet" in got["problems"][0], got
+    assert rec(hub, refs["sheet"])["summary"] == "Order the mops" and agent_writes.mark_of(rec(hub, refs["sheet"]))
 
 
 def test_an_import_onto_a_record_adds_a_mark_and_takes_none_off(marked):
@@ -163,7 +177,8 @@ def test_a_record_withheld_whole_keeps_its_marks_and_names_nobody(marked):
 def test_the_revision_in_force_shown_in_a_drafts_place_has_no_unread_mark(marked, monkeypatch):
     hub, refs = marked
     ref = refs["sheet"]
-    hub.move_record(M(hub, "amara"), ref, "released")
+    with acting.at_a_page(M(hub, "amara")):   # (released: which takes the mark off)
+        hub.move_record(M(hub, "amara"), ref, "released")
     hub.move_record(M(hub, "amara"), ref, "draft")
     hub.update_record(M(hub, "amara"), ref, {"summary": "Words of the draft"})
     hub.records.mark_unread(*ref.split("/"), dict(UNREAD))
