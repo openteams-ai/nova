@@ -1101,7 +1101,7 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                 once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if reads else contextlib.nullcontext()
                 with once, hub.definitions_read_once() if reads else contextlib.nullcontext():
                     out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
-                    if general == "read":   # (first, so that a long record does not cut them off the text)
+                    if general == "read" and not (visibility.withheld(out["record"]) or {}).get("whole"):   # (first: a long record is cut)
                         out = {"moves": mcp_general.moves(hub, member, out["ref"], list(mine.values())), **out}
                     out = visibility.told(hub, member, out)   # names no record they may not open
         if said := visibility.kept_said(hub, kept):

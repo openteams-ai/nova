@@ -323,7 +323,8 @@ def test_a_scheme_only_people_read_is_gone_from_tools_resources_and_keys(harbour
         # ... and given the person as they are on the page, the protocol still holds them as the model does
         out = mcp.handle(hub, ORG, una, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         listed = {t["name"] for t in out[0]["result"]["tools"]}
-        assert "read_note" in listed and "read_dispute" not in listed
+        kinds = next(t for t in out[0]["result"]["tools"] if t["name"] == "search_records")["inputSchema"]["properties"]["type"]["description"]
+        assert "read_record" in listed and "Note" in kinds and "Dispute" not in kinds
 
 
 def test_a_query_finds_a_model_nothing_only_people_read(harbour):

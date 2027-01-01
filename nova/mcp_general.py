@@ -158,7 +158,8 @@ def moves(hub, member: dict, ref: str, ts: list[dict]) -> list[dict]:
     tool to move a record of the type, only what is a person's on the page."""
     from .mcp import puts_in_force
     tid, _, rid = ref.partition("/")
-    raw = hub.records.read(tid, rid)
+    hub.require_reach(member, ref)
+    raw = hub.records.read(tid, rid)   # only where it stands is read of it here: its state, its workflow, whether it is deleted
     rt = hub.type_for(hub.record_type(tid), raw)
     if not rt.lifecycle or hub.is_gone(raw, rt):
         return []

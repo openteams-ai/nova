@@ -24,7 +24,7 @@ def test_the_list_leaves_out_the_bounds_and_the_second_title(hub):
     whole = {t["name"]: t for t in mcp.tools(hub, "organization", M(hub, "jo"))}
     said = json.dumps([t["inputSchema"] for t in listed])
     assert '"maxLength"' not in said and '"pattern"' not in said and '"additionalProperties": false' not in said
-    assert {t["name"] for t in listed} == set(whole)
+    assert {t["name"] for t in listed} == {n for n, t in whole.items() if not t.get("_unlisted")}
     for t in listed:
         assert t["title"] and "title" not in t["annotations"], t["name"]
         assert set(t["inputSchema"]["properties"]) == set(whole[t["name"]]["inputSchema"]["properties"]), t["name"]

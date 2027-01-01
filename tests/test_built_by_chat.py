@@ -266,12 +266,13 @@ def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
     run_all_local(hub, log=lambda *_: None)
     assert any("WEB-1 was due on 2025-01-10" in str(n["title"]) for n in notices_told(hub, {"kind": "notice", "status": "open"}))
     # ---- the moves of the space's workflow are said to the chat, which makes them; approving stays on the page
-    move = org.tools()["organization__move_task"]
-    assert "Send for review: in-progress -> in-review" in move["description"]
-    assert "in-review" in move["inputSchema"]["properties"]["to"]["enum"]
+    assert "all__move_record" in org.tools() and "organization__move_task" not in org.tools()
+    org.call("organization__move_task", id="WEB-1", version=org.call("all__read_record", id="WEB-1")["version"], to="in-progress")
+    ways = {w["label"]: w["to"] for w in org.call("all__read_record", id="WEB-1")["moves"]}
+    assert ways["Send for review"] == "in-review"
     org.call("organization__move_task", id="WEB-2", version=colours["version"], to="wont-do")
-    at = org.call("organization__move_task", id="WEB-1", version=org.call("organization__read_task", id="WEB-1")["version"], to="in-progress")
-    at = org.call("organization__move_task", id="WEB-1", version=at["version"], to="Send for review", assign="Emily Wilson")
+    at = org.call("all__move_record", id="WEB-1", version=org.call("all__read_record", id="WEB-1")["version"], to="Send for review",
+                  assign="Emily Wilson")
     assert "person's to decide" in org.refused("organization__move_task", id="WEB-1", version=at["version"], to="done")
     decide = re.search(r'href="(/items/[^"]+outcome=approve[^"]*)"', org.page(EMILY, f"/records/{page['ref']}"))
     org.press(EMILY, html.unescape(decide[1]), "/decide")

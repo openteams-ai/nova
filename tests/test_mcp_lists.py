@@ -30,13 +30,17 @@ def test_a_change_of_a_specification_is_in_the_next_list(hub, server):
     tree_org(hub)
     enable(hub, "dms")
     tok = token(hub, "sam", ["dms"], on=False)
-    assert "search_document" in listed(server, tok, "dms")
+    def searched() -> str:   # the types a chat is told it may search (one general tool names them all)
+        _, _, body = rpc(server, "dms", tok, "tools/list")
+        return next((t["inputSchema"]["properties"]["type"]["description"] for t in json.loads(body)["result"]["tools"]
+                     if t["name"] == "search_records"), "")
+    assert "Controlled document (Document)" in searched()
     lines = specifications.says(hub, permission_lines.STANDARD)["lines"]
     nobody = [{**x, "view": [], "create": [], "edit": [], "move": [], "delete": [], "limit": []} if "Document" in x["types"] else x for x in lines]
     with hub._definitions_change():
         approved.put_again(hub, permission_lines.STANDARD, {"lines": nobody}, "Nobody sees documents")
     hub._request_forgets()
-    assert "search_document" not in listed(server, tok, "dms")
+    assert "(Document)" not in searched()
 
 
 def test_a_person_and_a_model_acting_for_them_are_each_given_their_own(hub):
@@ -47,7 +51,7 @@ def test_a_person_and_a_model_acting_for_them_are_each_given_their_own(hub):
         return {t["name"] for t in mcp.handle(hub, "dms", who, msg)[0]["result"]["tools"]}
     person = ask(M(hub, "liam"))
     with acting.acting_for(hub, M(hub, "liam"), "desk chat") as held:
-        assert ask(held) == {t["name"] for t in mcp.tools(hub, "dms", held)}
+        assert ask(held) == {t["name"] for t in mcp.listed(mcp.tools(hub, "dms", held))}
     assert ask(M(hub, "liam")) == person
 
 
