@@ -1,0 +1,36 @@
+{
+  "remark": "sbir.write-research as an action of an organization's own (#770): it only works out the words, and document control's own write (dms.write-words, through it) adds them to the batch's Word document. The module does not run it yet.",
+  "id": "sbir.write-research",
+  "title": "Work out what the research adds",
+  "summary": "Puts what the researcher agent found together, topic by topic. It writes nothing.",
+  "record": "SbirBatch",
+  "reads": ["topics"],
+  "params": [
+    {
+      "name": "overview",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "gaps",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "kept",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "by_kind",
+      "type": "string"
+    }
+  ],
+  "output": [
+    {
+      "name": "words",
+      "type": "text",
+      "max_length": 500000
+    }
+  ]
+}

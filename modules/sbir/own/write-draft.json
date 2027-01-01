@@ -1,0 +1,59 @@
+{
+  "remark": "sbir.write-draft as an action of an organization's own (#770): it only works out the words, and document control's own write (dms.write-words, through it) puts them into the batch's Word document. The module does not run it yet.",
+  "id": "sbir.write-draft",
+  "title": "Work out the draft review",
+  "summary": "Puts the analyst's review together, with each topic's section from what the analyst kept. It writes nothing.",
+  "record": "SbirBatch",
+  "reads": ["title", "period", "run", "topic_count", "topics", "keeper"],
+  "groups": ["sbir-lead"],
+  "params": [
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "body",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "assessments",
+      "type": "list"
+    },
+    {
+      "name": "gaps",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "kept",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "by_kind",
+      "type": "string"
+    }
+  ],
+  "output": [
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "words",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "values",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "places",
+      "type": "text",
+      "max_length": 500000
+    }
+  ]
+}
