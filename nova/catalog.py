@@ -3635,19 +3635,18 @@ class CatalogMixin:
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
         if kind == "type":
             self._not_renamed_away([d.id])
-            if new := self._new_field_lists(d):
-                raise Invalid("the record type has problems", [f"field {f['name']}: who may read or change one field is said in a "
-                                                              f"permission specification, so a field is given no list of its own "
-                                                              f"({f['data_class']!r} here)" for f in new])
+            if new := self._field_list_problems(d, self.record_type(d.id)):
+                raise Invalid("the record type has problems", new)
             if new := self._new_checks(d, self.record_type(d.id)):
                 raise Invalid("the record type has problems", new)
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
-    def _new_field_lists(self, rt) -> list[dict]:
-        """The fields of ``rt`` that would get an access list of their own with it (#782). One that the type in force, or one it is under,
-        keeps in that list already is read as before (``nova/field_schemes.py``)."""
-        had = {(f["name"], f.get("data_class")) for t in (rt.id, *rt.ancestors) if (old := self.record_type(t)) is not None for f in old.fields}
-        return [f for f in rt.classed_fields if (f["name"], f["data_class"]) not in had]
+    def _field_list_problems(self, rt, old) -> list[str]:
+        """The fields of ``rt`` that would get an access list of their own with it (#782), in words. One that the type in force
+        (``old``), or one it is under, keeps in that list already is read as before (``nova/field_schemes.py``)."""
+        had = {(f["name"], f.get("data_class")) for t in (old, *map(self.record_type, rt.ancestors)) if t is not None for f in t.fields}
+        return [f"field {f['name']}: who may read or change one field is said in a permission specification, so a field is given no "
+                f"list of its own ({f['data_class']!r} here)" for f in rt.classed_fields if (f["name"], f["data_class"]) not in had]
 
     def _new_checks(self, rt, old) -> list[str]:
         """A record type has no checks (#768): what has to hold is asked by a gate, as a record moves. A check that the type in force
@@ -4180,6 +4179,8 @@ class CatalogMixin:
                         got["problems"] = self._new_checks(new[0], before[kind, did])
                     if kind == "block" and new:
                         got["problems"] = blocks.types(new[0]).said
+                if new:
+                    got["problems"] = [*got["problems"], *self._door_problems(kind, new[0], before[kind, did])]
                 if got["problems"]:
                     continue
                 got["impact"] = impact(kind, did, new[0])
@@ -4187,6 +4188,22 @@ class CatalogMixin:
             if during:
                 during(list(out.values()))
         return list(out.values())
+
+    def _door_problems(self, kind: str, new, old) -> list[str]:
+        """What proposing one alone refuses beside the check of its text (``propose``, ``propose_action``, ``propose_workflow``), asked
+        of one that comes with others. ``new``: the text, read; ``old``: the one in force, or None."""
+        from .hub import Invalid
+        try:
+            if kind == "type":
+                self._not_renamed_away([new.id])
+                return self._field_list_problems(new, old)
+            if kind == "action":
+                return self._gate_use_problems(new)
+            if kind == "workflow":
+                self._refuse_plain_copy(new, old)
+        except Invalid as exc:
+            return exc.problems or [str(exc)]
+        return []
 
     # every kind (``Hub.KINDS``) is proposed together with others, in the order they are put in force: what a workflow uses before it. Not
     # Setup's own workflow, by which all of them go
@@ -4397,6 +4414,7 @@ class CatalogMixin:
             for wid, cur in flows.items():
                 wf = self.workflow(wid)[0]
                 self._check_hand_over(wf, cur)
+                self._check_final_kept(wf, cur)
                 self._sync_starters(wf)
             for did in types:
                 self._scopes_given(before[did], did)
@@ -4404,6 +4422,8 @@ class CatalogMixin:
                 state_moves.move(self, actor, going, chose["map"], lambda g: g.state, {"workflow": wid, "version": n})
             if named:   # after the workflow it names is in force, in the same transaction
                 workflow_naming.approve(self, actor, named, next(r for _, _, r in rows if r.get("named_in")))
+            if types:
+                self._assignees_ready()
         if types:
             self.keep_own_types()
         for kind, did, row in rows:

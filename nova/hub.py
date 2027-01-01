@@ -15261,12 +15261,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if s.action == "message.send" and limited_values.goes_outside(self, wf, s)
                 for found in sorted(limited_values.says_quoted(self.engine, wf, s))]
 
-    def _refuse_plain_copy(self, wf: wfmod.Workflow) -> None:
+    def _refuse_plain_copy(self, wf: wfmod.Workflow, running: wfmod.Workflow | None = ...) -> None:
         """Refuse a workflow whose step copies a limited field itself where more people read: it could only ever stop there.
-        One the version in force does already is not refused, only said to its approver (``agent_writes.apart_lines``)."""
+        One the version in force does already is not refused, only said to its approver (``agent_writes.apart_lines``). ``running``:
+        the version in force, where another stands in its place while this is asked (``check_together``)."""
         def copies(of) -> set[tuple]:
             return {(s.id, rt.id, f["name"], place) for s, rt, f, place, how, _ in agent_writes.apart_ahead(self, of) if how == "copied"}
-        running = self._workflow_in_force(wf.id)
+        running = self._workflow_in_force(wf.id) if running is ... else running
         if new := copies(wf) - (copies(running) if running else set()):
             said = []
             for sid, tid, name, place in sorted(new):

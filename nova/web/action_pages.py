@@ -693,6 +693,19 @@ class ActionPages:
                 f'<div class="section"><h2>Code</h2><pre class="code">{e(a.code.strip())}</pre>'
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
+    def _stands_in(self, me: dict, aid: str, a, *, back: bool = False) -> str:
+        """For whoever approves a version ``a`` of an action that a module brings: what it gives beside the module's, and the steps that
+        run it in the module's place. ``back``: it is the module's own, put back. "" for any other action."""
+        hub = self.hub
+        body = ""
+        if a and (name := provided.name_of(aid)):
+            body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, me, a, name))
+        if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
+            heading = ("This is the module’s own: approving it puts it back in place of yours" if back
+                       else "Once approved it runs in place of the module’s here")
+            body += f'<h4>{heading}</h4>{self.action_used(me, a.key if a else aid)}<p class="muted">Work under way keeps the one it began with.</p>'
+        return body
+
     def page_action(self, req, aid):
         if (name := provided.name_of(aid)) and not self.hub.action_versions(aid):
             return self.page_provider(req, name)
@@ -773,13 +786,7 @@ class ActionPages:
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
                              f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')
-                if pact and (name := provided.name_of(aid)):
-                    body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, me, pact, name))
-                if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
-                    heading = ("This is the module’s own: approving it puts it back in place of yours" if v["module"] and active and not active["module"]
-                               else "Once approved it runs in place of the module’s here")
-                    body += (f'<h4>{heading}</h4>{self.action_used(me, pact.key if pact else aid)}'
-                             f'<p class="muted">Work under way keeps the one it began with.</p>')
+                body += self._stands_in(me, aid, pact, back=bool(v["module"] and active and not active["module"]))
                 then, now = _comparable(active["source"] if active else "", v["source"])
                 diff = "\n".join(difflib.unified_diff(then.splitlines(), now.splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")

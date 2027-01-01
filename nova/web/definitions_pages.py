@@ -521,7 +521,29 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         # (what a workflow proposed with its line reaches is said under the specification; on its own it reaches nothing yet)
         reaching = [(kind, did) for kind, did, _ in parts if not (named and (kind, did) == ("workflow", named["workflow"]))]
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self.views_note(gone)}{self.reach_note(me, reaching)}{self._decide_together(me, tid, bool(stop))}')
+                f'{drawn}{self._for_this_approver(me, parts)}{self.views_note(gone)}{self.reach_note(me, reaching)}{self._decide_together(me, tid, bool(stop))}')
+
+    def _for_this_approver(self, me: dict, parts: list[tuple]) -> str:
+        """What a definition's own page says to the one who reads it and nobody else, so it is no part of what is worked out once for
+        all (``_worked_out``): what an action that stands for a module's gives and where it runs, when a workflow runs by the clock,
+        and what a step would fail on as things stand."""
+        from ..hub import HubError
+        hub, out = self.hub, ""
+        for kind, did, row in parts:
+            said, notes = "", []
+            try:
+                if kind == "action":
+                    said = self._stands_in(me, did, actions.parse(row["source"]))
+                elif kind == "workflow":
+                    wf = hub.workflow(did, row["version"])[0]
+                    notes = [*([self.clock_words(me, wf)] if wf.in_spaces else []), *hub.action_check_notes(did, row["version"], me)]
+            except (HubError, DefinitionError):
+                pass   # what is wrong with it is said where it is drawn
+            if notes:
+                said += self._impact_notes(notes)
+            if said:
+                out += f'<section class="section"><h2>{e(schema.sentence(hub._together_name(kind, row)))}</h2>{said}</section>'
+        return out
 
     def _named_line(self, me: dict, named: dict, rows: list[tuple[str, dict]]) -> str:
         """The line of a workflow specification that is proposed with a workflow: what it says, and the spaces that use it."""

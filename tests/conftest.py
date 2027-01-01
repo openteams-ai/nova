@@ -1820,7 +1820,7 @@ def field_lists_of_old(monkeypatch):
     goes on doing with such a field, which it keeps reading (``nova/field_schemes.py``); that none is made now has its own test, which lifts
     this with ``monkeypatch.undo()``: so it is patched with the test's own."""
     from nova.hub import Hub
-    monkeypatch.setattr(Hub, "_new_field_lists", lambda self, rt: [])
+    monkeypatch.setattr(Hub, "_field_list_problems", lambda self, rt, old: [])
 
 
 @pytest.fixture

@@ -73,3 +73,14 @@ def test_whoever_approves_a_limit_is_told_of_a_workflow_that_carries_the_field(h
     use(hub, flow(HOURS, said("{{keep.hours}}")))
     lines = [{"types": ["Job"], "fields": {"Job": {"hours": {"view": ["yard-lead"]}}}}]
     assert [who for _, who in field_lines.copies(hub, [], lines)] == [[f"the workflow {hub.workflow('yard-watch')[0].title}"]]
+
+
+def test_a_plain_copy_is_refused_of_a_workflow_that_comes_with_others(hub):
+    limit(hub)
+    skill = {"id": "yard-letter", "title": "Write a yard letter", "instructions": "Write a short letter.",
+             "output": [{"name": "letter", "type": "text"}]}
+    items = [{"kind": "workflow", "id": "yard-watch", "source": json.dumps(flow(said("{{record.hours}}")))},
+             {"kind": "skill", "id": "yard-letter", "source": json.dumps(skill)}]
+    with pytest.raises(Invalid) as e:
+        hub.propose_together(M(hub, "una"), items)
+    assert any("it copies the hours of yard jobs into What to do, which more people read" in p for p in e.value.problems), e.value.problems
