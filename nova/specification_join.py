@@ -123,7 +123,7 @@ def table(hub) -> dict[tuple, object]:
             rt = hub.record_type(t)
             at = space if space is not None else {"resourceType": t}
             out[ref, t, "workflow"] = specs.workflow_of(hub, rt, at) or effects.usual_workflow(rt)
-            for name in {*effects.names(rt), *given.get(t, ())}:
+            for name in {*effects.names(hub, rt), *given.get(t, ())}:
                 if sid := specs.screen_of(hub, rt, name, at):
                     out[ref, t, "screen", name] = sid
         moves = specs.said_for(hub, specs.WORKFLOWS, space).get("moves") or []

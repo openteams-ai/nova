@@ -1,0 +1,77 @@
+"""Nova's own Standard screen specification counts wherever no other is said (#766): for a record in no space, for a space that
+names none, and for a question that is about no record. A type whose text names no screen has the ones Standard names. Walked on the
+equipment loans of ``tests/specs.py``."""
+import pytest
+
+import specs
+from conftest import M
+from nova.hub import Invalid
+from specs import RECORDS, SCREENS, approve, change, draft, space
+from test_check_together import in_force
+from test_gates_asked import do
+from test_screens import but, put
+from test_space_named_screens import BACK, NEEDED, RETURNED, asked, lent, signed_off
+from test_space_screens import SEEN, shown, yard  # noqa: F401 - yard is a fixture
+from test_spaces_follow import lend
+
+STANDARD = f"{SCREENS}/standard"
+
+
+def say(hub, *rows) -> None:
+    """Standard says ``rows``, written by one policy owner and approved by another."""
+    change(hub, STANDARD, screens=shown(*rows))
+    approve(hub, STANDARD)
+
+
+def shown_on(hub, rec=None) -> str | None:
+    got = hub.screen_for(hub.record_type("EquipmentLoan"), "view", rec)
+    return got and got.id
+
+
+def test_standard_holds_where_no_other_specification_is_said(yard):  # noqa: F811
+    records = approve(yard, draft(yard, RECORDS, name="Shed's own"))
+    own = approve(yard, draft(yard, SCREENS, name="Bare", record_specification={"reference": records}))
+    home, shed = space(yard, "Yard"), space(yard, "Shed", record_specification=records, screen_specification=own)
+    say(yard, ("EquipmentLoan", "view", "loan-seen"))
+    here, there = (yard.records.read(*lend(yard, h).split("/")) for h in (home, shed))
+    assert shown_on(yard) == "loan-seen"                     # asked about no record
+    assert shown_on(yard, {"resourceType": "EquipmentLoan"}) == "loan-seen"   # a record in no space
+    assert shown_on(yard, here) == "loan-seen"
+    assert shown_on(yard, there) is None                     # its specification names none: the type's fields in their order
+
+
+def test_a_type_lets_go_of_a_screen_that_standard_names(two_ways):
+    hub, home = two_ways
+    say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
+    put(hub, "type", but(NEEDED, screens={}))
+    assert hub.record_type("EquipmentLoan").shared_screens == {}
+    assert hub.screen_names(hub.record_type("EquipmentLoan")) == ["sign-off"]
+    assert asked(hub, lent(hub, home)) == (["condition"], ["condition"])
+
+
+def test_a_name_nothing_asks_for_and_no_specification_gives_is_not_one(two_ways):
+    hub, _ = two_ways
+    with pytest.raises(Invalid) as no:
+        say(hub, ("EquipmentLoan", "second-look", "loan-back"))
+    assert "'second-look' is not one of" in "; ".join(no.value.problems)
+
+
+@pytest.fixture
+def two_ways(hub):
+    """(the hub with the loan's sign-off, which its workflow's way back asks, a space)."""
+    specs.lending(hub)
+    put(hub, "screen", BACK)
+    put(hub, "type", RETURNED)
+    in_force(hub, ("workflow", signed_off()))
+    put(hub, "type", NEEDED)
+    return hub, space(hub, "Yard")
+
+
+def test_a_name_a_move_asks_for_is_looked_for_in_standard_when_the_space_names_none(two_ways):
+    hub, _ = two_ways
+    records = approve(hub, draft(hub, RECORDS, name="Shed's own"))
+    own = approve(hub, draft(hub, SCREENS, name="Bare", record_specification={"reference": records}))
+    shed = space(hub, "Shed", record_specification=records, screen_specification=own)
+    say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
+    put(hub, "type", but(NEEDED, screens={}))
+    assert asked(hub, lent(hub, shed)) == (["condition"], ["condition"])

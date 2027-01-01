@@ -555,7 +555,7 @@ class ScreenPages:
         if rt is None:
             raise Invalid(f"there is no record type {tid!r} in force")
         base = self._screen_opened(req, sid, begun)[0] if sid else ""
-        used = [*(n for n in rt.screen_names if rt.shared_screens.get(n) == sid),
+        used = [*(n for n in self.hub.screen_names(rt) if rt.shared_screens.get(n) == sid),
                 *(g["action"] for g in specifications.screens_given(self.hub) if g["screen"] == sid and g["type"] == tid)] if sid else []
         return ScreenKind(self, req["me"], rt, sid, base, tuple(dict.fromkeys(used)), use)
 

@@ -82,9 +82,9 @@ def lost(hub, tid: str, was: str | None, now: str | None) -> list[str]:
     return out
 
 
-def names(rt) -> list[str]:
+def names(hub, rt) -> list[str]:
     """What a type may have a screen for: a new one, its page, a change, and each other name it has one under."""
-    return [*SLOTS, *(n for n in rt.screen_names if n not in schema.OPS)]
+    return [*SLOTS, *(n for n in hub.screen_names(rt) if n not in schema.OPS)]
 
 
 def comes_to(hub, kind: str, said: dict | None) -> dict:
@@ -101,7 +101,7 @@ def comes_to(hub, kind: str, said: dict | None) -> dict:
         return {t: given.get(t) or usual_workflow(hub.record_type(t)) for t in dict.fromkeys([*followers(hub), *given])}
     if kind == specs.SCREENS:
         given = {(r["type"], r.get("action")): r.get("screen") for r in rows(said, "screens")}
-        usual = {(t, n): rt.shared_screens.get(n) for t in hub.kept_in_spaces() if (rt := hub.record_type(t)) is not None for n in names(rt)}
+        usual = {(t, n): rt.shared_screens.get(n) for t in hub.kept_in_spaces() if (rt := hub.record_type(t)) is not None for n in names(hub, rt)}
         return {**usual, **given, PANEL: tuple(space_panel.entries(space_panel.rows_of(said) or panel_usual(hub)))}
     of = permission_lines.by_type_of((said or {}).get("lines") or [])
     return {(rt.id, a): frozenset(permission_lines.on(of(rt), a, permission_lines.limited_by_editors(hub, rt.id)))

@@ -4954,7 +4954,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def _workflow_screens(self, me) -> dict:
         """The screens the records of each type the About list offers have, for a way out or a piece of work that asks one."""
         types = self.hub.record_types()
-        return {t["id"]: list(rt.screen_names) for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
+        return {t["id"]: self.hub.screen_names(rt) for t in self._workflow_types(me) if (rt := types.get(t["id"])) is not None}
 
     def _screen_origins(self, me) -> dict:
         """Where each screen that ``_workflow_screens`` names came from, by type."""

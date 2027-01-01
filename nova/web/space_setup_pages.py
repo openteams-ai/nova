@@ -45,7 +45,7 @@ class SpaceSetupPages:
             if rt is None or not hub.may_read(me, t):
                 continue
             flow = specifications.workflow_of(hub, rt, rec) or effects.usual_workflow(rt)
-            screens = "; ".join(f"{e(SLOTS.get(n, n))}: {e(self._screen_called(me, sid))}" for n in effects.names(rt)
+            screens = "; ".join(f"{e(SLOTS.get(n, n))}: {e(self._screen_called(me, sid))}" for n in effects.names(hub, rt)
                                 if (sid := specifications.screen_of(hub, rt, n, rec)))
             rows += (f'<tr><th scope="row">{e(rt.plural)}</th><td>{self._flow_named(me, flow)}</td>'
                      f'<td>{screens or "The usual ones"}</td></tr>')

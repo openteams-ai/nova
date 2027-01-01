@@ -55,8 +55,8 @@ class SpecificationScreens:
                                 for name in self._screen_slots(rt, rt.id, given))
                 out.append(f'<li class="spec-line"><span>{self.record_link(ref)}</span><div class="spec-slots">{slots}</div></li>')
         if not out:   # no space holds it: what its text says
-            slots = "".join(f'<li>{e(schema.sentence(n))}: {self._screen_linked(me, rt, n, None)}</li>'
-                            for n in rt.screen_names if n in rt.shared_screens)
+            slots = "".join(f'<li>{e(schema.sentence(n))}: {self._screen_linked(me, rt, n, sid)}</li>'
+                            for n in hub.screen_names(rt) if (sid := hub.shared_screen_of(rt, n)[0]))
             return f"<h3>Screens</h3><ul>{slots}</ul>" if slots else ""
         return f'<h3>Screens</h3><ul class="spec-lines">{"".join(out)}</ul>'
 
@@ -96,7 +96,7 @@ class SpecificationScreens:
         return self._shown_types(me, rec, (r["type"] for r in given)) or (self._screen_types(given), set())
 
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
-        return list(dict.fromkeys([*(effects.names(rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
+        return list(dict.fromkeys([*(effects.names(self.hub, rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
 
     def _screen_places(self, me: dict, f: dict, rec: dict):
         """The choices of each type's screens, by type. The rows the record has keep their places."""

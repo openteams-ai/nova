@@ -222,11 +222,11 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
     for r in rows:
         t, sc = r["type"], hub.screen(r["screen"]) if r.get("screen") else None
-        if t not in kept:
+        if t not in kept and not (rec.get("id") == STANDARD and hub.record_type(t) is not None):   # (Standard also holds where no space does)
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
-        elif (name := r.get("action")) not in schema.OPS and name not in (names := hub.record_type(t).screen_names):
+        elif (name := r.get("action")) not in schema.OPS and name not in (names := hub.screen_names(hub.record_type(t))):
             named = [n for n in names if n not in schema.OPS]
             out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))
         else:
@@ -1005,14 +1005,20 @@ def workflow_of(hub, rt, rec: dict) -> str | None:
     return given if given and hub._active_workflow(given) is not None else None
 
 
-def screen_of(hub, rt, name: str, rec: dict) -> str | None:
+def screen_of(hub, rt, name: str, rec: dict | None) -> str | None:
     """The shared screen that the specification that holds for ``rec`` gives its type ``rt`` for the action ``name``, or under any other
-    name the type has one by (a move's, a piece of work's), or None: its usual one."""
-    if not rt.owner or not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
+    name (a move's, a piece of work's), or None: it names none. A record in no space, a space that names no specification, and a question
+    that is about no record go by Nova's own Standard (#766). So does a name a move or a piece of work asks for, where the space's
+    specification names none for it; for a new one, a change and the page, naming none means the type's fields in their order."""
+    if not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
         return None
-    said = said_for(hub, SCREENS, rec)
-    given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
-    return given if given and hub.screen(given) is not None else None
+    standard = f"{kind_of(hub, SCREENS)}/{STANDARD}"
+    for ref in dict.fromkeys([holding(hub, SCREENS, rec) or standard, *([] if name in schema.OPS else [standard])]):
+        said = says(hub, ref) or {}
+        given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
+        if given and hub.screen(given) is not None:
+            return given
+    return None
 
 
 def names_given(hub, tid: str) -> dict[str, dict[str, str]]:
