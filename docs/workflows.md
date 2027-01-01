@@ -823,7 +823,8 @@ organization may change or take out; a space's own specification may say another
 - A type that gets a workflow of its own later (a module's upgrade, or a workflow that says it is the usual one of the type) leaves `plain`: the line Nova
   wrote goes, unless the organization changed it. Its **active** records go on as records with no state do and take the new
   workflow. Drafts and archived ones stay as they are and on `plain`, and are named on the track
-  (`organization.types_left_plain`). The Move list stays as it was made.
+  (`organization.types_left_plain`, and for each type `organization.records_left_plain`: a version for each record that said Active,
+  written a portion at a time, so a later start finishes what a failure left). The Move list stays as it was made.
 - Standard's page offers `plain` for a type that no space holds too, so that a line taken out can be put back.
 - An organization with no space type has no specifications, so its types are given no workflow.
 

@@ -3606,7 +3606,7 @@ class CatalogMixin:
         for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, rt, old)
         if outgrown:
-            plain.let_go(self, outgrown)
+            plain.follow(self)
         if unlooked:
             plain.keep(self, actor)   # (after the change above: Standard's permission lines for a type that came are written by then)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)

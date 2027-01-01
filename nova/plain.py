@@ -18,6 +18,9 @@ ID = "plain"
 TEXT = Path(__file__).parent / "base" / "workflows" / "plain.json"
 GIVEN = "types_given_plain"   # setting: the types looked at and given it, once: a line the organization takes out stays out
 LINES = "types_with_plain_lines"   # setting: the types Nova said follow it, until they have a workflow of their own
+LEAVING = "types_leaving_plain"   # the setting: types whose line is gone and whose records are still going over
+PORTION = 200   # records of such a type in one transaction
+NAMED = 100     # records that stay on "plain", named on the track
 # core types whose records are Nova's own, which no organization's workflow is about
 NOVAS = ("Definition", "SetupSpace", "InstalledModule", "Group", "SavedView", "Visualization", "OrganizationMember")
 
@@ -168,61 +171,74 @@ def _change_lines(hub, ref: str, change, why: str) -> None:
 
 
 def outgrown(hub) -> list[str]:
-    """The types Nova gave ``plain`` that have a workflow or states of their own by now."""
+    """The types Nova gave ``plain`` that have a workflow or states of their own by now, and those whose records are still going over."""
     kinds = hub.record_types()
-    return [t for t in hub.db.get_setting(LINES) or [] if t in kinds and own_workflow(hub, t)]
+    return sorted({*(t for t in hub.db.get_setting(LINES) or [] if t in kinds and own_workflow(hub, t)), *(hub.db.get_setting(LEAVING) or [])})
 
 
 def follow(hub) -> None:
-    """:func:`let_go` of whatever has a workflow of its own by now: asked where one comes into force."""
-    if grown := outgrown(hub):
-        let_go(hub, grown)
+    """:func:`let_go` of whatever has a workflow of its own by now: asked where one comes into force, and where the hub opens. What was
+    approved stands: a failure is written on the track, and the next of these goes on with what is left."""
+    try:
+        if grown := outgrown(hub):
+            let_go(hub, grown)
+    except Exception as exc:  # noqa: BLE001
+        if hub.db.in_transaction():
+            raise
+        hub.track.append(approved.HUB, "organization.upgrade_failed", f"workflow:{ID}", data={"error": str(exc)[:500]})
 
 
 def let_go(hub, types: list[str]) -> None:
-    """The types ``types`` have a workflow of their own: the line of each that is as Nova wrote it goes. Its records that are active go on
+    """The types ``types`` have a workflow of their own: the line of each that is as Nova wrote it goes, and then its active records go on
     as records with no state do; drafts and archived ones stay on ``plain``, and are named on the track. A line the organization changed
-    is its own, and nothing is done."""
+    is its own, and nothing is done. The lines go in one change; the records follow a portion at a time, each portion in a transaction of
+    its own (a type may have more of them than one transaction holds), and a later start goes on with what a failure left."""
     ref = standard(hub)
     if approved.in_force(hub, ref) is None:
         return
     mine = [r["type"] for r in _rows_of(hub, ref) if r["type"] in types and r.get("workflow") == ID]
-    kept = []
-    with hub._definitions_change():
-        if mine:
-            _change_lines(hub, ref, lambda rows: [r for r in rows if not (r.get("type") in mine and r.get("workflow") == ID)],
-                          "A type has a workflow of its own")
-            for t in mine:
-                rt = hub.record_types()[t]
-                if (rt.workflow or {}).get("id") != ID:
-                    kept += _take_up(hub, rt)
-        hub.db.set_setting(LINES, sorted(set(hub.db.get_setting(LINES) or []) - set(types)))
-        if mine:
-            hub.track.append(approved.HUB, "organization.types_left_plain", f"workflow:{ID}",
-                             data={"types": ", ".join(mine), "kept": "; ".join(kept)})
+    lines = set(hub.db.get_setting(LINES) or [])
+    if mine or lines & set(types):
+        with hub._definitions_change():
+            if mine:
+                _change_lines(hub, ref, lambda rows: [r for r in rows if not (r.get("type") in mine and r.get("workflow") == ID)],
+                              "A type has a workflow of its own")
+                hub.db.set_setting(LEAVING, sorted({*(hub.db.get_setting(LEAVING) or []), *mine}))
+                hub.track.append(approved.HUB, "organization.types_left_plain", f"workflow:{ID}", data={"types": ", ".join(mine)})
+            hub.db.set_setting(LINES, sorted(lines - set(types)))
+    for t in hub.db.get_setting(LEAVING) or []:
+        rt = hub.record_types().get(t)
+        if rt is not None and (rt.workflow or {}).get("id") != ID:
+            _take_up(hub, rt)
+        hub.db.set_setting(LEAVING, [x for x in hub.db.get_setting(LEAVING) or [] if x != t])
 
 
-def _take_up(hub, rt) -> list[str]:
+def _take_up(hub, rt) -> None:
     """The active records of ``rt`` that follow ``plain`` are left as records made before their type had a workflow: they say no state and
-    take the type's. Returns the others, which stay as they are, in words."""
-    active, kept, said = [], [], []
-    for row in hub.db.records.find({"type": rt.id, "workflow": ID}, fields=["_id", "data"]):
-        st = row["data"].get(schema.STATE_KEY)
-        if st in (None, "active"):
-            active.append(row["_id"])
-            said += [row["_id"]] if st else []
-        else:
-            kept.append(f"{hub.key_of(row['_id']) or row['_id']} ({st})")
-    for ref in said:   # a version, so that its history says why it no longer says "active"
-        tid, _, rid = ref.partition("/")
+    take the type's. One that says "active" is written once more, so that its history says why it no longer does; one that says no state is
+    not. The others stay as they are."""
+    on = {"type": rt.id, "workflow": ID}
+    active = {**on, f"data.{schema.STATE_KEY}": {"$in": [None, "active"]}}
+    moved = versions = 0
+    while rows := hub.db.records.find(active, fields=["_id", "data"], limit=PORTION):
         with hub.db:
-            rec = hub.records.update(tid, rid, {k: v for k, v in hub.records.read(tid, rid).items() if k != schema.STATE_KEY})
-            hub._write_version(rt, rec, approved.HUB, None, comment="Its type has a workflow of its own")
-    if active:
-        hub.db.records.update({"_id": {"$in": active}}, {"$set": {"workflow": None}, "$unset": {"data.meta.workflow": ""}}, many=True)
-    if rt.workflow:
-        hub.records.give_workflow(rt.id, rt.workflow["id"])
-    return kept
+            for row in rows:
+                if row["data"].get(schema.STATE_KEY):
+                    tid, _, rid = row["_id"].partition("/")
+                    rec = hub.records.update(tid, rid, {k: v for k, v in hub.records.read(tid, rid).items() if k != schema.STATE_KEY})
+                    hub._write_version(rt, rec, approved.HUB, None, comment="Its type has a workflow of its own")
+                    versions += 1
+            hub.db.records.update({"_id": {"$in": [r["_id"] for r in rows]}},
+                                  {"$set": {"workflow": None}, "$unset": {"data.meta.workflow": ""}}, many=True)
+            if rt.workflow:
+                hub.records.give_workflow(rt.id, rt.workflow["id"])
+        moved += len(rows)
+    left = hub.db.records.find(on, fields=["_id", "data"])
+    kept = [f"{hub.key_of(r['_id']) or r['_id']} ({r['data'].get(schema.STATE_KEY)})" for r in left[:NAMED]]
+    if len(left) > NAMED:
+        kept.append(f"and {len(left) - NAMED} more")
+    hub.track.append(approved.HUB, "organization.records_left_plain", f"workflow:{ID}",
+                     data={"type": rt.id, "records": moved, "versions": versions, "kept": "; ".join(kept)})
 
 
 def with_move_as_edit(hub, lines: list[dict], types: list[str]) -> tuple[list[dict], list[tuple[str, list[str]]]]:

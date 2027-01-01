@@ -332,8 +332,9 @@ def test_a_type_that_gets_a_workflow_of_its_own_leaves_plain(hub, tmp_path, monk
     made = new("Made after")
     assert [where(r) for r in (idle, back, made)] == [("bays-use", "free")] * 3
     assert where(draft) == ("plain", "draft") and where(archived) == ("plain", ARCHIVED)
-    (told,) = [e["data"] for e in hub.db.events.find({"action": "organization.types_left_plain"})]
-    assert told["types"] == "Bay" and f"{hub.key_of(draft)} (draft)" in told["kept"] and hub.key_of(idle) not in told["kept"]
+    (gone,) = [e["data"] for e in hub.db.events.find({"action": "organization.types_left_plain"})]
+    (told,) = [e["data"] for e in hub.db.events.find({"action": "organization.records_left_plain"})]
+    assert gone["types"] == "Bay" and f"{hub.key_of(draft)} (draft)" in told["kept"] and hub.key_of(idle) not in told["kept"]
     hub.move_record(desk(hub), idle, "taken")
 
 
@@ -381,3 +382,62 @@ def test_a_usual_workflow_that_comes_later_takes_the_type_over(hub, tmp_path, mo
     in_force(hub, ("workflow", {**BAY_USE, "usual": True}))
     assert "Bay" not in lines(hub)
     assert hub.record_type("Bay").workflow["id"] == "bays-use"
+
+
+def bays(hub, tmp_path, monkeypatch, names) -> list[str]:
+    """A module's type with no states, installed, with a record of each of ``names`` that says "active"."""
+    modules = tmp_path / "modules"
+    monkeypatch.setattr(packmod, "MODULES_DIR", modules)
+    write(modules / "bays" / "module.json", {"module": {"requires_core": CORE_CONTRACT, "id": "bays", "name": "Bays", "version": "1",
+                                                        "summary": "Bays."},
+                                             "schemes": [{"id": "bay-data", "name": "Bays", "record_types": ["Bay"]}]})
+    write(modules / "bays" / "types" / "Bay.json", a_bay("1"))
+    boss, second = (m["id"] for m in [m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main")][:2])
+    hub.approve_module_code(M(hub, boss), "bays")
+    hub.install_module(M(hub, second), "bays")
+    desks = {"types": ["Bay"], **dict.fromkeys(("view", "create", "edit", "move", "delete"), ["workshop-front-desk"])}
+    others = [{**x, "types": [t for t in x["types"] if t != "Bay"]} for x in pl.in_force(hub, pl.STANDARD)]
+    approved.put_again(hub, pl.STANDARD, {"lines": [*(x for x in others if x["types"]), desks]}, "said")
+    with hub._definitions_change():
+        pass
+    refs = [f"Bay/{hub.create_record(desk(hub), 'Bay', {'name': n})['id']}" for n in names]
+    for ref in refs:
+        hub.move_record(desk(hub), ref, ARCHIVED, comment="why")
+        hub.move_record(desk(hub), ref, "active", comment="why")
+    return refs
+
+
+def followed_by(hub, refs) -> list:
+    return [hub.records.read(*r.split("/", 1))["meta"].get("workflow") for r in refs]
+
+
+def test_what_was_approved_stands_when_leaving_plain_fails_and_the_next_start_finishes(hub, tmp_path, monkeypatch):
+    refs = bays(hub, tmp_path, monkeypatch, ["One"])
+    with monkeypatch.context() as patch:
+        patch.setattr(plain, "let_go", lambda *a: (_ for _ in ()).throw(RuntimeError("the disk is full")))
+        in_force(hub, ("workflow", {**BAY_USE, "usual": True}))   # answered, though the type could not leave "plain"
+    assert hub.record_type("Bay").workflow["id"] == "bays-use" and lines(hub)["Bay"] == "plain"
+    assert "the disk is full" in [e["data"]["error"] for e in hub.db.events.find({"action": "organization.upgrade_failed"})]
+    hub.keep_own_types()
+    assert "Bay" not in lines(hub) and followed_by(hub, refs) == ["bays-use"]
+
+
+def test_the_records_leave_plain_a_portion_at_a_time_and_a_later_start_goes_on(hub, tmp_path, monkeypatch):
+    refs = bays(hub, tmp_path, monkeypatch, ["One", "Two", "Three"])
+    monkeypatch.setattr(plain, "PORTION", 1)
+    write_version, said = hub._write_version, []
+
+    def full(rt, rec, *a, **k):
+        if k.get("comment") == "Its type has a workflow of its own":
+            said.append(rec)
+            if len(said) == 2:
+                raise RuntimeError("the disk is full")
+        return write_version(rt, rec, *a, **k)
+
+    monkeypatch.setattr(hub, "_write_version", full)
+    in_force(hub, ("workflow", {**BAY_USE, "usual": True}))
+    assert "Bay" not in lines(hub) and sorted(followed_by(hub, refs)) == ["bays-use", "plain", "plain"]
+    hub.keep_own_types()
+    assert followed_by(hub, refs) == ["bays-use"] * 3
+    (told,) = [e["data"] for e in hub.db.events.find({"action": "organization.records_left_plain"})]
+    assert (told["type"], told["records"], told["versions"]) == ("Bay", 2, 2)
