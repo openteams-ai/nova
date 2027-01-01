@@ -76,7 +76,8 @@ def test_the_same_type_in_another_space_is_as_shipped(yard):
     rec = held(hub, made(hub, office, "Office rota"))
     rt = hub.type_for(hub.record_type("Document"), rec)
     assert rec["meta"]["workflow"] == "dms-document" and rec["status"] == "draft"
-    assert rt.states() == hub.record_type("Document").states() and rt.states_by is None
+    assert rt.states() == ["draft", "review", "released", "retiring", "superseded", "discarded"] and rt.states_by == "dms-document"
+    assert rt.states() == hub.record_type("Document").states()
 
 
 def test_a_state_the_record_s_workflow_has_not_is_refused_whoever_writes_it(yard):
@@ -338,11 +339,11 @@ def test_so_does_one_of_a_type_that_has_no_states_of_its_own(yard):
 
 def test_one_in_a_state_only_its_type_has_is_held_by_the_type(yard):
     hub, _, office = yard
-    rec = held(hub, made(hub, office))   # as released under the workflow its type names
-    first = {**without(without(PLAIN, "open", "draft"), "shut", "review"), "id": "yard-short"}
-    assert {"draft", "review", "released"} <= set(hub.record_type("Document").states())
-    in_force(hub, ("workflow", first), ("workflow", without(first, "review", "looked-at")))
-    there = {**rec, "status": "released", "meta": {**rec["meta"], "workflow": "yard-short"}}
+    rec = held(hub, agreed(hub, office))   # a type that lists its states: agreed under the workflow it names
+    first = without(lease_flow("lease-short", TWO), "agreed", "closed")
+    assert {"written", "agreed"} <= set(hub.record_type("Lease").states())
+    in_force(hub, ("workflow", first), ("workflow", without(first, "written", "begun")))
+    there = {**rec, "status": "agreed", "meta": {**rec["meta"], "workflow": "lease-short"}}
     assert hub.marked(there, "in_force") and hub.marked(there, "locked")
 
 

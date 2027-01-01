@@ -1,6 +1,7 @@
 """The shipped types' checks are gates of their workflows (#768): a check is asked when a record moves, a draft with a mistake is
 saved, and a move whose way out lists no gate for a check the type once had is still asked it."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -37,9 +38,10 @@ def put(hub, kind, did, doc, module):
 
 
 def had_checks(hub):
-    """The Document type's history as an organization from before has it: a version with the check on the move, then the one in force."""
+    """The Document type's history as an organization from before has it: a version that lists its states, with the check on the move,
+    then the one in force."""
     now = source(hub, "type", "Document")
-    old = json.loads(json.dumps(now))
+    old = json.loads((Path(__file__).parent / "data" / "dms_before_documents" / "types" / "Document.json").read_text())
     next(t for t in old["lifecycle"]["transition"] if t["to"] == "review")["check"] = [{"must": "record.file != null", "message": NO_FILE}]
     put(hub, "type", "Document", old, "dms")
     put(hub, "type", "Document", now, "dms")

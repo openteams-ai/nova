@@ -71,7 +71,9 @@ def test_an_exit_with_no_list_names_its_types_move_list_on_its_tab_and_in_both_v
     assert "nobody" not in block
     other = page[page.index("Exit from Draft: Send for review"):page.index("Exit from In review: Approve")]
     assert "With no group chosen" not in other and "Move list" not in other      # an exit with a list of its own says nothing of it
-    assert page.count("With no group chosen") == 1
+    # so do the ways somebody takes by hand that have no list of their own, which the type's Move list has always covered
+    said = [page[:m.start()].rsplit("Exit from ", 1)[1].split(" From ", 1)[0] for m in re.finditer("With no group chosen", page)]
+    assert said == ["In review: Approve", "Draft: Propose superseding it", "Draft: Discard draft"]
     # a policy owner's form has the groups in its hint and nothing ticked
     form = _get(firm, "sophie", "/workflows/dms-document/access")[1]
     hint = re.search(r"Exit from In review: Approve.*?</fieldset>", form, re.S).group(0)

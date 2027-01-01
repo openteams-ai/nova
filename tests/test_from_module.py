@@ -10,7 +10,7 @@ import pytest
 
 from conftest import M, dms_org
 from tasks_yard import a_yard
-from nova import remarks
+from nova import remarks, state_moves
 from nova.web.picker import Choice, mark, option
 from nova.web.server import App
 from test_module_added_pages import _get
@@ -29,6 +29,10 @@ def change(hub, kind: str, did: str, **says) -> None:
     """The organization says something else of a definition: proposed by one policy owner, approved by another."""
     said = json.dumps({**remarks.raw(hub._active_row(kind, did)["source"]), **says})
     row = hub._propose_again(M(hub, "rana"), kind, said, "ours")
+    if kind == "workflow":
+        stored = hub.db.workflow_versions.get(f"{did}@{row['version']}")
+        if state_moves.of_version(hub, did, hub.workflow_of(stored)[0]):   # records follow it: they are left as they are
+            state_moves.say_for_version(hub, M(hub, "rana"), did, row["version"], False, {})
     approve = hub.approve_workflow if kind == "workflow" else lambda m, *a: hub.approve(m, kind, *a)
     approve(M(hub, "amara"), did, row["version"])
 

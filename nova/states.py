@@ -192,10 +192,11 @@ def marked_states(shape: dict, key: str) -> list[str]:
 
 
 def no_edge_leaves(shape: dict) -> list[str]:
-    """The states of a workflow that no edge leaves, in the order it lists them: no pass of the workflow starts there
-    (``Hub._pick_up``), whether or not its record's type lists it as ``final``. It says how the graph is drawn and no more: whether
+    """The states of a workflow that no edge leaves, neither the state nor a step inside it (``within``), in the order it lists
+    them: no pass of the workflow starts there (``Hub._pick_up``), whether or not its record's type lists it as ``final``. It says how the graph is drawn and no more: whether
     the work is finished in a state is ``terminal_states``."""
     out_of = {e.get("from") for e in shape.get("edges") or []}
+    out_of |= {st.get("within") for st in shape.get("states") or [] if st.get("id") in out_of}
     return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
 
 

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import importer
+from nova import importer, states, workflows
 from nova.hub import Denied, Invalid
 from nova.workflows import DefinitionError
 from tasks_yard import a_yard, go, reviewed, status, stored, task
@@ -246,3 +246,13 @@ def test_a_task_s_way_out_asks_its_own_gates_wherever_a_way_by_hand_is_listed(ya
         go(hub, "bo", ref, "did")
         (run,) = hub.db.runs.find({"record": ref, "status": "running"})
         assert run["at"] == "checking"
+
+
+def test_the_work_on_a_record_is_not_finished_in_a_state_whose_steps_have_the_ways_out():
+    """A state with no way out of its own, left by a step inside it: a record there is still being worked on, and a run
+    may be started on it. Undo: have ``states.no_edge_leaves`` read the state's own edges only."""
+    flow = {**FLOW, "start": {"to": "checking"},
+            "state": [{"id": "open", "label": "Open"}, *FLOW["state"][1:]],
+            "edge": [e for e in FLOW["edge"] if e["from"] != "open"]}
+    shape = workflows.parse(json.dumps(flow)).shape
+    assert "open" not in states.no_edge_leaves(shape) and states.terminal_states(shape) == ["done", "filed"]

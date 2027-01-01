@@ -325,7 +325,9 @@ def test_every_type_of_a_larger_organization_is_previewed_with_each_of_its_field
         ids = re.findall(r'\bid="([^"]+)"', preview)
         assert len(ids) == len(set(ids)), tid
     # a stop its workflow keeps ("Being drafted") is inside a status, which is not said again as another state
-    assert "It can also be: Review, Retiring, Superseded, Discarded." in app.type_preview(firm.record_type("Briefing"))
+    assert firm.record_type("Briefing").states() == ["draft", "released"]
+    preview = app.type_preview(firm.record_type("Briefing"))
+    assert "It can also be" not in preview and preview.count(">Being drafted<") == 1
     assert "Follows from where the record is kept · Links to " in app.type_preview(firm.record_type("Template"))
 
 
