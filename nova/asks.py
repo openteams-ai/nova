@@ -11,6 +11,7 @@
     nova.limited(ref)                                                     whether a limit on who may see holds for a record it may read
     nova.group("manager")                                                 [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
+    nova.blocks("Report/report-3", "file")                                {"blocks": [{"text", "level"}], "cut"} of its words, or None
     nova.table("Report/report-3", "file", 1)                              the rows of its first table (Word) or sheet (Excel), or None
     nova.cells("Report/report-3", "file")                                 the cells a workbook names (``filetext.named_cells``), or None
     nova.pages("Report/report-3", "file")                                 how many pages the office editor lays it out on; None: not counted
@@ -284,6 +285,22 @@ class Asks:
 
     def text(self, member: dict, ref=None, field=None) -> str | None:
         """The words of a file, as an agent and a search are given them (``Hub.file_words``: cut, and said to be, past ``filetext.MAX_TEXT``)."""
+        return self._words(member, ref, field, filetext.text_of)
+
+    def blocks(self, member: dict, ref=None, field=None) -> dict | None:
+        """A file's words in their order, each with its heading level: ``{"blocks": [{"text", "level"}], "cut"}``, or None where
+        :meth:`text` gives None, whose words and rules these are (cut at ``filetext.MAX_TEXT`` characters in all)."""
+        if not (got := self._words(member, ref, field, filetext.blocks_of)):
+            return None
+        out, room = [], filetext.MAX_TEXT
+        for b in got["blocks"]:
+            if len(b["text"]) > room:
+                return {"blocks": out, "cut": True}
+            room -= len(b["text"])
+            out.append({"text": b["text"], "level": b.get("level") or 0})
+        return {"blocks": out, "cut": bool(got.get("cut"))}
+
+    def _words(self, member: dict, ref, field, read):
         t, _, rid = str(ref or "").partition("/")
         rt, fields = self._type(t)
         f = rt.field(str(field or ""))
@@ -296,7 +313,7 @@ class Asks:
             got = self.hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
         else:
             got = self.hub.read_file(member, f"{face['resourceType']}/{face['id']}", held["blob"])
-        return self.hub.file_words(held["blob"], got[0], held.get("name") or "", held.get("contentType") or "") if got else None
+        return self.hub.file_words(held["blob"], got[0], held.get("name") or "", held.get("contentType") or "", read=read) if got else None
 
     def file(self, member: dict, ref=None, field=None) -> dict | None:
         """The bytes of the file in a field, as whoever set it going would get them opening it on the record's page."""
@@ -706,11 +723,11 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "blocks": Asks.blocks, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 
-SHOWING = ("records.one", "records.find", "text", "file", "table", "cells", "pages", "fields", "comments", "group", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "blocks", "file", "table", "cells", "pages", "fields", "comments", "group", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):

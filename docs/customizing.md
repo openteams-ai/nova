@@ -1303,6 +1303,7 @@ while it runs:
 | `nova.records.one("Task/task-12")` | the record, or `None` |
 | `nova.records.find("Task", {"status": "open"}, sort="due", limit=50)` | the records that match, written as a list's filter is, at most 200. With `whole=True` it gives `None` where more match than `limit`, so that code whose answer rests on having them all can say so and stop |
 | `nova.text("Report/report-3", "file")` | the words of the file in that field, or `None` |
+| `nova.blocks("Report/report-3", "file")` | the same words in their order, each with its heading level (`0` for a paragraph): `{"blocks": [{"text", "level"}], "cut"}`, or `None`; read by the rules of `nova.text` |
 | `nova.file("Report/report-3", "file")` | `{"name", "content_type", "size", "bytes"}` of the file in that field, or `None` ([files](#files)) |
 | `nova.table("Report/report-3", "file", 1)` | the rows, each a list of its cells' words, of the first table of a `.docx` or the first sheet of an Excel file, or of a CSV file, or `None`; `start` and `count` give a piece |
 | `nova.change("Task/task-12", {"due": "2027-01-04"})` | nothing: the change is made when the action has ended |

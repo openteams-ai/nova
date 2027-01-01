@@ -577,7 +577,7 @@ def undeclared_access(a: Action) -> list[str]:
     return problems
 
 
-CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"),   # what a call is given, in its order
+CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"), "nova.blocks": ("ref", "field"),   # what a call is given, in its order
           "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
 
 
@@ -619,7 +619,7 @@ def undeclared_asks(hub, a: Action) -> list[str]:
                 problems.append(f"code: line {n.lineno}: it fetches {pid}, which is not in fetches (add it to fetches)")
             continue
         t = (_const_key(given.get("ref")) or "").partition("/")[0] or _const_key(given.get("type"))
-        if t is None or n.func.attr in ("file", "table", "cells", "pages", "fields", "comments") and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
+        if t is None or n.func.attr in ("file", "table", "cells", "pages", "fields", "comments", "blocks") and _const_key(given.get("field")) in a.reads and hub.is_a(t, a.record):   # (its own record's)
             continue
         if n.func.attr == "change":
             may = next((names for x, names in a.change.items() if hub.is_a(t, x)), None)

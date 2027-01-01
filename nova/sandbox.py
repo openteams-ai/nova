@@ -384,6 +384,8 @@ def main():
                 return ask("records.find", type=type, where=where, sort=sort, limit=limit, **({"whole": True} if whole else {}))
             def text(ref, field):
                 return ask("text", ref=ref, field=field)
+            def blocks(ref, field):
+                return ask("blocks", ref=ref, field=field)
             def change(ref, values):
                 return ask("change", ref=ref, values=values)
             def keep(value):
@@ -418,7 +420,7 @@ def main():
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, comments=comments, later=later, group=group, agent_for=agent_for, shown=shown, limited=limited))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, blocks=blocks, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, comments=comments, later=later, group=group, agent_for=agent_for, shown=shown, limited=limited))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)
