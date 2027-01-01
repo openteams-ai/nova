@@ -1368,8 +1368,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if learn and req["headers"].get("x-modal") and body.startswith("<div data-modal-body>"):
             body, learn = f'{body.removesuffix("</div>")}<div class="learn-under">{learn}</div></div>', ""
         if crumbs or learn:
-            crumb = (f'<div class="crumbs">{learn}' + '<span class="sep">/</span>'.join(
-                f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + "</div>")
+            crumb = ("<div class=\"crumbs\">" + '<span class="sep">/</span>'.join(
+                f'<a href="{e(h)}">{e(t)}</a>' if h else e(t) for h, t in crumbs) + f"{learn}</div>")
         body = self._kept_note(req) + self.asks_box(req) + body
         page = body if bleed else frame + body if frame else (f'{crumb}{above}<div class="pagehead"><h1{"" if heading else " class=visually-hidden"}>{keep_dates(title)}</h1>'
                 f'{status}{f"<div class=actions>{actions}</div>" if actions else ""}</div>{body}')

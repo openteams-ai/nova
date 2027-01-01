@@ -96,7 +96,7 @@ def test_in_a_dialog_it_is_under_the_form_and_on_a_page_on_the_line_of_the_crumb
     inside = main[main.index("<div data-modal-body>"):]
     assert inside.index('<button class="primary">Create</button>') < inside.index('<div class="learn-under">') and main.count("data-learn-this") == 1
     _, main = page(hub, "/records/Space/new")
-    assert re.search(r'<div class="crumbs"><span class="learn-this" data-learn-this>', main) and main.count("data-learn-this") == 1
+    assert re.search(r'<div class="crumbs">(?:(?!</div>).)*<span class="learn-this" data-learn-this>', main, re.S) and main.count("data-learn-this") == 1
     assert "learn-under" not in main
 
 
