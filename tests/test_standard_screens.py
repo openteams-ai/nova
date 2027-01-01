@@ -5,7 +5,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import approved
+from nova import approved, specification_effects as effects
 from nova.hub import Invalid
 from specs import RECORDS, SCREENS, approve, change, draft, space
 from test_check_together import in_force
@@ -99,3 +99,10 @@ def test_the_approver_of_standard_reads_that_a_screen_would_be_missing(two_ways)
     hub.move_record(M(hub, "liam"), STANDARD, approved.REVIEW)
     page = _get(hub, "amara", f"/records/{STANDARD}")
     assert "is then missing for equipment loan" in page
+
+
+def test_a_move_s_screen_that_only_standard_names_is_not_unlike_standard(two_ways):
+    hub, _ = two_ways
+    say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
+    put(hub, "type", but(NEEDED, screens={}))
+    assert effects.unlike_standard(hub, SCREENS, {"screens": []}) == set()

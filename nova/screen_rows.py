@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 
-from . import approved, remarks, schema, specifications as specs
+from . import approved, remarks, schema, specifications as specs, written_for
 from . import screens as screensmod
 
-SETTING = "screen_rows_brought"   # "<screen> <type> <name>" for each line that has been put in, or was there
+SETTING = "screen_rows_brought"   # "<screen> <type> <name>" for each line put into Standard; " <specification>" after it for another
 WHY = "A screen that was installed says what it is shown for."
+WHY_CHOSEN = "Taken in with a module, as whoever installed it chose."
 WHY_CARRIED = "Upgrade: a record type no longer draws this screen; each space shows it as before."
 
 
@@ -27,42 +28,110 @@ def bring(hub) -> None:
     if specs.says(hub, ref) is None:
         return
     done = set(hub.db.get_setting(SETTING) or ())
-    rows, keys = [], []
-    shipped = {sid: src for part in hub.pack.all_parts() for sid, src in part.screen_sources.items()}
-    for sid, src in shipped.items():
+    new = {k: row for k, row in _said(hub, {sid: src for part in hub.pack.all_parts() for sid, src in part.screen_sources.items()}).items()
+           if k not in done}
+    if new:
+        add(hub, ref, list(new.values()), WHY)
+        hub.db.set_setting(SETTING, sorted(done | set(new)))
+
+
+def _said(hub, sources: dict[str, str]) -> dict[str, dict]:
+    """The lines that the shipped screens ``sources`` (their texts, by id) are said to be shown as, each by its key: of those in
+    force, whose type is too and can show them."""
+    out = {}
+    for sid, src in sources.items():
         said = remarks.loads(src)   # what it is shown as is the part's word, not a changed version's
         sc = hub.screen(sid) if said.get("as") else None
         rt = hub.record_type(sc.of_type) if sc is not None and sc.of_type else None
         for name in said["as"] if rt is not None else ():
-            key = f"{sid} {rt.id} {name}"
             # a type whose own text still says a screen for the name keeps it: what it says counts until it no longer does
-            if key not in done and name not in rt.shared_screens and rt.own_screen(name) is None and not screensmod.misfits(rt, name, sc):
-                keys.append(key)
-                rows.append({"type": rt.id, "action": name, "screen": sid})
-    if keys:
-        add(hub, ref, rows, WHY)
-        hub.db.set_setting(SETTING, sorted(done | set(keys)))
+            if name not in rt.shared_screens and rt.own_screen(name) is None and not screensmod.misfits(rt, name, sc):
+                out[f"{sid} {rt.id} {name}"] = {"type": rt.id, "action": name, "screen": sid}
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the other specifications
+def others(hub) -> list[str]:
+    """The screen specifications in force beside Standard that a new type's lines may go into: written for a record specification
+    that offers every type, which a new one is then too."""
+    kind = specs.kind_of(hub, specs.SCREENS)
+    if not hub.pack or hub.record_type(kind) is None:
+        return []
+    out = []
+    for ref in specs.in_force_of(hub, kind):
+        records = written_for.linked(specs.says(hub, ref)) if specs.split(hub) else ref
+        if ref != f"{kind}/{specs.STANDARD}" and (records is None or (specs.says(hub, records) or {}).get("offers") != specs.LISTED):
+            out.append(ref)
+    return out
+
+
+def coming(hub, m) -> list[dict]:
+    """The lines that a module that is looked at would bring anew, for whoever installs it: ``{screen, type, label, action}`` for
+    each that its screens say and that was not brought before."""
+    done = set(hub.db.get_setting(SETTING) or ())
+    labels = {tid: remarks.loads(src).get("label") or tid for tid, src in m.type_sources.items()}
+    out = []
+    for sid, src in m.screen_sources.items():
+        said = remarks.loads(src)
+        out += [{"screen": sid, "type": t, "label": labels.get(t) or specs.label(hub, t), "action": name}
+                for t in [said.get("for")] if t for name in said.get("as") or () if f"{sid} {t} {name}" not in done]
+    return out
+
+
+def check_chosen(hub, refs: list[str]) -> None:
+    from .hub import Invalid
+    if other := sorted(set(refs) - set(others(hub))):
+        raise Invalid(f"a module's screens can't be put into {', '.join(other)}: choose among the screen specifications offered")
+
+
+def add_to(hub, refs: list[str], sources: dict[str, str], new: list[dict]) -> None:
+    """The lines of ``new`` (:func:`coming`, asked before the install) into each of the specifications ``refs`` of :func:`others`
+    too, as whoever installs them chose; in the transaction of the install."""
+    if not refs:
+        return
+    check_chosen(hub, refs)
+    keys = {f"{r['screen']} {r['type']} {r['action']}" for r in new}
+    rows = {k: row for k, row in _said(hub, sources).items() if k in keys}
+    for ref in refs:
+        _into(hub, ref, rows, WHY_CHOSEN)
+
+
+def _into(hub, ref: str, rows: dict[str, dict], why: str) -> None:
+    """:func:`add` for a specification that is not Standard, noting which lines Nova wrote there, so that they go with their module."""
+    got = approved.in_force(hub, ref)
+    lacking = _lacking(got[0]["data"], list(rows.values())) if got else []
+    if lacking:
+        add(hub, ref, lacking, why)
+        hub.db.set_setting(SETTING, sorted({*(hub.db.get_setting(SETTING) or ()),
+                                            *(f"{r['screen']} {r['type']} {r['action']} {ref}" for r in lacking)}))
 
 
 def take_back(hub, sids: list[str]) -> None:
-    """The screens ``sids`` go with their module: the lines Nova brought for them are taken out of Standard, and are brought
-    again when it is installed again. A line a person wrote elsewhere stays, and keeps its screen."""
+    """The screens ``sids`` go with their module: the lines Nova wrote for them are taken out again, and are brought anew when it
+    is installed again. A line a person wrote elsewhere stays, and keeps its screen."""
     from .specification_join import _save
     done = set(hub.db.get_setting(SETTING) or ())
     theirs = {k for k in done if k.split(" ")[0] in sids}
     kind = specs.kind_of(hub, specs.SCREENS)
     if not theirs:
         return
-    now, got = hub.records.read(kind, specs.STANDARD), approved.in_force(hub, f"{kind}/{specs.STANDARD}")
-    without = lambda data: [r for r in data.get("screens") or () if f"{r.get('screen')} {r['type']} {r.get('action')}" not in theirs]   # noqa: E731
-    if got is not None and without(got[0]["data"]) != (got[0]["data"].get("screens") or []):
+    wrote: dict[str, set[str]] = {}
+    for k in theirs:
+        parts = k.split(" ")
+        wrote.setdefault(parts[3] if len(parts) > 3 else f"{kind}/{specs.STANDARD}", set()).add(" ".join(parts[:3]))
+    for ref, keys in sorted(wrote.items()):
+        tid, _, rid = ref.partition("/")
+        now, got = hub.records.read(tid, rid), approved.in_force(hub, ref)
+        without = lambda data: [r for r in data.get("screens") or () if f"{r.get('screen')} {r['type']} {r.get('action')}" not in keys]   # noqa: B023, E731
+        if got is None or without(got[0]["data"]) == (got[0]["data"].get("screens") or []):
+            continue
         waits = now.get(approved.STATUS) != approved.IN_FORCE
-        authors = sorted(hub.revision_authors(f"{kind}/{specs.STANDARD}")) if waits else None
-        _save(hub, kind, specs.STANDARD, {**got[0]["data"], "meta": now["meta"], approved.STATUS: approved.IN_FORCE,
-                                          "screens": without(got[0]["data"])}, "Its module was removed.", put=True)
+        authors = sorted(hub.revision_authors(ref)) if waits else None
+        _save(hub, tid, rid, {**got[0]["data"], "meta": now["meta"], approved.STATUS: approved.IN_FORCE,
+                              "screens": without(got[0]["data"])}, "Its module was removed.", put=True)
         if waits:
-            again = hub.records.read(kind, specs.STANDARD)
-            _save(hub, kind, specs.STANDARD, {**now, "meta": again["meta"], "screens": without(now)}, "Its module was removed.",
+            again = hub.records.read(tid, rid)
+            _save(hub, tid, rid, {**now, "meta": again["meta"], "screens": without(now)}, "Its module was removed.",
                   authors=authors or None)
         hub._request_forgets()
     hub.db.set_setting(SETTING, sorted(done - theirs))
@@ -115,9 +184,11 @@ def carry(hub, before: dict[tuple[str, str], schema.Screen]) -> None:
         sid = _showing(hub, rt, name, was) or _made(hub, rt, name, was)
         rows.append({"type": tid, "action": name, "screen": sid})
     standard = f"{kind}/{specs.STANDARD}"
-    for ref in dict.fromkeys([standard, *(f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True))]):
-        add(hub, ref, rows, WHY_CARRIED)
+    add(hub, standard, rows, WHY_CARRIED)
     hub.db.set_setting(SETTING, sorted({*(hub.db.get_setting(SETTING) or ()), *(f"{r['screen']} {r['type']} {r['action']}" for r in rows)}))
+    for ref in (f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)):
+        if ref != standard:
+            _into(hub, ref, {f"{r['screen']} {r['type']} {r['action']}": r for r in rows}, WHY_CARRIED)
 
 
 def _showing(hub, rt, name: str, was: schema.Screen) -> str | None:

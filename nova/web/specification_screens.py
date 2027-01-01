@@ -28,6 +28,10 @@ class SpecificationScreens:
     def _usual_screen(self, me: dict, rt, name: str) -> str:
         """The screen a type has under a name where nothing else is said, in words."""
         sid = rt.shared_screens.get(name)
+        if not sid and name not in schema.OPS:   # a move's or a piece of work's is looked up in Standard (``specifications.screen_of``)
+            hub = self.hub
+            standard = specifications.says(hub, f"{specifications.kind_of(hub, specifications.SCREENS)}/{specifications.STANDARD}")
+            sid = next((r.get("screen") for r in effects.rows(standard, "screens") if r["type"] == rt.id and r.get("action") == name), None)
         if sid:
             return self._screen_called(me, sid)
         return "the type's own" if rt.own_screen(name) is not None else "built from its fields"
@@ -93,7 +97,15 @@ class SpecificationScreens:
 
     def _screen_lines(self, me: dict, rec: dict, f: dict) -> tuple[list[str], set[str]]:
         given = effects.rows(rec, f["name"])
-        return self._shown_types(me, rec, (r["type"] for r in given)) or (self._screen_types(given), set())
+        types, unused = self._shown_types(me, rec, (r["type"] for r in given)) or (self._screen_types(given), set())
+        if self._is_standard(rec):   # which also holds where no space holds the type
+            types = [*types, *(t for t, rt in ((t, self.hub.record_type(t)) for t in self.hub.screen_types())
+                               if t not in types and self.hub.may_read(me, t))]
+        return types, unused
+
+    @staticmethod
+    def _is_standard(rec: dict) -> bool:
+        return rec.get("id") == specifications.STANDARD
 
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
         return list(dict.fromkeys([*(effects.names(self.hub, rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
@@ -122,7 +134,8 @@ class SpecificationScreens:
     def _screens_form(self, me: dict, f: dict, rec: dict) -> str:
         place = self._screen_places(me, f, rec)
         types, unused = self._screen_lines(me, rec, f)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{place(t)}</li>' for t in types)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), self._is_standard(rec))}{place(t)}</li>'
+                        for t in types)
         return (f'<fieldset class="spec-follows spec-screens" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="lines">'
                 '<p class="muted">The screens each type of record is shown on in a space. One left as it is follows the type.</p>'
                 f'<ul class="spec-lines">{lines}</ul></fieldset>')
@@ -178,7 +191,8 @@ class SpecificationScreens:
     def _screens_said(self, me: dict, f: dict, rec: dict) -> str:
         said = self._screens_of_types(me, f, rec)
         types, unused = self._screen_lines(me, rec, f)
-        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{said(t)}</li>' for t in types)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), self._is_standard(rec))}{said(t)}</li>'
+                        for t in types)
         linked = written_for.linked(rec)
         head = f'<p>Written for the record specification {self.record_link(linked)}.</p>' if linked else ""
         return f'{head}<h3>{e(f["label"])}</h3><ul class="spec-lines">{lines}</ul>'

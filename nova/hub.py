@@ -3736,7 +3736,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     @upgrades.one_step
     def install_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
-                       lines: dict | None = None) -> dict:
+                       lines: dict | None = None, screens_in: list | None = None) -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
@@ -3769,6 +3769,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self._definitions_change():
             self._check_settings_seen(m, settings_seen, [c for _, c, _ in brought])
             had = set(self.record_types_for_reading())
+            new_screens = screen_rows.coming(self, m)
             root, reach = self._put_module_in(actor, m, offered, extra)
             self.module_problems.pop(m.id, None)   # (the organization's pack named it already, and nobody had installed it)
             self._modules_noted(m.id)
@@ -3777,6 +3778,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(c.id)
             self.keep_groups()   # the groups it brings
             self._say_lines(actor, lines, had, root)
+            screen_rows.add_to(self, screens_in or [], m.screen_sources, new_screens)
             self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
@@ -4230,6 +4232,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan["data_classes"] = [d["id"] for d in m.data_classes if d["id"] not in have_dcs]
         plan["standard"] = permission_lines.would(self, list(m.type_sources.values()), plan["grants_added"], plan["grants_removed"])
         plan["lines"] = permission_lines.suggested(self, list(m.type_sources.values()), plan["grants_added"])
+        plan["screens"] = screen_rows.coming(self, m)
         ships = set()
         overrides = self.db.get_setting(self.OVERRIDES, {}) or {}
         for kind, did, src in self._module_definitions(m):
@@ -4399,7 +4402,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     @upgrades.one_step
     def upgrade_module(self, actor: dict, name: str, alone: str = "", seen: str = "", settings_seen: str | None = None,
-                       lines: dict | None = None) -> dict:
+                       lines: dict | None = None, screens_in: list | None = None) -> dict:
         """Move an installed module to the version offered (``offered_module``). Its new code runs from now on (signed into the
         track by the person upgrading), from the copy kept of exactly these files, and its definitions are in force, new and
         changed; one the organization had changed itself stays, and the module's text of it is proposed, for another policy
@@ -4433,6 +4436,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         brought = self._ready_with(actor, new, alone)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():
+            new_screens = screen_rows.coming(self, new)
             drew = screen_rows.drawn(self)   # what types draw, so that what this version takes off them stays on their pages
             self._check_settings_seen(new, settings_seen, [c for _, c, _ in brought])
             if old is not None:
@@ -4522,6 +4526,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.keep_groups()
             screen_rows.carry(self, drew)
             self._say_lines(actor, lines, had, root)
+            screen_rows.add_to(self, screens_in or [], new.screen_sources, new_screens)
             self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
             specification_link.name_unnamed(self)   # a space this version gives the field to stays as it was
         return {"module": new.id, "version": new.version, **defs, "plan": plan,

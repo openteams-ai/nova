@@ -20,7 +20,7 @@ from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
 from .. import screens as screensmod
-from .. import board_rest, screen_widgets, written_for
+from .. import board_rest, screen_rows, screen_widgets, written_for
 from .. import query as querymod, query_help
 from ..setup_space import SETUP_REF, SETUP_TYPE, is_setup_type
 from .. import space_starts
@@ -6848,6 +6848,8 @@ class RecordPages:
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             if may_put and plan["lines"]:
                 out.append(self._new_lines_html(look, plan["lines"]))
+            if may_put:
+                out.append(self._new_screens_html(me, plan["screens"]))
             buttons = ""
             seen = f'<input type="hidden" name="digest" value="{e(look.digest)}">'   # what is read here is what is signed for
             if signs := hub.settings_digest(look, brought):
@@ -6863,7 +6865,7 @@ class RecordPages:
             if may_put and not plan["clashes"] and not barred:
                 action = "/modules" if not installed else f"/modules/{e(mid)}/upgrade"
                 sure = f'Go back to version {e(plan["version"])} of {e(mid)}' if older else f'{what} {e(mid)}'
-                buttons += (f'<form method="post" action="{action}" class="inline"{' id="module-change"' if plan["lines"] else ""}><input type="hidden" name="name" '
+                buttons += (f'<form method="post" action="{action}" class="inline"{' id="module-change"' if plan["lines"] or plan["screens"] else ""}><input type="hidden" name="name" '
                             f'value="{e(mid)}">{seen}<button class="primary" data-confirm="{sure}? You sign it '
                             f'in.">{what}</button></form>')
             elif reviewers and not may_put and not barred:
@@ -6877,10 +6879,11 @@ class RecordPages:
                 if alone:
                     if plan["lines"]:
                         out.append(self._new_lines_html(look, plan["lines"]))
+                    out.append(self._new_screens_html(me, plan["screens"]))
                     buttons += self._alone_form(
                         me, "/modules" if not installed else f"/modules/{e(mid)}/upgrade",
                         f'<input type="hidden" name="name" value="{e(mid)}">{seen}',
-                        label=f"{what} alone, as the organization's owner").replace("<form ", '<form id="module-change" ' if plan["lines"] else "<form ", 1)
+                        label=f"{what} alone, as the organization's owner").replace("<form ", '<form id="module-change" ' if plan["lines"] or plan["screens"] else "<form ", 1)
             out.append(f"<div class='filters'>{buttons}{drop}</div>")
         out.append("</div>")
         if noun == "connector":
@@ -6926,6 +6929,20 @@ class RecordPages:
         return ('<div class="new-lines"><h3>Who may do what with the new record types</h3><p class="muted">Each line goes into the '
                 'permission specification Standard as it stands here, with the same signature.</p><ul class="plain">'
                 + "".join(out) + "</ul></div>")
+
+    def _new_screens_html(self, me: dict, coming: list[dict]) -> str:
+        """The screens the module brings, and the other screen specifications they can be put into too, each ticked: fields of the
+        form that puts the module in, as the lines are. Nothing where there is no other one to choose."""
+        from .specification_screens import SLOTS
+        hub = self.hub
+        others = [ref for ref in screen_rows.others(hub) if not self._record_closed(me, ref)] if coming else []
+        if not others:
+            return ""
+        shown = "".join(f"<li>{e(r['label'])}: {e(SLOTS.get(r['action'], r['action']))}</li>" for r in coming)
+        boxes = "".join(f'<label class="check"><input type="checkbox" form="module-change" name="screens_in" value="{e(ref)}" checked> '
+                        f'{e(str((specifications.says(hub, ref) or {}).get("name") or ref))}</label>' for ref in others)
+        return ('<div class="new-screens" style="margin-bottom:16px"><h3>Screens for the new record types</h3><p class="muted">They go '
+                f'into the screen specification Standard.</p><ul>{shown}</ul><p class="muted">Put them into these too:</p>{boxes}</div>')
 
     @staticmethod
     def _line_boxes(form: str, t: str, lists: dict, names: dict) -> str:
@@ -7000,7 +7017,7 @@ class RecordPages:
         name = f.get("name", "")
         self._change_installed(req, f, "install_module", name, self._alone_reason(req, f), str(f.get("digest", "")),
                                str(f.get("settings_digest", "")), self._lines_chosen(f),
-                               to=f"/modules/{name}" if self.hub.part_kind(name) == "connector" else "/modules")
+                               _many(f.get("screens_in")), to=f"/modules/{name}" if self.hub.part_kind(name) == "connector" else "/modules")
 
     def post_upgrade_waiting(self, req):
         f = self.form(req)
@@ -7022,7 +7039,7 @@ class RecordPages:
 
     def page_lock_out(self, req, exc: LockOutNeeded, f) -> str:
         kept = "".join(f'<input type="hidden" name="{e(k)}" value="{e(str(v))}">' for k in f
-                       if k in ("name", "digest", "settings_digest", "alone") or k.startswith("line.")
+                       if k in ("name", "digest", "settings_digest", "alone", "screens_in") or k.startswith("line.")
                        for v in (f[k] if isinstance(f[k], list) else [f[k]]) if v)
         return self.layout(req, "Lock everyone out while it runs?", (
             f'<div class="card" role="status"><p>This changes {e(exc.about)}, {exc.why}. Nothing is changed '
@@ -7071,7 +7088,7 @@ class RecordPages:
         if verb == "upgrade":
             f = self.form(req)
             self._change_installed(req, f, "upgrade_module", mid, self._alone_reason(req, f), str(f.get("digest", "")),
-                                   str(f.get("settings_digest", "")), self._lines_chosen(f))
+                                   str(f.get("settings_digest", "")), self._lines_chosen(f), _many(f.get("screens_in")))
         if verb == "drop":
             self._module_file_at_a_page(req, "dropped")
             among = self.installed_among(mid)[0]

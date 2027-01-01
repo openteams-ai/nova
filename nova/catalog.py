@@ -2839,7 +2839,7 @@ class CatalogMixin:
         has a screen under."""
         def work():
             said = specifications.ACTIONS
-            more = {n for t in self.kept_in_spaces() for n in self.screen_names(self.record_type(t)) if n not in said}
+            more = {n for t in self.screen_types() for n in self.screen_names(self.record_type(t)) if n not in said}
             return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
         return self._worked_out(("kept screen names",), work)   # (asked with every reading of the types, as the types a space may hold are)
 

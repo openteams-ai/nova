@@ -222,7 +222,9 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     out = [f"{label(hub, t)} is listed twice for {ACTIONS.get(op, op)}" for t, op in dict.fromkeys(pairs) if pairs.count((t, op)) > 1]
     for r in rows:
         t, sc = r["type"], hub.screen(r["screen"]) if r.get("screen") else None
-        if t not in kept and not (rec.get("id") == STANDARD and hub.record_type(t) is not None):   # (Standard also holds where no space does)
+        rt = hub.record_type(t)
+        # (one that only a workflow makes is held in spaces too, though no space is set up with it; Standard also holds where none does)
+        if t not in kept and not (rt is not None and (rt.made_by or rec.get("id") == STANDARD)):
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
@@ -252,7 +254,7 @@ WORKFLOW_FIELDS = (
 SCREEN_FIELDS = (
     {"name": "screens", "type": "table", "label": "Screens", "max_rows": MAX_ROWS,
      "help": "what is not listed is shown on the type's usual screen",
-     "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "kept-types", "required": True, "row_key": True},
+     "column": [{"name": "type", "type": "choice", "label": "Type", "choices_from": "screen-types", "required": True, "row_key": True},
                 {"name": "action", "type": "choice", "label": "For", "required": True, "choices_from": "kept-screen-names"},
                 {"name": "screen", "type": "choice", "label": "Screen", "choices_from": "kept-screens", "required": True}]},
     space_panel.FIELD,

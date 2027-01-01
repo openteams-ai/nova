@@ -123,7 +123,14 @@ def unlike(hub, kind: str, was: dict | None, now: dict | None) -> set:
 def unlike_standard(hub, kind: str, said: dict | None) -> set:
     """The things for which something else holds than by Standard. None at all while Standard is not in force."""
     standard = specs.says(hub, f"{kind}/{specs.STANDARD}")
-    return unlike(hub, kind, standard, said) if standard is not None else set()
+    if standard is None:
+        return set()
+    if kind == specs.SCREENS or kind == specs.RECORDS and specs.joined(hub):
+        # a move's or a piece of work's screen that a specification leaves out is looked up in Standard (``specs.screen_of``)
+        named = {(r["type"], r.get("action")) for r in rows(said, "screens")}
+        said = {**(said or {}), "screens": [*rows(said, "screens"), *(r for r in rows(standard, "screens") if r.get("action") not in schema.OPS
+                                                                     and (r["type"], r.get("action")) not in named)]}
+    return unlike(hub, kind, standard, said)
 
 
 # ------------------------------------------------------------------------------------------------ what a change does

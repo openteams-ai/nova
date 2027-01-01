@@ -196,10 +196,24 @@ class SpecificationLines:
             return ref
         return str(said.get("name")) + (f" ({DRAFT_MARK})" if written_for.unborn(self.hub, ref) else "")
 
+    def _standard_screens(self, me: dict, seed: dict) -> list[dict]:
+        """Standard's lines for screens, of the types the record specification of ``seed`` has: what a new one starts with, to keep,
+        change or take out. None for a reader who may not open Standard."""
+        hub = self.hub
+        standard = f"{specifications.kind_of(hub, specifications.SCREENS)}/{specifications.STANDARD}"
+        if self._record_closed(me, standard):
+            return []
+        records = written_for.said(hub, written_for.linked(seed)) if written_for.linked(seed) else None
+        left = written_for.unlisted(hub, records) if records else lambda t: False
+        return [dict(r) for r in effects.rows(specifications.says(hub, standard), "screens") if not left(r["type"])]
+
     def specification_seed(self, me: dict, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a new workflow or screen specification's form starts with: the record specification named in the address, else Standard, else
-        the first there is; and the lines copied from another (``?copy=``)."""
+        the first there is; and the lines copied from another (``?copy=``), else, for the screens, Standard's."""
+        screens = rt.id == specifications.kind_of(self.hub, specifications.SCREENS)
         if rt.id not in (*specifications.REPLACED, specifications.SPACE) or not specifications.split(self.hub):
+            if screens and kept is None and not (seed or {}).get("screens") and (rows := self._standard_screens(me, seed or {})):
+                return {**(seed or {}), "resourceType": rt.id, "screens": rows}
             return seed
         seed = dict(seed or {})
         if not written_for.linked(seed):
@@ -210,6 +224,8 @@ class SpecificationLines:
         like = q.get("copy") if rt.id != specifications.SPACE else None
         if kept is None and like in specifications.in_force_of(self.hub, rt.id) and not self._record_closed(me, like):
             seed.update(written_for.copied(self.hub, rt.id, like, written_for.linked(seed)))
+        elif screens and kept is None and not seed.get("screens") and (rows := self._standard_screens(me, seed)):
+            seed["screens"] = rows
         return {"resourceType": rt.id, **seed} if seed else None
 
     def _moves_kept(self, me: dict, f: dict, rec: dict) -> str:
@@ -277,12 +293,12 @@ class SpecificationLines:
         ref = self.hub.definition_ref(kind, did)
         return bool(self.hub.definition_types()) if ref is None else self._record_closed(me, ref)
 
-    def _type_what(self, tid: str, also: str = "") -> str:
+    def _type_what(self, tid: str, also: str = "", anywhere: bool = False) -> str:
         """A type at the head of its line: its icon, its name, and one line on what it is."""
         rt = self.hub.record_type(tid)
         if rt is None:
             return f'<span class="spec-what"><span><b>{e(tid)}</b><small>No type of record any more</small></span></span>'
-        gone = "" if tid in self.hub.kept_in_spaces() else "Not a type of record a space may hold. "
+        gone = "" if anywhere or tid in self.hub.kept_in_spaces() else "Not a type of record a space may hold. "
         about = f"{gone}{rt.summary or ''}".strip()
         return (f'<span class="spec-what"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[type_icon(self.hub, tid)]}</svg>'
                 f'<span><b>{e(rt.label)}</b>{mark(self.hub.origin("type", tid))}{f"<small>{e(about)}</small>" if about else ""}{also}</span></span>')

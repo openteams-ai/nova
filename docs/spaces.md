@@ -105,13 +105,17 @@ a space specification shows the four and the spaces that use it, counting those 
 
 **The workflow, screen and permission specification are each written for one record specification** (core contract 1.323), which their form
 asks for and their page names, and a space specification names three that were written for the same one. A record specification's page lists what is written for it, with **Write one** where a kind
-has none; one the reader may not open is counted, not named. A space with no workflow or screen specification has every type on its usual
-workflow and screens, and the usual left panel.
+has none; one the reader may not open is counted, not named. A space with no workflow specification has every type on its usual workflow;
+one with no screen specification has every type on the screens that Standard names, and the usual left panel.
 
 - **A workflow or screen specification has a line for each type of its record specification,** in its order, each with its pick; a type with
   nothing picked says its usual workflow, or usual screens. A line of a type since taken out stays, marked *Not used*.
 - **Which record specification it is written for is chosen when it is made** and does not change once it has been approved: to write for
   another, start another one. **Copy the lines of another**, on a new one, fills in those of one in force for the types both have.
+- **A new screen specification starts with Standard's lines** for the types of its record specification, to keep, change or take out. What
+  it names nothing for is shown with the type's fields in their order.
+- **Installing a module that brings screens** puts their lines into Standard. Its page offers the other screen specifications that hold
+  every type too, each ticked; one you untick is left as it is. Removing the module takes those lines out again.
 
 **A permission specification is written for one record specification** (core contract 1.304), which its form asks for and its page names:
 
@@ -175,7 +179,7 @@ What follows from them:
   - The page of a specification says what another one limits and it doesn't, and whoever approves a change is told who reads and changes each
     limited field more, or less, by name.
 - **Standard** is the specification of each kind that Nova brings: every type a space may hold, each on its usual workflow and screens. It names no
-  types, so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
+  types (its screen specification's form also lists the types that no space holds, whose screens only it names), so those of a module installed later are in it already. The form for a new space starts with it. A space made before there were
   specifications was given it, so it works as it did. The organization may change it like any other; **Back to the default**, on its page, sends
   what Nova brought for review again. Not the standard permission specification: that one holds the organization's own lists
   (below), and there is no default to go back to.

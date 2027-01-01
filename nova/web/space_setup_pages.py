@@ -60,7 +60,7 @@ class SpaceSetupPages:
         if not ref and kind == specifications.WORKFLOWS:
             return "None: every type is on its usual workflow"
         if not ref and kind == specifications.SCREENS:
-            return "None: every type is on its usual screens, with the usual left panel"
+            return "None: every type is on the screens Standard names, with the usual left panel"
         if not ref or ref == specifications.closed(kind):
             return "None in force: nobody may do anything here"
         return self._specification(me, ref)

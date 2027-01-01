@@ -2,6 +2,8 @@
 the screen arrives (#766): once, never over a line that is there, and not again after a person took it out. The module loans is
 the one of ``test_screens_shipped.py``, its type without a word of any screen."""
 import json
+import re
+from urllib.parse import urlencode
 
 import pytest
 
@@ -9,7 +11,10 @@ import specs
 from conftest import M, remove_module
 from nova.hub import Invalid
 from specs import RECORDS, SCREENS, approve, change, draft, space
+from nova.web.server import App
+from test_module_added_pages import _get
 from test_module_kept import shipped_modules
+from test_suggested_lines import _at
 from test_screens_shipped import INTAKE, LOAN, ship
 
 STANDARD = f"{SCREENS}/standard"
@@ -144,3 +149,67 @@ def test_a_type_that_still_says_its_own_screen_keeps_it_though_a_module_ships_on
     put_in(hub)
     assert rows(hub) == []
     assert [t["label"] for t in hub.screen_for(hub.record_type("Loan"), "create").tabs] == ["Tool", "More"]
+
+
+def own_specification(hub) -> str:
+    """A screen specification of a space's own, beside Standard."""
+    records = approve(hub, draft(hub, RECORDS, name="Shed's own"))
+    return approve(hub, draft(hub, SCREENS, name="Shed screens", record_specification={"reference": records}))
+
+
+def in_it(hub, ref) -> list[tuple]:
+    return [(r["type"], r.get("action"), r["screen"]) for r in hub.records.read(*ref.split("/")).get("screens") or () if r["type"] == "Loan"]
+
+
+def test_the_install_page_offers_the_other_screen_specifications_and_puts_the_screens_into_the_ticked(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    own, other = own_specification(hub), approve(hub, draft(hub, SCREENS, name="Left alone"))
+    ship(mods, types=[PLACED], screens=[SAID])
+    hub.approve_module_code(M(hub, "amara"), "loans")
+    page = _get(hub, "rana", "/modules/loans")
+    assert "Screens for the new record types" in page and "Loan: A new one" in page
+    assert set(re.findall(r'name="screens_in" value="([^"]+)" checked', page)) == {own, other}
+    sent = [("name", "loans"), ("screens_in", own), *((k, v) for k, v in re.findall(
+        r'<input type="hidden" name="(digest|settings_digest)" value="([^"]*)"', page))]
+    code, _, said = App(hub, dev=True).handle("POST", "/modules", _at(hub, "rana", **{"content-type": "application/x-www-form-urlencoded"}),
+                                              urlencode(list(dict(sent).items())).encode())
+    assert code == 303, re.sub(r"<[^>]+>|\s+", " ", said.decode().split("<main", 1)[-1])[:600]
+    assert rows(hub) == in_it(hub, own) == [("Loan", "create", "loans-intake")] and in_it(hub, other) == []
+    remove_module(hub, M(hub, "amara"), "loans")   # what Nova wrote there goes with the module, as in Standard
+    assert in_it(hub, own) == [] and rows(hub) == []
+
+
+def test_a_specification_that_is_not_offered_is_refused_and_nothing_is_installed(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[PLACED], screens=[SAID])
+    hub.approve_module_code(M(hub, "amara"), "loans")
+    with pytest.raises(Invalid, match="choose among"):
+        hub.install_module(M(hub, "rana"), "loans", screens_in=[STANDARD])
+    assert "loans" not in hub.installed_modules()
+
+
+def test_an_upgrade_offers_only_what_it_brings_anew(shop, mods):
+    assert shop.module_plan("loans")["screens"] == []
+    own = own_specification(shop)
+    ship(mods, "2", types=[PLACED], screens=[{**SAID, "as": ["create", "edit"]}])
+    assert [r["action"] for r in shop.module_plan("loans")["screens"]] == ["edit"]
+    shop.approve_module_code(M(shop, "amara"), "loans")
+    shop.upgrade_module(M(shop, "rana"), "loans", screens_in=[own])
+    assert in_it(shop, own) == [("Loan", "edit", "loans-intake")]
+
+
+def test_a_screen_specification_written_later_starts_with_standard_s_lines(shop):
+    for query in ("", f"?record_specification={approve(shop, draft(shop, RECORDS, name='All'))}"):
+        page = _get(shop, "rana", f"/records/{SCREENS}/new{query}")
+        assert 'value="loans-intake" selected' in page, query
+    listed = approve(shop, draft(shop, RECORDS, name="No loans", offers="listed",
+                                 types=[{"type": "EquipmentLoan"}]))
+    assert 'value="loans-intake" selected' not in _get(shop, "rana", f"/records/{SCREENS}/new?record_specification={listed}")
+
+
+def test_standard_s_own_form_offers_the_types_nothing_is_kept_of(shop):
+    loose = next(t for t in shop.screen_types() if t not in shop.kept_in_spaces())
+    label = shop.record_type(loose).label
+    page = _get(shop, "rana", f"/records/{STANDARD}?edit=1")
+    assert f"<b>{label}</b>" in page and "Not a type of record a space may hold" not in page
+    assert f"<b>{label}</b>" not in _get(shop, "rana", f"/records/{SCREENS}/new")

@@ -812,6 +812,20 @@ class OwnersMixin:
             return {t: types[t].label for t in sorted(kept, key=lambda t: types[t].label.casefold())}
         return self._worked_out(("kept in spaces",), work)
 
+    def screen_types(self) -> dict[str, str]:
+        """The types a screen specification may be asked to name: those a space may hold, then every other type of record, which only
+        Standard names where no space holds it. Nova's own (definitions, specifications, Setup) are left out."""
+        from . import specifications
+
+        def work():
+            kept = self.kept_in_spaces()
+            types = self.record_types()
+            ours = {*self.definition_types(), *specifications.KINDS, *self.module_record_types(), *filter(None, [getattr(self.setup_type(), "id", None)])}
+            more = sorted((t for t, rt in types.items() if t not in kept and not rt.abstract and t not in ours),
+                          key=lambda t: types[t].label.casefold())
+            return {**kept, **{t: types[t].label for t in more}}
+        return self._worked_out(("screen types",), work)
+
     def side_tree_types(self) -> frozenset:
         """The types a side tree draws (``navigator``), so a record of one is moved by its row there: those in the tree of a type
         whose ``navigator`` names the tops, kept (at any depth) in one of its spaces where it has some."""

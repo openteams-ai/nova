@@ -85,7 +85,7 @@ def test_the_page_shows_the_space_specification_and_the_four_it_names(yard):
     shed = made(yard, "Shed", spec)
     said = section(_get(yard, "amara", f"/records/{shed}"), "specifications")
     order = [said.index(f'href="/records/{x}"') for x in (spec, yard.loans, yard.lent, one)]
-    assert order == sorted(order) and "None: every type is on its usual screens" in said and "No line yet" not in said
+    assert order == sorted(order) and "None: every type is on the screens Standard names" in said and "No line yet" not in said
 
 
 def test_a_type_without_a_line_is_said(yard):

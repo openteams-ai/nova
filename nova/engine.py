@@ -1279,6 +1279,16 @@ def prov_kept_types(engine, run, step, member):
     return hub._worked_out(("kept types provided",), work)
 
 
+def prov_screen_types(engine, run, step, member):
+    """The types of record a screen specification may name (``Hub.screen_types``)."""
+    hub = engine.hub
+
+    def work():
+        types = hub.record_types()
+        return [{"value": t, "label": label, "about": types[t].summary} for t, label in hub.screen_types().items()]
+    return hub._worked_out(("screen types provided",), work)
+
+
 def prov_kept_workflows(engine, run, step, member):
     """The workflows a record in a space may follow, each by its title and the type it is about."""
     return engine.hub.kept_workflows()
@@ -1295,12 +1305,14 @@ def prov_kept_screens(engine, run, step, member):
 
 
 CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups, "kept-types": prov_kept_types,
-                  "kept-workflows": prov_kept_workflows, "kept-screens": prov_kept_screens, "kept-screen-names": prov_kept_screen_names}
+                  "kept-workflows": prov_kept_workflows, "kept-screens": prov_kept_screens, "kept-screen-names": prov_kept_screen_names,
+                  "screen-types": prov_screen_types}
 
 # what each of them shows, in a few words, for whoever chooses it for a piece of work (core 1.313)
 CORE_PROVIDER_WORDS = {"free-slots": "the free times in the calendar", "members": "the people and agents", "groups": "the groups",
                        "kept-types": "the types a space may hold", "kept-workflows": "the workflows a record in a space may follow",
-                       "kept-screens": "the shared screens in force", "kept-screen-names": "what a screen is shown for"}
+                       "kept-screens": "the shared screens in force", "kept-screen-names": "what a screen is shown for",
+                       "screen-types": "the types a screen specification may name"}
 
 
 # urgent work first, then what is due soonest, then the oldest
