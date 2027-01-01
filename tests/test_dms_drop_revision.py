@@ -340,3 +340,13 @@ def test_a_revision_is_dropped_on_the_page(dms):
         hub.drop_revision(me, d, "x")
     private(hub, d, ["sam"])
     assert chat.do(hub, "liam", "record.drop_revision", d, "remove_it")["isError"]
+
+
+def test_a_draft_says_when_it_is_released_with_its_package(dms):
+    h = dms
+    d = released(h)
+    revised(h, d)
+    new = ref(h.create_record(M(h, "sam"), "Document", {"title": "New one", "owned_by": {"reference": ref(space(h, "Other"))}, "keeper": "sam"}))
+    for draft in (d, new):   # one whose step would let it go on, and one with nothing attached
+        said = [m["why"] for m in h.transition_screen(M(h, "sam"), draft)["may_not"] if m["label"] == "Release with its package"]
+        assert said == ["Nova makes this move: when the package that holds it is released"]

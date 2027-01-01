@@ -361,7 +361,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   the record goes on saying the outer state (core contract 1.352). A state whose steps have the ways out
   needs none of its own, and the work on a record there is not finished.
 - **A way only Nova takes** (`"by_automation": true` on an edge): only an automation makes the move; it is offered to nobody, a
-  person or an agent who asks for it is refused, and its `gates` and `when` are asked.
+  person or an agent who asks for it is refused, and its `gates` and `when` are asked. Its `help` says when it is made, and is
+  what a page says where the move is listed as one that can't be made (`Nova makes this move: when …`).
 - **A workflow with no work and no automation** starts no run: its records are moved by hand, or by others' automations.
 - **`"terminal": true`** on a state says that the work on its record is finished there (core contract 1.127). It is said, never
   worked out from the state's colour or its ways out. It does not say that nothing may change (that is **final**, above), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new

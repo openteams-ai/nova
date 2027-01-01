@@ -574,6 +574,7 @@
       "remark": "the document package's own run (dms.release-package) releases each document it holds, in one move",
       "id": "release-with-package",
       "label": "Release with its package",
+      "help": "when the package that holds it is released",
       "from": "draft",
       "to": "released",
       "by_automation": true

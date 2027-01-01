@@ -1515,7 +1515,7 @@ class CatalogMixin:
         for e in wf.shape.get("automation_edges") or []:   # Nova's alone: offered to nobody
             frm = outer(e["from"])
             if not e.get("on") and frm in states and e["to"] in states and frm != e["to"] and uncovered([frm], e["to"]):
-                row = schema.move_row([frm], e["to"], by="workflow", label=e["label"], edge=e["id"], by_automation=True,
+                row = schema.move_row([frm], e["to"], by="workflow", label=e["label"], edge=e["id"], by_automation=True, help=e.get("help") or "",
                                       **{"when": e["when"]} if e.get("when") else {})
                 moves.append(row)
         # where cancelled work leaves a record: the workflow's edge says it (``on``), else the type
