@@ -122,7 +122,7 @@ def facts(tables):
 def run(input, nova):
     title = " ".join(str(((input.get("organization") or {}).get("dms") or {}).get("facts_workbook") or "").split())[:200]
     sme = str((input["record"] or {}).get("fields", {}).get("sme") or "")
-    if not title or not sme:
+    if not title or not sme or not nova.active("sme"):
         return {"sections": []}
     found = nova.records.find("Document", {"title": title}, limit=200) or []
     mine = [d for d in found if d["state"] == "released" and f(d["fields"].get("title")) == f(title) and d["fields"].get("file")]

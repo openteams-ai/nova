@@ -326,7 +326,8 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 
 - the facts: an agent that may not open the workbook is shown none, and where the module is installed it is given the file only in part, so the action cannot open it for an agent;
 - the facts: **an organization without the module has no `AGENT_READS`**, so its agent can search and read the rows of the workbook that may not be cited;
-- the facts: it asks only that the submission names an SME, not that they are still switched on; a workbook being revised gives nothing;
+- the facts: a workbook being revised gives nothing;
+- a file's words are given to 200,000 characters (`nova.blocks`), so what follows can be lost: a long batch document's research (it is appended at the end), a long saved research's later areas, and a large workbook's later tabs;
 - what the solicitation asks: only to who may read its profile; in the test organization the analyst agent may not, and is told no profile is in force;
 - what the solicitation asks: "nobody has written in the document" is judged by its filled fields alone (none but what Nova writes of the topic), so words a person wrote outside them, or over such a value, do not stop it;
 - the areas: no addresses earlier areas opened, and no area is marked to be done again from a person's `again:`; what the solicitation asks only to who may read the profile; each is one part of at most 30,000 characters, so the topic is cut sooner;

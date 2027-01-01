@@ -102,6 +102,17 @@ def test_a_submission_with_no_sme_is_given_no_fact(firm, whole):  # noqa: F811
     assert answered(firm, ref, "facts-shown") == {}
 
 
+def test_a_submission_whose_sme_is_switched_off_gives_no_fact(firm, whole):  # noqa: F811
+    own_action(firm, "facts-shown")
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    facts_workbook(firm)
+    sme = read(firm, ref)["sme"]
+    theirs = lambda: firm.pack.providers["sbir-facts"](firm.engine, running(firm, ref), None, firm.member(AGENT))   # noqa: E731
+    assert "profile" in answered(firm, ref, "facts-shown") and theirs()["found"]
+    firm.db.members.set(sme, {"status": "disabled"})
+    assert answered(firm, ref, "facts-shown") == {} and theirs() == {"found": False}
+
+
 # ------------------------------------------------------------------------------------------------ what the solicitation asks
 def lines(text):
     return text.split("\n") if text else []
