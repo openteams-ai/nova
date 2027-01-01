@@ -14529,11 +14529,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _newly_unfilled(self, old: schema.RecordType, new: schema.RecordType) -> list[str]:
         """The workflows in force that would fail where they make a record, once ``new`` stands in place of ``old``."""
+        required = {f["name"]: f for f in new.fields if f["required"]
+                    and not any(g["name"] == f["name"] and g["required"] for g in old.fields)}
+
+        def read(tid: str, x):
+            """The type as it is to be read with ``x`` in place of the changed one: a kind of it inherits what is newly required."""
+            rt = x if tid == new.id else self.record_type(tid)
+            if x is not new or rt is None or tid == new.id or new.id not in rt.ancestors or not required:
+                return rt
+            held = [{**g, "required": True} if g["name"] in required else g for g in rt.fields]
+            return dataclasses.replace(rt, fields=held + [f for n, f in required.items() if not any(g["name"] == n for g in held)])
+
         out = []
         for w in self.workflows():
             wf = w["workflow"]
-            had, then = (set(self._unfilled_problems(wf, lambda t, x=x: x if t == new.id else self.record_type(t)))
-                         for x in (old, new))
+            had, then = (set(self._unfilled_problems(wf, partial(read, x=x))) for x in (old, new))
             out += [f"The {wf.title} workflow would fail when it runs: {p}" for p in sorted(then - had)]
         return out
 

@@ -270,3 +270,13 @@ def test_the_workflow_page_does_not_name_an_agent_the_queue_keeps_off(written):
     written.approve_workflow(M(written, "amara"), "pieces-flow",
                              written.propose_workflow(M(written, "rana"), pieces("add"), "x")["version"])
     assert not written.engine.agents_could(written.workflow("pieces-flow")[0].step("write"))   # with no version said
+
+
+def test_a_field_made_required_is_told_of_the_kinds_under_the_type_too(town):
+    optional = {**REPORT, "field": [REPORT["field"][0], {**REPORT["field"][1], "required": False}]}
+    put(town, optional)
+    put(town, {"id": "Weekly", "extends": "Report", "label": "Weekly report", "plural": "Weekly reports"})
+    town.approve_workflow(M(town, "amara"), "weekly-report",
+                          town.propose_workflow(M(town, "rana"), flow(type="Weekly"), "x")["version"])
+    version = town.propose("type", M(town, "rana"), json.dumps(REPORT), "x")["version"]
+    assert f"The Weekly report workflow would fail when it runs: {NEEDS.replace('Sales', 'Weekly')}" in town.impact("type", "Report", version)
