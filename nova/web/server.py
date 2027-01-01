@@ -5012,6 +5012,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             "record_schemes": {t["id"]: rt.scheme for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None},
             "people": person_paths.offered(self.hub),
             "members": [[c.value, c.words, c.line] for c in self.people_to_choose(self.member_choices({"agents": True}))] if me else [],
+            "persons": [m["id"] for m in self.member_choices({})] if me else [],   # those of them who are people
             "record_states": {t["id"]: [[st, rt.state_label(st)] for st in rt.states()]
                               for t in self._workflow_types(me) if (rt := self.hub.record_type(t["id"])) is not None and rt.states()},
             "followed_states": {t["id"]: said for t in self._workflow_types(me)

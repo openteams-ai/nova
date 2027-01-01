@@ -4041,8 +4041,52 @@ function editor(root, boot) {
         .catch(() => {});
     return box;
   }
+  // Who a notice tells, picked from the groups and people the editor already offers, and from the run. What is written is the JSON
+  // as it was: one as text, several as a list; one of a shape the picker does not know stays in the list and is shown as it is.
+  function toldControl(s, f) {
+    const label = f.label || f.name, known = new Set(cat.persons || []);
+    const people = (cat.members || []).filter(([id]) => known.has(id));
+    const held = () => { const v = s.params[f.name]; return v === undefined || v === "" ? [] : Array.isArray(v) ? v : [v]; };
+    const keyOf = (v) => (typeof v === "string" ? v : JSON.stringify(v));
+    // what the run holds that names people: a member, or a list of them
+    const many = (prefix, words, fields) => (fields || []).filter((x) => x.name && x.list && x.type === "member")
+      .map((x) => [`${prefix}.${x.name}`, `${words}: ${x.label || x.name}`]);
+    const fromRunRefs = [["run.started_by", "whoever started the run"],
+      ...runRefs(s).filter(([, , kind]) => kind === "member"),
+      ...many("record", "the record", (cat.record_fields || {})[wf.record]), ...many("input", "what the starter gave", wf.input)];
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const runWords = new Map(fromRunRefs.map(([v, t]) => [v, v.endsWith(".by") ? "Whoever did: " + t.replace(/: who did it$/, "") : cap(t)]));
+    const groupWords = (id) => { const r = cat.roles.find((x) => x.id === id); return r && `Everyone in ${r.name}`; };
+    function wordsFor(v) {
+      if (typeof v !== "string") return keyOf(v);
+      const path = /^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/.exec(v);
+      if (path) return runWords.get(path[1]) || v;
+      if (v.startsWith("role:")) return groupWords(v.slice(5)) || v;
+      const who = (cat.members || []).find(([id]) => id === v.replace(/^member:/, ""));
+      return who ? who[1] : v;
+    }
+    const way = (value, words, group, about, from) => ({ title: words, about: about || "", find: about || "", from: from || "", group,
+      reach: [{ value, words }] });
+    const options = () => {
+      const on = new Set(held().map(keyOf));
+      return [...cat.roles.map((r) => way("role:" + r.id, groupWords(r.id), "Groups", "", r.from)),
+        ...people.filter(([id]) => !on.has(id)).map(([id, name, what]) => way("member:" + id, name, "People", what)),
+        ...[...runWords].map(([v, t]) => way(`{{${v}}}`, t, "From the run"))];
+    };
+    const write = (list) => {
+      if (!list.length) delete s.params[f.name];
+      else s.params[f.name] = list.length === 1 && !Array.isArray(s.params[f.name]) ? list[0] : list;
+      changed(false);
+    };
+    return el("div", { class: "pick-param" }, pickBox({ label, k: f.name, hint: () => "Search people and groups", options,
+      chosen: () => held().map((v) => ({ value: keyOf(v), words: wordsFor(v) })),
+      add: (w) => write(held().concat(w.value)),
+      drop: (key) => { const list = held().slice(), at = list.findIndex((v) => keyOf(v) === key); if (at >= 0) list.splice(at, 1); write(list); } }));
+  }
   function paramControl(s, f) {  // one declared parameter as the control its type asks for
     const cur = s.params[f.name], t = f.type || "string", want = f.list ? "" : wantedKind(t);
+    if (s.action === "notice.send" && f.name === "to" && (cur === undefined || typeof cur === "string" || Array.isArray(cur)))
+      return toldControl(s, f);
     const put = (v) => { setParam(s, f.name, v); renderPanel();
       const to = panel.querySelector(`[data-param="${CSS.escape(f.name)}"] .run-chip button, [data-param="${CSS.escape(f.name)}"] input, [data-param="${CSS.escape(f.name)}"] select`);
       if (to) to.focus(); };
@@ -4144,9 +4188,10 @@ function editor(root, boot) {
       : a.params.map((f) => {
           const control = paramControl(s, f);
           const tick = control.matches("label.radio");  // a tick says its own label beside its box
-          return el(tick || f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
-            tick ? null : el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
-            control, f.help ? el("small", {}, sentence(f.help)) : null); });
+          const picks = control.matches(".pick-param");  // a picker says its own label, and needs no words on what to type
+          return el(tick || picks || f.type === "record" || f.type === "rows" || control.querySelector(".run-chip") ? "div" : "label", { "data-param": f.name },
+            tick || picks ? null : el("span", {}, f.label || f.name, f.required ? [" ", el("span", { class: "muted" }, "required")] : null),
+            control, f.help && !picks ? el("small", {}, sentence(f.help)) : null); });
     return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "What it does"),
       select("Action", s, "action", (cat.actions || []).map((x) => [x.id, actionWords(x), x.from]).sort((p, q) => p[1].localeCompare(q[1])),
         { blank: "choose", rebuild: true }),
