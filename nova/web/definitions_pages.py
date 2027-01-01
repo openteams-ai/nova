@@ -288,6 +288,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                 was = hub.record_type(did) if kind == "type" and active else None
                 # below the table, not in it: a form in a table's cell does not fold to a phone's width
                 proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
+                                 f'{self.gate_stands_html(me, did, v["source"]) if kind == "gate" else ""}'
+                                 f'{self.gate_try_html(req, did, v) if kind == "gate" else ""}'
                                  f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
                     f'{self._still_to_say(v["source"], None) if kind == "type" else ""}'
                                  f'{self.views_note(hub.fields_removed_by(did, v["source"])) if kind == "type" else ""}{self.reach_note(me, [(kind, did)])}'
@@ -552,7 +554,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         else:
             impact = self._impact_list(got["impact"]) if kind == "workflow" else self._impact_notes(got["impact"])
         drawn = (self._proposed_flow(row, versions, impact, f"set-{did}") if kind == "workflow" else
-                 self._code_of(kind, row) + self._proposed_text(kind, row, active, was if active else None, impact))
+                 self._code_of(kind, row) + (self.gate_stands_html(self._local.me, did, row["source"]) if kind == "gate" else "")
+                 + self._proposed_text(kind, row, active, was if active else None, impact))
         if kind == "workflow":
             drawn += self.version_records(self._local.me, row)
         note = f'<p>Note: {e(row["note"])}</p>' if said and row["note"] else ""
@@ -1011,6 +1014,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             req["type_fresh"] = not did and not own.strip()   # made on the empty form: it is named by its first text field
             return self._builder(req, did, doc, note=note)
         opens = written if written is not None else in_force
+        if kind == "gate" and source is None and req["query"].get("as") != "json" and opens and did and self.hub.module_gate(did):
+            # (a version of one's own asks no function of the module's: the form starts from the rest of the module's gate)
+            return self.gate_form(req, did, {k: v for k, v in remarks.loads(opens).items() if k != "code"}, note=note)
         if kind == "gate" and source is None and req["query"].get("as") != "json" and self._as_condition(opens):
             return self.gate_form(req, did, remarks.raw(opens) if opens else {}, note=note)
         if kind == "settings" and source is None and req["query"].get("as") != "json":

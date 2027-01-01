@@ -446,6 +446,45 @@ class GatesMixin:
         """Every gate a workflow may name, by id."""
         return {**{g: d for g in self._def_ids("gate") if (d := self._def_get("gate", g))}, **stock()}
 
+    # -------------------------------------------------------------------------------------------- a module's gate, and one's own
+    def module_gate(self, gid: str) -> Gate | None:
+        """The gate a module ships under ``gid``, where it asks a function of the module's: an organization's version of it (a condition,
+        or an action of its own) stands in for that function. None for any other gate."""
+        parts = (*self.pack.modules, *self.pack.connectors) if self.pack else ()
+        source = next((s for part in parts if (s := part.gate_sources.get(gid)) is not None), None)
+        if source is None:
+            return None
+        try:
+            g = parse(source)
+        except DefinitionError:
+            return None
+        return g if g.code else None
+
+    def module_gate_code(self, gid: str):
+        """The module's function :meth:`module_gate` names, or None where it is not running."""
+        g = self.module_gate(gid)
+        return (self.pack.gates.get(g.code) or self.pack.checks.get(g.code)) if g else None
+
+    def try_gate(self, member: dict, gid: str, version: int, record: str) -> dict:
+        """What the module's gate and the proposed version ``version`` of it each say of a record ``member`` may open: ``{"ref",
+        "theirs", "yours"}``, each the words it refuses with, or None where it lets. Nothing is written. A policy owner's, as trying
+        an action is."""
+        from . import replaced
+        from .hub import Denied, Invalid
+        if not replaced.may_try(self, member):
+            raise Denied("trying what nobody has approved yet is for a policy owner")
+        row = self.db.gate_versions.find_one({"gate_id": gid, "version": version, "status": "proposed"})
+        shipped = self.module_gate(gid)
+        if row is None or shipped is None:
+            raise Invalid("there is no version of a module's gate waiting to try here")
+        yours = parse(row["source"])
+        ref, _ = replaced.record_of(self, member, record, yours.types)
+        rec = self.records.read(*ref.split("/", 1))   # (as a move reads it: each gate is given what it would be then)
+        rt = self.record_type(ref.split("/", 1)[0])
+        q = _Asked(self, member, None, ref, rt, rec, rec, None, frozenset(), person_paths.People(self))
+        said = lambda g: (r := self._ask_gate(q, g, {"gate": gid})) and r.words  # noqa: E731
+        return {"ref": ref, "theirs": said(shipped), "yours": said(yours)}
+
     def gate_problems(self, wf) -> list[str]:
         """What is wrong with the gates a workflow's edges name: each is in force and is for its record type, its settings
         say what the workflow has, and one about a person is on a way out that a person takes. Each says which edge."""
@@ -796,6 +835,8 @@ class GatesMixin:
             return []
         asked = {(k, getattr(g, k)) for x in each(listed) if (g := self._gate_to_ask(x["gate"])) is not None
                  for k in ("code", "must") if getattr(g, k)}
+        # the organization's version of a module's gate stands for what the module's does: a former check of that is not asked beside it
+        asked |= {("code", g.code) for x in each(listed) if (g := self.module_gate(x["gate"])) is not None}
         # a move's own check that names the same code asks it: not twice
         if not start:
             t = rt.transition(old, new)

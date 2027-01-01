@@ -1790,6 +1790,12 @@ A module declares, in `pack.py` beside `ACTION_PARAMS`, a literal table of what 
 ACTION_OUTPUT = {"visitors.sign-out": [{"name": "summary", "type": "text"}]}
 ```
 
+**A gate a module ships as code** (its `"code"` names a function in the module's `GATES` or `CHECKS`) can be replaced too. Its
+page shows the function, and **Make your own version** opens the gate's form without it: pick one of your actions that only
+answers, or write a condition. Whoever approves it reads what the module's refuses, which fields of the record yours is given,
+and every way and step it will guard, and can try both on a record they may open. It is then asked wherever the module's was,
+and **Back to the default** puts the module's back.
+
 **An action can be what a gate asks**: one that only answers `{"ok": true}` or `{"ok": false, "message": "..."}`, writes nothing and asks Nova for nothing ([Writing workflows](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)).
 
 ### A view

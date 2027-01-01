@@ -105,24 +105,33 @@ def may_try(hub, member: dict) -> bool:
     return member.get("kind") == "person" and member.get("status") == "active" and hub.is_policy_owner(member)
 
 
-def try_on(hub, member: dict, source: str, record: str, params: dict) -> dict:
-    """Run the text of an action on a record and say what it would write. Nothing is written: the code is given what ``member`` may
-    read, may only read while it runs (``asks.SHOWING``), as the first step that names the action would let it, and what it answers is
-    checked and not applied. ``{"ref", "set", "create", "comment", "notice", "output", "missing", "log"}``."""
-    from . import asks as asksmod
+def record_of(hub, member: dict, said: str, types: list[str]) -> tuple[str, dict]:
+    """``(ref, record as they read it)`` of the record ``said`` names (its key, or Type/id): one of ``types`` that ``member`` may open, else it is
+    refused in the same words whether there is none or it is not theirs."""
     from .hub import Denied, Invalid, NotFound
-    if not may_try(hub, member):
-        raise Denied("trying code that nobody has approved yet is for a policy owner")
-    a = hub.check_action(source)
-    said = str(record or "").strip()
+    said = str(said or "").strip()
     held = hub.records.by_key(said)
     ref = hub.resolve_ref(f"{held['resourceType']}/{held['id']}" if held else said) if said else None
     try:
         rec = hub.read_record(member, ref) if ref else None
     except (NotFound, Denied):
         rec = None
-    if rec is None or not hub.is_a(ref.split("/", 1)[0], a.record):
-        raise Invalid(f"name a {schema.mid_sentence(hub.record_type(a.record).label)} you may open, by its key or as Type/id")
+    if rec is None or not any(hub.is_a(ref.split("/", 1)[0], t) for t in types):
+        named = " or ".join(schema.mid_sentence(rt.label) for t in types if (rt := hub.record_type(t))) or "record"
+        raise Invalid(f"name a {named} you may open, by its key or as Type/id")
+    return ref, rec
+
+
+def try_on(hub, member: dict, source: str, record: str, params: dict) -> dict:
+    """Run the text of an action on a record and say what it would write. Nothing is written: the code is given what ``member`` may
+    read, may only read while it runs (``asks.SHOWING``), as the first step that names the action would let it, and what it answers is
+    checked and not applied. ``{"ref", "set", "create", "comment", "notice", "output", "missing", "log"}``."""
+    from . import asks as asksmod
+    from .hub import Denied, Invalid
+    if not may_try(hub, member):
+        raise Denied("trying code that nobody has approved yet is for a policy owner")
+    a = hub.check_action(source)
+    ref, rec = record_of(hub, member, record, [a.record])
     try:
         checked = actionsmod.coerce(a.params, params)
     except actionsmod.FieldError as exc:

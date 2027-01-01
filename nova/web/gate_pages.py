@@ -5,14 +5,16 @@ The one place a gate with its settings becomes a sentence. What a refusal says i
 
 from __future__ import annotations
 
+import inspect
 import json
 from html import escape as e
 
 from .. import context_actions
-from .. import expr, gates, person_paths, remarks, schema, text_files
+from .. import expr, gates, person_paths, remarks, replaced, schema, text_files
 from .. import workflows as wfmod
 from ..bpmn import slug
-from ..hub import NotFound
+from ..hub import Denied, Invalid, NotFound
+from .. import pack as packmod
 from ..pack import parse_skill
 from ..workflows import DefinitionError
 from .picker import Choice, from_attr, mark, option
@@ -125,6 +127,66 @@ class GatePages:
         names = _Names(self, data)
         return [self.gate_said(x, names) for x in edge.get("gates") or []]
 
+    # -------------------------------------------------------------------------------------------- a module's gate, and one's own
+    def gate_stands_html(self, me: dict, did: str, source: str) -> str:
+        """For whoever approves a version that stands in for a module's gate: what the module's refuses, what this one sees instead,
+        and every way and step it will guard."""
+        hub = self.hub
+        theirs = hub.module_gate(did)
+        try:
+            yours = gates.parse(source)
+        except DefinitionError:
+            return ""
+        if theirs is None or yours.code == theirs.code:
+            return ""
+        fn = hub.module_gate_code(did)
+        said = " ".join((inspect.getdoc(fn) or "").split("\n\n")[0].split()) if fn else ""
+        out = (f'<p><b>This stands in for the module’s own gate “{e(theirs.title)}”</b>, which is code. The module’s refuses with: '
+               f'“{e(theirs.message)}”' + (f' {e(theirs.summary)}' if theirs.summary else "") + "</p>"
+               + (f"<p>What the module’s code says of itself: <q>{e(said)}</q></p>" if said else ""))
+        if yours.action:
+            try:
+                a = hub.action(yours.action)[0]
+                rt = hub.record_type(a.record)
+                seen = ", ".join((rt.field(n) or {}).get("label") or n for n in a.reads) or "no field of it"
+            except (NotFound, DefinitionError):
+                seen = "what its action lists"
+            out += (f"<p>Yours is the action <a href=\"/actions/{e(yours.action)}\">{e(self._action_title(yours.action))}</a>: of the record "
+                    f"it is given only {e(seen)}, and the module’s code reads whatever it needs. A move yours refuses is still offered "
+                    f"to people, and refused when they take it.</p>")
+        else:
+            out += f"<p>Yours is a condition: {e(expr.words(yours.must))}. The module’s code may look further than that.</p>"
+        where, shut = [], set()
+        for words, href in self.gates_used().get(did, []):
+            wid = href.rsplit("/", 1)[-1]
+            if hub.definition_shut(me, "workflow", wid):
+                shut.add(wid)
+            else:
+                where.append(f'<li><a href="{e(href)}">{e(words)}</a></li>')
+        if shut:
+            where.append(f"<li>{e(schema.counted(len(shut), 'workflow'))} you may not open</li>")
+        out += (f"<p>From then on yours guards:</p><ul>{''.join(where)}</ul>" if where else "<p>No workflow asks it yet.</p>")
+        return f'<div class="flash warning gate-stands">{out}</div>'
+
+    def gate_try_html(self, req, did: str, v: dict) -> str:
+        """Beside a waiting version of a module's gate: what the module's and this one each say of a record, for a policy owner."""
+        hub, me = self.hub, req["me"]
+        if hub.module_gate(did) is None or not replaced.may_try(hub, me) or not self.gate_stands_html(me, did, v["source"]):
+            return ""
+        asked = req["query"].get("record", "") if req["query"].get("try") == str(v["version"]) else ""
+        got = ""
+        if asked:
+            try:
+                found = hub.try_gate(me, did, v["version"], asked)
+                say = lambda words: f"refuses: “{e(words)}”" if words else "lets it"  # noqa: E731
+                got = (f'<ul><li>The module’s gate {say(found["theirs"])}</li><li>Version {v["version"]} {say(found["yours"])}</li></ul>')
+            except (Invalid, Denied) as exc:
+                got = f'<div class="flash error" role="alert"><p>{e(str(exc))}</p></div>'
+        return (f'<form method="get" action="/define/gates/{e(did)}#try-{v["version"]}" id="try-{v["version"]}" class="card">'
+                f'<h4>Try it on a record</h4><p class="muted">Both are asked about the record as it stands. Nothing is changed.</p>'
+                f'<input type="hidden" name="try" value="{v["version"]}"><label>A record, by its key or as Type/id'
+                f'<input name="record" value="{e(asked)}" required></label><button class="secondary">Try it</button>{got}</form>')
+
     # -------------------------------------------------------------------------------------------- where each is used
     def gates_used(self) -> dict[str, list[tuple[str, str]]]:
         """The ways out and the work that ask each gate, in the workflows in force: ``{gate id: [(words, href)]}``. What an older
@@ -161,8 +223,22 @@ class GatePages:
                 + (f'<tr><th scope="row">Holds when</th><td>The action <a href="/actions/{e(g.action)}">{e(self._action_title(g.action))}</a> '
                    f'answers yes. It is asked when a record is moved, not before.</td></tr>' if g.action else "")
                 + (f'<tr><th scope="row">Is set to</th><td>{set_}</td></tr>' if set_ else "")
+                + (f'<tr><th scope="row">Holds when</th><td>A module’s code says so.</td></tr>' if g.code and g.id not in gates.stock() else "")
                 + f'<tr><th scope="row">Otherwise it says</th><td>{e(g.message)}</td></tr>'
-                f'<tr><th scope="row">Used on</th><td>{self.gate_used_html(g.id)}</td></tr></table></div>')
+                f'<tr><th scope="row">Used on</th><td>{self.gate_used_html(g.id)}</td></tr></table>{self._modules_code_html(g)}</div>')
+
+    def _modules_code_html(self, g) -> str:
+        """Under a gate a module shipped as code: the code, and making one's own version of it (or that this is one)."""
+        if not (shipped := self.hub.module_gate(g.id)):
+            return ""
+        fn = self.hub.module_gate_code(g.id)
+        code = (f'<details><summary>The module’s code</summary><pre class="code">{e((packmod.code_of(fn) or "").rstrip())}</pre></details>'
+                if fn else "<p>The module’s code is not running.</p>")
+        if g.code == shipped.code:
+            return (f'{code}<p>You can put your own in its place, everywhere a workflow asks it: a condition, or an action of your own that '
+                    f'only answers. Another policy owner approves it.</p><a class="btn secondary" href="/define/gates/{e(g.id)}/edit">'
+                    f'Make your own version</a>')
+        return f"<p>This is your version, standing in for the module’s.</p>{code}"
 
     def page_stock_gate(self, req, g) -> str:
         return self.layout(req, g.title, self.gate_summary(g), crumbs=[("/define/gates", "Gates")])
