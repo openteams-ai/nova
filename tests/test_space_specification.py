@@ -279,7 +279,7 @@ def test_a_change_that_waits_is_refused_once_the_one_it_asks_for_names_something
     assert yard.followed_choice(at) == was
 
 
-def test_the_page_of_a_new_version_says_for_each_space_that_uses_it_who_gains_and_loses(yard):
+def test_the_page_of_a_new_version_says_who_gains_and_loses_once_and_for_each_space_what_work_changes_hands(yard):
     narrow = specification(yard, "Narrow", Space={"view": ["workshop-front-desk"]}, Sketch={"view": ["workshop-front-desk"]})
     flows = approve(yard, specs.draft(yard, WORKFLOWS))
     ref = made(yard)
@@ -289,8 +289,8 @@ def test_the_page_of_a_new_version_says_for_each_space_that_uses_it_who_gains_an
                                               "workflow_specification": {"reference": flows}})
     yard.move_record(M(yard, "rana"), ref, approved.REVIEW)
     page = _get(yard, "amara", f"/records/{ref}")
-    said = page[page.index("In the spaces that use it"):]
-    assert f"/records/{at}" in said and "no longer may" in said and "keep the workflow they have" in said
+    assert page.count("View sketches:") == 1 and "keep the workflow they have" not in page
+    assert "In the spaces that use it" not in page   # no open work there: what changes is said above, once
 
 
 def test_a_waiting_choice_of_a_space_shows_on_the_page_of_the_one_it_asks_for(yard):

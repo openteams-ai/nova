@@ -202,9 +202,10 @@ class SpaceSetupPages:
         return f'<ul class="plain spec-steps">{told}{self._setup_steps(me, ref, was, now)}</ul>{records}'
 
     def new_version_says(self, me: dict, ref: str, rec: dict) -> str:
-        """Of a new version of a space specification that waits, for who reads who may do what: in each space that uses it, who gains and
-        who loses, how much open work changes hands, and what else holds otherwise. Spaces the reader may not open are counted, not
-        named."""
+        """Of a new version of a space specification that waits, for who reads who may do what: in each space that uses it, how much open
+        work changes hands. Who gains and who loses, and what else holds otherwise, is the same in every space and is said once, in "What
+        this change does" above; who gains and loses is said here only where that does not. Spaces the reader may not open are counted,
+        not named."""
         hub, said = self.hub, specifications.says(self.hub, ref)
         if said is None or rec.get(approved.STATUS) in (approved.IN_FORCE, approved.RETIRED) or not self._may_review_access(me):
             return ""
@@ -213,22 +214,20 @@ class SpaceSetupPages:
         spaces = [s for s, rt, data in specifications.linked_spaces(hub) if specifications.named(rt, data, specifications.SPACE) == ref]
         if was == now or not spaces:
             return ""
-        before, after = ((specifications.says(hub, x[specifications.PERMISSIONS]) or {}).get("lines") or [] for x in (was, now))
-        gains = "".join(f"<li>{x}</li>" for x in self._compared(before, after))
-        gains = f'<ul class="plain">{gains}</ul>' if gains else "<p>Nobody may do more, or less.</p>"
-        keep = "<p>Records that are there keep the workflow they have; only new ones take the new one.</p>" \
-            if was[specifications.WORKFLOWS] != now[specifications.WORKFLOWS] and not state_moves.of_specification(hub, ref, rec) else ""
+        before, after = (self._as_written(x[specifications.PERMISSIONS]).get("lines") or [] for x in (was, now))
+        above = self._named_anew(me, ref, said, rec)
+        gains = "".join(f"<li>{x}</li>" for x in self._compared(before, after) if f"<li>{x}</li>" not in above)
+        gains = f'<ul class="plain">{gains}</ul>' if gains else ""
         seen, hidden = self.spaces_told(me, spaces)
         out = ""
         for s in seen:
-            steps = self._steps_between(me, s, was, now)
-            out += (f'<li><h3>{self.record_link(s)}</h3>{gains}{self._work_that_goes(hub.kept_there(s), before, after)}'
-                    f'{f"<ul class=plain>{steps}</ul>" if steps else ""}</li>')
+            there = gains + self._work_that_goes(hub.kept_there(s), before, after)
+            out += f'<li><h3>{self.record_link(s)}</h3>{there}</li>' if there else ""
         if hidden:
             under = [x for s in spaces if s not in seen for x in hub.kept_there(s)["scope"]["$in"]]
-            out += (f'<li><h3>{e(schema.counted(hidden, "space"))} you may not open</h3>{gains}'
-                    f'{self._work_that_goes({"scope": {"$in": under}}, before, after)}</li>')
-        return f'<h3>In the spaces that use it, once it is approved</h3>{keep}<ul class="plain new-version">{out}</ul>' if out else ""
+            there = gains + self._work_that_goes({"scope": {"$in": under}}, before, after)
+            out += f'<li><h3>{e(schema.counted(hidden, "space"))} you may not open</h3>{there}</li>' if there else ""
+        return f'<h3>In the spaces that use it, once it is approved</h3><ul class="plain new-version">{out}</ul>' if out else ""
 
     def _setup_steps(self, me: dict, ref: str, was: dict, now: dict) -> str:
         """What holds otherwise in the space, as sentences; nothing of a record specification the reader may not open."""

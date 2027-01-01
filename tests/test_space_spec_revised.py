@@ -91,3 +91,21 @@ def test_one_never_in_force_that_is_approved_with_it_is_said_as_it_is_written(ya
     unborn = draft(hub, WORKFLOWS, who="rana", name="Next", workflows=follows(EquipmentLoan=POST))
     specs.change(hub, space, by="rana", workflow_specification={"reference": unborn})
     assert "a new one follows Lend by post instead of Lend equipment." in does(hub, space, "rana")
+
+
+def test_who_gains_and_loses_is_said_once_and_each_space_says_the_open_work_that_changes_hands(yard):
+    hub, at, space = yard
+    hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder", "owned_by": {"reference": at}})
+    loan = hub.db.records.find_one({"data.resourceType": "EquipmentLoan"})["_id"]
+    task = next(i for i in hub.db.items.find({"kind": "task", "status": "open"}) if hub.db.runs.find_one({"_id": i["run_id"]}).get("record") == loan)
+    hub.engine.claim(M(hub, "amara"), task["_id"])
+    lines = [{**r, **{act: ["workshop-front-desk"] for act in ("view", "move")}} if "EquipmentLoan" in r["types"] else r
+             for r in permission_lines.copy_of(hub, permission_lines.STANDARD, specs.STD)]
+    narrow = draft(hub, permission_lines.TYPE, who="rana", name="Front desk", record_specification={"reference": specs.STD}, lines=lines)
+    specs.change(hub, space, by="rana", permission_specification={"reference": approve(hub, narrow, by="rana")})
+    hub.move_record(M(hub, "rana"), space, approved.REVIEW)
+    page = _get(hub, "amara", f"/records/{space}")
+    said = page[page.index("In the spaces that use it"):]
+    said = said[:said.index("</ul>")]
+    assert page.count("View equipment loans:") == 1 and "keep the workflow they have" not in page
+    assert f"/records/{at}" in said and "open work" in said and "may" not in said.replace("once it", "")
