@@ -1,14 +1,12 @@
 import re
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
-SOURCE = "SBIR"   # the space a person makes by hand and says who may see: what the two SBIR spaces take their limit from
-MAKE_IT = (f"Make a space named {SOURCE} first, and on its page, under Who may see this, limit it to the SBIR groups: the SBIR spaces take "
-           "their limit from it. Then try this month again.")
+SOURCE = "SBIR"   # the space a person makes by hand and says who may see: what the space the work is in takes its limit from
+MAKE_IT = (f"Make a space named {SOURCE} first, and on its page, under Who may see this, limit it to every SBIR group: the space the work is in takes "
+           "its limit from it. Then try this month again.")
 SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch) and Submissions "
               "(the SBIR submissions made from it, each a package of documents made from the submission template). "
               "The space is private: only the SBIR roles see it, and what is in it.")
-TEMPLATES_LINE = ("The templates the SBIR work is made from: the monthly summary template and the "
-                  "submission template. The space is private: only the SBIR roles see it, and what is in it.")
 
 
 def words(text):
@@ -62,35 +60,22 @@ def run(input, nova):
         """The space of that name, read by name: what the action reads is what it may then say, so no other space is read."""
         return named(every(nova, "Space", {"name": wanted}), wanted)
 
-    wanted_of = {"space": words(cfg.get("space")) or f"{name} Documents",
-                 "templates_space": words(cfg.get("templates_space")) or f"{name} Templates"}
-    found_of = {which: space_named(wanted) for which, wanted in wanted_of.items()}
-    for which, found in found_of.items():   # before the source space is read, so that this can be said
-        if found is not None and not nova.limited(found["ref"]):
-            templates = which == "templates_space"
-            raise ValueError(f"The SBIR {'templates are' if templates else 'work is'} private, and the space named for "
-                             f"{'them' if templates else 'it'} under Settings, SBIR work, {found['fields'].get('name')}, is open to everyone "
-                             "who may see spaces. Limit it first to the SBIR groups, on its page, under Who may see this")
+    wanted = words(cfg.get("space")) or f"{name} Documents"
+    found = space_named(wanted)
+    if found is not None and not nova.limited(found["ref"]):   # before the source space is read, so that this can be said
+        raise ValueError(f"The SBIR work is private, and the space named for it under Settings, SBIR work, {found['fields'].get('name')}, is "
+                         "open to everyone who may see spaces. Limit it first to the SBIR groups, on its page, under Who may see this")
     source = space_named(SOURCE)
     if source is None or not nova.limited(source["ref"]):
         raise ValueError(MAKE_IT)
-    creates, refs = [], {}
-    for which, wanted in wanted_of.items():
-        templates = which == "templates_space"
-        found = found_of[which]
-        if found is None:
-            if re.fullmatch(r"[A-Z]+-\d+", wanted):
-                raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {wanted!r}, a key that "
-                                 "is not there: name the space by its name, or make it")
-            refs[which] = f"${len(creates)}"
-            data = {"name": wanted[:100], "description": TEMPLATES_LINE if templates else SPACE_LINE}
-            if templates:
-                data["holds_templates"] = True
-            creates.append({"type": "Space", "data": data, "limits_from": source["ref"]})
-        else:
-            refs[which] = found["ref"]
-            if templates and not found["fields"].get("holds_templates"):
-                nova.change(found["ref"], {"holds_templates": True})
+    creates = []
+    if found is not None:
+        space = found["ref"]
+    else:
+        if re.fullmatch(r"[A-Z]+-\d+", wanted):
+            raise ValueError(f"The SBIR space named under Settings, SBIR work, is {wanted!r}, a key that is not there: name the space by its name, or make it")
+        space = "$0"
+        creates.append({"type": "Space", "data": {"name": wanted[:100], "description": SPACE_LINE}, "limits_from": source["ref"]})
 
     def folder(title, key, held, data):
         """The folder of this title kept in ``held``, as ``key`` says it (its space or the folder over it), or one to be made."""
@@ -101,7 +86,6 @@ def run(input, nova):
         creates.append({"type": "DocumentFolder", "data": {"title": title, **data}})
         return f"${len(creates) - 1}"
 
-    space = refs["space"]
     month = folder(month_words, "owned_by", space, {"owned_by": {"reference": space}})
     within = []
     for key, default in (("topics", "Topics"), ("submissions", "Submissions")):

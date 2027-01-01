@@ -1,12 +1,13 @@
 {
   "remark": [
     "sbir.open-batch as an action of an organization's own (#770): the same month's batch, spaces and folders. The module does not run it yet: it is a",
-    "start's first act, and the run needs the batch it made. The limit of the two SBIR spaces is the one a person set on the space named SBIR, which",
-    "they make by hand, once; without it, or without its limit, this refuses. It never makes a space everybody may see."
+    "start's first act, and the run needs the batch it made. The limit of the space the work is in is the one a person set on the space named SBIR, which",
+    "they make by hand, once; without it, or without its limit, this refuses. It never makes a space everybody may see. The templates space (SBIR Templates,",
+    "limited to fewer groups) is made by hand too and is not read here: reading it would hold the month's folders to its limit."
   ],
   "id": "sbir.open-batch",
   "title": "Open this month's batch",
-  "summary": "Makes the month's batch in the month's folders of the SBIR space, and the spaces and folders that are not there yet.",
+  "summary": "Makes the month's batch in the month's folders of the SBIR space, and the space and folders that are not there yet.",
   "record": "SbirBatch",
   "params": [
     {
@@ -22,22 +23,18 @@
     "sbir.name",
     "sbir.lead",
     "sbir.space",
-    "sbir.templates_space",
     "sbir.topics_folder",
     "sbir.submissions_folder"
   ],
   "groups": ["sbir-lead"],
   "limits_from": ["Space/SBIR"],
   "asks": {
-    "Space": ["name", "holds_templates"],
+    "Space": ["name"],
     "DocumentFolder": ["title", "parent", "owned_by"],
     "SbirBatch": ["period", "run"]
   },
   "writes": {
-    "create": ["Space", "DocumentFolder", "SbirBatch"],
-    "change": {
-      "Space": ["holds_templates"]
-    }
+    "create": ["Space", "DocumentFolder", "SbirBatch"]
   },
   "output": [
     {

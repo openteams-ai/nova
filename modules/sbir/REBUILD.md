@@ -68,7 +68,7 @@ here plans to loosen it.
 
 ### What would be noticed
 
-- open-batch: the templates space is open to the researcher and reviewer groups too, until a person changes the SBIR space's limit.
+- open-batch: the templates space is made by hand (SBIR Templates, limited to the lead, manager, SME and analyst groups), as the space SBIR is (every SBIR group).
 - Records say again that nobody has read them after a person kept a draft; a release refuses a document nobody has read.
 - Comments are the lead's or a person's, not Nova's, and some are in the document instead of on the submission; with no lead, none.
 - Where nobody can do the research, pick-research waits for the lead instead of saying no search is set up.
@@ -233,9 +233,9 @@ finished without them.
    Where it stands:
    - open-batch is written as an action of an organization's own (`own/open-batch`) and held to the module's results
      (`tests/test_sbir_open_batch_own.py`). The module does not run it yet. A batch is made by `sbir-batch` alone, so it runs as that
-     workflow's own version. It differs in this: its two spaces take their limit from a space named SBIR that a person makes by hand, so
-     **the templates space is then open to the researcher and reviewer groups too**; a person who wants it as the module has it changes
-     the limit on that space's page. Which space is meant is settled when the action is approved. It finds a space by its name as written.
+     workflow's own version. It differs in this: a person makes two spaces by hand, SBIR (limited to every SBIR group; the space the work
+     is in takes its limit) and SBIR Templates (limited to the four, without the researcher's and the reviewer's), and it makes no
+     templates space. Which space SBIR is meant is settled when the action is approved. It finds a space by its name as written.
    - load-export is written as an organization's own (`own/load-export`) and the module's tests of loading run with it
      (`tests/test_sbir_load_export_own.py`); the module does not run it yet. The reading of a file is `source.py`'s and `build` written
      again, held together by a test. The step says no `refuses` (the action's definition does). It differs in this:

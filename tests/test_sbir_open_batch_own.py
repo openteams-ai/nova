@@ -37,6 +37,11 @@ def source(h, groups=SIX):
     return made
 
 
+def templates_by_hand(h):
+    """The templates space as a person makes it: its own limit, fewer groups than the work's."""
+    private(h, h.create_record(M(h, "priya"), "Space", {**h.space_defaults("Space"), "name": TEMPLATES, "holds_templates": True}), [], FOUR)
+
+
 def own_in_force(h, code=None):
     """The organization's own version of the month's workflow, which calls its own action: a batch is made by ``sbir-batch`` alone."""
     doc = remarks.raw((OWN / "open-batch.json").read_text(encoding="utf-8"))
@@ -109,6 +114,7 @@ BATCH = ["SBIR topics: December 2026", "2026-12", 0, "priya", f"{DOCUMENTS}/Dece
 def test_the_month_is_opened_alike(firm, how):
     h = firm
     source(h)
+    templates_by_hand(h)
     if how == "own":
         own_in_force(h)
     st = open_month(h, how)
@@ -117,9 +123,8 @@ def test_the_month_is_opened_alike(firm, how):
     assert got["folders"] == FOLDERS and got["batches"] == [BATCH]
     documents, templates = got[DOCUMENTS], got[TEMPLATES]
     assert documents["see"] == SIX and documents["people"] == [] and documents["change"] is None and not documents["templates"]
-    assert documents["line"].startswith("A folder for each month") and templates["line"].startswith("The templates the SBIR work")
-    # where they differ: the module leaves the researcher's and the reviewer's groups off the templates; one source space gives both the same
-    assert templates["see"] == (FOUR if how == "module" else SIX) and templates["templates"]
+    assert documents["line"].startswith("A folder for each month")
+    assert templates["see"] == FOUR and templates["templates"]
     events = history(h)
     assert [(a, k) for a, k, at in events if at == DOCUMENTS] == [("limit.set", "automation"), ("record.created", "automation")], events
     assert [(a, k) for a, k, at in events if at == "December 2026"] == [("record.created", "automation")], events

@@ -21,6 +21,7 @@ from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 from nova.web.server import App
+from builders import sbir_own
 from test_sbir import (AGENT, assign_topics, company_documents, decide, drop_downs, edit_file, file_of, firm, history_comments, note_of,  # noqa: F401
                                  opened, read, release, run_of, settings_with, space_page, stop, submission, table_rows, word, words_of, write_doc)
 
@@ -72,6 +73,8 @@ def team(firm, monkeypatch):   # noqa: F811
     monkeypatch.setattr(internet, "fetch", firm.web.fetch)
     add_researcher(firm)
     private(firm, space_page(firm), [], firm._lib.config.WORK_ROLES)
+    if sbir_own.ON:   # the own way's spaces take the limit of the one a person made (SBIR): it holds what the work's space holds
+        private(firm, space_page(firm, "SBIR"), [], firm._lib.config.WORK_ROLES)
     stands(firm, "sbir:with a researcher")
     return firm
 

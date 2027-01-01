@@ -114,7 +114,8 @@ SUBMISSION = ("facts-agent", "use-template", "new-template", "tell", "check-doss
 CHECKS = {"sbir-dossier": "check-deep-research", "sbir-fill": "check-fill", "sbir-reviewer": "check-score", "sbir-improve": "check-improve"}
 # the agents' groups whose work in a submission reads a solicitation's profile: the module's code reads it for them
 PROFILE_AGENTS = ("sbir-analyst", "sbir-reviewer")
-SOURCE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst")
+TEMPLATE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst")
+SOURCE_GROUPS = (*TEMPLATE_GROUPS, "sbir-researcher", "sbir-reviewer")   # what the space the work is in takes
 
 
 def _own_parts(hub) -> None:
@@ -158,7 +159,10 @@ def _source_space(hub) -> None:
     """The space a person makes by hand, and limits: what the SBIR spaces own.open-batch makes take their limit from."""
     priya = hub.member("priya")
     made = hub.create_record(priya, "Space", {**hub.space_defaults("Space"), "name": "SBIR"})
-    hub.write_limit({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, f"Space/{made['id']}", "see", [], list(SOURCE_GROUPS))
+    nova = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+    hub.write_limit(nova, f"Space/{made['id']}", "see", [], list(SOURCE_GROUPS))
+    held = hub.create_record(priya, "Space", {**hub.space_defaults("Space"), "name": "SBIR Templates", "holds_templates": True})
+    hub.write_limit(nova, f"Space/{held['id']}", "see", [], list(TEMPLATE_GROUPS))
 
 
 def _renamed(text: str) -> str:
