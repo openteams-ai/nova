@@ -164,7 +164,13 @@ from . import decimals
 #   space that names no screen specification and, for a name a move or a piece of work asks, where the space's names none
 #   (``Hub.screen_names``). An upgrade that takes a screen off a type names one that shows the same in every screen specification. A way out
 #   that asks a screen nothing names is no longer refused: whoever approves reads it (``Hub.screens_missing``) (#766)
-CORE_CONTRACT = "1.376"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.377: a workflow may say by record type that only it makes such records (``only_makes``, with the words a person who would is told) and that
+#   it runs in place of another workflow (``stands_in``), and a yes/no field may say ``"pattern": true``: its box makes a record a pattern.
+#   A type's ``made_by``, ``instead_of`` and ``pattern_field`` are read as before; one that a module's new version lets go holds until a
+#   version of the workflow it named says it (``nova/workflow_says.py``) (#783). A step's ``warn`` may be a list of data providers, five at
+#   most (#770). A space specification that names another workflow specification asks what becomes of the records, as a workflow
+#   specification that takes a line out does: the type SpaceSpecification has a table ``moves`` (``type``, ``from``, ``to``), on no form (#768)
+CORE_CONTRACT = "1.377"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

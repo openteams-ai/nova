@@ -7,10 +7,20 @@
   "reads": ["assessment"],
   "asks_agents": ["improve"],
   "params": [
-    {"name": "asked_again", "type": "string", "help": "true, or the SME's own choice to have it scored again (score-again)"}
+    {
+      "name": "asked_again",
+      "type": "string",
+      "help": "true, or the SME's own choice to have it scored again (score-again)"
+    }
   ],
   "output": [
-    {"name": "improve", "type": "boolean"},
-    {"name": "summary", "type": "string"}
+    {
+      "name": "improve",
+      "type": "boolean"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    }
   ]
 }

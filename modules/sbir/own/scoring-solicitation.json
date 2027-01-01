@@ -4,11 +4,7 @@
   "title": "See what the solicitation asks for",
   "summary": "While a criterion is being scored, gives what the solicitation asks of the submission's phase, from its approved profile.",
   "record": "SbirPackage",
-  "reads": [
-    "solicitation_number",
-    "phase",
-    "assessment"
-  ],
+  "reads": ["solicitation_number", "phase", "assessment"],
   "asks": {
     "SbirSolicitation": [
       "solicitation_number",

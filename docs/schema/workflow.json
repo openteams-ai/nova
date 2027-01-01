@@ -161,7 +161,9 @@
     },
     "new_record": {},
     "on_cancel": {},
+    "only_makes": {},
     "record": {},
+    "stands_in": {},
     "start": {
       "type": "object",
       "properties": {

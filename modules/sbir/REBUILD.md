@@ -216,6 +216,8 @@ finished without them.
    - what the batch's history says is a comment of whoever accepted and names the topics, not the submissions' keys, which are not
      known until the answer is written;
    - a topic that has a submission of this batch already gets no second one and its row names that one;
+   - where a topic's submission is there already and may be read by fewer people than the batch, nothing is accepted, where the module
+     leaves that one out;
    - more than 59 new topics are refused in words, where the module has no limit: all an answer makes is written in one transaction,
      which the database ends after about a minute. 199 topics failed that way (the module made them in 61 s); 59 take about twice the
      module's time.
