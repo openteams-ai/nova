@@ -444,9 +444,9 @@ class MovesMixin:
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         rec = self.records.read(rtype, rid)
+        rt = self.type_for(rt, rec) if rec else rt  # the moves of the workflow this record follows
         if not rt.lifecycle or not rec:
             return []
-        rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
         runs = self.engine.runs(record=ref, limit=20, work=True)
         wids = [w for w in [self.record_workflow(rt), *(r["workflow_id"] for r in runs if r["status"] == "running")] if w]
         there = schema.put(dict(rec), rt.lifecycle["path"], to)
@@ -560,9 +560,9 @@ class MovesMixin:
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         raw = self.records.read(rtype, rid)
+        rt = self.type_for(rt, raw) if raw else rt
         if not rt.lifecycle or not raw:
             return []
-        rt = self.type_for(rt, raw)
         opened = self.open_step(rt, ref) if opened is None else opened
         if not opened or not self.step_makes_move(opened[2], to):
             return []
@@ -777,13 +777,13 @@ class MovesMixin:
         gone = self.record_type(rtype) is None and self.record_type_for_reading(rtype)
         rt = gone or self._type(rtype)
         rec = self.read_record(actor, ref, stored=True)
+        raw = self.records.read(rtype, rid)
+        rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         if not rt.lifecycle:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
-        raw = self.records.read(rtype, rid)
         untold = self.untold(actor, raw)
         if untold:
             return {"state": None, "state_label": "", "may": [], "may_not": [], "untold": untold}
-        rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         cur = rt.state_of(raw)
         if gone:
             return {"state": cur, "state_label": rt.state_label(cur), "may": [], "may_not": []}
@@ -992,9 +992,10 @@ class MovesMixin:
             stops = self.stops_of({"kind": "automation"}, recs)
             for r in recs:
                 ref, rt = f"{r['resourceType']}/{r['id']}", self.record_type(r["resourceType"])
-                if rt is None or not rt.lifecycle:
+                own = self.type_for(rt, r) if rt is not None else None
+                if own is None or not own.lifecycle:
                     continue
-                stop, own = stops.get(ref), self.type_for(rt, r)
+                stop = stops.get(ref)
                 if own.is_terminal(stop["at"] if stop else own.state_of(r)) \
                         or stop and stop["at"] in terminal_states(stop["wf"].shape):   # an end only an earlier version has
                     out.add(ref)
@@ -1012,9 +1013,9 @@ class MovesMixin:
         for r in recs:
             t, ref = r["resourceType"], f"{r['resourceType']}/{r['id']}"
             rt = self.record_type(t)
+            rt = self.type_for(rt, r) if rt is not None else None
             if rt is None or not rt.lifecycle or reach.keeps_from(ref):
                 continue
-            rt = self.type_for(rt, r)
             st = schema.first(r, rt.lifecycle["path"])
             if rt.only_aside and not self.is_gone(r, rt):   # it goes through no stages: it is there, and nothing more is said
                 continue
@@ -1043,7 +1044,7 @@ class MovesMixin:
         brought it to. Read as the viewer may read the record (a record out of their reach is refused as everywhere)."""
         from .states import came_along
         rtype, _, rid = ref.partition("/")
-        rt = self._type(rtype)
+        rt = self.type_for(self._type(rtype), self.records.read(rtype, rid))
         if not rt.lifecycle:
             return None
         self.require_reach(viewer, ref)  # a record out of their reach is refused, as reading it is

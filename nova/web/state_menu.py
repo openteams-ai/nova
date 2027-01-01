@@ -39,6 +39,7 @@ class StateMenu:
         """The menu of one record: what it may be moved to now, and what it may not, with why."""
         me, hub, ref = req["me"], self.hub, f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
+        rt = hub.type_for(rt, hub.records.read(rtype, rid)) if rt is not None else None
         if rt is None or rtype in hub.member_types() or not rt.lifecycle:
             raise NotFound("This record is not there.")
         rec = hub.read_record(me, ref, stored=True)
