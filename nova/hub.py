@@ -34,6 +34,7 @@ from . import blocks as blockmod
 from . import clock
 from . import codes
 from . import space_starts
+from . import work_access
 from . import field_lines
 from . import field_schemes
 from . import filetext
@@ -15288,6 +15289,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += self.holds_unsaid(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
+        notes += [f"Warning: {w}." for w in work_access.in_use(self, [new])]
         return notes
 
     def holds_unsaid(self, wf: wfmod.Workflow) -> list[str]:

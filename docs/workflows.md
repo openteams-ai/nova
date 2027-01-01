@@ -2711,6 +2711,11 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `provider:<name>` | computed data: `free-slots`, `members`, `groups` (the organization's groups, by name), or a provider a module adds |
 | `file:<field>` | the file in that attachment field of the run's record: its name, type, size and words (none for a scan or a photo), and whether it is a picture; never its bytes. It needs a `record:<class>` entry beside it, the run's record's class |
 
+Having work gives no right to see. A `record:<scheme>` entry gives only the records whoever does the step may open: one they may not open is
+left out, and the view says that something is missing. Whoever has the work, or may take it, still gets it, with the record not named, and with what
+the step names besides (its other entries, a provider's words). Where a step reads records by a `record:` entry that a group taking it may not view,
+whoever approves the workflow or a permission specification reads it, and Setup says it to the policy owners.
+
 **What a person's step shows of it.** A person's step shows what it reads in a "What this step reads" box: each
 earlier work's answer, field by field. When that work went somewhere a person reads better (an automation wrote it
 into the record's own file, say), the step's `"context_note"` is one short line said in the box in place of those

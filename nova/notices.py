@@ -209,7 +209,7 @@ def _holds(viewer, item: dict, asked: dict) -> bool:
     wf = viewer.workflow_of_run(item["run_id"]) if "reads" in asked else None
     return (("step" not in asked or sees(viewer, item, asked["step"]))
             and all(opens(viewer, r) for r in asked.get("opens", ()))
-            and not any(hub.kept_from(viewer.me, r, reach=viewer.reach()) for r in asked.get("fit", ()))
+            and not any(hub.kept_from(viewer.me, r, reach=viewer.reach()) or shut(viewer, r) for r in asked.get("fit", ()))
             and all(reviews(viewer, r) for r in asked.get("reviews", ()))
             and ("owner" not in asked or viewer._is_owner())
             and ("reads" not in asked or bool(wf) and viewer.may_read_classes(set(asked["reads"]), wf.under))

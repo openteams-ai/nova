@@ -169,6 +169,8 @@ def act_message_send(engine, run, step, params, actor):
 
 NEUTRAL_BODY = ("A message for you about someone whose file is restricted at their request. It is not sent here: "
                 "open it in Nova.")
+UNOPENED = ("There are records here that you may not open: what you were given is incomplete; say so in anything you "
+            "write from it")   # (a step's view, where records were left out of what it reads)
 NEUTRAL_SCOPE_BODY = "A message for you about a record you may not open. It is not sent here: open it in Nova."
 NEUTRAL_WORDS_BODY = "A message for you about a record in Nova. What it says is not sent here: open the record there."
 
@@ -7899,6 +7901,7 @@ class Engine:
         if shownmod.is_shown(run) and acting.reads_as_model(member):
             step = shownmod.for_a_model(hub, run, step)
         data: dict = {}
+        shut = False   # whether a record was left out of what the step reads because the member may not open it
         per_visit: list[str] = []  # the providers whose answer is new at each visit of the step (a loop's next piece)
         for c in step.context:
             if c.startswith(f"record:{field_lines.PREFIX}"):
@@ -7921,6 +7924,9 @@ class Engine:
                             recs.append(r)
                             seen.add(ref)
                 from . import keep  # an agent's kept words, written after it read outside ones, are framed for an agent
+                if member.get("kind") != "automation":   # only what they may open: having the work gives no right to see more
+                    kept = [r for r in recs if not hub.closed_record(member, f"{r['resourceType']}/{r['id']}")]
+                    shut, recs = shut or len(kept) < len(recs), kept
                 told = [r for r in hub.redact_all(member, recs) if not (visibility.withheld(r) or {}).get("limited")]  # (limited: not there)
                 data[c] = keep.framed_all(hub, member, told)  # no field of a class it may not read
             elif c.startswith("file:"):
@@ -7949,11 +7955,12 @@ class Engine:
                     hub.note_view(member, f"{r['resourceType']}/{r['id']}", how=f"work item {item['id']}")
                 if any(visibility.withheld(r) for r in recs):  # never silently incomplete, for a person or an agent
                     if all((visibility.withheld(r) or {}).get("scope") for r in recs if visibility.withheld(r)):
-                        data["withheld"] = ("There are records here that you may not open: what you were given is incomplete; say so in "
-                                            "anything you write from it")
+                        data["withheld"] = UNOPENED
                     else:
                         data["withheld"] = hub.restrictions.note(run["record"]) + (
                             ": what you were given of this file is incomplete; say so in anything you write from it")
+        if shut:
+            data.setdefault("withheld", UNOPENED)
         # what an agent reads goes on in what it writes: it is handed nothing that names a record it may not open (a person's page says that there is one)
         handed = (lambda v: visibility.told(hub, member, v)) if member.get("kind") == "agent" else (lambda v: v)
         data = {c: handed(v) for c, v in data.items()}

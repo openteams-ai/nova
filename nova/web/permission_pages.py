@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, written_for
+from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, work_access, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..setup_space import SETUP_REF
@@ -40,6 +40,19 @@ class PermissionPages:
         R("POST", rf"{HOME}/of/(?P<ref>{space_choice.ORGANIZATION}|[A-Za-z]\w*/[\w-]+)", self.post_space_permissions)
         R("GET", rf"{HOME}/closed/(?P<key>[\w-]+)", self.page_closed_space)
         R("POST", rf"{HOME}/closed/(?P<key>[\w-]+)", self.post_closed_space)
+
+    # ------------------------------------------------------------------------------------------ work some groups are not given
+    def _unopened_work(self, lines: list[dict], ref: str) -> str:
+        """For whoever approves a permission specification: each step that reads records it would not let a group that takes the step view."""
+        said = work_access.unopened(self.hub, ref, lines, [w["workflow"] for w in self.hub.workflows()])
+        return ('<div class="flash warning unopened-work" role="status">' + "".join(f"<p>{e(x)}.</p>" for x in said) + "</div>") if said else ""
+
+    def unopened_work_section(self, me: dict) -> str:
+        """On Setup, for the policy owners: the same, of the specifications in use."""
+        if not self._owner(me) or not (found := work_access.in_use(self.hub, [w["workflow"] for w in self.hub.workflows()])):
+            return ""
+        return ('<section class="children contents" id="unopened-work" aria-labelledby="unopened-work-h"><h2 id="unopened-work-h">'
+                f'Steps that read records some of their groups may not open</h2><ul class="plain">{"".join(f"<li>{e(x)}.</li>" for x in found)}</ul></section>')
 
     # ------------------------------------------------------------------------------------------ a space nobody can open (#791)
     def closed_spaces_section(self, me: dict) -> str:
