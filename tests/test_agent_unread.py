@@ -123,6 +123,7 @@ def test_its_page_and_lists_say_it_to_who_may_read_the_record(made, monkeypatch)
 
 
 # ------------------------------------------------------------------------------------------------ 4: who takes it off
+@pytest.mark.usefixtures("at_a_page")
 def test_a_person_who_may_edit_it_says_they_have_read_it(made):
     hub, refs = made
     kept(hub, refs)
@@ -134,6 +135,7 @@ def test_a_person_who_may_edit_it_says_they_have_read_it(made):
     assert [e["actor"] for e in hub.db.events.find({"action": "record.read", "subject": ref})] == ["amara"]
 
 
+@pytest.mark.usefixtures("at_a_page")
 def test_an_agent_a_chat_and_who_may_not_edit_it_never_take_it_off(made, monkeypatch):
     hub, refs = made
     kept(hub, refs)
@@ -147,6 +149,20 @@ def test_an_agent_a_chat_and_who_may_not_edit_it_never_take_it_off(made, monkeyp
     with pytest.raises(Denied, match="may not write"):
         hub.mark_read(M(hub, "amara"), ref)
     assert mark(hub, refs)
+
+
+def test_it_is_said_at_a_page_only(made):
+    hub, refs = made
+    kept(hub, refs)
+    ref, app = refs["sheet"], App(hub, dev=True)
+    sent = {"host": "127.0.0.1:8204", "content-type": "application/x-www-form-urlencoded"}
+    key = hub.issue_token(M(hub, "amara"), "amara", "test")
+    code, _, page = app.handle("POST", f"/records/{ref}/read", {**sent, "authorization": f"Bearer {key}"}, b"n=1")
+    assert code == 403 and "Only a person says they have read it" in page.decode() and mark(hub, refs)
+    with pytest.raises(Denied, match="only a person"):
+        hub.mark_read(M(hub, "amara"), ref, 1)
+    signed_in = {**sent, "cookie": "nova_as=amara", "origin": "http://127.0.0.1:8204"}
+    assert app.handle("POST", f"/records/{ref}/read", signed_in, b"n=1")[0] == 303 and mark(hub, refs) is None
 
 
 def test_finishing_work_that_showed_the_record_takes_it_off(made):

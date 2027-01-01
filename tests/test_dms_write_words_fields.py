@@ -84,7 +84,8 @@ def test_the_words_go_into_the_field_as_a_word_file_and_the_record_is_marked(she
     assert mark["by"] == M(h, AGENT)["name"] and mark["fields"] == ["dossier"] and mark["words"] is True
     assert rec(h, refs["sheet"])["meta"]["kept"]["outside"] is True
     assert "bay is shallow" not in json.dumps(h.engine.run(run["id"])["ctx"]["keep"])
-    h.mark_read(M(h, "amara"), refs["sheet"])
+    with acting.at_a_page(M(h, "amara")):
+        h.mark_read(M(h, "amara"), refs["sheet"])
     assert agent_writes.mark_of(rec(h, refs["sheet"])) is None
 
 

@@ -10,6 +10,7 @@ from nova.web.server import App
 from test_dms_packages import a_package, dms, status  # noqa: F401 - dms is a fixture
 from test_module_workflows import open_run
 
+pytestmark = pytest.mark.usefixtures("at_a_page")   # "I have read it" is said at a page
 AGENT_WROTE = {"by": "Writer", "step": "Write it", "run": "none", "fields": [], "words": True}
 
 

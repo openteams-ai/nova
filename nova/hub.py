@@ -15578,7 +15578,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
 
     def mark_read(self, member: dict, ref: str, n: int | None = None) -> None:
-        """"I have read it", of what an agent wrote into a record (``nova/agent_writes.py``)."""
+        """"I have read it", of what an agent wrote into a record (``nova/agent_writes.py``): said by a person at a page."""
+        if not acting.is_at_a_page(member):
+            raise Denied("only a person says they have read it")
         agent_writes.read(self, member, ref, n)
 
     def action_versions(self, aid: str) -> list[dict]:
