@@ -9211,8 +9211,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if who in self.revision_authors(ref, before=before):
                     return (("you wrote or changed it: " if you else "")
                             + "whoever wrote or changed this record does not also approve it")
-                held = self.package_types().get(ref.split("/", 1)[0])  # a package: and whoever wrote what it holds
-                if held and who in self.package_writers(ref, since=self._released_at(ref, held.package["signed"])):
+                if self._wrote_in_package(ref, who):  # a package: and whoever wrote what it holds
                     return (("you wrote or changed something in it: " if you else "")
                             + "whoever wrote or changed what this package holds does not also approve it")
             elif m := wfmod.NAMED_EDITORS.fullmatch(name):
@@ -9241,7 +9240,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         package (a record that governs others): a name like ``record.package.editors`` keeps off the work whoever wrote the
         package's documents, as a package's own approval does. False for any other record."""
         held = self.package_types().get(ref.split("/", 1)[0])
-        return bool(held and who in self.package_writers(ref, since=self._released_at(ref, held.package["signed"])))
+        if not held:
+            return False
+        held = self.package_type_of(held, self.records.read(*ref.split("/", 1)))   # (which signature covers it, as it has it)
+        return who in self.package_writers(ref, since=self._released_at(ref, held.package["signed"]))
 
     def _released_at(self, ref: str, meaning: str | None) -> dict | None:
         """The latest signature of ``ref`` with ``meaning`` that a person gave, a hand one (``sign_record``: its type

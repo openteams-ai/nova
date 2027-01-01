@@ -75,8 +75,8 @@ def _stands_in(hub) -> tuple[dict, frozenset]:
     return hub._worked_out(("stands in",), work)
 
 
-def _former(hub, tid: str, key: str) -> dict | None:
-    """The ``key`` that a module's version of the type ``tid`` let go, or None."""
+def _former(hub, tid: str, key: str, inside: str | None = None) -> dict | None:
+    """The ``key`` that a module's version of the type ``tid`` let go, or None; ``inside``: what it said under that name in ``key``."""
     from .hub import Invalid
 
     def work():
@@ -85,16 +85,19 @@ def _former(hub, tid: str, key: str) -> dict | None:
             try:
                 hub._require_sealed("type", row)
                 said = remarks.loads(row["source"]).get(key)
+                if inside:
+                    said = said.get(inside) if isinstance(said, dict) else None
             except (DefinitionError, remarks.TextError, Invalid):
                 return None
             if said:
-                kinds = {"workflow": (dict, bool, str), "signature": list}.get(key, (dict, bool))
-                # (a signature is kept also where the module's text is proposed again: nothing else the organization said is)
-                let_go = after is not None and (modules_text(hub, tid, after) if key == "signature" else after.get("module"))
+                kinds = str if inside else {"workflow": (dict, bool, str), "signature": list}.get(key, (dict, bool))
+                # (a signature, and which one covers a package, is kept also where the module's text is proposed again: nothing
+                # else the organization said is)
+                let_go = after is not None and (modules_text(hub, tid, after) if key == "signature" or inside == "signed" else after.get("module"))
                 return said if let_go and isinstance(said, kinds) else None
             after = row
         return None
-    return hub._worked_out(("former", key, tid), work)
+    return hub._worked_out(("former", key, inside, tid), work)
 
 
 def modules_text(hub, tid: str, row: dict) -> bool:
@@ -446,32 +449,50 @@ def answers_for_signing(hub, wid: str, own) -> bool:
     return says_who(hub, wid) or own.says_none
 
 
-def _said_signers(hub, tid: str) -> dict:
-    """``{meaning: {"roles", "not_by"}}``: who the usual workflows of ``tid`` say signs, the one that is so now first, then any that
-    was; of each meaning what its newest approved version that says who of it says. Where none is or was usual, as at an install,
-    where the types go in before the workflows, the one a module or the overlay ships."""
+def _usual_said(hub, tid: str) -> list[tuple[dict, dict]]:
+    """``(state, entry)`` for each signature the usual workflows of ``tid`` say who gives: of the one that is usual now first, then
+    of any that was, each workflow's newest approved version first. Where none is or was usual, as at an install, where the types
+    go in before the workflows, those a module or the overlay ships."""
     def work():
         now, ever = _usual(hub)
         wids = [*([now[tid]] if tid in now else []), *sorted(w for w, t in ever if t == tid and w != now.get(tid))]
-        out: dict = {}
         docs = [_doc(r) for wid in wids for r in sorted((x for x in rows(hub) if x["workflow_id"] == wid),
                                                         key=lambda x: (x["status"] == "active", x["version"]), reverse=True)]
         if not wids and hub.pack:
             docs = [d for p in hub.pack.all_parts() for src in p.workflow_sources.values()
                     if (d := _doc({"source": src})).get("usual") is True and d.get("record") == tid]
-        for doc in docs:
-            for state in doc.get("state") or []:
-                for x in (state.get("signatures") if isinstance(state, dict) else None) or []:
-                    if isinstance(x, dict) and x.get("meaning") and x.get("by"):
-                        out.setdefault(x["meaning"], {"roles": [] if "everyone" in x["by"] else list(x["by"]),
-                                                      "not_by": list(x.get("not_by") or [])})
+        return [(state, x) for doc in docs for state in doc.get("state") or []
+                for x in (state.get("signatures") if isinstance(state, dict) else None) or []
+                if isinstance(x, dict) and x.get("meaning") and x.get("by")]
+    return hub._worked_out(("usual said", tid), work)
+
+
+def _covers_lent(hub, rt) -> str | None:
+    """Which signature covers what a package holds, where the text of ``rt`` does not say: what the usual workflow of it, or of a
+    type above it, says; else what a module's version of one of them let go."""
+    for tid in _chain(rt):
+        said = next((x["meaning"] for _, x in _usual_said(hub, tid) if x.get("covers")), None) \
+            or _former(hub, tid, "package", "signed")
+        if said and said not in rt.dropped_signatures:
+            return said
+    return None
+
+
+def _said_signers(hub, tid: str) -> dict:
+    """``{meaning: {"roles", "not_by"}}``: who the usual workflows of ``tid`` say signs (``_usual_said``): of each meaning what the
+    first that says who of it says."""
+    def work():
+        out: dict = {}
+        for _, x in _usual_said(hub, tid):
+            out.setdefault(x["meaning"], {"roles": [] if "everyone" in x["by"] else list(x["by"]),
+                                          "not_by": list(x.get("not_by") or [])})
         return out
     return hub._worked_out(("usual signers", tid), work)
 
 
 def signatures_lent(hub, rt: schema.RecordType) -> schema.RecordType:
-    """``rt`` with the signatures its text does not say: those the usual workflow of it, or of a type above it, says who signs;
-    and those a module's version of one of them let go, as it said them, so that no meaning stops being one (a record with no
+    """``rt`` with the signatures its text does not say: those the usual workflow of it, or of a type above it, says who signs (and,
+    of a package, which of them covers what it holds); and those a module's version of one of them let go, as it said them, so that no meaning stops being one (a record with no
     signature at all is signed with any words). The nearest text comes first: what a type says counts until it no longer does."""
     have = {g["meaning"] for g in rt.signatures} | set(rt.dropped_signatures)
     lent: list = []
@@ -489,14 +510,17 @@ def signatures_lent(hub, rt: schema.RecordType) -> schema.RecordType:
                 for m, x in _said_signers(hub, tid).items()] + let_go
         new = [g for g in here if g["meaning"] not in have and not have.add(g["meaning"])]
         lent = new + lent   # (a type above signs first)
-    if not lent:
+    covers = _covers_lent(hub, rt) if rt.package and not rt.package["signed"] else None
+    if not lent and not covers:
         return rt
 
     def work():
         out = copy.copy(rt)
         out.signatures = [*lent, *rt.signatures]
+        if covers:
+            out.package = {**rt.package, "signed": covers}
         return rt, out
-    return hub._worked_out(("signatures lent", id(rt), repr(lent)), work)[1]
+    return hub._worked_out(("signatures lent", id(rt), repr(lent), covers), work)[1]
 
 
 def kept_words(rt) -> str:
@@ -609,8 +633,12 @@ def signers_now(hub, also: tuple = ()) -> dict:
             continue
         on = {*hub.db.records.distinct("workflow", {"type": tid}), *(g["workflow"] for g in given if g["type"] == tid), *also}
         for wid in [None, *sorted(w for w in on if w)]:
-            typ = rt if wid is None else hub.signing_type(tid, {"resourceType": tid, "meta": {"workflow": wid}})
-            out[tid, wid] = {g["meaning"]: (_signing_words(hub, typ, g), dict(g)) for g in typ.signatures}
+            rec = {"resourceType": tid, "meta": {"workflow": wid}}
+            typ = rt if wid is None else hub.signing_type(tid, rec)
+            # (which signature covers a package is that of the workflow the record follows, whoever answers for who signs it)
+            package = (typ if wid is None else hub.package_type_of(rt, rec)).package if rt.package else None
+            out[tid, wid] = {g["meaning"]: (_signing_words(hub, typ, g), {**g, "covers": bool(package) and g["meaning"] == package["signed"]})
+                             for g in typ.signatures}
     return out
 
 
@@ -649,6 +677,11 @@ def _told_changes(hub, before: dict, after: dict, new, says: bool, lent: bool) -
         for meaning in {**was_all, **now}:
             was, is_ = was_all.get(meaning), now.get(meaning)
             rank = 2
+            if is_ and bool(was and was[1]["covers"]) != is_[1]["covers"]:   # a package: which signature covers what it holds
+                found.setdefault((tid, meaning, "it now covers what is held in it: whoever wrote that counts as a writer of the record "
+                                  "until it is signed." if is_[1]["covers"] else
+                                  "it no longer covers what is held in it: a change there no longer asks for it again."), [1, []])[1].append(
+                    None if wid is None else "" if new is not None and wid == new.id else wid)
             if is_ is None:
                 if was is None:
                     continue

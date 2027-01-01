@@ -8,6 +8,7 @@ import pytest
 
 from conftest import M, dms_org, make_doc, words_file
 from specs import space
+from dmstree import doc, link, office, ref
 from test_check_together import in_force
 from nova import approved, workflow_says
 from nova.hub import Denied, Hub, Invalid, member_ref
@@ -434,11 +435,104 @@ def test_putting_back_the_modules_type_keeps_the_signatures_the_organizations_ow
 
 def test_a_modules_own_text_proposed_again_also_has_what_is_in_force(docs, monkeypatch):
     hub = docs
-    shipped = hub.default_text("type", "DocumentPackage")[0]
+    from nova import remarks
+    kind = remarks.loads(hub.default_text("type", "DocumentPackage")[0])
+    kind["package"]["signed"] = "I approve these documents for release"
+    shipped = json.dumps(kind)
+    monkeypatch.setattr(workflow_says, "modules_text", lambda h, tid, row: row["source"] == shipped)
     monkeypatch.setattr(workflow_says, "signatures_lent", lambda h, rt: rt)   # (nothing lent: a workflow of its own, from before)
     written = hub._def_parse("type", shipped, None)
     held = hub.record_type("DocumentPackage")
     monkeypatch.setattr(hub, "record_type", lambda tid, *a, **k: held)
     assert written.package["signed"] and not written.signature(written.package["signed"])
     assert hub._unsigned_package(written, shipped) == []
-    assert hub._unsigned_package(written, shipped.replace('"Document package"', '"Our package"'))
+    assert hub._unsigned_package(written, shipped.replace("Document package", "Our package"))
+
+
+# ---------------------------------------------------------------- which signature covers what a package holds
+HANDED_ON = "I take these over"
+RELEASE_PACKAGE = "I approve these documents for release"
+
+
+def handover(hub, *entries) -> dict:
+    """A kind of document package on a workflow of its own, whose review state lists ``entries``."""
+    flow = remarks_of(hub, "workflow", "dms-package")
+    flow.pop("usual")
+    flow.update(id="handover-flow", record="Handover", title="Handovers, our way")
+    next(s for s in flow["state"] if s["id"] == "review")["signatures"] = list(entries)
+    in_force(hub, ("type", {"id": "Handover", "extends": "DocumentPackage", "label": "Handover", "plural": "Handovers", "key": "HND"}))
+    approve(hub, flow)
+    in_force(hub, ("type", {"id": "Handover", "extends": "DocumentPackage", "label": "Handover", "plural": "Handovers", "key": "HND",
+                            "workflow": "handover-flow"}))
+    return flow
+
+
+def over(meaning: str, **more) -> dict:
+    return {"meaning": meaning, "by": ["document-controller"], "not_by": ["record.editors"], **more}
+
+
+def test_a_kind_whose_workflow_marks_none_keeps_the_signature_over_what_it_holds_of_the_type_above(docs):
+    hub = docs
+    handover(hub, RELEASE_PACKAGE)
+    rt = hub.record_type("Handover")
+    assert rt.package["signed"] == RELEASE_PACKAGE and "released" in rt.package["sign_before"]
+
+
+def test_a_workflow_says_which_signature_covers_what_a_package_holds_and_the_approver_reads_it(docs):
+    hub = docs
+    flow = handover(hub, RELEASE_PACKAGE)
+    other = json.loads(json.dumps(flow))
+    next(s for s in other["state"] if s["id"] == "review")["signatures"] = [RELEASE_PACKAGE, over(HANDED_ON, covers="contents")]
+    told = approve(hub, other)
+    assert f"“{HANDED_ON}” on a handover: it now covers what is held in it: whoever wrote that counts as a writer of the record until it is signed." in told, told
+    assert f"“{RELEASE_PACKAGE}” on a handover: it no longer covers what is held in it: a change there no longer asks for it again." in told, told
+    assert hub.record_type("Handover").package["signed"] == HANDED_ON
+    assert hub.record_type("DocumentPackage").package["signed"] == RELEASE_PACKAGE
+
+
+@pytest.mark.parametrize("entries, why", [([over("One", covers="contents"), over("Two", covers="contents")], "each say they do"),
+                                          ([{"meaning": "One", "covers": "contents"}], "said with who signs it")],
+                         ids=["two of them", "of nobody"])
+def test_one_signature_covers_a_package_and_it_is_said_with_who(docs, entries, why):
+    flow = remarks_of(docs, "workflow", "dms-package")
+    next(s for s in flow["state"] if s["id"] == "review")["signatures"] = entries
+    with pytest.raises(Invalid) as x:
+        docs.propose_workflow(M(docs, "rana"), json.dumps(flow))
+    assert why in " ".join(x.value.problems), x.value.problems
+
+
+def test_a_record_that_keeps_none_has_no_signature_over_it(docs):
+    flow = remarks_of(docs, "workflow", "dms-document")
+    next(s for s in flow["state"] if s["id"] == "released")["signatures"] = [over("I have read and understood this document", covers="contents")]
+    with pytest.raises(Invalid) as x:
+        docs.propose_workflow(M(docs, "rana"), json.dumps(flow))
+    assert "keeps no records of its own" in " ".join(x.value.problems), x.value.problems
+
+
+def test_what_an_organizations_own_type_says_covers_counts_against_a_modules_workflow(docs):
+    hub = docs
+    kind = remarks_of(hub, "type", "DocumentPackage")
+    kind["package"]["signed"] = HANDED_ON
+    kind["signature"] = [{"meaning": HANDED_ON, "roles": ["document-controller"]}]
+    in_force(hub, ("type", kind))
+    assert hub.record_type("DocumentPackage").package["signed"] == HANDED_ON
+
+
+def test_writers_are_counted_from_the_signature_the_records_own_workflow_says_covers_it(docs):
+    hub = docs
+    hub.set_roles(M(hub, "rana"), "liam", sorted(set(M(hub, "liam")["roles"]) | {"document-controller"}))
+    hub.set_roles(M(hub, "rana"), "sam", sorted(set(M(hub, "sam")["roles"]) | {"document-author"}))
+    flow = remarks_of(hub, "workflow", "dms-package")
+    flow.pop("usual")
+    flow.update(id="handover-flow", record="Handover", title="Handovers, our way")
+    next(s for s in flow["state"] if s["id"] == "review")["signatures"] = [over(HANDED_ON, covers="contents")]
+    in_force(hub, ("type", {"id": "Handover", "extends": "DocumentPackage", "label": "Handover", "plural": "Handovers", "key": "HND"}))
+    approve(hub, flow)
+    package = ref(hub.create_record(M(hub, "sam"), "Handover", {"title": "The shed", "owned_by": link(space(hub, "Yard"))}))
+    rid = package.split("/")[1]
+    hub.records.pin("Handover", rid, "handover-flow")
+    doc(hub, "sam", "Written by Sam", package, ("A.docx", office("docx", "sam")))
+    hub.records.update("Handover", rid, {**hub.records.read("Handover", rid), "status": "review"})
+    assert hub._wrote_in_package(package, "sam")
+    hub.sign_record(M(hub, "liam"), package, HANDED_ON)
+    assert not hub._wrote_in_package(package, "sam")   # nothing was written since that signature

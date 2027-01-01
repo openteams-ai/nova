@@ -90,6 +90,8 @@ def _says_of_type(rt: schema.RecordType, wf) -> list[str]:
     what is kept in a record that keeps nothing, a signature the type does not declare, a field that is not there."""
     shape, one, out = wf.shape, schema.a_an(schema.mid_sentence(rt.label)), []
     signers = shape.get("signers") or {}
+    if shape.get("covers") and not rt.package:
+        out.append(f"the {wf.id} workflow: signatures: \"covers\": {one} keeps no records of its own (its type has no package)")
     meanings = {g["meaning"] for g in rt.signatures} | set(rt.dropped_signatures)   # (one it dropped is asked of none of its records)
     meanings |= set(signers)   # (one the workflow says who signs is the record's by that)
     for g in rt.signatures:
@@ -151,17 +153,21 @@ def _of_workflow(rt: schema.RecordType, wf) -> schema.RecordType:
     return out
 
 
-def _package_in(rt: schema.RecordType, wf) -> dict:
+def _package_in(rt: schema.RecordType, wf, kept: bool = False) -> dict:
     """The package of ``rt`` as the workflow ``wf`` has it: what each of its states does to what is kept in the record (``contents``,
     ``contents_go_on``), over what the type says, and the states that need the package's signature: those a way in asks it of (the
-    gate ``signed`` with the meaning ``signed``), whichever way is taken, with those the type lists."""
+    gate ``signed`` with the meaning ``signed``), whichever way is taken, with those the type lists. Which signature that is,
+    the workflow says (``covers``); ``kept``: the type's own word for it stands (``_covers_itself``)."""
     hold, own = dict(rt.package["hold"]), list(rt.package["own_workflows"])
     for st in wf.shape["states"]:
         if st.get("contents"):
             hold[st["id"]] = "editable" if st["contents"] == "open" else st["contents"]
             own = [s for s in own if s != st["id"]] + ([st["id"]] if st.get("contents_go_on") else [])
-    signed = [e["to"] for e in ways(wf.shape) if e.get("to") and asks_signature(e.get("gates"), rt.package["signed"])]
-    return {**rt.package, "hold": hold, "own_workflows": own, "sign_before": list(dict.fromkeys([*rt.package["sign_before"], *signed]))}
+    covers = None if kept else wf.shape.get("covers")
+    meaning = covers if covers and covers not in rt.dropped_signatures else rt.package["signed"]
+    signed = [e["to"] for e in ways(wf.shape) if e.get("to") and asks_signature(e.get("gates"), meaning)]
+    return {**rt.package, "signed": meaning, "hold": hold, "own_workflows": own,
+            "sign_before": list(dict.fromkeys([*rt.package["sign_before"], *signed]))}
 
 
 def asks_signature(gates: list | None, meaning: str | None) -> bool:
@@ -1464,6 +1470,15 @@ class CatalogMixin:
                         if isinstance(g, dict) and g.get("meaning") and not g.get("drop")}
         return frozenset(out)
 
+    def _covers_itself(self, rt, wf) -> bool:
+        """``_says_itself`` for ``package.signed``: a type of the organization's own, ``rt`` or one above it, says which signature
+        covers what it holds, and ``wf`` is a module's workflow."""
+        row = self._active_row("workflow", wf.id)
+        if not row or not row.get("module"):
+            return False
+        return any(mine and not mine.get("module") and (remarks.loads(mine["source"]).get("package") or {}).get("signed")
+                   for mine in (self._active_row("type", tid) for tid in (rt.id, *rt.ancestors)))
+
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
         says: its active version's edges are the type's moves by the workflow (each from the state it leaves to
@@ -1661,7 +1676,7 @@ class CatalogMixin:
                                    "clear": list(drops[0]["clear"]), "only_by": drops[0]["only_by"]}
         merged.unmerged = (rt.package, rt.signatures)
         if merged.package:
-            merged.package = _package_in(merged, wf)
+            merged.package = _package_in(merged, wf, self._covers_itself(rt, wf))
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s, h in merged.package["hold"].items()
                                                                 if s in states and h != "editable")]))
         merged.signatures = _signatures_in(merged.signatures, wf, states, said_who, kept, merged.dropped_signatures)

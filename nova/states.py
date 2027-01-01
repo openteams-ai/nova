@@ -123,18 +123,22 @@ MARK_KEYS = ("in_force", "locked", "put_aside")
 START = "start"
 
 
-def _signature_entries(raw, signers: dict, bare: set, where: str, problems: list) -> list[str] | None:
-    """The meanings a state's ``signatures`` lists, in order, noting in ``signers`` who each says signs it; None where it is no list
-    of meanings, each once."""
+def _signature_entries(raw, signers: dict, covers: set, bare: set, where: str, problems: list) -> list[str] | None:
+    """The meanings a state's ``signatures`` lists, in order, noting in ``signers`` who each says signs it and in ``covers`` the
+    one that says it covers what the record holds; None where it is no list of meanings, each once."""
     out = []
     for x in raw if isinstance(raw, list) else [None]:
         said = x if isinstance(x, dict) else {"meaning": x}
         meaning = said.get("meaning")
         by, not_by = said.get("by", []), said.get("not_by", [])
-        if not (isinstance(meaning, str) and meaning.strip()) or set(said) - {"meaning", "by", "not_by"} or meaning in out \
+        if not (isinstance(meaning, str) and meaning.strip()) or set(said) - {"meaning", "by", "not_by", "covers"} or meaning in out \
                 or not all(isinstance(v, list) and all(isinstance(n, str) and n for n in v) for v in (by, not_by)):
             return None
         out.append(meaning)
+        if "covers" in said:
+            covers.add(meaning)
+            if said["covers"] != "contents" or not by:
+                problems.append(f"{where}: signatures: {meaning!r}: \"covers\" is \"contents\", said with who signs it (\"by\")")
         if isinstance(x, dict) and not by:   # (anybody who may read is said as the group everybody is in)
             problems.append(f"{where}: signatures: {meaning!r}: say who (\"by\": [\"everyone\"] for anyone who may read the record), "
                             f"or the meaning alone")
@@ -1206,6 +1210,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     lands: dict[str, list[str]] = {sid: [] for sid in state_ids}  # state -> steps that may move the record there
     shape_states = []
     signers: dict = {}   # meaning -> {"roles", "not_by"}, where a state says who signs it
+    covers: set = set()   # the meaning whose signature covers what the record holds
     bare: set = set()    # meanings a state lists alone
     unmarked: list[Problem] = []   # what a new version is refused for (``Hub.check_workflow``), and one in force runs on with
     for si, s in enumerate(raw_states):
@@ -1240,7 +1245,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         if "contents_go_on" in s and (not isinstance(s["contents_go_on"], bool) or s["contents_go_on"] and s.get("contents") != "open"):
             problems.append(f"{state_said(sid)}: contents_go_on is true or false, said beside \"contents\": \"open\": what is kept in "
                             f"the record follows its own workflows meanwhile")
-        if "signatures" in s and (meanings := _signature_entries(s["signatures"], signers, bare, state_said(sid), problems)) is None:
+        if "signatures" in s and (meanings := _signature_entries(s["signatures"], signers, covers, bare, state_said(sid), problems)) is None:
             problems.append(f"{state_said(sid)}: signatures is a list of the meanings that may be given there, each once: the meaning "
                             f'alone, or {{"meaning": ..., "by": [groups], "not_by": [names]}} to say who signs it')
         if len(rules) == 2:
@@ -1527,7 +1532,10 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         unmarked.append(Problem("state: say of at least one state that the work on the record is finished there (\"terminal\": true)"))
     problems += [f"signatures: {m!r} says who signs it in one state and not in another: say the same by and not_by wherever it "
                  f"is given" for m in sorted(bare & set(signers)) if signers[m] != {"roles": [], "not_by": []}]
-    shape = {"start": entry, "states": shape_states, "edges": edges, **({"signers": signers} if signers else {}), **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
+    if len(covers) > 1:
+        problems.append(f"signatures: one signature covers what the record holds, and {' and '.join(map(repr, sorted(covers)))} "
+                        f"each say they do")
+    shape = {"start": entry, "states": shape_states, "edges": edges, **({"signers": signers} if signers else {}), **({"covers": min(covers)} if covers else {}), **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
              **({"automation_edges": [e for e, _ in by_nova]} if by_nova else {}),
              **({"drop_edges": drops} if drops else {}),
              **({"unmarked": unmarked} if unmarked else {})}

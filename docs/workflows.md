@@ -351,9 +351,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   sign what, in which states, and what changes. Because a type under another, or a record on a second workflow, may go by
   words said elsewhere, the review of a workflow's version, of a type's, of a module's upgrade and of a workflow not used here
   names every type and workflow whose signers change. A signature given stays given.
-- **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
-  meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
-  included.
+- **A package's signature** is the one that covers what the package holds. A state's entry says which: `{"meaning": "…",
+  "by": ["<group>"], "covers": "contents"}`, one meaning in a workflow, said with who signs it. What is signed with it names
+  each record held, with its version, and whoever wrote what is held counts as a writer of the package until it is signed.
+  It is asked by a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}`. Where one way in asks it,
+  every way into that state does, a change of workflow included. A type's `package.signed` says the same and is no longer
+  written: a type that says none has what the usual workflow of it, or of the nearest type above it, says, or what its
+  module's earlier versions said. What an organization's own type says counts against a module's workflow. Whoever approves
+  a workflow reads when a signature starts or stops covering what is held.
 - **Moves made by hand** take `screen` as other ways do, `"asks": ["<field>"]` (fields the move's dialog asks for and may
   be left empty), `"only_by": {"fields": ["<member field>"], "roles": ["<group>"]}` (whose the move is: whoever a field names,
   or a member of a group, whoever holds the work of the state), `"writes": "<code>"` (what the move fills in; a code that is not

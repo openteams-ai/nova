@@ -2270,7 +2270,9 @@ A type under the core `Folder` that says `package` governs the records below it 
 }
 ```
 
-The state names are the type's own; any lifecycle works, and the check is that every state has one hold.
+The state names are the type's own; any lifecycle works, and the check is that every state has one hold. The holds, which
+signature covers what is held (`signed`) and the states that need it are said by the type's workflow (docs/workflows.md:
+`contents`, `covers`, the `signed` gate); a type that says them itself keeps them.
 
 A package that is only a pattern to make others from sets `"pattern": true` (contract 1.36): what it holds is its own content, so the
 list of its contents' types (`/records/<Type>`) and the views that list those records leave it out; the package's own page, its
