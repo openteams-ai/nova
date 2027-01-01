@@ -8,10 +8,13 @@ import pytest
 import specs
 from conftest import M, snapshot_hub, workshop_overlay
 from nova import screen_rows
+from nova.hub import Hub
 from nova.schema import move_row
 from nova.screens import row_asked
+from nova.store import Store
 from test_check_together import in_force
 from test_module_added_pages import _get
+from test_store_batch import WRITES, Trips
 
 PACKS = Path(__file__).resolve().parent / "packs"
 STANDARD = "ScreenSpecification/standard"
@@ -182,3 +185,27 @@ def test_whoever_edits_the_text_reads_where_its_screens_are(shop):
     page = _get(shop, "amara", "/define/types/Drill")
     assert "edited since" in page and page.count("A change here is written into it") == 1
     assert "Where the screens in this text are now" not in _get(shop, "amara", "/define/types/LoanNote")
+
+
+def test_a_second_opening_of_a_converted_organization_writes_nothing_of_it_and_reads_a_few_rows(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    path = workshop_overlay()
+    hub = snapshot_hub("drawn-again", path, lambda h: h.install(path))
+    again = lambda: Hub(None, database=Store(hub.db.uri, hub.db.name))   # as a server that starts: what is installed is read
+    again()
+    made = hub.db.get_setting(screen_rows.MADE)
+    assert len(made) > 10
+    trips, real, during = Trips(monkeypatch), screen_rows.follow, []
+
+    def follow(h):
+        n = len(trips.log)
+        real(h)
+        during.append(trips.log[n:])
+    monkeypatch.setattr(screen_rows, "follow", follow)
+    kept = lambda: (hub.track.head(), len(list(hub.db.screen_versions.find({}))), len(list(hub.db.record_versions.find({}))),
+                    hub.db.get_setting(screen_rows.MADE))
+    before = kept()
+    again()
+    assert kept() == before
+    # however many screens were made: which they are (twice), their texts in one query, and the modules' types in one
+    assert during and all(len(log) <= 4 and not [o for o, _ in log if o in WRITES] for log in during), during

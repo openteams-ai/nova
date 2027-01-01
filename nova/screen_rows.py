@@ -299,7 +299,7 @@ def follow(hub) -> None:
                              "screen.installed")
         if why != left:
             hub.db.set_setting(LEFT, why)
-    hub._request_forgets()
+        hub._defs_reset()
 
 
 def said_of(hub, tid: str) -> list[tuple[str, str | None, bool, str]]:
@@ -338,7 +338,8 @@ def _followed(hub) -> dict[str, tuple[str, str]]:
         rows = {r[col]: r["source"] for r in (hub.db[table].find({col: {"$in": sorted(made.values())}, "status": "active"}) if made else ())
                 if r["author"] == approved.HUB["id"]}
         return {key: (sid, rows[sid]) for key, sid in made.items() if sid in rows}
-    return hub._row_once(("screens followed",), read)
+    # (kept with the definitions: what changes it puts a screen or a line in force, or says so itself, ``follow``)
+    return hub._worked_out(("screens followed",), read)
 
 
 def stands_for(hub, rt, name: str, sid: str) -> bool:
