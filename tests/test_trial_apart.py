@@ -133,9 +133,8 @@ def test_a_type_being_checked_in_one_thread_is_still_checked_whole_in_another(hu
     check, not because another thread is checking it."""
     _world(hub)
     bad = json.dumps(changed(ENGAGEMENT, abstract=False, field=[
-        *tomllib.loads(ENGAGEMENT)["field"], {"name": "status", "type": "choice", "choices": ["a", "b"]}],
-        lifecycle={"field": "status", "initial": "a"}))
-    in_force(hub, ("type", {**changed(AUDIT), "field": [{"name": "status", "type": "date"}]}))
+        *tomllib.loads(ENGAGEMENT)["field"], {"name": "phase", "type": "choice", "choices": ["a", "b"]}]))
+    in_force(hub, ("type", {**changed(AUDIT), "field": [{"name": "phase", "type": "date"}]}))
 
     def problems():
         try:

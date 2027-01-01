@@ -2364,8 +2364,9 @@ class CatalogMixin:
         problems += self._from_problems(rt)  # the workflows its scope record chooses between
         for g in specifications.workflows_given(self):   # and those a record specification gives it
             if g["type"] == rt.id and (wf := self._active_workflow(g["workflow"])) is not None:
-                problems += [specifications.reason(f"the workflow {wf.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
-                             for p in self._unlike(rt, wf) or lifecycle_fit(rt, wf)]
+                unlike = self._unlike(rt, wf)   # (each goes on from "the workflow X"; what ``lifecycle_fit`` says stands by itself)
+                problems += [specifications.reason(f"the workflow {wf.title}, which ", specifications.Of(g["by"]), f" gives it{mark}{p}")
+                             for mark, said in ((", ", unlike), (": ", [] if unlike else lifecycle_fit(rt, wf))) for p in said]
         if not getattr(self.__dict__.get("_rechecking"), "types", None):   # not a type read again under its parent's new version
             problems += self._instead_of_problems(rt)
         for other in self.from_types():  # and a scope type's own change: the workflows it lists are still sound
@@ -2545,8 +2546,8 @@ class CatalogMixin:
             return [] if by is None else [f"has states of its own, and {schema.a_an(schema.mid_sentence(rt.label))} cannot follow "
                                           f"such a workflow yet: {by} by the states of the workflow its type names"]
         if not asked.lifecycle:
-            return [f"cannot be followed: {schema.a_an(schema.mid_sentence(rt.label))} keeps a field {schema.STATE_KEY!r} of its own, "
-                    f"which is where a record's state is kept"]
+            return [f"cannot be followed until the field {schema.STATE_KEY!r} of {schema.a_an(schema.mid_sentence(rt.label))} is given "
+                    f"another name, since a record's state is kept under that one"]
         start, first = (shape.get("start") or {}).get("to"), asked.lifecycle.get("initial")
         return self.stray_states(asked, wf) + ([] if start == first else [
             f"starts a record in {start!r}, where {schema.a_an(schema.mid_sentence(rt.label))} starts in {first!r}"])
