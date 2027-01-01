@@ -13302,7 +13302,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         base = self.record_type(rtype)
         own = self.type_for(base, rec) if base is not None else None
         wid = (own.workflow or {}).get("id") if own is not None else None
-        return own if own is not base and wid and workflow_says.answers_for_signing(self, wid) else base
+        return own if own is not base and wid and workflow_says.answers_for_signing(self, wid, own) else base
 
     def sign_record(self, member: dict, ref: str, meaning: str, comment: str = "", *, seen: str | None = None) -> dict:
         """A person's electronic signature on a record: bound to its current version and the hash of its contents,

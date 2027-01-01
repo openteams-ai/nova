@@ -176,12 +176,12 @@ def _types_own(g: dict) -> bool:
     return bool(g.get("power") or g.get("moves_to") or g.get("readers"))
 
 
-def _signatures_in(signatures: list, wf, states: list, said_who: bool = False) -> list:
+def _signatures_in(signatures: list, wf, states: list, said_who: frozenset = frozenset()) -> list:
     """The signatures of a type with the states in which the workflow ``wf`` lets each be given (``signatures`` of a state), where
-    any of its states says so: a meaning none lists is given in none. Where none says, as the type has them. Where the workflow says
-    who signs (``signers``, or ``said_who``: an approved version of it did), the groups and ``not_by`` are the ones it says, and a
-    meaning it brings is one of the record's; a meaning of the type's that it lists in no state is given in none, never dropped (a
-    record with no signatures at all is signed with any words)."""
+    any of its states says so: a meaning none lists is given in none. Where none says, as the type has them. The groups and
+    ``not_by`` are the workflow's for a meaning it says them of (``signers``), and the type's for any other. ``said_who``: the
+    meanings an approved version of it said who signs: from then on what it lists nowhere is given nowhere, and stays a signature
+    of the record's (one with no signatures at all is signed with any words)."""
     signers = wf.shape.get("signers") or {}
     said = [s for s in wf.shape["states"] if "signatures" in s]
     if signers or said_who:
@@ -190,11 +190,17 @@ def _signatures_in(signatures: list, wf, states: list, said_who: bool = False) -
             for m in s["signatures"] if s["id"] in states else []:
                 given.setdefault(m, []).append(s["id"])
         have = {g["meaning"]: g for g in signatures}
-        for m in given:
-            have.setdefault(m, {"meaning": m, "power": None, "moves_to": None, "readers": False})
-        return [{**g, "states": given.get(m) or [None], **({} if _types_own(g) else
-                 {"roles": list(signers.get(m, {}).get("roles") or []), "not_by": list(signers.get(m, {}).get("not_by") or [])})}
-                for m, g in have.items()]
+        own = set(have)
+        for m in [*signers, *sorted(said_who)]:
+            have.setdefault(m, {"meaning": m, "power": None, "moves_to": None, "readers": False, "roles": [], "not_by": []})
+
+        def who(m: str, g: dict) -> dict:
+            if m not in signers or _types_own(g):
+                return {}
+            roles = signers[m]["roles"]
+            return {"roles": [] if "everyone" in roles else list(roles), "not_by": list(signers[m]["not_by"])}
+        # (one the type has no longer and this version says nobody of is nobody's)
+        return [{**g, "states": (given.get(m) if m in own or m in signers else None) or [None], **who(m, g)} for m, g in have.items()]
     if not said:
         return signatures
     return [{**g, "states": [s["id"] for s in said if g["meaning"] in s["signatures"] and s["id"] in states] or [None]}
@@ -1439,7 +1445,7 @@ class CatalogMixin:
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        said_who = workflow_says.says_who(self, wf.id)
+        said_who = workflow_says.said_who(self, wf.id)
         key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, said_who, repr(rt.workflow),
                repr(rt.lent is not None and rt.lifecycle))
         defs = self._defs
@@ -1622,6 +1628,7 @@ class CatalogMixin:
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s, h in merged.package["hold"].items()
                                                                 if s in states and h != "editable")]))
         merged.signatures = _signatures_in(merged.signatures, wf, states, said_who)
+        merged.says_none = any(s.get("signatures") == [] for s in wf.shape["states"])
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
         merged.making = gates.Making(self, merged, wf)

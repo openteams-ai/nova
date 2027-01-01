@@ -705,6 +705,7 @@ class RecordType:
     lent: "RecordType | None" = None  # the type as written, which names no states, where ``lifecycle`` is the one an earlier
     # version of it said, for a workflow written beside that one (``CatalogMixin._as_before``)
     walks: bool = True  # whether the workflow whose moves it has holds any work or automation: a run of one that holds none would do nothing
+    says_none: bool = False  # the version of the workflow whose moves it has lists ``"signatures": []`` in a state
     states_by: str | None = None  # the workflow whose states it has, all and only, in place of its own (``catalog.takes_states``);
     #   then nothing it says of a state is in it, and ``written`` is the type as it was before
     written: RecordType | None = field(default=None, repr=False, compare=False)

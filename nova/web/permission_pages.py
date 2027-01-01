@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, holds, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, work_access, written_for
+from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, holds, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, work_access, workflow_says, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..setup_space import SETUP_REF
@@ -659,6 +659,8 @@ class PermissionPages:
                                                 [hub.rule_words(own, r) for r in by_edit.get(state, [])],
                                                 [hub.rule_words(own, r) for r in by_comment.get(state, [])])
                     out.append(f"<li>{e(rt.label + where)}: {e(line[0].lower() + line[1:])}</li>")
+                if wf is not None:
+                    out += [f"<li>{e(rt.label + where)}: {e(line)}</li>" for line in workflow_says.who_signs_lines(hub, own, wid)]
         return f'<ul class="spec-by-state muted">{"".join(out)}</ul>' if out else ""
 
     def page_permissions_new(self, req, error: str = "", kept: dict | None = None):

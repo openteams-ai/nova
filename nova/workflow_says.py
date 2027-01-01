@@ -330,17 +330,12 @@ def with_it(hub, rt: schema.RecordType) -> schema.RecordType:
     return hub._worked_out(("workflow says of", id(rt), repr((said, keepers, instead, own, alone))), work)[1]
 
 
-def _group_problems(hub, wf) -> list[str]:
-    roles = hub.role_ids() if (signers := (wf.shape or {}).get("signers")) else ()
-    return [f"signatures: {m!r}: there is no group {r!r}" for m, x in (signers or {}).items() for r in x["roles"] if r not in roles]
-
-
 def problems(hub, wf, before=None) -> list[str]:
     """Why a workflow cannot say what its ``only_makes``, ``stands_in`` and ``change_kind_by`` say. ``before``: the version in force, at an
     approval: only what this one newly says is asked, so nothing in force is refused."""
     old_makes, old_stands, old_kinds = (before.only_makes, before.stands_in, before.change_kind_by) if before is not None \
         else ({}, {}, {})
-    return (_group_problems(hub, wf) + _usual_problems(hub, wf, before) + _only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
+    return (_usual_problems(hub, wf, before) + _only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
             + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o})
             + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v})
             + (_draft_problems(hub, wf) if before is None or before.agent_drafts != wf.agent_drafts else []))
@@ -395,15 +390,19 @@ def _signature_lists(hub, wid: str) -> list[list]:
     return hub._worked_out(("signature lists", wid), work)
 
 
+def said_who(hub, wid: str) -> frozenset:
+    """The meanings an approved version of ``wid`` ever said who signs: from then on what it lists nowhere is given nowhere."""
+    return frozenset(x["meaning"] for said in _signature_lists(hub, wid) for x in said if isinstance(x, dict) and x.get("meaning"))
+
+
 def says_who(hub, wid: str) -> bool:
-    """Whether an approved version of ``wid`` ever said who signs something: from then on what it says of who is all there is."""
-    return any(isinstance(x, dict) for said in _signature_lists(hub, wid) for x in said)
+    return bool(said_who(hub, wid))
 
 
-def answers_for_signing(hub, wid: str) -> bool:
-    """Whether a record that follows ``wid`` is signed as it says, not as its type's usual workflow does: it says who, or that
-    there is nothing to sign somewhere."""
-    return says_who(hub, wid) or [] in _signature_lists(hub, wid)
+def answers_for_signing(hub, wid: str, own) -> bool:
+    """Whether a record that follows ``wid``, read as ``own``, is signed as it says, not as its type's usual workflow does: it says
+    who, or the version the record follows says somewhere that there is nothing to sign."""
+    return says_who(hub, wid) or own.says_none
 
 
 def kept_words(rt) -> str:
@@ -473,49 +472,84 @@ def _reached(hub, rt, member: dict | None) -> str:
         f"{', and there are others' if len(refs) > seen else ''}."
 
 
+def _where_words(rt, states) -> str:
+    return "while " + " or ".join(schema.mid_sentence(rt.state_label(x)) for x in states) if states else "in any state"
+
+
 def _signing_words(hub, rt, g: dict) -> str:
     """Who may give the signature ``g`` on a record of ``rt``, and in which states, in words."""
+    if g["states"] == [None]:
+        return "nobody may sign it: no state of the workflow has it"
     who = " or ".join(hub.role_name(r) for r in g["roles"]) if g["roles"] else "anyone who may read it"
-    states = g["states"]
-    where = "in any state" if not states else "in no state" if states == [None] \
-        else "while " + " or ".join(schema.mid_sentence(rt.state_label(s)) for s in states)
     kept = ["whoever wrote or changed it" if n == "record.editors" else f"whoever {n} names" for n in g.get("not_by") or []]
-    return f"{who} may sign it {where}" + (f"; not {' or '.join(kept)}" if kept else "")
+    return f"{who} may sign it {_where_words(rt, g['states'])}" + (f"; not {' or '.join(kept)}" if kept else "")
+
+
+def who_signs_lines(hub, rt, wid: str) -> list[str]:
+    """What the workflow ``wid`` says of who signs records of ``rt`` (the type as a record that follows it has it), where it says who."""
+    from .catalog import _types_own   # (which imports this)
+    if not says_who(hub, wid):
+        return []
+    return [f"“{g['meaning']}”: {_signing_words(hub, rt, g)}." for g in rt.signatures if not _types_own(g)]
 
 
 def _wider(was: dict | None, now: dict) -> bool:
     """Whether somebody may give it by ``now`` who could not by ``was``, or somewhere they could not."""
+    if now["states"] == [None]:
+        return False
     if was is None:
         return True
     return bool(was["roles"] and (not now["roles"] or set(now["roles"]) - set(was["roles"]))
                 or set(was.get("not_by") or []) - set(now.get("not_by") or [])
-                or was["states"] and (not now["states"] or set(now["states"]) - set(was["states"]) - {None}))
+                or was["states"] and (not now["states"] or set(now["states"]) - set(was["states"])))
 
 
 def _told_signatures(hub, old, new) -> list[str]:
-    """Who may sign what on the records that follow the workflow, and what approving ``new`` changes in that: said where it, or the
-    version in force, says who signs. Those who may sign more than before are said first."""
+    """What approving ``new`` changes in who may sign the records that follow the workflow: where it, or an approved version, says
+    who signs, who may sign what; else only what can be signed no longer, or again. Those who may sign more than before are said
+    first, and before them what anyone who may read a record may then sign."""
     from .catalog import _types_own   # (which imports this)
     says = bool(new.shape and new.shape.get("signers")) or says_who(hub, new.id)
-    if not says:
-        return []
     out = []
     for rt in sorted(hub.record_types().values(), key=lambda r: r.id):
         if rt.abstract or new.record not in _chain(rt) or (written := hub._written_type(rt.id)) is None:
             continue
-        then = hub.type_following(written, old) if old is not None and old.shape else written
+
+        def signed_as(wf):   # (as ``Hub.signing_type``: the type as in force, unless the workflow answers)
+            if wf is None or not wf.shape:
+                return rt
+            own = hub.type_following(written, wf)
+            answers = wf.id == (rt.workflow or {}).get("id") or wf.shape.get("signers") or answers_for_signing(hub, wf.id, own)
+            return own if answers else rt
+        then, after = signed_as(old), signed_as(new)
         lent = old is None or not (old.shape or {}).get("signers") and not says_who(hub, new.id)
         before = {g["meaning"]: g for g in then.signatures}
-        for g in hub.type_following(written, new).signatures:
-            if _types_own(g):
-                continue
+        for g in after.signatures:
             was = before.get(g["meaning"])
-            line = f"“{g['meaning']}” on {schema.a_an(schema.mid_sentence(rt.label))}: {_signing_words(hub, rt, g)}"
-            now_, then_ = _signing_words(hub, rt, g), _signing_words(hub, then, was) if was else None
-            if then_ != now_:
-                said = f", as the {rt.label} record type said" if lent and was else ""
-                line += f" (until now: {then_ or 'nobody by this name'}{said})"
-            out.append((not _wider(was, g), line + "."))
+            nowhere, was_nowhere = g["states"] == [None], was is not None and was["states"] == [None]
+            on = f"“{g['meaning']}” on {schema.a_an(schema.mid_sentence(rt.label))}"
+            if _types_own(g):   # (who gives these stays the type's: the workflow says only where)
+                if nowhere == was_nowhere:
+                    continue
+                if nowhere and rt.id == new.record and any("signatures" in s for s in new.shape["states"]):
+                    continue   # (``catalog.holds_unsaid`` says it)
+                if not nowhere:
+                    line = f"{on}: it may be signed again, {_where_words(after, g['states'])}."
+                elif g.get("power") or g.get("moves_to"):
+                    line = f"{on}: no state of this workflow has it, so it is signed only by the move that asks for it."
+                else:
+                    line = f"{on}: nobody can sign it any more: no state of this workflow has it."
+            else:
+                if not says and nowhere == was_nowhere:
+                    continue
+                now_, then_ = _signing_words(hub, after, g), _signing_words(hub, then, was) if was else None
+                line = f"{on}: {now_}"
+                if then_ != now_:
+                    said = f", as the {rt.label} record type said" if lent and was else ""
+                    line += f" (until now: {then_ or 'nobody by this name'}{said})"
+                line += "."
+            wider = _wider(was, g)
+            out.append((0 if wider and not g.get("roles") and not _types_own(g) else 1 if wider else 2, line))
     return [line for _, line in sorted(out, key=lambda x: x[0])]
 
 

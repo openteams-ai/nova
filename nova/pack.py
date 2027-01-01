@@ -481,6 +481,9 @@ class Pack:
         skills = self.skills_fn() if self.skills_fn else self.all_skills()
         types = self.types_fn() if self.types_fn else set(self.record_types())
         problems += _every_type_problems(wf)
+        for meaning, said in ((getattr(wf, "shape", None) or {}).get("signers") or {}).items():
+            problems += [f"signatures: {meaning!r}: there is no group {r!r} (groups: {', '.join(sorted(roles))})"
+                         for r in said["roles"] if r != "everyone" and r not in roles]
         if wf.record and wf.record != "Record" and wf.record not in types:
             problems.append(f"record: {wf.record!r} is not a record type of this organization")
         if getattr(wf, "deadline_escalate_to", None) and wf.deadline_escalate_to not in roles:

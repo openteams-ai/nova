@@ -135,7 +135,10 @@ def _signature_entries(raw, signers: dict, bare: set, where: str, problems: list
                 or not all(isinstance(v, list) and all(isinstance(n, str) and n for n in v) for v in (by, not_by)):
             return None
         out.append(meaning)
-        if not isinstance(x, dict):
+        if isinstance(x, dict) and not by:   # (anybody who may read is said as the group everybody is in)
+            problems.append(f"{where}: signatures: {meaning!r}: say who (\"by\": [\"everyone\"] for anyone who may read the record), "
+                            f"or the meaning alone")
+        elif not isinstance(x, dict):
             bare.add(meaning)
         elif signers.setdefault(meaning, {"roles": list(by), "not_by": list(not_by)}) != {"roles": list(by), "not_by": list(not_by)}:
             problems.append(f"{where}: signatures: {meaning!r} is said with another by or not_by in another state: say the same "
