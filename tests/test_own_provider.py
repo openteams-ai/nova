@@ -5,8 +5,8 @@ import copy
 import pytest
 
 from conftest import M, remove_module, set_access
-from nova import context_actions, remarks
-from nova.hub import Invalid, NotFound
+from nova import context_actions, remarks, visibility
+from nova.hub import Invalid, ProviderMissing
 from nova.web.server import App
 from test_module_actions import AUTOMATION, hub  # noqa: F401 - hub is a fixture
 from test_module_kept import _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
@@ -200,3 +200,38 @@ def test_what_a_step_answers_is_read_as_closely_as_any_approved_version_could_gi
     hub.retire(M(hub, "lee"), "action", "provider.pump-facts", "back to the default")
     hub.approve_retirement(M(hub, "kai"), "action", "provider.pump-facts")
     assert context_actions.classes(hub, step, "Pump") == {hub.record_type("Person").scheme}
+
+
+def test_a_version_never_reads_as_the_workflow_even_on_a_step_that_says_to(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    version = propose(hub)
+    approve(hub, version)
+    run, item = run_of(hub)
+    step = next(w["workflow"] for w in hub.workflows() if w["workflow"].id == "pump-greet").steps[0]
+    agent = {"id": "some-agent", "name": "Some agent", "kind": "agent"}
+    asked = []
+
+    def worked_out(engine, a, version, ref, member, *args, **kwargs):
+        asked.append(member["id"])
+        raise RuntimeError
+
+    monkeypatch.setattr(context_actions, "as_workflow", lambda step: True)
+    monkeypatch.setattr(context_actions, "worked_out", worked_out)
+    with pytest.raises(ProviderMissing):
+        context_actions.shown(hub.engine, run, step, agent, "action:provider.pump-facts", {"status": "claimed", "claimed_by": agent["id"]}, version)
+    assert asked == ["some-agent"]
+
+
+def test_a_version_that_says_outside_is_judged_as_words_from_outside_given_to_that_step(tmp_path, mods):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    with pytest.raises(Invalid) as refused:
+        propose(hub, outside="what a supplier wrote")
+    assert "an agent that reads outside words" in " ".join(refused.value.problems)
+
+
+def test_what_the_step_answers_counts_as_holding_what_a_version_asks_for(tmp_path, mods):  # noqa: F811
+    hub = organization(tmp_path, mods, code=CODE.replace('"of": ["Pump"]', '"of": ["Pump", "Person"]'))
+    wf = lambda: next(w["workflow"] for w in hub.workflows() if w["workflow"].id == "pump-greet")   # noqa: E731
+    before = visibility.step_given(hub, wf())
+    approve(hub, propose(hub, asks={"Person": ["name"]}, code=["def run(input, nova):", '    return {"sections": []}']))
+    assert visibility.step_given(hub, wf()) != before
