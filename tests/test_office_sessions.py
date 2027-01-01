@@ -14,6 +14,7 @@ import pytest
 
 from conftest import M, dms_org, make_doc
 from dmslib import COMMENTS_ONLY, coedit as ce, collabora as cool, opened
+from dmstree import decide, doc as tree_doc, ref as tree_ref, space, status
 from nova import filetext, office_write
 
 import coedit_host as H
@@ -30,6 +31,7 @@ DROP_DOWN = ('<w:p><w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val
 CHOOSE_RAKE = 'formfieldevent {"type":"drop-down","cmd":"selected","data":"1"}'   # what Collabora's page sends for a choice
 SAVED_WITHIN = 90.0      # an autosave comes about 35 seconds after the last key
 FAILS_WITHIN = 45.0      # and a save that cannot be made was told of as long after the change
+LEFT_OPEN = 80.0         # longer than two of the 36 seconds between the failed saves that were reported
 
 
 def with_drop_down() -> bytes:
@@ -108,6 +110,37 @@ def review(dms):  # noqa: F811
         yield doc
     finally:
         doc.close()
+
+
+@pytest.fixture
+def in_force(dms):  # noqa: F811
+    """A Word document of sam's that liam has approved: released, so nobody writes it, its keeper neither."""
+    H.require_collabora()
+    d = tree_ref(tree_doc(dms, "sam", "Tools", space(dms, "Policies"), ("Tools.docx", with_drop_down()), keeper="sam"))
+    dms.update_record(M(dms, "sam"), d, {"status": "review"})
+    decide(dms, d, "approve", "liam", workflow="dms-document")
+    assert status(dms, d) == "released"
+    doc = Open(dms, d)
+    try:
+        yield doc
+    finally:
+        doc.close()
+
+
+def test_a_released_document_left_open_to_read_is_never_asked_to_be_saved(in_force):
+    """The report of issue #517: a released Word document opened to read, Collabora trying every 36 seconds to save it. Its
+    keeper, whose page asks for writing, and another reader have it open, choose in its drop-down and leave it. Undo: run this
+    against ``collabora/code:26.04.5.2.1`` and it fails."""
+    views = [in_force.join("sam", write=True), in_force.join("noor", write=False)]
+    at = [v.send(CHOOSE_RAKE) for v in views]
+    # every view is read while the time goes by, so what Collabora says to either of them is in its log
+    end = time.monotonic() + LEFT_OPEN
+    while time.monotonic() < end:
+        for v in views:
+            v.pump(1.0)
+    for v, since in zip(views, at):
+        assert not [m for m in v.log[since:] if m.startswith("error:") or m == "statechanged: .uno:ModifiedStatus=true"]
+    assert in_force.host.puts() == [] and not in_force.w.db.find({"ref": in_force.ref})[0].get("working")
 
 
 def test_a_readers_choice_in_a_drop_down_changes_nothing_and_no_save_fails(tools):
