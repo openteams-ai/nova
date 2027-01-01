@@ -128,6 +128,8 @@ FUNCTIONS = {
     ("nova/agent_writes.py", "steered"): "a yes or no: whether the run's record holds what nobody has read",
     ("nova/agent_writes.py", "_above"): "the references a record belongs to, to answer a yes or no (``related``); none of them is told",
     ("nova/agent_writes.py", "answer_closed"): "whether an agent may see what an answer was worked out from; the reason names a type, never a record",
+    ("nova/gates.py", "try_gate"): "a gate's version tried: a policy owner names a record they may open (``replaced.record_of``), each gate is asked of "
+                                   "it as a move would ask, with its words for them, and the version only where they may read every field it names",
     ("nova/gates.py", "_start_asked"): "the record a start's check is given: a person or an agent gets only one they reach (``reached_record``), and "
                                        "``_record_given`` redacts it for them; a start nobody makes reads the record the workflow is about, without "
                                        "its classed fields, and what the check says of it is told to nobody",
