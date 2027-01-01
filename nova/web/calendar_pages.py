@@ -446,7 +446,9 @@ class CalendarPages:
             waiting = self.hub.db.items.find({"run_id": run_id, "status": {"$in": ["open", "claimed"]}})
         run = self.hub.db.runs.get(run_id) or {}
         viewer = visibility.Viewer(self.hub, me)
-        outs = [o for sid, o in (run.get("ctx") or {}).items() if isinstance(o, dict) and not viewer.record_kept(run, sid)]
+        wf = viewer.workflow_of_run(run_id) if run else None
+        outs = [o for sid, got in (run.get("ctx") or {}).items() if isinstance(got, dict) and not viewer.record_kept(run, sid)
+                and isinstance(o := viewer.step_output(wf, run, sid), dict)]
         say = list(dict.fromkeys(str(o["say_now"]) for o in outs if isinstance(o.get("say_now"), str) and o["say_now"]))
         out = ""
         if say:

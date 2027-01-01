@@ -2809,6 +2809,8 @@ What a workflow writes afterwards is another matter. A value that came from a fi
 may read, carried by `context.set`, an action's answer or an input, is written only where the same people read it, as a
 direct copy is; an agent's answer is held so for what its step quotes and for the fields a permission specification limits,
 and a person's own answer is theirs.
+What a run shows of its steps (parameters, what they gave back, inputs, why one failed) has the field's name and "not
+shown to you" in place of such a value for who may not read the field; the run keeps the value as it was.
 
 On run pages and in the track, a member who cannot read a piece of work's classes sees who did it, when and why, but
 not the content. An automation given such an input is still shown, without what it was given, gave or said went wrong; the

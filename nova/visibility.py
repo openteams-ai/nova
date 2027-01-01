@@ -1512,7 +1512,12 @@ class Viewer:
         if wf is None:
             return {}, [] if given else None
         kept = {n: m for n, cs in self.held(wf).items() if n in given and (m := self.missing(cs, wf.under)) and not self._typed(run, wf, n)}
-        return {k: v for k, v in given.items() if k not in kept}, sorted({c for m in kept.values() for c in m}) or None
+        shown = {k: v for k, v in given.items() if k not in kept}
+        if self.me and not _sees_all(self.me):   # what came from a limited field: its name in its place
+            from . import limited_values
+            shown = {k: says if (says := limited_values.input_told(self.hub, self.me, run, wf, k)) and not self._typed(run, wf, k) else v
+                     for k, v in shown.items()}
+        return shown, sorted({c for m in kept.values() for c in m}) or None
 
     def _typed(self, run: dict, wf: Workflow, name: str) -> bool:
         """Whether the member typed an input: they started the run by hand (such a start reads the record as they may), not by a
@@ -1726,12 +1731,19 @@ class Viewer:
         (``own_missing``); its error, in words that quote nothing."""
         missing = self.own_missing(run, wf, sid, data, actor)
         if missing is None:
-            return data
+            return self._no_limited(run, wf, sid, data)
         gone = self.OWN_SAID if self.given_missing(run, wf, sid) is None and self.worked_from_missing(run, wf, sid) is None else self.GIVEN_SAID
         if self.record_kept(run, sid, actor):
             gone = (*self.GIVEN_SAID, *self.ANSWERED)
-        return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
-                if k not in gone or (k == "error" and v)}
+        return self._no_limited(run, wf, sid, {k: v for k, v in data.items() if k not in gone}) | \
+            ({"error": self.own_words(missing)} if data.get("error") else {})
+
+    def _no_limited(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> dict:
+        """The one place what a run shows of a step loses the values of limited fields (``limited_values.told``)."""
+        if not run or not sid or not data or not self.me or _sees_all(self.me):
+            return data
+        from . import limited_values
+        return limited_values.told(self.hub, self.me, run, wf, sid, data)
 
     def step_output(self, wf: Workflow | None, run: dict, sid: str):
         """What a step of the run gave, as the member may know it (``own_kept``)."""
@@ -1821,6 +1833,9 @@ class Viewer:
                 data = {**data, "input": shown, "hidden": f"content needs access to: {', '.join(kept)}" if kept
                         else "content of a workflow whose version can't be read"}
                 ev = {**ev, "data": data}
+            elif hidden is None and shown != data["input"]:
+                data = {**data, "input": shown}
+                ev = {**ev, "data": data}
         elif action == "event.received" or (action == "event.unhandled" and data.get("refused")):
             # what an event carried, and what a workflow's start form said was wrong with it (which quotes it)
             classes, held = self._event_classes(data.get("type"))   # (it came from outside, and from no record)
@@ -1877,7 +1892,7 @@ class Viewer:
                 said = (f"content needs access to: {', '.join(missing)}" if missing
                         else "content of an action whose version can't be read")
                 return {**ev, "data": {**self.own_kept(run, wf, sid, data, ev.get("actor")), "hidden": said}}
-            return ev
+            return {**ev, "data": self._no_limited(run, wf, sid, data)} if run and sid else ev
         keep = {k: data[k] for k in ("step", "action", "workflow", "version", "title", "type", "signed", "message",
                                      "channel", "how", "status", "with", "over") if k in data}
         return {**ev, "data": {**keep, "hidden": f"content needs access to: {', '.join(hidden)}"}}

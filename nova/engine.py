@@ -8064,7 +8064,7 @@ class Engine:
                 if getattr(fn, "per_visit", False):
                     per_visit.append(c)
             else:
-                data[c] = expr.lookup(run["ctx"], c)
+                data[c] = limited_values.entry_told(hub, member, run, wf, c, expr.lookup(run["ctx"], c))
                 if acting.reads_as_model(member) and self._holds_outside(run, wf, c.split(".")[0]):
                     data[c] = _framed_for(step, c, data[c])
         for c, recs in list(data.items()):  # what the member is shown is a view of each record in it
@@ -8089,7 +8089,7 @@ class Engine:
         if step.kind == "task" and acting.reads_as_model(member):   # (a person's dialog draws the screens in their tabs)
             fields = [*fields, *agent_screens.fields(self, member, run, step, self.open_outcomes(run, step, member, item) or [""])]
             fields = [{**f, "now": handed(f["now"])} if "now" in f else f for f in fields]
-        draft = handed(run["ctx"].get(step.review_of)) if step.review_of else None
+        draft = handed(limited_values.entry_told(hub, member, run, wf, step.review_of, run["ctx"].get(step.review_of))) if step.review_of else None
         if draft and acting.reads_as_model(member) and self._holds_outside(run, wf, step.review_of):
             draft = _framed_values(draft)
         skill = self.skill_of(run, step)
@@ -8101,7 +8101,7 @@ class Engine:
             # read), and travels as data like any value read from the run
             live = self._live_ctx(run)
             live["record"] = hub.redact(member, live["record"]) if live["record"] else {}
-            params = self._render(step.params, live)
+            params = limited_values.params_told(hub, member, run, wf, step, self._render(step.params, live))
             inputs = self._block_inputs(block, step, params)
             literal = {k for k, v in step.params.items() if not wfmod.TEMPLATE.search(str(v))}
             literal |= {f["name"] for f in block.inputs if f["name"] not in step.params}
