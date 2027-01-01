@@ -165,6 +165,21 @@ class Action:
         """The groups whose people it may name, for its approver."""
         return ", ".join(hub._role_name(g) for g in self.groups)
 
+    def active_in_words(self, hub) -> str:
+        """Of whom it may learn whether they can still take work, for its approver; "" where it asks of nobody."""
+        rt = hub.record_type(self.record)
+        try:
+            calls = [n for n in ast.walk(ast.parse(self.code))
+                     if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and ast.unparse(n.func) == "nova.active"]
+        except (SyntaxError, MemoryError, RecursionError, ValueError):
+            return ""
+        given = [(n.args or [k.value for k in n.keywords] or [None])[0] for n in calls]
+        named = {v.value for v in given if isinstance(v, ast.Constant)}
+        if any(not isinstance(v, ast.Constant) for v in given):   # (worked out as it runs: any it reads)
+            named = set(self.reads)
+        labels = [f["label"] for name in self.reads if name in named and rt is not None and (f := rt.field(name)) is not None and f["type"] == "member"]
+        return " and ".join(f"whether the {schema.mid_sentence(x)} it names can still take work" for x in labels)
+
     def agents_in_words(self) -> str:
         """What it may learn of the organization's agents, for its approver."""
         return (f"whether an agent here can do the work {', '.join(self.asks_agents)} of the workflow it runs in, and search the web "
@@ -579,7 +594,7 @@ def undeclared_access(a: Action) -> list[str]:
 
 
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"), "nova.blocks": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.active": ("field",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:
@@ -609,6 +624,10 @@ def undeclared_asks(hub, a: Action) -> list[str]:
         if n.func.attr == "shown":
             if isinstance(named := given.get("work"), ast.Constant) and named.value not in a.asks_shown:
                 problems.append(f"code: line {n.lineno}: it asks what was shown at {named.value!r}, which is not in asks_shown")
+            continue
+        if n.func.attr == "active":
+            if isinstance(named := given.get("field"), ast.Constant) and named.value not in a.reads:
+                problems.append(f"code: line {n.lineno}: it asks whether the member in {named.value!r} can still take work, which is not in reads")
             continue
         if n.func.attr == "group":
             if isinstance(named := given.get("id"), ast.Constant) and named.value not in a.groups:

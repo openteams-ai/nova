@@ -9,6 +9,7 @@
     nova.fetch("topics", start=100)                                       a page from a place its definition names (``nova/fetches.py``)
     nova.file("Report/report-3", "file")                                  {"name", "content_type", "size", "bytes"} of the file there, or None
     nova.limited(ref)                                                     whether a limit on who may see holds for a record it may read
+    nova.active("lead")                                                   whether whom that member field of its record names can still take work
     nova.group("manager")                                                 [{"id", "name", "kind"}] of the people and agents in a group (``groups``)
     nova.later(5, "40 of 300 read")                                       not done: run this step again in 5 minutes (``goes_on``)
     nova.blocks("Report/report-3", "file")                                {"blocks": [{"text", "level"}], "cut"} of its words, or None
@@ -703,6 +704,28 @@ class Asks:
             out.append({"id": m["id"], "name": m["name"], "kind": m["kind"]})
         return sorted(out, key=lambda m: (m["name"].casefold(), m["id"]))
 
+    def active(self, member: dict, field=None) -> bool:
+        """Whether whom a member field of the run's own record names can still take work: switched on and, where the field names groups, in one
+        of them. Only a field the definition names in ``reads``, and only where the one it runs for may read it. Yes or no, and the same no for
+        whoever is not there, is switched off or is in none of the groups: nothing of who it is or why."""
+        hub, name = self.hub, str(field or "")
+        t, _, rid = self.ref.partition("/")
+        rt = hub.record_type(t) if rid else None
+        f = rt.field(name) if rt is not None else None
+        if name not in self.a.reads:
+            raise Refused(f"it asks whether the member in {name[:48]!r} can still take work, which its definition does not name (reads)")
+        if f is None or f["type"] != "member" or f.get("list") or "*" in f["path"]:
+            raise Refused(f"it asks whether the member in {name[:48]!r} can still take work: the record it works on has no such field that names one member")
+        face = self._read(member, rt, rid)
+        if face is None or visibility.withheld(face) \
+                or any(h["path"] == f["path"] for h in visibility.hidden_fields(hub, member, rt, where=face)):
+            raise Refused(f"it asks whether the member in {name!r} can still take work, which whoever set it going may not read on {self.ref}")
+        who = str(schema.first(face, f["path"]) or "").removeprefix("member:")
+        m = hub.db.members.get(who) if who else None
+        if not m or m.get("status") != "active" or m.get("kind") not in (("person", "agent") if f.get("agents") else ("person",)):
+            return False
+        return not f.get("roles") or bool(set(f["roles"]) & set(hub.roles_of(who)))
+
     def later(self, member: dict, minutes=None, words=None) -> dict:
         """Not done: its step stays open and it runs again in ``minutes``. Answers with what ``run`` may return when it writes nothing."""
         if not self.a.goes_on:
@@ -723,11 +746,11 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "blocks": Asks.blocks, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "blocks": Asks.blocks, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "active": Asks.active, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 
-SHOWING = ("records.one", "records.find", "text", "blocks", "file", "table", "cells", "pages", "fields", "comments", "group", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "blocks", "file", "table", "cells", "pages", "fields", "comments", "group", "active", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):
@@ -745,6 +768,8 @@ class Shows(Asks):
             raise Refused(f"an action that shows a step only reads: it may not ask {str(what)[:40]!r}")
         if what == "group" and self.doer is not None:   # who is in a group is no flow a step can name: as the agent itself
             return Asks.group(self, self.doer, **given)
+        if what == "active" and self.doer is not None:   # a yes or no about a member: asked for the agent that does the step
+            return Asks.active(self, self.doer, **given)
         return super().__call__(what, given)
 
     @contextmanager

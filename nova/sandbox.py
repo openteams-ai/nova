@@ -410,6 +410,8 @@ def main():
                 return ask("comments", ref=ref, field=field)
             def group(id):
                 return ask("group", id=id)
+            def active(field):
+                return ask("active", field=field)
             def agent_for(work):
                 return ask("agent_for", work=work)
 
@@ -420,7 +422,7 @@ def main():
             class Nova(types.SimpleNamespace):
                 def __getattr__(self, name):
                     raise Plain(%(never)r %% name)
-            args.append(Nova(records=Nova(one=one, find=find), text=text, blocks=blocks, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, comments=comments, later=later, group=group, agent_for=agent_for, shown=shown, limited=limited))
+            args.append(Nova(records=Nova(one=one, find=find), text=text, blocks=blocks, change=change, keep=keep, kept=kept, fetch=fetch, file=file, table=table, cells=cells, pages=pages, fields=fields, comments=comments, later=later, group=group, active=active, agent_for=agent_for, shown=shown, limited=limited))
     except BaseException as exc:
         code = None
         where = getattr(exc, "lineno", None)

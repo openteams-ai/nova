@@ -14214,6 +14214,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and that what it shows a step holds words from outside the organization: {d.outside}" if d.outside else "")
                     + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces, actor)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
+                    + (f"; and that it asks {said}" if (said := d.active_in_words(self)) else "")
                     + (f"; and that it may ask {d.agents_in_words()}" if d.asks_agents else "")
                     + (f"; and that it may ask {d.shown_in_words()}" if d.asks_shown else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
@@ -15438,6 +15439,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose limits a space it makes may take changes. Until now: {', '.join(old.limits_from) or 'none named'}.")
         if old is not None and set(old.groups) != set(new.groups):
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
+        if old is not None and old.active_in_words(self) != new.active_in_words(self):
+            notes.append(f"Of whom it asks whether they can still take work changes. Until now it asked {old.active_in_words(self) or 'of nobody'}.")
         if old is not None and set(old.asks_agents) != set(new.asks_agents):
             notes.append(f"What it may ask about the agents here changes. Until now: {old.agents_in_words() if old.asks_agents else 'nothing'}.")
         if old is not None and set(old.asks_shown) != set(new.asks_shown):

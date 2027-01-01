@@ -614,6 +614,8 @@ class ActionPages:
                   + "".join(f"<li>{e(x)}</li>" for x in a.fetches_in_words()) + "</ul>") if a.fetches else ""
         goes = f"<p>{e(actionsmod.GOES_ON[:1].upper() + actionsmod.GOES_ON[1:])}.</p>" if a.goes_on else ""
         who = f"<p>It may ask who is in {e(a.groups_in_words(self.hub))}: their names, and which of them are agents, those whoever set it going may see.</p>" if a.groups else ""
+        if said_active := a.active_in_words(self.hub):
+            who += f"<p>It asks {e(said_active)}.</p>"
         if a.asks_agents:
             who += f"<p>It may ask {e(a.agents_in_words())}.</p>"
         if a.asks_shown:

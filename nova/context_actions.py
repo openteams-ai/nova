@@ -265,7 +265,8 @@ def said_to_approver(hub, wf) -> list[str]:
                 f"of the record: {', '.join(own)}" if own else "",
                 a.asks_in_words(hub) if a.asks else "",
                 f"the organization's settings {a.organization_in_words(hub)}" if a.organization else "",
-                f"the names of who is in {a.groups_in_words(hub)}" if a.groups else "") if x) or "no record"
+                f"the names of who is in {a.groups_in_words(hub)}" if a.groups else "",
+                a.active_in_words(hub)) if x) or "no record"
             out.append(f"the step “{s.title}” is shown what the action “{a.title}” works out, which may read {reads}, each only as far as "
                        f"{'the workflow may, for an agent' if as_workflow(s) else 'whoever does the step may'}"
                        + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
