@@ -172,4 +172,4 @@ def test_known_in_is_written_out_and_names_a_file_only_a_workflow_writes_and_the
             team.propose_workflow(boss, json.dumps(wf))
         assert any("only a workflow writes" in p for p in refused.value.problems), (name, refused.value.problems)
     lines = agent_writes.told(team, team.workflow(BATCH)[0])
-    assert any("addresses that stand in its what was read count as opened" in line for line in lines), lines
+    assert any("addresses that stand in its field “What was read” count as opened" in line for line in lines), lines

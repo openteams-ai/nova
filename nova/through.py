@@ -193,7 +193,7 @@ def known_lines(hub, wf, step, spec: dict) -> list[str]:
     name = (step.params or {}).get(spec.get("known")) if spec.get("known") else None
     if not (f := known_field(hub, wf.record, name)):
         return []
-    return [f"workflow {wf.id}: {step.title}: addresses that stand in its {schema.mid_sentence(f['label'])} count as opened"]
+    return [f"workflow {wf.id}: {step.title}: addresses that stand in its {schema.field_words(f['label'])} count as opened"]
 
 
 def lines(hub, wf, step) -> list[str]:
@@ -212,7 +212,7 @@ def lines(hub, wf, step) -> list[str]:
         read = " (it read the web)" if w.internet else " (it read words from outside)" if kind else ""
         answers.append(f"the answer of the agent doing “{w.title}”{read}")
     into_all = into_of(spec, step, wf.record)
-    said_of = lambda pairs: ", ".join(f"the {f['label'].lower() if (f := rt.field(n)) else n} of {rt.plural.lower()}"   # noqa: E731
+    said_of = lambda pairs: ", ".join(f"the {schema.field_words(f['label']) if (f := rt.field(n)) else n} of {rt.plural.lower()}"   # noqa: E731
                                       for t, n in pairs if (rt := hub.record_type(t)) is not None)
     named = own_named(spec, step.params or {})
     instead = [(wf.record, v) for p, v in named.items() if spec["own_fields"][p] == "instead"]

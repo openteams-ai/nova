@@ -1071,6 +1071,15 @@ def mid_sentence(label: str) -> str:
                     for w in str(label).split())
 
 
+def field_words(label: str) -> str:
+    """A field's name as it stands after "the" or "its" in a sentence: its label as in the middle of one, or ``field “Label”``
+    where the label begins with a word that cannot follow (an article, a question word): "The draft as written", "What was read"."""
+    first = str(label).split()[:1]
+    if first and first[0].lower() in ("the", "a", "an", "its", "what", "how", "why", "when", "where", "who", "which", "whether"):
+        return f"field “{label}”"
+    return mid_sentence(label)
+
+
 def sentence(text: str) -> str:
     """The text as a sentence starts: its first letter a capital (a refusal's reason is written to follow "may not
     do that: ...", and is shown on its own too). Nothing else is changed."""

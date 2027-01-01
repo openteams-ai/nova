@@ -484,7 +484,7 @@ def apart_lines(hub, wf) -> list[str]:
     what an agent's answer takes on from one step to another."""
     out, shown = [], {}
     for s, rt, f, place, how, work in apart_ahead(hub, wf):
-        what = f"the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}"
+        what = f"the {schema.field_words(f['label'])} of {schema.mid_sentence(rt.plural)}"
         if how != "shown":
             verb = "copies" if how == "copied" else "writes what came from"
             out.append(f"“{s.title}” {verb} {what} into {place}, which more people read: the run stops there, and nothing is written.")
@@ -686,7 +686,7 @@ def _said(hub, name: str) -> str:
     if not field:
         return schema.mid_sentence(rt.plural)
     f = rt.field(field)
-    return f"the {schema.mid_sentence(f['label']) if f else field} of {schema.mid_sentence(rt.plural)}"
+    return f"the {schema.field_words(f['label']) if f else field} of {schema.mid_sentence(rt.plural)}"
 
 
 def _flow_words(hub, pair, agent: str) -> str:
