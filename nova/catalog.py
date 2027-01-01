@@ -87,7 +87,7 @@ def _says_of_type(rt: schema.RecordType, wf) -> list[str]:
     """What the states and edges of ``wf`` say that the record type ``rt`` (as written) cannot take, in words: what is done to
     what is kept in a record that keeps nothing, a signature the type does not declare, a field that is not there."""
     shape, one, out = wf.shape, schema.a_an(schema.mid_sentence(rt.label)), []
-    meanings = {g["meaning"] for g in rt.signatures}
+    meanings = {g["meaning"] for g in rt.signatures} | set(rt.dropped_signatures)   # (one it dropped is asked of none of its records)
     for st in shape["states"]:
         where = f"state {st.get('label') or st['id']} of the {wf.id} workflow"
         if st.get("contents") and not rt.package:

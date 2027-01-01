@@ -207,3 +207,24 @@ def test_a_kind_with_moves_of_its_own_is_told_what_to_do(hub, tmp_path, monkeypa
     assert any("take lifecycle and package out of Letter (a workflow of its own says its states and moves), have that approved, then "
                "upgrade again" in w for w in said_why), said_why
     assert hub.record_type("Document").written is None and hub.record_type("Letter")   # and nothing is left unread
+
+
+def test_a_kind_that_drops_a_signature_shares_the_workflow_that_gives_it(hub):
+    orgs.build_dms(hub)
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "agent-sponsor"])
+    read_it = "I have read and understood this document"
+    notice = {**MEMO, "id": "Notice", "label": "Notice", "plural": "Notices", "key": "NOT", "signature": [{"meaning": read_it, "drop": True}]}
+    for kind in (notice, {**MEMO, "id": "ShortNotice", "extends": "Notice", "label": "Short notice", "plural": "Short notices", "key": "SNT"}):
+        hub.approve(M(hub, "amara"), "type", kind["id"], hub.propose("type", M(hub, "rana"), json.dumps(kind), "ours")["version"])
+        r = a_document(hub, kind["id"], "released", space(hub, kind["plural"]))
+        rt = hub.type_for(hub.record_type(kind["id"]), read(hub, r))
+        assert (rt.workflow["id"], rt.state_of(read(hub, r)), rt.signatures) == ("dms-document", "released", [])
+    # a meaning no type above it has is a mistake still
+    with pytest.raises(Invalid) as no:
+        hub.propose("type", M(hub, "rana"), json.dumps({**MEMO, "signature": [{"meaning": "I have read this", "drop": True}]}), "ours")
+    assert any("no signature of that meaning to drop" in p for p in no.value.problems)
+    flow = json.loads((packmod.MODULES_DIR / "dms" / "workflows" / "dms-document.json").read_text())
+    next(s for s in flow["state"] if s["id"] == "released")["signatures"] = ["I have read this"]
+    with pytest.raises(Invalid) as no:
+        hub.propose_workflow(M(hub, "rana"), json.dumps(flow))
+    assert any("has no signature 'I have read this'" in p for p in no.value.problems)

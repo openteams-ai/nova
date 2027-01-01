@@ -14,7 +14,7 @@ from sbir_people import add_people
 REFUSED = ["view sbir-batches", "workflow sbir-batch", "workflow sbir-submission"]
 # what goes in with a part left out, and the part
 PARTIAL = {
-    "type SbirBatch": ["lifecycle.abandoned (released added)", "made_by", "workflow"],
+    "type SbirBatch": ["made_by", "workflow"],
     "type SbirPackage": ["made_by", "workflow"],
     "type SolicitationPage": ["instead_of"],
     "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],

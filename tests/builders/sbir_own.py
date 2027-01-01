@@ -226,11 +226,6 @@ def make_own(hub) -> None:
     # a type whose workflow is not in yet goes in without naming it, so that the rest can be made; said in PARTIAL
     for key, (tid, _, doc) in list(types.items()):
         bare = {k: v for k, v in doc.items() if k not in ("workflow", "made_by", "instead_of")}
-        if "workflow" in doc and "abandoned" in bare.get("lifecycle", {}):
-            # without its own workflow it keeps its parent's, which alone moves a record out of ``released``
-            life = bare["lifecycle"]
-            bare["lifecycle"] = {**life, "abandoned": {**life["abandoned"], "released": "released"}}
-            PARTIAL.setdefault(key, []).append("lifecycle.abandoned (released added)")
         types[key] = (tid, remarks.dumps(bare), bare)
         PARTIAL.setdefault(key, []).extend(sorted(set(doc) - set(bare)))
     _until_stuck(types, lambda x: _through_chat(hub, [("type", x[0], x[1])]))

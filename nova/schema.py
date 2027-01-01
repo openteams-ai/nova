@@ -656,6 +656,7 @@ class RecordType:
     signatures: list[dict] = field(default_factory=list)  # [{meaning, roles, states}]: who signs it, and for what
     abstract: bool = False   # nothing creates a record of it; the types under it have them (a core base type, say)
     dropped_notes: tuple = ()  # names of notes the type no longer has: a signature leaves what a record still holds there out
+    dropped_signatures: tuple = ()   # meanings a type above it signs and its own records never do (``drop``): a workflow they share asks none of them
     extends: str | None = None   # the type it extends: its parent, a core base type or one of the hub's
     base_map: dict = field(default_factory=dict)   # base field -> {"fields": [own field names]} or {"when": expr}
     title: str | None = None  # how a record of it is named: "{name}", "{start}[ {reason}]"
@@ -2052,6 +2053,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     abstract=abstract, extends=parent.id if parent else base.id if base else None, base_map=base_map,
                     title=doc.get("title"), short_title=doc.get("short_title"), screens=screens,
                     shared_screens=shared, screen_adds=_screen_adds(parent, own, shared),
+                    dropped_signatures=_dropped_signatures(parent, own, sigs),
                     ancestors=(parent.id, *parent.ancestors) if parent else (base.id, *base.ancestors) if base else (),
                     base=base.id if base else None, base_last=after, doc=doc)
     kin = {tid, *rt.ancestors}  # its own kind: itself and the types above it
@@ -4114,6 +4116,14 @@ def _added_tab(parent: RecordType, own: dict) -> dict | None:
     added = [x["name"] for x in own.get("field") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)
              and parent.field(x["name"]) is None and not x.get("advanced")]
     return {"label": str(own.get("label") or default_label(str(own.get("id") or ""))), "fields": added} if added else None
+
+
+def _dropped_signatures(parent: RecordType | None, own: dict, has: list[dict]) -> tuple:
+    """The meanings that a type above this one declares and this one, or one between them, dropped."""
+    if parent is None:
+        return ()
+    mine = [x.get("meaning") for x in own.get("signature") or [] if isinstance(x, dict) and x.get("drop") is True]
+    return tuple(m for m in dict.fromkeys([*parent.dropped_signatures, *mine]) if m not in {g["meaning"] for g in has})
 
 
 def _screen_adds(parent: RecordType | None, own: dict, shared: dict) -> dict[str, list[dict]]:
