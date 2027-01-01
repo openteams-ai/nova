@@ -16,7 +16,10 @@
     "of them approves the lot (and signs), or returns it with the reason, and the package is released."
   ],
   "record": "DocumentPackage",
+  "usual": true,
   "start": {
+    "remark": "no_task: a package made for a record that has the work of preparing it is walked from the day it is sent, not before: with nothing asked of anyone while it drafts, a run would end as it began and the send would start another",
+    "when": "record.status in ['review', 'approved'] or (record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != '')))",
     "to": "drafting",
     "label": "Package started",
     "do": [

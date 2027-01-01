@@ -34,10 +34,6 @@
   "version": "revision",
   "order": 12,
   "layout": "record",
-  "workflow": {
-    "id": "dms-template",
-    "when": "record.status in ['draft', 'review', 'released', 'retiring']"
-  },
   "summary": "A folder of documents and subfolders released as one, to make a new set of documents from.",
   "package": {
     "contents": ["DocumentFolder", "Document"],

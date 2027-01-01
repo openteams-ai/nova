@@ -38,10 +38,6 @@
   "unique": [
     ["number"]
   ],
-  "workflow": {
-    "id": "dms-document",
-    "when": "record.status in ['draft', 'review', 'released', 'retiring']"
-  },
   "layout": "record",
   "summary": "A policy, procedure or form under document control.",
   "field": [

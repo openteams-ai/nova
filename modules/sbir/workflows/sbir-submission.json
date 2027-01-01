@@ -27,7 +27,9 @@
     "documents and onto its page, marked, and a person decides before anything else is moved."
   ],
   "record": "SbirPackage",
+  "usual": true,
   "start": {
+    "when": "record.status == 'drafting'",
     "to": "researching",
     "label": "Submission made",
     "remark": "The first automation finds the template and makes the documents; with none released, the submission lands in Template missing. With one, the third sees whether it can be researched in depth, and one that cannot lands in Being filled: it is never shown as researched.",

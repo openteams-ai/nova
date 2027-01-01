@@ -8,6 +8,7 @@
   "title": "Task",
   "summary": "To do, in progress, done: whoever has the task starts it and finishes it.",
   "record": "Task",
+  "usual": true,
   "agent_drafts": true,
   "start": {
     "to": "to-do"

@@ -5,9 +5,9 @@ from pathlib import Path
 from nova import remarks
 
 ROOT = Path(__file__).parent.parent
-# These still list states, with rules by state (who edits or comments while a record is in one) that a workflow cannot say yet.
-# A type joins this list by nobody's choice of convenience; it leaves it when its workflow says its states.
-STILL = {"dms/Document", "dms/Template", "dms/DocumentPackage"}
+# None of the shipped types says where a record stands. A type would join this list only with rules by state that a workflow
+# cannot say yet, and leaves it when its workflow says its states.
+STILL: set[str] = set()
 
 
 def says_states(name: str, doc: dict, facts: set = frozenset()) -> list[str]:

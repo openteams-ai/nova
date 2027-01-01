@@ -10,6 +10,7 @@
   "title": "A folder of documents",
   "summary": "A folder is there until someone removes it: an empty one, out of the tree and the lists, its history kept.",
   "record": "DocumentFolder",
+  "usual": true,
   "start": {
     "to": "active",
     "label": "Made"

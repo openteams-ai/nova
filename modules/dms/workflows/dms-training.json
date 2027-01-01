@@ -17,6 +17,7 @@
     "the document's owner is told; replaced or superseded before it was read, it is withdrawn."
   ],
   "record": "TrainingRecord",
+  "usual": true,
   "start": {
     "gates": [
       {

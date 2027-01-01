@@ -19,7 +19,9 @@
     "stays in use until the next is released, and is numbered when it is. Withdrawing it is a document controller's signed decision."
   ],
   "record": "Template",
+  "usual": true,
   "start": {
+    "when": "record.status in ['draft', 'review', 'released', 'retiring']",
     "to": "draft",
     "label": "Template started",
     "do": [

@@ -46,8 +46,5 @@
       "label": "Location",
       "help": "where it is kept: a space, or a folder in it"
     }
-  ],
-  "workflow": {
-    "id": "dms-folder"
-  }
+  ]
 }

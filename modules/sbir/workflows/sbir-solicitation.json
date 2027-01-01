@@ -8,6 +8,7 @@
     "in force with the same solicitation number is superseded."
   ],
   "record": "SbirSolicitation",
+  "usual": true,
   "start": {
     "to": "drafting",
     "label": "Profile started"

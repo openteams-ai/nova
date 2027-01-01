@@ -29,9 +29,9 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
                  "object_references parent owner link links number one_file dropped_notes scheme",
         "workflow": "lifecycle check signature agent_drafts made_by instead_of change_kind_by package keep "
                     "active",
-        "space": "access members workflow space",
+        "space": "access members space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
-        "goes": "part_of unique pattern_field due assignee",
+        "goes": "part_of unique pattern_field due assignee workflow",
         "decide": "subject contact followers also offered_in",
     },
     "field": {
@@ -90,6 +90,8 @@ GOES = {
                      "the key",
     "assignee": "a member field says \"assignee\": true in its place. shipped types say the mark; tests and older types say the key",
     "due": "a date field says \"due\": true in its place. shipped types say the mark; tests and older types say the key",
+    "workflow": "the workflow says it is the usual one of its type (\"usual\"), and which records start a run (start.when). "
+                "shipped types name none; tests, and organizations' own types, say the key",
     "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "
               "type form; shipped types and tests say it",
 }

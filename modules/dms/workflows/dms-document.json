@@ -17,6 +17,7 @@
     "proposed for withdrawal)."
   ],
   "record": "Document",
+  "usual": true,
   "change_kind_by": {
     "Document": {
       "fields": ["keeper"],
@@ -24,6 +25,7 @@
     }
   },
   "start": {
+    "when": "record.status in ['draft', 'review', 'released', 'retiring']",
     "to": "draft",
     "label": "Taken under control",
     "do": [

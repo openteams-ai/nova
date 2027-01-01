@@ -1,8 +1,8 @@
 """The SBIR module's record types say what their records hold; where one stands is said by its workflow (#768)."""
 from test_types_say_no_states import that_say_states
 
-# these two still list states, with rules by state that a workflow cannot say yet; one leaves this list when its workflow says its states
-STILL = {"sbir/SbirBatch", "sbir/SbirPackage"}
+# None says where a record stands; one would join this set only with rules by state that a workflow cannot say yet.
+STILL: set[str] = set()
 FACTS = {"sbir/SbirTemplate.phase"}   # the agency's phase: a fact about the template
 
 

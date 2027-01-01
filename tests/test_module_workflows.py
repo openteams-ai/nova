@@ -13,6 +13,7 @@ import defs
 import pytest
 
 from conftest import words_file, give_workflow_to, M, item_for, dms_org, make_doc as _make_doc, remove_module, notices_told
+from nova import pack as packmod
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -364,8 +365,9 @@ def earlier_dms(hub, tmp_path, monkeypatch):
     install(hub, "dms")
     dms_data.build(hub)  # the policy owners hold its roles
 
-    def upgrade():
+    def upgrade(changed=lambda: None):
         copy()
+        changed()   # (what this upgrade brings besides)
         hub.approve_module_code(M(hub, "amara"), "dms")
         return hub.upgrade_module(M(hub, "rana"), "dms")
     return upgrade
@@ -437,10 +439,11 @@ def test_rolling_back_an_upgrade_proposes_the_earlier_versions_and_the_newer_run
     said = hub.db.events.find_one({"action": "module.rolled_back", "subject": "module:dms"})
     assert said["actor"] == "rana" and said["data"]["reason"] == "the new review is not ready"
     assert hub.engine.run(walk["id"])["status"] == "running"  # proposed only: nothing changes until it is approved
+    # the type of then names no workflow, so the one that no longer says it is the usual one goes back with it, as one change
+    (together,) = {p["together"] for p in back["proposed"]}
     with pytest.raises(Denied):  # whoever rolled it back does not also approve
-        hub.approve(rana, "type", "Document", got[("type", "Document")])
-    hub.approve(amara, "type", "Document", got[("type", "Document")])
-    hub.approve_workflow(amara, "dms-document", got[("workflow", "dms-document")])
+        hub.approve_together(rana, together)
+    hub.approve_together(amara, together)
     assert hub.engine.run(walk["id"])["status"] == "running"  # its type no longer names it: the document still follows it
     assert hub.db.records.get(ref)["workflow"] == "dms-document" and _versions(hub, "dms-document", ref) == [walk["version"]]
     assert not hub.record_type("Document").workflow  # its type starts nothing: its own event does, as before
@@ -459,11 +462,16 @@ def test_what_the_organization_changed_itself_stays_and_rolling_back_withdraws_w
     ours = json.loads(hub._active_row("type", "Document")["source"])
     ours["field"].append({"name": "shelf", "label": "Shelf"})
     hub.approve(amara, "type", "Document", hub.propose("type", rana, json.dumps(ours))["version"])
-    out = earlier_dms()
+    coming = Path(packmod.MODULES_DIR) / "dms"
+
+    def new_field():   # the new workflow asks for a field the new type gains: it only fits with that type
+        defs.edit(coming / "types" / "Document", lambda t: t["field"].append({"name": "cabinet", "label": "Cabinet"}))
+        defs.edit(coming / "workflows" / "dms-document", lambda w: w["edge"][0].setdefault("gates", []).append({"gate": "field-value", "field": "cabinet", "is": "filled"}))
+    out = earlier_dms(new_field)
     proposed = {(p["kind"], p["id"]): p["version"] for p in out["proposed"]}
     assert set(proposed) == {("type", "Document"), ("workflow", "dms-document")} and out["changed"] == []
     assert "compare before approving" in hub._def_row("type", "Document", proposed["type", "Document"])["note"]
-    assert "approve the Controlled document record type first" in hub.db.workflow_versions.get(f"dms-document@{proposed['workflow', 'dms-document']}")["note"]
+    assert "does not fit with what the organization has of its own" in hub.db.workflow_versions.get(f"dms-document@{proposed['workflow', 'dms-document']}")["note"]
     back = hub.roll_back_module(rana, "dms")
     assert {(w["kind"], w["id"]): w["version"] for w in back["withdrawn"]} == proposed and not back["proposed"]
     for (kind, did), version in proposed.items():

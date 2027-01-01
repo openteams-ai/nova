@@ -34,10 +34,6 @@
   "order": 50,
   "layout": "record",
   "title": "{title}",
-  "workflow": {
-    "id": "sbir-batch",
-    "when": "record.status == 'draft'"
-  },
   "summary": "A month's new solicitation topics: its Word document holds a table of the topics (who each one is assigned to), the month's summary and the analyst's review.",
   "signature": [
     {

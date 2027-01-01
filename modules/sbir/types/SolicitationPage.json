@@ -15,9 +15,6 @@
   "plural": "Solicitation pages",
   "order": 56,
   "scheme": "sbir",
-  "workflow": {
-    "id": "sbir-solicitation-page"
-  },
   "summary": "An agency's page for one SBIR solicitation: Nova reads it every day and gives the SBIR lead a task to update the template when it changes.",
   "field": [
     {

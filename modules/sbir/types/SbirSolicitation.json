@@ -14,9 +14,6 @@
   "order": 55,
   "title": "{solicitation_number}[: {title}]",
   "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options, format and what it is scored by.",
-  "workflow": {
-    "id": "sbir-solicitation"
-  },
   "field": [
     {
       "name": "solicitation_number",

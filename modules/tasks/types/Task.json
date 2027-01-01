@@ -23,9 +23,6 @@
   "navigator": {
     "tops": "Spaces"
   },
-  "workflow": {
-    "id": "tasks-simple"
-  },
   "field": [
     {
       "name": "title",

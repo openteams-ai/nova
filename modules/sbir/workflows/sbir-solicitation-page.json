@@ -7,6 +7,7 @@
   "title": "Where a solicitation is",
   "summary": "A solicitation goes from a request for information to a draft RFP to the final RFP.",
   "record": "SolicitationPage",
+  "usual": true,
   "start": {
     "to": "rfi"
   },
