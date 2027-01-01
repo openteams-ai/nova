@@ -62,7 +62,7 @@ def told(hub, who, run, action, subject=None):
 def quotes(monkeypatch, action="record.comment"):
     """The core's own action ``action`` fails, quoting what it was given."""
     def fails(engine, run, step, params, actor):
-        raise ValueError(f"cannot take {params.get('body')}")
+        raise ValueError(f"cannot take {params.get('body') or params.get('text')}")
     monkeypatch.setitem(engmod.CORE_ACTIONS, action, fails)
 
 
@@ -190,15 +190,15 @@ def test_an_input_the_record_filled_is_not_typed_and_one_the_record_was_made_fro
 
 # ----------------------------------------------------------------------------------------------- what was given it
 def test_a_core_action_given_the_input_says_nothing_of_the_value(hub, monkeypatch):
-    quotes(monkeypatch)
-    run = go(hub, form({"by": "jo", "body": "{{input.why}}"}, action="record.comment"))
+    quotes(monkeypatch, "notice.send")     # one that is still given the value: a comment of it is refused before it is tried
+    run = go(hub, form({"to": "jo", "text": "{{input.why}}"}, action="notice.send"))
     assert SECRET in run["steps"]["weigh"]["error"]
     for who in ("jo", "rana"):
         for path in (f"/api/runs/{run['id']}", f"/api/runs?record={run['record']}", "/api/events"):
             page = get(hub, who, path)
             assert SECRET not in page and ASKS in page, path
         ev = told(hub, who, run, "step.failed")
-        assert ev["error"] == ASKS and ev["hidden"] == NEEDS and ev["action"] == "record.comment"
+        assert ev["error"] == ASKS and ev["hidden"] == NEEDS and ev["action"] == "notice.send"
         line, step = ran_of(hub, who, run["record"])
         assert line["state"] == step["status"] == "failed" and line["error"] == step["error"] == ASKS
         page = page_of(hub, who, f"/records/{run['record']}")
