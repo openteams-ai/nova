@@ -4,6 +4,7 @@
   "type": "object",
   "properties": {
     "cancel_by": {},
+    "change_kind_by": {},
     "deadline": {},
     "edge": {
       "type": "array",

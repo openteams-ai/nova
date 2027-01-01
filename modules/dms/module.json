@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.377",
+    "requires_core": "1.379",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "155",
+    "version": "156",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "156: the workflow Control a document says who changes a document's kind, and a training record's reader and a watched page's watcher are marked on the field as who has it; who that is stays the same. No stored data changes. Needs core 1.379.",
       "155: the field Template of a document says itself that it marks a pattern. New for an organization's own workflow after a score: dms-changes shows what is suggested for fields nobody edited since an agent wrote them, dms.save-changes writes the agent's new words into them, marked unread, and dms.leave-suggestions leaves the open suggestions as comments. A suggestion becomes a comment only in a document whose readers may all read the package's suggestions. Needs core 1.377.",
       "154: new dms.write-table: the rows of a table field of a record, a draft document, written into its own Word file, with a drop-down of a group's people in a column; not a table field that some who open the document may not read. dms.write-words takes how: fill (fields nobody has filled), note (the note's words) and after-note (a part after it), with a person's or the organization's own words only.",
       "153: its actions say what they give back (all but dms.publish, dms.start-score and those that write unread words), so an organization can put its own version in its place. Needs core 1.374.",

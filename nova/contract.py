@@ -174,7 +174,15 @@ from . import decimals
 #   whose file it shows), and a connector may say where its server converts files (``converter`` in ``EDITING``) (#771). An own action's output
 #   may be a table: rows with named columns, which a later step names in ``context`` and may work through with ``in_parts``; and where its
 #   definition says ``outside``, what it gives a later step is framed for an agent as what it shows one is (#770)
-CORE_CONTRACT = "1.378"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.379: a workflow may say by record type who changes a record's kind (``change_kind_by``), and a field says itself that it names who has the record
+#   (``"assignee": true``) or when it is due (``"due": true``); a type's keys of those names are read as before (#783). An organization can put
+#   its own condition or action in the place of a gate a module ships as code, and its version of a module's action follows the module through
+#   upgrades and removal; a task's answer event names the group it was handed to (#769). An own action may ask, with ``nova.active``, whether
+#   whom a member field of its record names can still take work: yes or no and nothing else (#770). A space specification that is revised says
+#   what the change does (#791). To who may not read a field a permission specification limits, a run, a message and a notice say the field's
+#   name in the place of its value; whoever approves a workflow reads where it puts such a field, and a step that copies one where more people
+#   read is refused unless the version in force does it already; a message to somebody outside goes as the approved workflow says it (#782)
+CORE_CONTRACT = "1.379"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

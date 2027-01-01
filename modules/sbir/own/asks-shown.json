@@ -10,7 +10,13 @@
   "reads": ["solicitation_number", "phase"],
   "asks": {
     "Document": ["needed_when", "left_blank", "file", "owned_by"],
-    "SbirSolicitation": ["solicitation_number", "sections", "portal_parts", "options", "page_limits"]
+    "SbirSolicitation": [
+      "solicitation_number",
+      "sections",
+      "portal_parts",
+      "options",
+      "page_limits"
+    ]
   },
   "outside": "what the agency's solicitation asks, as its approved profile says it, written by an agent from the agency's file"
 }
