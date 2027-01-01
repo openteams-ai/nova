@@ -104,12 +104,13 @@ def test_the_moves_are_together_with_the_main_one_last_and_what_sets_it_aside_is
     assert "Put it aside" in menu(top(hub, at)) and "Put it aside" not in part
 
 
-def test_a_move_by_hand_the_record_is_not_ready_for_is_greyed_only_for_who_may_make_it(hub):
+def test_a_move_by_hand_the_record_is_not_ready_for_is_greyed_only_for_who_may_make_it(hub, checks_from_before):
     moves = [move("planned", "built", "Build it", check=[{"must": "record.title != 'Red'", "message": "it has no sail yet"}]), *BY_HAND[1:]]
     me = in_force(hub, kite(moves))
     at = f"Kite/{hub.create_record(me, 'Kite', {'title': 'Red'})['id']}"
     part = strip(hub, at)
     assert buttons(part) == [("Build it", False, True)] and "Build it: it has no sail yet." in part and "Nothing is waiting" not in part
+    assert hub.may_read(M(hub, "sam"), "Kite") and buttons(strip(hub, at, who="sam")) == []
 
 
 @pytest.mark.integration   # a browser
