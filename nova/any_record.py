@@ -92,7 +92,8 @@ def problems(hub, w: dict, where: str, of: str | None = None) -> list[str]:
                    f"{schema.a_an(w['kind'])}")
         return out
     out += [f"{where}: {k} reads the fields of one type, and this widget is of records of any type: name the type, or leave {k} out"
-            for key, k in OWN.items() if w.get(key)]
+            for key, k in OWN.items() if w.get(key)
+            and not (key == "board_columns" and w["kind"] == "board" and all(c.get("mark") for c in w[key]))]
     if w.get("every_kind"):
         out.append(f"{where}: every_kind is for one tree of types: {schema.ROOT} lists every type already")
     try:
@@ -393,7 +394,8 @@ def found(hub, member: dict, w: dict, ctx: dict | None, seen, *, limit: int | No
         if w.get("where"):
             q.ast = asked(expr.Parser(w["where"]).parse(), fixed, places or _finder(hub, member, ctx))
         if column:
-            q.ast = ("and", ("column", column), q.ast) if q.ast else ("column", column)
+            node = column if isinstance(column, tuple) else ("column", column)
+            q.ast = ("and", node, q.ast) if q.ast else node
         if w.get("sort"):
             q.order = [(f"{w['sort']}.name" if w["sort"] in PEOPLE else w["sort"], bool(w.get("descending")), 0)]
         if w.get("query"):
@@ -530,10 +532,19 @@ def _board(hub, member: dict, w: dict, ctx: dict | None, seen) -> dict:
     """The widget as a board: a column for what is to do, in progress and done (``schema.PROGRESS``), each with the first ``limit`` of
     the records whose own type puts their state there, and how many there are. A record of a type with no states is on none.
     Each card says its type and its status, whatever other columns the widget names."""
-    from . import keep
+    from . import keep, views
     w = {**w, "columns": _with_kind(hub, w)}
     places = _finder(hub, member, ctx)
-    got = {c: found(hub, member, w, ctx, seen, limit=w["limit"], column=c, places=places) for c in schema.PROGRESS}
+    columns = {c: c for c in schema.PROGRESS}
+    if marks := [c["mark"] for c in w.get("board_columns") or []]:   # a column for each mark, then what is none of them
+        columns, not_yet = {}, ("or", ("column", "todo"), ("or", ("column", "doing"), ("column", "done")))
+        for mark in marks:
+            asks = ("work", expr.FORCE, mark) if mark == expr.IN_FORCE else ("work", expr.WORK, mark)
+            columns[f"mark:{mark}"] = ("and", asks, not_yet)
+            not_yet = ("and", ("not", asks), not_yet)
+        columns["other"] = not_yet
+        w = {**w, "board_columns": views.marked_columns(w["board_columns"])}
+    got = {c: found(hub, member, w, ctx, seen, limit=w["limit"], column=ast, places=places) for c, ast in columns.items()}
     note = next((n for _, _, n in got.values() if n), None)
     rows = [r for some, _, _ in got.values() for r in some]
     counts = {c: n for c, (_, n, _) in got.items()}

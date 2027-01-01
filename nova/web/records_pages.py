@@ -6076,7 +6076,7 @@ class RecordPages:
             groups, counts = w["groups"], w["counts"]
             back = self.here(req)
             if w.get("mixed"):  # records of several types: how far each is, and each card makes its own type's moves (``_card_type``)
-                cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me, req=req) for c in viewmod.board_columns([], groups, counts))
+                cols = "".join(self._board_column(c, schema.PROGRESS.get, w, live, back, me, req=req) for c in viewmod.board_columns(w.get("board_columns") or [], groups, counts))
                 return f"<div class='section'>{head}{self._quick_chips(req, w)}<div class='board'>{cols}</div></div>"
             moving = self._board_moves(me, w) if live else None
             srt = state_keys.viewed(hub, w["type"]) if w["source"] == "records" and w.get("type") else None

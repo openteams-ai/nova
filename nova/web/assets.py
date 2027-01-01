@@ -8411,7 +8411,7 @@ function viewKind(c) {
     if (typeOf(w) && !typesFor(w).includes(typeOf(w))) for (const k of ["type", "where", "filter", "columns", "sort"]) delete w[k];
     const t = cat.types.find((x) => (w.kind === "tree" ? x.tree : true)) || cat.types[0];
     if (kindOf(w).sources.length && !w.type && src(w) === "records" && t) w.type = t.id;
-    if ((typeOf(w) || {}).kinds) { for (const k of ["group_by", "lanes", "column"]) delete w[k]; }  // a board of any type has its three columns
+    if ((typeOf(w) || {}).kinds) { for (const k of ["group_by", "lanes"]) delete w[k]; if (!(w.column || []).every((c) => c.mark)) delete w.column; }  // a board of any type has its three columns
     else if ((w.kind === "board" || w.kind === "chart") && !w.group_by) {
       const tt = typeOf(w);
       const f = src(w) === "records" ? (tt && (fieldBy(w, tt.lifecycle || "") || tt.fields.find((x) => x.choices.length)))

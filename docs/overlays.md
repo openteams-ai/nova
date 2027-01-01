@@ -2903,7 +2903,7 @@ every kind of widget says the same of it, so a list, its number and its chart ag
 | `workflow`, `role`, `status` | for work items and runs (work items are work: a notice, such as the one telling someone their work was moved, is listed only when `where` names `row.kind`). `type` with them: only the work of the workflow that each record of the type follows, whichever its space gives it |
 | `links` | `[{"label": ..., "href": ...}]` for `links` |
 | `grid` | `{"x": ..., "y": ..., "w": ..., "h": ...}`; no two widgets overlap. It places the widget among the others: its card is as tall as what it shows, never taller for a larger `h`, and not stretched to the card beside it |
-| `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
+| `column` | a board's own columns, a `column` list of objects with `label`, `states` (a list) and `wip` (see below); a board's column may say `mark` (`open`, `finished` or `in force`) in place of `states`, which is the only kind a board of records of any type takes; on a stacked bar chart, its parts (`label` and `states`, no `wip`) |
 | `quick` | `quick`, a list of objects, each a `label` and a `where`: a board's quick filters (see below) |
 | `stack` | on a `chart`: `"stack": true` draws one bar split into its groups, each as wide as its share, with each group's words and number under it (see below) |
 | `add` | a record type: a table, list, board or tree of records ends in a box that takes a title and Enter, for whoever may create one; `"Record"`, in a view of one record: any kind that record keeps (see Add in place, below) |

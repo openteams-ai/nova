@@ -94,6 +94,9 @@ chips above it::
   states whose cards it holds (none in two columns), ``wip`` the most cards it should hold, a positive whole number. It is
   said, never enforced: the header reads "4 of 3" and marks the column over, and a card is still dragged in. A card in a
   state no column names is under "Other".
+- A column may say ``mark`` in place of ``states``: ``"open"``, ``"finished"`` or ``"in force"``, as ``record is …`` asks it. It
+  holds the cards that are so, whatever their state is called and whichever workflow they follow, each in the first such
+  column; a card is not dragged into it. A board of records of any type may have columns only of this kind.
 - ``quick``: optional, at most 8: a toggle chip above the board for each; the chips switched on combine with AND (and
   with the widget's own ``where``), and which are on is in the address (``/views/<id>?quick1=0,2``: the widget's place in
   the view, the chips' places). Each is a ``label`` and a ``where``, a condition as a widget's reads.
@@ -673,6 +676,26 @@ def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list
     return add, empty, progress
 
 
+MARKED = {"open": "Open", "finished": "Finished", "in force": "In force"}   # a column's ``mark``, and its name
+
+
+def marked_columns(columns: list[dict]) -> list[dict]:
+    """A board's columns with each one that says a ``mark`` holding the cards put under it (``mark_key``)."""
+    return [{**c, "states": [f"mark:{c['mark']}"]} if c.get("mark") else c for c in columns]
+
+
+def mark_key(hub, member: dict, columns: list[dict], rows: list, plain):
+    """What puts a record in its column where some columns say a ``mark``: the first of them that it is, else what puts it there
+    without (``plain``)."""
+    marks = [c["mark"] for c in columns if c.get("mark")]
+    work = Finished(hub, member, {r["resourceType"]: 1 for r in rows if r.get("resourceType")})
+
+    def key(r):
+        said = set(work.said(r).values())
+        return next((f"mark:{m}" for m in marks if m in said), None) or plain(r)
+    return key
+
+
 def _board_columns(raw, kind: str, where: str, problems: list[str], wip: bool = True) -> list[dict]:
     """A board's own columns (``[[widget.column]]``) as written: a label, the states it holds and its limit; or a
     stacked bar chart's parts (``wip``: False, a part has no limit). Which states there are, that none is in two
@@ -691,17 +714,22 @@ def _board_columns(raw, kind: str, where: str, problems: list[str], wip: bool = 
         named = f"{where}: column {c['label']!r}" if isinstance(c.get("label"), str) and c["label"] else \
             f"{where}: column {i + 1}"
         for k in c:
-            if k not in ("label", "states", "wip") or (k == "wip" and not wip):
+            if k not in ("label", "states", "wip", "mark") or (k in ("wip", "mark") and not wip):
                 problems.append(f"{named}: a column has no key {k!r} (its keys: label, states"
                                 + (", wip)" if wip else "; wip is a board's)"))
         states = c.get("states")
-        if not isinstance(states, list) or not states or not all(isinstance(x, str) and x for x in states):
+        if (mark := c.get("mark")) is not None:
+            if states is not None or mark not in MARKED:
+                problems.append(f"{named}: mark is one of {', '.join(MARKED)}, in place of states")
+            mark, states = mark if mark in MARKED else None, []
+        elif not isinstance(states, list) or not states or not all(isinstance(x, str) and x for x in states):
             problems.append(f"{named}: states is a list of the states it holds, like [\"in-progress\"]")
             states = []
         if c.get("label") is not None and not isinstance(c["label"], str):
             problems.append(f"{named}: label is text")
-        out.append({"label": c["label"] if isinstance(c.get("label"), str) else "", "states": list(states),
-                    "wip": c.get("wip")})
+        label = c["label"] if isinstance(c.get("label"), str) else ""
+        out.append({"label": label or (MARKED[mark] if mark else ""), "states": list(states), "wip": c.get("wip"),
+                    **({"mark": mark} if mark else {})})
     return out
 
 
@@ -879,7 +907,7 @@ def board_columns(spec: list[dict], groups: dict, counts: dict, reach: list[str]
         return [{"label": "", "states": [k], "wip": None, "rows": rows, "n": counts.get(k, len(rows)), "other": False}
                 for k, rows in groups.items()]
     if reach is not None:
-        spec = [c for c in spec if any(s in reach or groups.get(s) or counts.get(s) for s in c["states"])] or spec
+        spec = [c for c in spec if c.get("mark") or any(s in reach or groups.get(s) or counts.get(s) for s in c["states"])] or spec
     cols = [{"label": c["label"], "states": c["states"],
              "wip": c["wip"] if isinstance(c.get("wip"), int) and not isinstance(c["wip"], bool) and c["wip"] > 0
              else None,
@@ -2483,6 +2511,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             groups: dict = {}
             key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \
                 _grouped(hub, member, w, w["group_by"], rows)
+            if any(c.get("mark") for c in w.get("board_columns") or []):
+                key = mark_key(hub, member, w["board_columns"], rows, key)
+                d["board_columns"] = marked_columns(w["board_columns"])
             for r in rows:
                 groups.setdefault(key(r), []).append(r)
             reach = _reach(hub, member, w, rows, ctx, stops) if w["kind"] == "board" and w["source"] == "records" else None

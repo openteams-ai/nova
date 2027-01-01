@@ -1,16 +1,20 @@
 """``record is open`` and ``record is finished`` in a view's condition (issue #602): whether the work on a record is finished, by the
 marks of its own type and workflow, for a list, a number and records of any type alike. Everything is invented."""
 import json
+import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
 
 from conftest import M
 from nova import data_request, expr, query, views as viewmod
 from nova.finished import Finished
+from nova.web.server import App, make_handler
 from test_carried_workflow import BY_HAND, lend, lending  # noqa: F401 - lending is a fixture
 from test_check_together import FLOW, in_force
 from test_dms_revision import _released_then_revised, doc, dms, pdf, ref, space  # noqa: F401 - dms is a fixture
 from test_where_a_record_is import open_item, to_the_check, yard as job_yard  # noqa: F401 - a fixture
+from test_web import call, token
 from yardspace import CHORE, basins, names, shown, view_of
 
 
@@ -191,3 +195,57 @@ def test_what_is_in_force_is_asked_of_any_state_so_marked_and_of_a_revision_besi
     assert expr.words("record is in force") == "it is in force"
     rules = viewmod.where_parts("record is in force")["rules"]
     assert viewmod.where_of({"rules": rules}) == "record is in force"
+
+
+# ------------------------------------------------------------------------------------------------ a board's column for each mark
+MARKS = [{"label": "Done with", "mark": "finished"}, {"mark": "open"}]
+
+
+def columns_of(hub, who: str, widget: dict) -> dict:
+    """``{column: the names on it}`` of a board as its page is worked out, every card in one column."""
+    v, wrong = view_of(hub, widget)
+    assert not wrong, wrong
+    [d] = viewmod.compute(hub, hub.member(who), v, None)
+    return {c["label"] or c["states"][0]: sorted(hub.title(r) for r in c["rows"])
+            for c in viewmod.board_columns(d.get("board_columns") or [], d["groups"], d["counts"], d.get("reach"))}
+
+
+@pytest.mark.parametrize("widget", [{"kind": "board", "type": "Record", "where": "record.type in ['Chore', 'Fault', 'Claim']", "column": MARKS},
+                                    {"kind": "board", "type": "Chore", "group_by": "status", "column": MARKS}], ids=["any type", "one type"])
+def test_a_board_has_a_column_for_each_mark_whatever_the_states_are_called(yard, widget):
+    hub, _ = yard
+    got = columns_of(hub, "una", widget)
+    done = {"Paint the bollards", "Bent cleat"} if widget["type"] == "Record" else {"Paint the bollards"}
+    open_ = {"Sweep the slip", "Prop the hull", "Settle the scrape"} if widget["type"] == "Record" else {"Sweep the slip", "Prop the hull"}
+    assert got == {"Done with": sorted(done), "Open": sorted(open_)}
+
+
+@pytest.mark.parametrize("column, words", [
+    ({"mark": "stuck"}, "mark is one of open, finished, in force"),
+    ({"mark": "open", "states": ["todo"]}, "in place of states"),
+])
+def test_a_column_s_mark_is_checked(yard, column, words):
+    hub, _ = yard
+    wrong = view_of(hub, {"kind": "board", "type": "Chore", "group_by": "status", "column": [column]})[1]
+    assert [p for p in wrong if words in p], wrong
+
+
+def test_a_board_of_any_type_takes_no_column_of_states(yard):
+    hub, _ = yard
+    wrong = view_of(hub, {"kind": "board", "type": "Record", "column": [{"states": ["todo"]}]})[1]
+    assert [p for p in wrong if "reads the fields of one type" in p], wrong
+
+
+def test_the_page_of_a_board_of_any_type_shows_its_columns_of_marks(yard):
+    hub, _ = yard
+    doc = {"id": "by-mark", "title": "By mark", "widget": [{"kind": "board", "type": "Record", "column": MARKS}]}
+    hub.save_view(hub.member("una"), json.dumps(doc), "what is done")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        code, page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", "/views/by-mark", token(hub, "una"))
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    board = page.split("class='board'", 1)[1]
+    assert code == 200 and "Done with" in board and "In progress" not in board
