@@ -551,7 +551,7 @@
         },
         {
           "id": "none-summary-work",
-          "title": "None summary work",
+          "title": "Work out the month's summary",
           "action": "own.write-summary",
           "params": {
             "how": "nothing"
@@ -567,7 +567,7 @@
         },
         {
           "id": "none-summary-fill",
-          "title": "None summary fill",
+          "title": "Write the summary's fields into the batch's Word document",
           "action": "dms.write-words",
           "params": {
             "how": "fill",
@@ -581,7 +581,7 @@
         },
         {
           "id": "none-summary-after-note",
-          "title": "None summary after note",
+          "title": "Write the summary after the note",
           "action": "dms.write-words",
           "params": {
             "how": "after-note",
@@ -596,7 +596,7 @@
         },
         {
           "id": "none-summary-anew",
-          "title": "None summary anew",
+          "title": "Make the batch's Word document for the summary",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -614,7 +614,7 @@
         },
         {
           "id": "none-summary-note",
-          "title": "None summary note",
+          "title": "Put the note at the head of the new document",
           "action": "dms.write-words",
           "params": {
             "how": "note",
@@ -628,7 +628,7 @@
         },
         {
           "id": "none-summary",
-          "title": "Write the month's summary as the batch's Word document",
+          "title": "Keep the programs of the month's topics on the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
@@ -689,7 +689,7 @@
         },
         {
           "id": "close-summary-work",
-          "title": "Close summary work",
+          "title": "Work out the month's summary",
           "action": "own.write-summary",
           "params": {
             "how": "closed",
@@ -707,7 +707,7 @@
         },
         {
           "id": "close-summary-fill",
-          "title": "Close summary fill",
+          "title": "Write the summary's fields into the batch's Word document",
           "action": "dms.write-words",
           "params": {
             "how": "fill",
@@ -721,7 +721,7 @@
         },
         {
           "id": "close-summary-after-note",
-          "title": "Close summary after note",
+          "title": "Write the summary after the note",
           "action": "dms.write-words",
           "params": {
             "how": "after-note",
@@ -736,7 +736,7 @@
         },
         {
           "id": "close-summary-anew",
-          "title": "Close summary anew",
+          "title": "Make the batch's Word document for the summary",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -754,7 +754,7 @@
         },
         {
           "id": "close-summary-note",
-          "title": "Close summary note",
+          "title": "Put the note at the head of the new document",
           "action": "dms.write-words",
           "params": {
             "how": "note",
@@ -768,7 +768,7 @@
         },
         {
           "id": "close-summary",
-          "title": "Write the month's summary as the batch's Word document",
+          "title": "Keep the programs of the month's topics on the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
@@ -831,7 +831,7 @@
       "do": [
         {
           "id": "file-read",
-          "title": "File read",
+          "title": "Work out who kept the review, and each topic's fit and reason",
           "action": "own.keep-review",
           "params": {
             "agent": "{{review.by_name}}",
@@ -846,7 +846,7 @@
         },
         {
           "id": "file-anew",
-          "title": "File anew",
+          "title": "Make the batch's Word document again, only where it is missing",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -975,7 +975,7 @@
       "do": [
         {
           "id": "table-read",
-          "title": "Table read",
+          "title": "Work out the document of the month's topics, in place of the review",
           "action": "own.keep-review",
           "params": {
             "blank": true,
@@ -987,7 +987,7 @@
         },
         {
           "id": "table-forget",
-          "title": "Table forget",
+          "title": "Take the draft review off the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
@@ -1001,7 +1001,7 @@
         },
         {
           "id": "table-anew",
-          "title": "Table anew",
+          "title": "Make the batch's Word document again",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -1147,7 +1147,7 @@
       "do": [
         {
           "id": "file-again-read",
-          "title": "File again read",
+          "title": "Work out who kept the review, and each topic's fit and reason",
           "action": "own.keep-review",
           "params": {
             "agent": "{{redo.by_name}}",
@@ -1162,7 +1162,7 @@
         },
         {
           "id": "file-again-anew",
-          "title": "File again anew",
+          "title": "Make the batch's Word document again, only where it is missing",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -1285,7 +1285,7 @@
       "do": [
         {
           "id": "table-again-read",
-          "title": "Table again read",
+          "title": "Work out the document of the month's topics, in place of the review",
           "action": "own.keep-review",
           "params": {
             "blank": true,
@@ -1297,7 +1297,7 @@
         },
         {
           "id": "table-again-forget",
-          "title": "Table again forget",
+          "title": "Take the draft review off the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
@@ -1311,7 +1311,7 @@
         },
         {
           "id": "table-again-anew",
-          "title": "Table again anew",
+          "title": "Make the batch's Word document again",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -1506,7 +1506,7 @@
         },
         {
           "id": "accept-summary-work",
-          "title": "Accept summary work",
+          "title": "Work out the month's summary",
           "action": "own.write-summary",
           "params": {
             "how": "accepted",
@@ -1529,7 +1529,7 @@
         },
         {
           "id": "accept-summary-fill",
-          "title": "Accept summary fill",
+          "title": "Write the summary's fields into the batch's Word document",
           "action": "dms.write-words",
           "params": {
             "how": "fill",
@@ -1543,7 +1543,7 @@
         },
         {
           "id": "accept-summary-after-note",
-          "title": "Accept summary after note",
+          "title": "Write the summary after the note",
           "action": "dms.write-words",
           "params": {
             "how": "after-note",
@@ -1558,7 +1558,7 @@
         },
         {
           "id": "accept-summary-anew",
-          "title": "Accept summary anew",
+          "title": "Make the batch's Word document for the summary",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -1576,7 +1576,7 @@
         },
         {
           "id": "accept-summary-note",
-          "title": "Accept summary note",
+          "title": "Put the note at the head of the new document",
           "action": "dms.write-words",
           "params": {
             "how": "note",
@@ -1590,7 +1590,7 @@
         },
         {
           "id": "accept-summary",
-          "title": "Put the month's summary into the batch's Word document: what the analyst recommended, what the lead kept, and who was given which topic",
+          "title": "Keep the programs of the month's topics on the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
@@ -1626,7 +1626,7 @@
         },
         {
           "id": "reject-summary-work",
-          "title": "Reject summary work",
+          "title": "Work out the month's summary",
           "action": "own.write-summary",
           "params": {
             "how": "rejected",
@@ -1650,7 +1650,7 @@
         },
         {
           "id": "reject-summary-fill",
-          "title": "Reject summary fill",
+          "title": "Write the summary's fields into the batch's Word document",
           "action": "dms.write-words",
           "params": {
             "how": "fill",
@@ -1664,7 +1664,7 @@
         },
         {
           "id": "reject-summary-after-note",
-          "title": "Reject summary after note",
+          "title": "Write the summary after the note",
           "action": "dms.write-words",
           "params": {
             "how": "after-note",
@@ -1679,7 +1679,7 @@
         },
         {
           "id": "reject-summary-anew",
-          "title": "Reject summary anew",
+          "title": "Make the batch's Word document for the summary",
           "action": "dms.write-words",
           "params": {
             "how": "anew",
@@ -1697,7 +1697,7 @@
         },
         {
           "id": "reject-summary-note",
-          "title": "Reject summary note",
+          "title": "Put the note at the head of the new document",
           "action": "dms.write-words",
           "params": {
             "how": "note",
@@ -1711,7 +1711,7 @@
         },
         {
           "id": "reject-summary",
-          "title": "Put the month's summary into the batch's Word document, with who rejected it and why",
+          "title": "Keep the programs of the month's topics on the batch",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
