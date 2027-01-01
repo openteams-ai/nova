@@ -18,7 +18,7 @@ from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
-from nova import clock, decimals, models, remarks, visibility
+from nova import clock, decimals, models, remarks, specifications, visibility
 from nova.models import ModelError, ModelGateway, default_model
 from oldhub import install_as_before
 from nova import web_access
@@ -5721,6 +5721,10 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         wf_id = (rt.workflow or {}).get("id") or next((wf.id for t in (tid, *rt.ancestors) for wf in (*beside.values(), *flows.values())
                                                        if wf.usual and wf.record == t), None)   # the one its text names, else the usual one
         own = beside.get(wf_id) or flows.get(wf_id)
+        # who signs is said by the usual workflow of the type, or of one above it, where the type does not say it
+        said = {m: g for t in (tid, *rt.ancestors) for wf in (*beside.values(), *flows.values()) if wf.usual and wf.record == t
+                for m, g in (wf.shape.get("signers") or {}).items()}
+        rt.signatures = [*rt.signatures, *({"meaning": m, **g} for m, g in said.items() if m not in {g["meaning"] for g in rt.signatures})]
         # its own: about the type, or about an abstract type above it (a workflow walks the types under it)
         assert not rt.workflow or (own is not None and own.record in (tid, *rt.ancestors)), \
             f"{tid} names a workflow that is not its own"
@@ -6390,7 +6394,7 @@ def test_a_search_matches_only_what_the_member_may_read_and_is_answered_by_the_d
     pat_ref = v["subject"]["reference"]
     calls = []
     real = hub.records.search
-    monkeypatch.setattr(hub.records, "search", lambda *a, **k: calls.append(k) or real(*a, **k))
+    monkeypatch.setattr(hub.records, "search", lambda *a, **k: calls.append({**k, "of": a[0]}) or real(*a, **k))
     # the restrictions in force are read again every few seconds, which a slow run can land between these searches:
     # read them every time, so that read is always among the calls, and only the searches by words are pages
     monkeypatch.setattr("nova.restrictions._TTL", 0)
@@ -6398,9 +6402,10 @@ def test_a_search_matches_only_what_the_member_may_read_and_is_answered_by_the_d
     assert hub.search_records(jo, "Visit", text="quokkaburn") == []
     assert hub.search_records(jo, None, text="quokkaburn cough") == []
     words = [k for k in calls if k.get("text")]
-    # a page, never every record; but for pictures and views, whose text is told as each may read it, and so is read
+    # a page, never every record; but for pictures, views and specifications, whose text is told as each may read it, and so is read
     told = [k for k in words if k.get("limit") != 200]
-    assert len(words) - len(told) == 3 and all({x["type"] for x in k["reach"]["$or"]} == {"SpacePicture", "View"} for k in told)
+    assert len(words) - len(told) == 3 and all(
+        set(k["of"]) <= set(specifications.KINDS) or {x["type"] for x in k["reach"]["$or"]} == {"SpacePicture", "View"} for k in told)
     # what jo may read of the same visit still finds it
     pat = hub.records.read(*pat_ref.split("/"))
     family = pat["name"][0]["family"]

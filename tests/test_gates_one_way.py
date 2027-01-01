@@ -24,13 +24,22 @@ AS_IT_WAS = {
 SINCE = {"tasks-review/review": (["do"], False)}   # and of those that were written with gates from the start
 
 
+def _tables(at):
+    """Every table of a definition, at any depth."""
+    if isinstance(at, dict):
+        yield at
+    for x in at.values() if isinstance(at, dict) else at if isinstance(at, list) else ():
+        yield from _tables(x)
+
+
 def kept_off(module: str) -> dict:
     """Who each piece of work of the module's workflows is kept from, and whether it is for people only: these two are all the engine asks
     of who may take a work, besides its groups."""
     said = {}
     for p in sorted(ROOT.glob(f"modules/{module}/workflows/*.json")):
         text = p.read_text()
-        assert '"not_by"' not in text and '"persons_only"' not in text, p.name
+        older = [d for d in _tables(json.loads(text)) if "persons_only" in d or "not_by" in d and "meaning" not in d]   # (a signature says its own)
+        assert older == [], p.name
         said.update({f"{p.stem}/{s.id}": (s.not_by, s.persons_only) for s in workflows.parse(text).steps if s.not_by or s.persons_only})
     return said
 
