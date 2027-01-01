@@ -29,6 +29,8 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
         ("nova/web/used_pages.py", "_to_name_it"), ("nova/web/used_pages.py", "_to_reach_it")],
     "which types come with a specification, by name, for who may open the specification that lists them: no record is named": [
         ("nova/web/space_setup_pages.py", "_chain"), ("nova/web/space_setup_pages.py", "_types_with"), ("nova/web/space_setup_pages.py", "_no_line_yet"), ("nova/web/space_setup_pages.py", "_steps_between")],
+    "which types no space holds have a line on Standard's page of screens, by name, for who may open the page: no record is named": [
+        ("nova/web/specification_screens.py", "_screen_lines")],
     "which type a list is brought in as, for who reads the type somewhere: the import asks, of each row, whether they may make or change that record": [
         ("nova/mcp_files.py", "import_list")],
     "whoever approves a workflow is told, per type and field, what an action reads that an agent may not and writes where it may: no record is there "
