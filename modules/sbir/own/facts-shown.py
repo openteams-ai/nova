@@ -55,7 +55,9 @@ def tables_of(ref, nova):
         if not title or title in out:
             continue
         rows = nova.table(ref, "file", n) or []
-        if not rows or i + 2 >= len(blocks) or not blocks[i + 2]["text"].startswith("1 |"):
+        # an agent given the tab in part (agent_reads) is told so in the line after its name, and its rows are not numbered
+        partial = i + 1 < len(blocks) and blocks[i + 1]["text"].startswith("(agents are given this sheet")
+        if not rows or not (partial or i + 2 < len(blocks) and blocks[i + 2]["text"].startswith("1 |")):
             rows = []
         heads = {}
         for at, cell in enumerate(rows[0] if rows else []):

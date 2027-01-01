@@ -1,0 +1,13 @@
+{
+  "remark": [
+    "The module's AGENT_READS sbir.bid-workbook as an action of an organization's own (#770): it stands for the file of a Document where agents are",
+    "concerned. The module does not run it yet. It says the rules of lib/facts.py again (an action imports nothing): tests hold them together."
+  ],
+  "id": "sbir.facts-agent",
+  "title": "What agents are given of the bid workbook",
+  "summary": "Agents are given the facts workbook without the past performance rows that may not be cited, and without the claims only they back.",
+  "record": "Document",
+  "reads": ["title"],
+  "organization": ["dms.facts_workbook"],
+  "agent_reads": "file"
+}

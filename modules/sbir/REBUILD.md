@@ -142,7 +142,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
 | providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | `own/research-areas`, `own/dossier-shown` (both dossier providers): written; see below | built |
 | providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/topic` and `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
-| `AGENT_READS` sbir.bid-workbook | 16/47 | said on the facts workbook (dms) | agent-read rule as JSON |
+| `AGENT_READS` sbir.bid-workbook | 16/47 | `own/facts-agent`, an action that stands for the file (`agent_reads`): written | built |
 | `OUTSIDE` (11) | | in each provider action's definition | G4 |
 | `UNREAD` (7) | | in each action's definition | G5 |
 | guards sbir-review, -fill, -dossier | 440 to 733 | answer-check actions; simple rules as conditions | G6 |
@@ -362,10 +362,10 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 (the guard sbir-dossier). sbir-solicitation was already `own/solicitation-text`. `tests/test_sbir_fill_shown_own.py` and
 `tests/test_sbir_checks_own.py` hold them to the module's. Each reads as whoever does the step. They differ in this:
 
-- the facts: an agent that may not open the workbook is shown none, and where the module is installed it is given the file only in part, so the action cannot open it for an agent;
-- the facts: **an organization without the module has no `AGENT_READS`**, so its agent can search and read the rows of the workbook that may not be cited;
+- the facts: an agent that may not open the workbook is shown none; where the module is installed it is given the file only in part by the module's rule, so the action cannot open it for an agent;
+- the facts: without the module, `own/facts-agent` is what keeps the rows that may not be cited from agents (on every road), and `own/facts-shown` then gives the agent the same facts. **Approve it before an agent may open the workbook**: until then the agent reads it whole;
 - the facts: a workbook being revised gives nothing;
-- a file's words are given to 200,000 characters (`nova.blocks`), so what follows can be lost: a long batch document's research (it is appended at the end), a long saved research's later areas, and a large workbook's later tabs;
+- `own/facts-agent` does not read a hidden tab (no one is given its words), and says the rules of `lib/facts.py` again (`tests/test_sbir_facts_agent_own.py` holds them together, and runs the module's tests of `AGENT_READS` with it in the module's place);
 - what the solicitation asks: only to who may read its profile; in the test organization the analyst agent may not, and is told no profile is in force;
 - what the solicitation asks: "nobody has written in the document" is judged by its filled fields alone (none but what Nova writes of the topic), so words a person wrote outside them, or over such a value, do not stop it;
 - the areas: no addresses earlier areas opened, and no area is marked to be done again from a person's `again:`; what the solicitation asks only to who may read the profile; each is one part of at most 30,000 characters, so the topic is cut sooner;
