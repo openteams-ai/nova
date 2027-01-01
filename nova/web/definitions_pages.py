@@ -32,6 +32,7 @@ from ..setup_space import SETUP_REF
 from ..workflows import DefinitionError
 from .settings_form_pages import SettingsFormPages
 from . import definitions_kept
+from . import from_file
 from . import setup_flow_pages
 from .draft_pages import DraftPages, Says, as_written
 from .screen_kind import ScreenPages
@@ -123,7 +124,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         self.screen_routes(R)
         R("POST", r"/define/settings/build", self.post_settings_build)
         R("POST", rf"/api/define/{k}/check", self.api_definition_check)
-        R("POST", r"/define/skills/from-file", self.post_skill_file)
+        R("POST", r"/define/(?P<kinds>types|screens|views|skills)/from-file", self.post_definition_file)
+        R("POST", r"/(?P<kinds>workflows)/from-file", self.post_definition_file)
         R("POST", r"/define/skills/(?P<did>[\w-]+)/check", self.post_skill_check)
         R("GET", r"/define/skills/(?P<did>[\w-]+)/file", self.page_skill_file)
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)", self.page_definition)
@@ -1088,11 +1090,11 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             self.then_approved(req["me"])
         body = (f'<p class="muted">{said}</p>{self._drawn_said(req["me"], did) if kind == "type" else ""}{self.view_for(req["me"], now) if kind == "view" else ""}{self._draft_said(req["me"], kind, did, begun)}{probs}'
                 f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK if kind != "skill" else ""}</ul></details>'
+                + (self.definition_file_card(kind, did, space) if kind in ("type", "screen", "view", "skill") else "")
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
         name = did if did and kind == "view" else self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
         crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
-        return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs,
-                           actions=self.skill_file_form() if kind == "skill" and not did else "")
+        return self.layout(req, f"{'Change' if kind == 'view' else 'Propose a change'}: {name}" if did else f"New {noun}", body, crumbs=crumbs)
 
     # ------------------------------------------------------------------------------------------ a skill as a file
     @staticmethod
@@ -1101,7 +1103,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
 
     @staticmethod
     def skill_file_form() -> str:
-        """Reading a skill's file into the editor."""
+        """Beside the list of skills: a skill's file, opened in the editor (``from_file.py``)."""
         return ('<form method="post" action="/define/skills/from-file" enctype="multipart/form-data" class="inline">'
                 '<label class="btn secondary" style="cursor:pointer">From a file '
                 '<input type="file" name="file" accept=".md,.json,text/markdown,application/json" required '
@@ -1119,21 +1121,50 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         return Download(({"Content-Type": f"{kind}; charset=utf-8", "Content-Disposition": f'attachment; filename="{did}.{suffix}"',
                           "Content-Security-Policy": "default-src 'none'; sandbox"}, text.encode("utf-8")))
 
-    def post_skill_file(self, req):
-        """A skill's file, Markdown or JSON, opened in the editor: nothing is saved until it is proposed there, as any change is."""
-        from ..hub import Invalid
-        f = multipart(req).get("file")
+    # ------------------------------------------------------------------------------------------ any of them from a file
+    def definition_file_card(self, kind: str, did: str | None, space: str | None = None) -> str:
+        """**From a file** on the editor of a ``kind`` (``from_file.py``). ``did``: the definition changed, None for a new one."""
+        address = "/workflows/from-file" if kind == "workflow" else f"/define/{kind}s/from-file"
+        hidden = (f'<input type="hidden" name="did" value="{e(did)}">' if did else
+                  f'<input type="hidden" name="space" value="{e(space)}">' if space else "")
+        return from_file.card(address, kind, new=not did, then="save" if kind == "view" else "propose", hidden=hidden)
+
+    def post_definition_file(self, req, kinds):
+        """A definition's file, opened in its editor: nothing is saved until it is kept there, as any change is."""
+        from ..hub import Invalid, NotFound
+        kind = KINDS[kinds][0]
+        form = multipart(req)
+        f, did = form.get("file"), str(form.get("did") or "") or None
         if not isinstance(f, tuple) or not f[2]:
-            raise Invalid("Choose a skill's file, a .md or a .json.")
-        if len(f[2]) > view_files.MAX_BYTES:
-            raise Invalid(f"the file is too large for a skill (over {view_files.MAX_BYTES // 1024} KB)")
-        try:
-            [text] = as_written("skill", f[2].decode("utf-8"))
-        except UnicodeDecodeError:
-            raise Invalid("the file could not be read as a skill: it is not a text file") from None
-        did = _doc(text).get("id")
-        did = did if isinstance(did, str) and self.hub.definition_versions("skill", did) else None
-        return self.page_definition_edit({**req, "method": "GET"}, "skills", did, source=text)
+            raise Invalid(f"Choose {from_file.WORDS[kind]}'s file, {'a .md or a .json' if kind == 'skill' else 'a .json'}.")
+        name = str(f[0] or "the file")[:200]
+        text = from_file.text_of(name, f[2], what=from_file.WORDS[kind])
+        from_file.right_kind(name, text, kind)
+        if kind == "view":
+            if did and self.hub.view(did) is None:
+                raise NotFound(f"there is no view {did!r}")
+        elif did and not (self.hub.versions(did) if kind == "workflow" else self.hub.definition_versions(kind, did)):
+            raise NotFound(f"there is no {from_file.WORDS[kind].split(' ', 1)[1]} {did!r}")
+        [text] = [text] if kind == "view" else as_written(kind, text)
+        named = _doc(text).get("id")
+        named = named if isinstance(named, str) and re.fullmatch(r"[\w.-]+", named) else None
+        if did and kind != "view" and named != did:
+            raise Invalid(f"This is the {from_file.WORDS[kind].split(' ', 1)[1]} {did}, and {name} is "
+                          f"{named or 'one without an id'}: it keeps its id")
+        seen = {**req, "method": "GET", "query": {"as": "json"} if kind != "view" else {}}   # drawn as the page that opens it draws it
+        if kind == "view":
+            space = str(form.get("space") or "") or None
+            if not did and (why := self.hub.view_change_refusal(req["me"], space, "create")):
+                raise Invalid(why)
+            seen["query"] = {"space": space} if space else {}
+            return self.page_dashboard_edit(seen, did, source=self.hub.view_from_file(text, did), note=f"Read from the file {name}")
+        if not did and named and (self.hub.versions(named) if kind == "workflow" else self.hub.definition_versions(kind, named)):
+            did = named   # there is one of that id: its editor, where the change is seen against what is in force
+        if kind == "workflow":
+            return self.page_workflow_edit(seen, did, source=text)
+        if kind == "screen":
+            self._screen_refusal(req["me"], did or "")
+        return self.page_definition_edit(seen, kinds, did, source=text)
 
     @staticmethod
     def _as_condition(source: str | None) -> bool:
@@ -1228,7 +1259,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         """The page a record type is changed on, its form or its preview."""
         name = self._name_of("type", did, self.hub.definition_versions("type", did)) if did else ""
         crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
-        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body + self.definition_file_card("type", did), crumbs=crumbs)
 
     def post_type_build(self, req, kinds):
         """The builder's every button: add, remove or move a part (the form comes back with it), check, propose, or see the

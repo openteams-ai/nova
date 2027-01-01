@@ -22,6 +22,7 @@ from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
 from . import action_rows
+from . import from_file
 from .draft_pages import Says
 from .picker import picker
 from .module_actions import said_by
@@ -111,13 +112,8 @@ def read_files(files: list) -> dict:
             no(f"{name} is not part of an action: choose its definition (a .json) and its code (a .py)")
         if end in named:
             no(f"choose one action: there are two .{end} files here")
-        most = actionsmod.MAX_SOURCE if end == "json" else actionsmod.MAX_CODE
-        if len(data) > most:
-            no(f"{name} is too large: {'a definition' if end == 'json' else 'the code'} is at most {most // 1024} KiB")
-        try:
-            named[end] = (name, data.decode("utf-8-sig").replace("\r\n", "\n"))
-        except UnicodeDecodeError:
-            no(f"{name} is not a text file")
+        named[end] = (name, from_file.text_of(name, data, *(
+            (actionsmod.MAX_SOURCE, "a definition") if end == "json" else (actionsmod.MAX_CODE, "the code"))))
     if "json" not in named:
         no("choose the action's definition too: the .json that says what it is called, reads and writes" if named else
            "choose an action's files: its definition (a .json) and its code (a .py)")
@@ -128,6 +124,7 @@ def read_files(files: list) -> dict:
         no(f"{name} is {exc}")
     if not isinstance(doc, dict):
         no(f"{name} is not an action's definition: it is not a JSON object")
+    from_file.right_kind(name, text, "action")
     if other := [k for k in doc if k not in FILE_KEYS]:
         no(f"{name} says {', '.join(sorted(other))}, which an action's definition has no place for: take it out. Who wrote and approved "
            f"an action, and its version, are what Nova records, never what a file says")
@@ -363,13 +360,8 @@ class ActionPages:
     def _file_form(aid: str = "") -> str:
         """Choosing an action's files, which fill the form. ``aid``: the action whose new version this is."""
         held = f'<input type="hidden" name="aid" value="{e(aid)}">' if aid else ""
-        return (f'<form method="post" action="/actions/from-file" enctype="multipart/form-data" class="card" id="ac-from-file">{held}'
-                f'<p><b>Is it written already?</b> Choose its two files together: the definition (.json) and the code (.py). They fill '
-                f'{"this form" if aid else "the form"}; nothing is saved until you propose it.</p>'
-                '<label class="btn secondary" style="cursor:pointer">From a file '
-                '<input type="file" name="file" multiple accept=".json,.py,application/json,text/x-python" required '
-                'onchange="this.form.submit()" style="width:0;height:0;opacity:0;position:absolute"></label>'
-                '<noscript><button class="secondary">Read it in</button></noscript></form>')
+        return from_file.card("/actions/from-file", "action", new=not aid, hidden=held).replace(
+            'class="card from-file"', 'class="card from-file" id="ac-from-file"', 1)
 
     def post_action_from_file(self, req):
         """The files of an action, shown in the form: nothing is saved until it is proposed there, as any action is."""

@@ -66,6 +66,15 @@ def test_a_view_saved_as_a_file_and_read_back_is_the_same(hub):  # noqa: F811
     assert "Coats" in hub.view(BOARD).source and "Coats" not in hub.view_file(kai, BOARD) and "How many" in hub.view_file(kai, BOARD)
 
 
+def test_a_views_file_chosen_on_a_page_is_opened_in_the_editor_and_saves_nothing(hub):  # noqa: F811
+    n = hub.db.records.count({"type": "View"})
+    body = (b'--xx\r\nContent-Disposition: form-data; name="file"; filename="for-leads.json"\r\nContent-Type: application/json\r\n\r\n'
+            + json.dumps(LEADS).encode() + b"\r\n--xx--\r\n")
+    code, _, out = App(hub, dev=True).handle("POST", "/define/views/from-file", {
+        "cookie": "nova_as=kai", "sec-fetch-site": "same-origin", "content-type": "multipart/form-data; boundary=xx"}, body)
+    assert code == 200 and "Read from the file for-leads.json" in out.decode() and hub.db.records.count({"type": "View"}) == n
+
+
 def test_a_file_that_names_a_record_or_is_no_view_is_refused(hub):  # noqa: F811
     lee, n = M(hub, "lee"), hub.db.records.count({"type": "View"})
     row = {"kind": "table", "title": "One", "type": "Checklist"}

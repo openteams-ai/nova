@@ -411,6 +411,11 @@ The settings stand between two lines of `---`, one to a line, and the instructio
 [Overlays and modules](overlays.md#a-skill-is-a-markdown-file) has the few rules it is written by. **Save as a file** on a skill's page gives
 such a file, and **From a file** opens one in the editor. A skill in JSON is read as before.
 
+**From a file** stands on the editor of a record type, a workflow, a screen, a view and a skill, as on an action's: choose the file of a
+definition written already, and its text is in the editor as if pasted, checked as it is when proposed. Choosing a file saves and proposes
+nothing. A file that is no text, over 256 KiB, of another kind ("this is a workflow, and here you make a screen") or, on the editor of one
+definition, of another id is refused in words.
+
 The answer is checked against the output fields exactly like a form a person fills in. A task in a workflow asks for
 the skill with `"skill": "client-brief"`, and any member in the groups that may take the exit and with the skill may take it: a person or an agent.
 
@@ -1957,8 +1962,8 @@ widgets. Its id is its address (`/views/<id>`): one made without an id, by a too
   one, else by the first date each has, else by when each record last changed. The widget keeps the search as it was typed
   (`"type": "Record", "query": "type = Task ORDER BY due"`), so the view lists what the search lists, for whoever opens it, under
   the columns the search showed.
-- **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page reads
-  one in as a new view. A file can't point at one organization's records: a condition or a link that names a record or a person is
+- **As a file.** *Save as a file* on a view's page gives the file a module or an overlay ships, and *From a file* on the Views page or in
+  a view's editor opens one there; nothing is kept until it is saved. A file can't point at one organization's records: a condition or a link that names a record or a person is
   refused, with the widget it is in, and is changed first. So is a limit that names people; one that names groups is in the file as `roles`.
 
 Organizations made before views were records keep theirs: each view in force became a record with its id at the first start, and its

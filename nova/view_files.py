@@ -121,9 +121,9 @@ class ViewFilesMixin:
             raise Invalid("this view can't be saved as a file: it names what only this organization has. Change these first", bad)
         return text
 
-    def read_view(self, member: dict, text: str, *, space: str | None = None, name: str = "") -> dict:
-        """A view's file read in as a new view, of ``space`` or of the whole organization, with the checks every view has. One whose id is
-        taken gets another."""
+    def view_from_file(self, text: str, did: str | None = None) -> str:
+        """The text of a view's file as this organization would keep it, kept nowhere: refused where it names what only another
+        organization has. ``did``: the view it becomes a new version of; else it is a new view, with another id where its own is taken."""
         from .hub import Invalid
         if len(text.encode("utf-8", "replace")) > MAX_BYTES:
             raise Invalid(f"the file is too large for a view (over {MAX_BYTES // 1024} KB)")
@@ -136,5 +136,14 @@ class ViewFilesMixin:
         if bad := named(self, text):
             raise Invalid("the file names records or people of the organization it was made in. Change these first", bad)
         said = str(doc.get("id") or doc.get("title") or "view")
-        said = str(doc.get("title") or "view") if defaults.layout_of(said) else said
-        return self.save_view(member, remarks.dumps({**doc, "id": self.free_view_id(said)}), f"Read from the file {name}" if name else "Read from a file", space=space)
+        if did is None:
+            said = str(doc.get("title") or "view") if defaults.layout_of(said) else said
+            return remarks.dumps({**doc, "id": self.free_view_id(said)})
+        if said != did and said != (defaults.layout_of(did) or (None,))[0]:
+            raise Invalid(f"this is the view {did}, and the file is the view {said}: a view keeps its id")
+        return remarks.dumps({**doc, "id": did})
+
+    def read_view(self, member: dict, text: str, *, space: str | None = None, name: str = "") -> dict:
+        """A view's file read in as a new view, of ``space`` or of the whole organization, with the checks every view has. One whose id is
+        taken gets another."""
+        return self.save_view(member, self.view_from_file(text), f"Read from the file {name}" if name else "Read from a file", space=space)

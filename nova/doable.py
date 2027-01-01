@@ -58,7 +58,7 @@ NOT_LISTED = {
     "api_view_draft": "draws what is being edited and keeps nothing",
     "api_screen_draft": "draws what is being edited and keeps nothing",
     "post_dashboard_from_text": "shows a text in the editor and keeps nothing",
-    "post_view_file": "shows a file's text in the editor and keeps nothing",
+    "post_definition_file": "shows a file's text in the editor and keeps nothing",
     "post_action_from_file": "shows an action's files in the form and keeps nothing",
     "post_action_try": "tries the text of an action on a record and keeps nothing: it runs code nobody has approved, so a person presses it",
     "post_settings_build": "shows a form's text and keeps nothing",
@@ -376,7 +376,6 @@ ENTRIES = (
        "post_import_bpmn", tool("propose_change"), "propose"),
     _e("definition.propose_code", "Propose code", "Propose an own action or a custom block.", DEFINITION,
        "post_action_propose post_block_propose api_propose_block", later(2), "propose"),
-    _e("definition.skill_file", "From a file", "Propose a skill from a file.", DEFINITION, "post_skill_file", later(2), "propose"),
     _e("definition.approve", "Approve", "Approve a definition, or put an earlier one back into force.", DEFINITION,
        "post_definition_verb:approve post_definition_verb:rollback post_workflow_verb:approve post_block_verb:approve "
        "post_action_verb:approve post_action_verb:rollback post_together:approve api_approve api_approve_block "

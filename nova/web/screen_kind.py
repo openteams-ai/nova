@@ -676,7 +676,8 @@ class ScreenPages:
             actions='<button class="secondary" name="keep" value="1" formnovalidate>Keep as a draft</button>',
             hidden=hidden + self._begun_field(begun))
         crumbs = [(ADDRESS, "Screens")] + ([(f"{ADDRESS}/{did}", name)] if did else [])
-        return self.layout(req, f"Screen: {name}" if did else "New screen", body, crumbs=crumbs, room="closed")
+        return self.layout(req, f"Screen: {name}" if did else "New screen", body + self.definition_file_card("screen", did or None),
+                           crumbs=crumbs, room="closed")
 
     def page_screen_type(self, req, did: str, users: list, begun: int | None = None):
         """Which type a screen is for, asked before the canvas opens: a new one, or one written before it said."""
@@ -690,7 +691,8 @@ class ScreenPages:
         body = (f'<p class="muted">{words}</p><form method="get" action="{at}" class="card">{kept}<label>Type of record '
                 f'<select name="for" required>{options}</select></label><div class="actions"><button class="primary">Continue</button>'
                 f'<a class="btn subtle" href="{text}">Edit as text instead</a></div></form>')
-        return self.layout(req, "Screen: which type of record" if did else "New screen", body, crumbs=[(ADDRESS, "Screens")])
+        return self.layout(req, "Screen: which type of record" if did else "New screen", body + self.definition_file_card("screen", did or None),
+                           crumbs=[(ADDRESS, "Screens")])
 
     def _new_screen(self, rt, use: str) -> dict:
         """What a new screen starts as: for making a record, with the fields a record must have; else empty."""

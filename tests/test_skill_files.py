@@ -94,8 +94,8 @@ def test_a_file_in_json_is_opened_as_markdown_and_one_that_is_no_skill_is_refuse
     assert text_of(send(yard, json.dumps(LETTER).encode(), "letter.json")[1]) == LETTER_MD
     page = send(yard, b"Just the words.\n")[1]
     assert text_of(page) == "Just the words.\n" and "neither Markdown with its settings on top" in page
-    assert "it is not a text file" in send(yard, b"\xff\xfe\x00")[1]
-    assert "over 256 KB" in send(yard, b"a" * (256 * 1024 + 1))[1]
+    assert "The file letter.md is not a text file" in send(yard, b"\xff\xfe\x00")[1]
+    assert "is too large: a skill is at most 256 KiB" in send(yard, b"a" * (256 * 1024 + 1))[1]
     assert "Choose a skill&#x27;s file" in send(yard, b"")[1]
 
 

@@ -31,7 +31,6 @@ class ViewPages:
         R("POST", r"/views/from-search", self.post_view_from_search)
         R("POST", r"/views/(?P<vid>[\w-]+)/(?P<verb>earlier|later|copy)", self.post_space_view)
         R("GET", r"/define/views/(?P<vid>[\w-]+)/file", self.page_view_file)
-        R("POST", r"/define/views/from-file", self.post_view_file)
 
     def _view_here(self, me, vid: str):
         """The view as it is now, for whoever may see it. NotFound for none, and in the same words for one of a space they may not open."""
@@ -116,7 +115,7 @@ class ViewPages:
 
     @staticmethod
     def view_file_form(space: str = "") -> str:
-        """Reading a view's file in, as a new view of ``space`` or of the whole organization."""
+        """A view's file, opened in the editor as a new view of ``space`` or of the whole organization (``from_file.py``)."""
         return ('<form method="post" action="/define/views/from-file" enctype="multipart/form-data" class="inline">'
                 + (f'<input type="hidden" name="space" value="{e(space)}">' if space else "") +
                 '<label class="btn secondary" style="cursor:pointer">From a file '
@@ -129,18 +128,6 @@ class ViewPages:
         body = self.hub.view_file(req["me"], vid).encode("utf-8")
         return Download(({"Content-Type": "application/json; charset=utf-8", "Content-Disposition": f'attachment; filename="{vid}.json"',
                           "Content-Security-Policy": "default-src 'none'; sandbox"}, body))
-
-    def post_view_file(self, req):
-        form = multipart(req)
-        f = form.get("file")
-        if not isinstance(f, tuple) or not f[2]:
-            raise Invalid("Choose a view's file, a .json.")
-        try:
-            text = f[2].decode("utf-8")
-        except UnicodeDecodeError:
-            raise Invalid("the file could not be read as a view", ["it is not a text file"]) from None
-        out = self.hub.read_view(req["me"], text, space=str(form.get("space") or "") or None, name=str(f[0] or "")[:200])
-        raise self._redirect(self.view_href(out["view_id"], out["ref"]))
 
     def view_href(self, vid: str, ref: str) -> str:
         """Where a view just saved is seen: its page, its space's tab, or its record's while nobody sees it yet."""

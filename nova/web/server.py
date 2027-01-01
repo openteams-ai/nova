@@ -5114,7 +5114,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             '<button name="keep" value="1" class="secondary" formnovalidate>Keep as a draft</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
-        return self.layout(req, title, body, crumbs=crumbs, room=True, scripts=("nodegraph.js",))
+        return self.layout(req, title, body + self.definition_file_card("workflow", wid or None), crumbs=crumbs, room=True,
+                           scripts=("nodegraph.js",))
 
     def post_propose(self, req):
         f = self.form(req)

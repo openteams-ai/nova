@@ -3665,7 +3665,7 @@ comma in a choice. A skill in JSON:
 ```
 
 In the browser a skill is Markdown too: its page, what a proposal changes, and the editor. **Save as a file** on its page gives the version
-in force as `<id>.md`, ready for a module's or an overlay's `skills/` folder. **From a file**, on the list of skills and beside a new one, opens a
+in force as `<id>.md`, ready for a module's or an overlay's `skills/` folder. **From a file**, on the list of skills and in a skill's editor, opens a
 file (Markdown or JSON) in the editor. Nothing is saved until it is proposed there.
 
 A ready-made prompt may be written the same way, `prompts/<id>.md`: its settings are `id`, `title`, `summary` and `argument`, with
