@@ -150,7 +150,10 @@ from . import decimals
 #        ``known_in``, a file field only a workflow writes whose addresses count as opened (``through.known`` in ``UNREAD``).
 # 1.372: an action listed with ``through`` may take the name of a file field of the run's own record (``own_fields``): a field only a
 #        workflow writes, said by the step as it stands, written instead of the action's own target or beside it (#770).
-CORE_CONTRACT = "1.372"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.373: a line taken out of a workflow specification asks what becomes of the records that are there, as one that is changed does (#768);
+#   the structure page says that a type's records are part of another with ``owner`` and ``hidden``, and writes the older ``part_of`` only
+#   over a field the type already has for it (#783)
+CORE_CONTRACT = "1.373"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
