@@ -16,7 +16,7 @@ from dmstree import target
 from nova import remarks
 from nova.places import moves_by_place
 from nova.web.server import App, make_handler
-from specs import approve
+from specs import approve, space
 from test_permission_spec_link import written
 from test_workflow_editor_in_browser import Driven
 
@@ -209,8 +209,8 @@ def test_a_type_says_where_it_is_kept_and_what_names_it_and_a_record_is_made_in_
         everyone = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
         spec = written(hub, rows=[{"types": ["Deal"], "comment": "view", **everyone}])
         approve(hub, spec, by="rana")
-        room = hub.create_record(M(hub, "rana"), "Space", {"name": "Sales", "permission_specification": {"reference": spec}})
-        page.go(f"/records/Deal/new?owned_by=Space/{room['id']}", who="rana")
+        room = space(hub, "Sales", permission_specification=spec)
+        page.go(f"/records/Deal/new?owned_by={room}", who="rana")
         page.fill("customer", "Sarah Martin")
         page.fill("site", "Elm Road")
         page.press('main form button.primary')
