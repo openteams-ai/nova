@@ -102,8 +102,8 @@ class MovesMixin:
 
     def retires_now(self, actor: dict, ref: str) -> bool:
         """Whether the Retire move by ``actor`` takes it out of force now (else it asks for that): a policy owner, where no second person
-        is asked, or a second person to whoever asked."""
-        if actor.get("kind") != "person" or not self.is_policy_owner(actor):
+        is asked, or a second person to whoever asked. Never a model acting for one: it may ask, and a person takes it out."""
+        if actor.get("kind") != "person" or acting.is_model(actor) or not self.is_policy_owner(actor):
             return False
         if not self.retire_rule_of(ref)[0]:
             return True

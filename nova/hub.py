@@ -3366,6 +3366,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         definitions into force alone. ``seen``: the digest of what they were shown."""
         if actor.get("kind") != "person":
             raise Denied("module code is reviewed by a person, never an agent")
+        if acting.is_model(actor):
+            raise Denied(acting.A_PERSONS)
         self.require(actor, "policy_owner", "organization:main", "review module code")
         if not wfmod.ID.fullmatch(name or ""):
             raise Invalid("name a module in the modules directory (letters, digits and dashes), not a path")
@@ -3479,6 +3481,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         hash over every file. It is put into force only by a second policy owner."""
         if actor.get("kind") != "person":
             raise Denied("connector code is reviewed by a person, never an agent")
+        if acting.is_model(actor):
+            raise Denied(acting.A_PERSONS)
         self.require(actor, "policy_owner", "organization:main", "review connector code")
         c = next((x for x in (self.pack.connectors if self.pack else []) if x.id == cid), None)
         if c is None and cid not in self._never_installed() and cid not in self._named_waiting():
@@ -14079,6 +14083,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The data an approval of ``row`` carries: ``{}`` for a plain one; the owner's alone data where the two-person rule
         (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
         rule's words where it refuses and there is no alone."""
+        if acting.is_model(actor):   # an approval is a person's, whatever groups their chat acts with
+            raise Denied(acting.A_PERSONS)
         why = self.approval_refusal(actor, row)
         extra = self._alone_data(actor, alone, bool(why) and self.second_person_asked(row)[1])
         if why and not extra:
