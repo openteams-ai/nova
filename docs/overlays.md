@@ -1432,7 +1432,7 @@ be kept in. The answer is data: `id`, `title` and `tabs`, each a label and the n
 
 A record others are kept in (they name it as their `owner` or their `parent`) lists them on its page: Contents on a space, a folder or
 a package, "Under this job" on any other. With nothing under it there is no list (a place says "Nothing in it yet"). Each row has the record's key and title, its status, who has it and when it is due (the field
-its type names with `due`), and its type, unless they are all of the same type as the record itself. A row with records under it
+its type marks `due`), and its type, unless they are all of the same type as the record itself. A row with records under it
 opens in place. Folders come first, then titles in order, until somebody puts them in order by hand: a row is dragged to its place, or
 moved with Alt and the up or down arrow, by whoever may edit it. Its order is part of where the record is kept, so no version is
 made, and every list of that place has it.
@@ -1512,16 +1512,16 @@ type has to add a field for it, and it is never empty:
 
 It gives no right: who may read, change or move a record is said by its scheme and its lifecycle as before.
 
-A type whose records name that person already says so in one line, and that field is the assignee, so there are never two:
+A type whose records name that person already marks the field, and that field is the assignee, so there are never two:
 
 ```json
-{
-  "assignee": "keeper"
-}
+{ "name": "keeper", "type": "member", "assignee": true }
 ```
 
-It is a member field that names one person, on the type's own access scheme. A type under another inherits the line. The core's
-`Page` says it of its `keeper`, `Subject` of its `responsible`. The field is then what is edited, with the rights and the version
+It is a member field that names one person, on the type's own access scheme. A type under another inherits the mark, and one
+field of a type says it. The type's key `"assignee": "<field>"`, which said it before, is read as it was, and holds over a
+mark from a type above. A date or date-and-time field says in the same way that a record is due then: `"due": true` (before:
+the type's key `"due": "<field>"`). The core's `Page` says its `keeper` is the assignee, `Subject` its `responsible`. The field is then what is edited, with the rights and the version
 of any edit, and no step of a workflow writes it. While it is empty, the record is still with someone, as any other is.
 
 On the record it is `meta.assignee`, a member's id; no write of a record sets it, `Hub.assign` does.
@@ -3262,7 +3262,7 @@ advanced search uses, and `due`:
 | `type` | its type, by its label | `==`, `!=`, `in`; a type takes in those under it | yes | yes |
 | `state` | where it is in its own workflow, in that workflow's words | `==`, `!=`, `in`; by its name or its words, in any type that has it | no | yes |
 | `place` | the record it is kept in | `under`, `==`, `!=`, `in` ([Anywhere under a place](#anywhere-under-a-place)) | no | yes |
-| `due` | the date it is due by: the field its own type names (`"due"`), whatever it is called there | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day, in the organization's time zone | yes | yes |
+| `due` | the date it is due by: the field its own type marks (`"due": true`), whatever it is called there | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day, in the organization's time zone | yes | yes |
 | `key` | its key | `==`, `!=`, `in` | yes | shown before the name |
 | `updated` | when it last changed | `==`, `!=`, `<`, `<=`, `>`, `>=`; a day is the whole of that day in the organization's time zone | yes | yes |
 | `assignee`, `reporter` | who has it, and who asked for it | `==`, `!=`, `in`; and what their own record says, one name on (`record.assignee.manager == me`), where that is words, a choice or a person | by their name | yes |

@@ -24,17 +24,17 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
     "": {
         "stays": "id label plural summary key field extends base abstract title short_title slug version strict "
                  "object_references parent owner link links number one_file dropped_notes",
-        "workflow": "lifecycle check signature due agent_drafts made_by instead_of change_kind_by assignee package keep "
+        "workflow": "lifecycle check signature agent_drafts made_by instead_of change_kind_by package keep "
                     "active",
         "space": "scheme access members workflow space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
-        "goes": "part_of unique pattern_field",
+        "goes": "part_of unique pattern_field due assignee",
         "decide": "subject contact followers also offered_in",
     },
     "field": {
         "stays": "name path type label required help target rel choices choices_from labels max_length format min max above "
                  "with scale unit min_rows max_rows from_file identifier agents people key_code made_from rank same "
-                 "default back row_key accept language match unique pattern",
+                 "default back row_key accept language match unique pattern assignee due",
         "workflow": "by note attach",
         "space": "scheme roles change_by self_change",
         "screen": "list show advanced tones fact graph empty",
@@ -85,6 +85,8 @@ GOES = {
                "organizations; docs: overlays, README",
     "pattern_field": "a yes/no field says \"pattern\": true in its place. shipped types say the mark; tests and older types say "
                      "the key",
+    "assignee": "a member field says \"assignee\": true in its place. shipped types say the mark; tests and older types say the key",
+    "due": "a date field says \"due\": true in its place. shipped types say the mark; tests and older types say the key",
     "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "
               "type form; shipped types and tests say it",
 }

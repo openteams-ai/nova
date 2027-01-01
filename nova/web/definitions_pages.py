@@ -1335,7 +1335,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
 # unchanged, in hidden inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
 TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "field")
 FIELD_FORM = ("name", "label", "type", "required", "unique", "choices", "target", "help", "scale", "unit", "default", "identifier",
-              "column", "min_rows", "max_rows")
+              "column", "min_rows", "max_rows", "assignee", "due")
+MARKS = {"assignee": ("member", "This person has the record"), "due": ("date datetime", "The record is due then")}
 SEVERAL = ("member", "reference", "choice")  # the kinds of field the form asks "May hold several" of
 COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
 
@@ -1474,6 +1475,7 @@ def doc_from_form(f: dict, id_for=None) -> dict:
     if isinstance(keep.get("key"), dict):  # a key taken from a record (key = { from = ... }) rides along: the box shows it
         doc["key"] = keep["key"]
     fields, listed, unlisted = [], {}, set()
+    renamed, unsaid = {}, []   # what a type's assignee and due keys name, as their boxes were left
     for i in range(_count(f, "f.n")):
         p = f"f.{i}."
         fd: dict = {"name": s(p + "name")}
@@ -1501,6 +1503,17 @@ def doc_from_form(f: dict, id_for=None) -> dict:
         if s(p + "help"):
             fd["help"] = s(p + "help")
         _field_extras(f, p, fd, s)
+        for k in MARKS:
+            keyed = s(p + k + "_keyed")   # the type's key names this field: its box stands for the key
+            if s(p + k):
+                if keyed:
+                    renamed[k] = fd["name"]
+                else:
+                    fd[k] = True
+            elif keyed:
+                unsaid.append(k)
+            elif s(p + k + "_no"):
+                fd[k] = False
         for k, v in _json(_one(f, p + "more")).items():
             fd.setdefault(k, v)
         fields.append(fd)
@@ -1509,6 +1522,11 @@ def doc_from_form(f: dict, id_for=None) -> dict:
     for k, v in keep.items():
         if k not in TOP_FORM:
             doc.setdefault(k, v)
+    for k, name in renamed.items():
+        if isinstance(doc.get(k), str):
+            doc[k] = name
+    for k in unsaid:
+        doc.pop(k, None)
     if isinstance(doc.get("unique"), list) and (unlisted or listed):
         keys = []
         for k in doc["unique"]:
@@ -1660,6 +1678,7 @@ def locate(problem: str, doc: dict) -> str | None:
                else "label" if "label" in rest else "help" if rest.strip().startswith("help") else
                "scale" if "scale" in rest else "unit" if rest.strip().startswith("unit")
                else "identifier" if rest.strip().startswith("identifier")
+               else "assignee" if rest.strip().startswith("assignee") else "due" if rest.strip().startswith("due")
                else {"choice": "default-choice", "boolean": "default-bool", "member": "default-me"}.get(
                    str(fields[i].get("type", "string")), "default") if rest.strip().startswith("default")
                else "min_rows" if "min_rows" in rest else "max_rows" if "max_rows" in rest else "")
@@ -2003,6 +2022,16 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
             return (f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}{k}" value="{value}"'
                     f'{at(id_)}{" checked" if dflt == value else ""}> {words}</label>')
 
+        def mark(k):
+            """The box of a field that says what it means for the record; ticked and marked ``_keyed`` where the type's key names it."""
+            kinds, words = MARKS[k]
+            keyed = not under and bool(name) and doc.get(k) == name
+            return when(kinds, typ in kinds.split() or keyed or fd.get(k) is True, (
+                (f'<input type="hidden" name="{p}{k}_keyed" value="1">' if keyed else "")
+                + (f'<input type="hidden" name="{p}{k}_no" value="1">' if fd.get(k) is False else "")
+                + f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}{k}" value="1"{at(f"{a}-{k}")}'
+                  f'{" checked" if keyed or fd.get(k) is True else ""}> {words}</label>' + err(f"{a}-{k}")))
+
         # what a new record starts as when the list is left alone
         alone = f"As {whose} has it: {({True: 'Yes', False: 'No'}).get(above_dflt, above_dflt)}" if kept else "Not chosen"
         cols = [c for c in fd.get("column") or [] if isinstance(c, dict)]
@@ -2024,6 +2053,7 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
                  f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}identifier" value="1"'
                  f'{at(f"{a}-identifier")}{" checked" if fd.get("identifier") else ""}> What people name a record by '
                  f'(a number or a code)</label>') if asks("identifier") else "",
+            mark("assignee"), mark("due"),
             when("date datetime", typ in ("date", "datetime") or dflt == "today",
                  starts("d.today", "today", "A new record starts at today's date", f"{a}-default")),
             when("member", typ == "member" or dflt == "me",
