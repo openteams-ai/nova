@@ -1,0 +1,16 @@
+{
+  "remark": [
+    "The provider sbir-facts as an action of an organization's own (#770): a step's context names it, action:own.facts-shown. The module does not run it yet.",
+    "It reads as whoever does the step, so an agent that may not open the workbook is shown none of it; and Nova gives an agent nothing that not",
+    "everybody who reads the submission may open, so its SME may read whatever the agent is told."
+  ],
+  "id": "sbir.facts-shown",
+  "title": "The facts of the bid workbook",
+  "summary": "The facts of the organization's bid workbook that a fill may use, with the rows that may not be cited left out.",
+  "record": "SbirPackage",
+  "reads": ["sme"],
+  "organization": ["dms.facts_workbook"],
+  "asks": {
+    "Document": ["title", "file", "revision"]
+  }
+}
