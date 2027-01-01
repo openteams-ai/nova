@@ -8,6 +8,8 @@
 # job starts one with scripts/test-mongo.sh.
 # The tests are cut into SHARDS_PER_JOB * the matrix's jobs shards (tests/conftest.py, NOVA_SHARD=i/n); a job runs its
 # shards at once against its own MongoDB. No secrets are used: agents in the tests run on a scripted stand-in model.
+# The night and a manual run take 16 jobs (of the 20 a public repository runs at once: a push to main needs 4) and may take
+# 90 minutes each; a job of theirs should need less than half of that. Cut off, a job still leaves its logs.
 name: tests
 
 # A pull request runs on its own pull_request event; a push runs only on main, so a branch with a pull request is not
@@ -49,14 +51,15 @@ jobs:
   tests:
     # the image is named, not `latest`: a runner image that moves under the suite is a source of variation
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    # every test takes far longer than the critical ones
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 90 || 40 }}
     strategy:
       # every run goes to the end and lists every failure: no job cancels the others, and inside a job the shards run
       # without pytest -x. Only a manual run with fast=true stops at the first failure (one failing job cancels the rest,
       # the shards run pytest -x and the first failing shard stops its siblings); coverage=true always runs everything.
       fail-fast: ${{ inputs.fast == true && !inputs.coverage }}
       matrix:
-        job: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[0, 1, 2, 3, 4, 5, 6, 7]' || '[0, 1, 2, 3]') }}
+        job: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]' || '[0, 1, 2, 3]') }}
     env:
       JOBS: ${{ strategy.job-total }}
       SHARDS_PER_JOB: 4    # a runner has 4 cores
@@ -166,12 +169,15 @@ jobs:
           path: ${{ runner.temp }}/test-uses
           retention-days: 14
 
-      - name: Keep the logs of a failure
-        if: failure()
+      # always: the night's issue reads every job's, and a job that was cut off is neither a success nor a failure
+      - name: Keep the logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logs-${{ matrix.job }}
-          path: ${{ runner.temp }}/logs/shard-*.log
+          path: |
+            ${{ runner.temp }}/logs/shard-*.log
+            ${{ runner.temp }}/logs/shard-*.ran
           retention-days: 5
 
       # always, so a shard that fails still gives its data; the files are named cov.<host>.<pid>.<random> (not dot-files,
@@ -185,15 +191,18 @@ jobs:
           retention-days: 5
 
   # What the night found is told in one issue: opened, or commented on while it is open, and closed by the next night that passes.
-  # It names the failed tests, from the logs the jobs kept, and nothing else of what they printed.
+  # It names the failed tests and the parts that did not finish (scripts/ci-issue.sh), and nothing else of what they printed.
   nightly:
     needs: tests
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         if: needs.tests.result != 'success'
         continue-on-error: true   # a job that died before it kept a log is still reported
@@ -208,6 +217,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RESULT: ${{ needs.tests.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JOBS: 16             # the night's matrix above
+          SHARDS_PER_JOB: 4
         run: |
           open=$(gh issue list --label nightly --state open --json number,title --jq '[.[] | select(.title == "Nightly tests failed")][0].number // empty')
           if [ "$RESULT" = success ]; then
@@ -217,10 +228,7 @@ jobs:
           {
             echo "The nightly run did not pass at $GITHUB_SHA: $RUN"
             echo
-            echo '```'
-            # the test's name alone: what follows it on the line is log text
-            cat logs/shard-*.log 2>/dev/null | sed -nE 's/^((FAILED|ERROR) [^ []+).*/\1/p' | sort -u | head -n 100
-            echo '```'
+            scripts/ci-issue.sh logs "$JOBS" "$SHARDS_PER_JOB"
           } > body.md
           if [ -n "$open" ]; then
             gh issue comment "$open" --body-file body.md

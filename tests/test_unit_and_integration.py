@@ -4,6 +4,7 @@ when it is asked for."""
 import importlib
 import inspect
 import os
+import re
 import socketserver
 import subprocess
 import sys
@@ -127,3 +128,48 @@ def test_github_runs_the_critical_tests_of_a_change_and_every_test_each_night():
     assert 'cron: "17 5 * * *"' in said and 'chosen="--critical --since $BEFORE"' in said and "fetch-depth: 0" in said
     assert said.count('"$RUNNER_TEMP/logs" --integration $chosen\n') == 1
     assert "if: env.EVERY == 'true' && !inputs.coverage" in said and "name: test-uses-${{ matrix.job }}" in said   # for `pytest --near`
+    # every test, each night: 16 jobs of 90 minutes, and the issue is told of as many parts as there are
+    jobs = re.search(r"workflow_dispatch'\) && '\[([0-9, ]+)\]'", said)[1].split(",")
+    assert jobs == [f"{' ' if i else ''}{i}" for i in range(16)] and f"JOBS: {len(jobs)} " in said
+    assert "SHARDS_PER_JOB: 4    #" in said and 'scripts/ci-issue.sh logs "$JOBS" "$SHARDS_PER_JOB"' in said and "SHARDS_PER_JOB: 4\n" in said
+    assert "&& 90 || 40 }}" in said
+    # a job cut off at its time limit is neither a success nor a failure: its logs are kept all the same
+    assert "- name: Keep the logs\n        if: always()\n" in said and "/logs/shard-*.ran" in said
+
+
+# The run a job makes, for real, on two small files: one part runs to its end and one dies in a test, as when a job is cut off.
+def test_a_job_that_was_cut_off_still_says_what_failed_and_how_far_it_got(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("def test_passes():\n    pass\n\ndef test_fails():\n    assert not 'words of the log'\n")
+    (tmp_path / "tests" / "test_b.py").write_text(
+        "import os, pytest\n\n@pytest.mark.parametrize('what', ['made by the test'])\ndef test_fails_early(what):\n    assert False\n\n"
+        "def test_dies():\n    os._exit(1)\n\ndef test_never_reached():\n    pass\n")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("NOVA_SHARD", "NOVA_DATABASE_NAME", "NOVA_TEST_RECORD", "NOVA_CI_COVERAGE", "PYTEST_ADDOPTS")}
+    env.update(PATH=f"{os.path.dirname(sys.executable)}:{env['PATH']}", PYTHONPATH=str(conftest._ROOT / "tests"), NOVA_TEST_ALL="1")
+
+    def run(*command) -> str:
+        return subprocess.run(["sh", *command], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120).stdout
+
+    run(str(conftest._ROOT / "scripts/ci-shards.sh"), "0", "1", "2", "logs", "-p", "conftest")
+    told = run(str(conftest._ROOT / "scripts/ci-issue.sh"), "logs", "2", "2")
+    ran = {p.stem: p.read_text() for p in (tmp_path / "logs").glob("*.ran")}
+    cut = next(k for k, v in ran.items() if "test_b.py" in v).split("-")[1]
+    assert told.splitlines() == [
+        "Not every part finished, so there may be more failures than those named here:", "",
+        f"- shard {cut} of 4 (job 0): stopped after 1 of 3 tests, while on `tests/test_b.py::test_dies`",
+        "- shard 2 of 4 (job 1): left no log", "- shard 3 of 4 (job 1): left no log", "",
+        "```", "FAILED tests/test_a.py::test_fails", "FAILED tests/test_b.py::test_fails_early", "```"], ran
+    summary = run(str(conftest._ROOT / "scripts/ci-summary.sh"), "logs")
+    assert f"shard-{cut}: stopped before the end, after 1 of 3 tests\n" in summary
+    assert "FAILED tests/test_b.py::test_fails_early[made by the test]" in summary
+
+
+def test_the_issue_of_a_night_whose_parts_all_finished_says_so(tmp_path):
+    for i in range(2):
+        (tmp_path / f"shard-{i}.ran").write_text("of 1\non t\nran\nend 0\n")
+    said = subprocess.run(["sh", str(conftest._ROOT / "scripts/ci-issue.sh"), str(tmp_path), "1", "2"], capture_output=True, text=True, check=True).stdout
+    assert said == "Every part finished and no test failed: something else did, see the run.\n"
+    (tmp_path / "shard-1.ran").write_text("of 3\non t\nran\nend 2\n")   # interrupted: pytest ended, its tests did not
+    said = subprocess.run(["sh", str(conftest._ROOT / "scripts/ci-issue.sh"), str(tmp_path), "1", "2"], capture_output=True, text=True, check=True).stdout
+    assert "- shard 1 of 2 (job 0): stopped after 1 of 3 tests\n" in said

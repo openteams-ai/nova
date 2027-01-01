@@ -3,7 +3,9 @@
 # As with pytest itself, the suite is the unit tests, on the stand-in for MongoDB in memory; with --integration it is every
 # test, on the MongoDB in NOVA_TEST_DATABASE. It is cut into JOBS * PER_JOB shards; this job runs shards JOB*PER_JOB ..
 # JOB*PER_JOB+PER_JOB-1, at once (conftest.py reads NOVA_SHARD=i/n and NOVA_SNAPSHOTS). Each shard's output goes to
-# LOGDIR/shard-i.log and, when it ends, to the job log. The job fails when any shard does.
+# LOGDIR/shard-i.log and, when it ends, to the job log. As it goes a shard also writes the names of the tests it is on and
+# of those that failed to LOGDIR/shard-i.ran (conftest.py), which says how far it got when the job is cut off. The job fails
+# when any shard does.
 # With NOVA_CI_COVERAGE set (a manual run asking for coverage), each shard runs under coverage and writes its data to
 # LOGDIR/coverage/cov.<host>.<pid>.<random> (a name without a leading dot, so the artifact upload keeps it).
 # With NOVA_TEST_ALL=1 set (every CI run, unless a manual run asks for fast=true; always when measuring coverage) there is
@@ -17,6 +19,7 @@ all=""; case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
 job=$1; jobs=$2; per=$3; logs=$4; shift 4
 total=$((jobs * per))
 mkdir -p "$logs" "$logs/snapshots"
+logs=$(cd "$logs" && pwd)
 # the hubs the tests start from are built once and shared by this job's shards
 snaps=$(cd "$logs/snapshots" && pwd)
 pytest="python -m pytest"
@@ -67,7 +70,7 @@ for k in $(seq 0 $((per - 1))); do
   i=$((job * per + k))
   # a subshell per shard, which records the shard's exit code in a file (see scripts/test-parallel.sh)
   (
-    NOVA_SHARD=$i/$total NOVA_SNAPSHOTS=$snaps \
+    NOVA_SHARD=$i/$total NOVA_SNAPSHOTS=$snaps NOVA_TEST_PROGRESS=$logs/shard-$i.ran \
       $pytest -q -rfE -p no:cacheprovider $xflag "$@" tests >"$logs/shard-$i.log" 2>&1
     echo $? >"$logs/shard-$i.rc.tmp"; mv "$logs/shard-$i.rc.tmp" "$logs/shard-$i.rc"
   ) &

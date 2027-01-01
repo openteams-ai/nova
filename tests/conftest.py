@@ -1524,9 +1524,44 @@ def pytest_fixture_setup(fixturedef):
         return (yield)
 
 
-def pytest_sessionfinish(session):
+def pytest_sessionfinish(session, exitstatus):
     if USES is not None and not session.config.option.collectonly:
         USES.write()
+    _progress("end", int(exitstatus))
+
+
+# NOVA_TEST_PROGRESS names a file this part writes as it goes (scripts/ci-shards.sh), so that a job cut off at its time limit
+# still says which tests failed and how far it got (scripts/ci-issue.sh): names and numbers only. Taken out of the
+# environment, so that a pytest a test starts writes nothing there.
+_PROGRESS = os.environ.pop("NOVA_TEST_PROGRESS", "")
+
+
+def _progress(*said) -> None:
+    if _PROGRESS:
+        with open(_PROGRESS, "a", encoding="utf-8") as f:
+            print(*said, file=f)
+
+
+def pytest_collection_finish(session):
+    _progress("of", len(session.items))
+
+
+def pytest_collectreport(report):
+    if report.failed:
+        _progress("ERROR", report.nodeid)
+
+
+def pytest_runtest_logstart(nodeid):
+    _progress("on", nodeid)
+
+
+def pytest_runtest_logreport(report):
+    if report.failed:
+        _progress("FAILED" if report.when == "call" else "ERROR", report.nodeid)
+
+
+def pytest_runtest_logfinish():
+    _progress("ran")
 
 
 def pytest_terminal_summary(terminalreporter, config):
