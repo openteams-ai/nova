@@ -473,7 +473,7 @@ def _covers_lent(hub, rt) -> str | None:
     for tid in _chain(rt):
         said = next((x["meaning"] for _, x in _usual_said(hub, tid) if x.get("covers")), None) \
             or _former(hub, tid, "package", "signed")
-        if said and said not in rt.dropped_signatures:
+        if said:   # (also one a kind drops: a package with no signature over what it holds is refused, ``_unsigned_package``)
             return said
     return None
 

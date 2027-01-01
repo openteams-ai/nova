@@ -2286,8 +2286,9 @@ class CatalogMixin:
     def _unsigned_package(self, rt: schema.RecordType, source: str) -> list[str]:
         """Why an organization's own text ``source`` of the package type ``rt`` cannot be: ``package.signed`` is no signature of
         it, also where it has none. A module's text proposed again also has what the version in force has."""
-        signed = (rt.package or {}).get("signed")
-        if not signed or workflow_says.signatures_lent(self, rt).signature(signed):
+        lent = workflow_says.signatures_lent(self, rt)   # (which signature covers it may be one it does not say)
+        signed = (lent.package or {}).get("signed")
+        if not signed or lent.signature(signed):
             return []
         if workflow_says.modules_text(self, rt.id, {"source": source}) \
                 and (old := self.record_type(rt.id)) is not None and old.signature(signed):
