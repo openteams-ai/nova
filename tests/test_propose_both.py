@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import pytest
 
 from conftest import M, a_document_space, say_access
-from nova import approved, specifications
+from nova import approved, plain, specifications
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_check_together import FLOW, LOAN, in_force, kept
@@ -41,8 +41,13 @@ def propose(hub, server, flow, who="jo", spec=STANDARD, **more):  # noqa: F811
     return headers["Location"] if code == 303 else page.decode()
 
 
+def own(rows) -> list:
+    """The lines but those of Nova's own plain workflow, for the types that have none (#768)."""
+    return [x for x in rows or [] if x["workflow"] != plain.ID]
+
+
 def lines(hub) -> list:
-    return specifications.says(hub, STANDARD).get("workflows") or []
+    return own(specifications.says(hub, STANDARD).get("workflows"))
 
 
 def state(hub) -> str:
@@ -117,7 +122,7 @@ def test_withdrawn_or_declined_the_specification_says_what_is_in_force(hub, serv
     tid = propose(hub, server, FLOW).removeprefix("/define/together/")
     hub.withdraw(M(hub, by), "workflow", "equipment-loan", 1, "not yet")
     assert statuses(hub, tid) == ["withdrawn"] and state(hub) == approved.DRAFT
-    assert (hub.records.read(*STANDARD.split("/")).get("workflows") or []) == [] == lines(hub)
+    assert own(hub.records.read(*STANDARD.split("/")).get("workflows")) == [] == lines(hub)
     propose(hub, server, {**FLOW, "title": "Lend tools"})   # and the next one finds it free
     assert state(hub) == approved.REVIEW
 
