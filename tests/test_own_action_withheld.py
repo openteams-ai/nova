@@ -162,7 +162,7 @@ def test_the_error_of_a_core_action_is_shown_as_it_was(hub, monkeypatch):
     def down(*_a, **_k):
         raise ValueError("the pager is down")
     monkeypatch.setitem(engmod.CORE_ACTIONS, "record.comment", down)
-    put_in_force(hub, flow({"by": "jo", "body": "why: {{record.reasonCode}}"}, action="record.comment"))
+    put_in_force(hub, flow({"by": "jo", "body": "why: {{record.class.code}}"}, action="record.comment"))
     run = go(hub)
     assert json.loads(get(hub, "jo", f"/api/runs/{run['id']}"))["steps"]["weigh"]["error"] == "the pager is down"
     ev = event(hub, "jo", run, "step.failed")
@@ -331,7 +331,7 @@ def test_the_notice_of_a_core_actions_failure_says_why(hub, monkeypatch):
     def down(*_a, **_k):
         raise ValueError("the pager is down")
     monkeypatch.setitem(engmod.CORE_ACTIONS, "record.comment", down)
-    put_in_force(hub, flow({"by": "jo", "body": "why: {{record.reasonCode}}"}, action="record.comment"))
+    put_in_force(hub, flow({"by": "jo", "body": "why: {{record.class.code}}"}, action="record.comment"))
     assert all("Weigh failed: the pager is down. " in t for t in notices(hub, go(hub)).values())
 
 
