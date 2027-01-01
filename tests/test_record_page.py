@@ -502,8 +502,7 @@ def test_moving_a_type_under_another_proposes_a_required_reference_to_its_new_ow
                       form={"type": "Hazard", "op": "owner", "owner": "Visit"})
     assert code == 303, page
     doc = remarks.loads(hub.definition_versions("type", "Hazard")[0]["source"])
-    f = next(x for x in doc["field"] if x["name"] == doc["part_of"])
-    assert f["type"] == "reference" and f["required"] and "Visit" in str(f["target"])
+    assert (doc["owner"], doc["hidden"], "part_of" in doc) == ("Visit", True, False)   # no field of its own named a visit
     code, page = call(server, "POST", "/define/structure", rana,
                       form={"type": "Calibration", "op": "owner", "owner": ""})
     assert code == 303, page

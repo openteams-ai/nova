@@ -420,25 +420,30 @@ class StructurePages:
                 doc.pop("part_of", None)
                 return json_dumps(doc), words
             fields = doc.setdefault("field", [])
-            if len(said) > 1 or len(new) > 1:  # the older way, over a field that points at each of them
-                fd = next((x for x in fields if x.get("name") == doc.get("part_of")), None)
+            old_part = doc.get("part_of")
+            fd = None
+            if old_part and (len(said) > 1 or len(new) > 1):  # the older way, over a field that points at each of them
+                fd = next((x for x in fields if x.get("name") == old_part), None)
                 if fd is None:
                     raise Invalid(f"the field that says what {schema.mid_sentence(rt.plural)} are part of is not one of its own: "
                                   f"change it in the type's text")
                 fd["target"] = new
-            else:
+            elif len(new) == 1:  # a field of its own that already points there: the records there are hold it
                 fd = next((x for x in fields if x.get("type") == "reference"
                            and new[0] in hub.concrete([x["target"]] if isinstance(x.get("target"), str)
                                                       else x.get("target") or [])), None)
-            if fd is None:  # a reference to the owner, required: a part never exists without it
-                name = new[0][:1].lower() + re.sub(r"\W", "_", new[0][1:])
-                while any(x.get("name") == name for x in fields):
-                    name += "_"
-                fd = {"name": name, "label": rts[new[0]].label, "type": "reference", "target": new}
-                fields.append(fd)
-            fd["required"] = True
-            old_part = doc.get("part_of")
-            doc["part_of"] = fd["name"]
+            if fd is None:  # none does: kept there, in the core's own field for that
+                doc.pop("part_of", None)
+                doc["owner"] = new[0] if len(new) == 1 else new
+                doc["hidden"] = True
+                if len(new) == 1:
+                    fields.append({"name": schema.OWNER_FIELD, "label": rts[new[0]].label})
+                if not fields:
+                    doc.pop("field")
+                name = schema.OWNER_FIELD
+            else:
+                fd["required"] = True
+                doc["part_of"] = name = fd["name"]
             for sc in doc.get("screen", []):  # a required field is on every screen a record is made on
                 if "create" not in (sc.get("on") or []):
                     continue
@@ -446,8 +451,8 @@ class StructurePages:
                     [t["fields"] for t in sc.get("tab", [])[:1] if isinstance(t.get("fields"), list)]
                 for entries in lists:
                     names = schema.entry_names(entries)
-                    if fd["name"] not in names:
+                    if name not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
-                        entries.insert(at, fd["name"])
+                        entries.insert(at, name)
             return json_dumps(doc), words
         raise Invalid(f"there is no change {op!r}")

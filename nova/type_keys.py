@@ -76,8 +76,9 @@ DECIDE = {   # (table, key) -> why it is not settled
 # The keys of a type that go: what uses each, counted on 2026-12-30. No shipped module, base type or overlay says any
 # of them but ``unique``; the keys of their tables go with them.
 GOES = {
-    "part_of": "code: owners, hub, schema and the pages of owned records (which also read it for owner with hidden); "
-               "tests: the workshop, sailing school and neutral test organizations; docs: overlays, AGENTS.md, README",
+    "part_of": "read into owner with hidden, over the type's own field, whose records hold it: no shipped type says it and Nova "
+               "writes it only where such a field is already there; tests: the workshop, sailing school and neutral test "
+               "organizations; docs: overlays, README",
     "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "
               "type form; shipped types and tests say it",
 }
