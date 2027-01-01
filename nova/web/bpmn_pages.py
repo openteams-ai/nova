@@ -68,7 +68,7 @@ class BpmnPages:
             wid = remarks.loads(out.source).get("id")
         except Exception:  # noqa: BLE001 - the editor shows the text either way
             wid = None
-        wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
+        wid = wid if isinstance(wid, str) and wid in self._open_workflows(req["me"]) else None
         if wid:   # over a workflow that is there: what people wrote beside its states and edges stays
             try:
                 out = bpmn.keeping_remarks(out, self.hub.workflow(wid)[1]["source"])

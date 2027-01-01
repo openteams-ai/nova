@@ -738,3 +738,34 @@ def test_at_a_phone_s_width_a_finger_pans_draws_a_wire_and_adds_and_nothing_scro
         page.run("document.querySelector('#wf-canvas').scrollIntoView()")
         page.until("document.querySelector('#wf-canvas .ng-node.sel')")
         assert seen(page, "#wf-canvas .ng-node.sel")
+
+
+def test_a_new_workflows_id_is_made_from_its_title_until_it_is_saved(hub):
+    """"My workflow" is no id to keep: a second one would propose a new version of the first. One typed by hand is left."""
+    title = '[placeholder="Name the workflow"]'
+    with editing(hub) as page:
+        def name(words):
+            page.run(f"(() => {{ const i = document.querySelector('{title}'); i.focus(); i.select(); }})()")
+            page.type(words)
+            page.until(f"{MODEL}.includes({json.dumps(words)})")
+        page.click("[data-settings]")
+        name("Équipement: lend & return")
+        assert model(page)["id"] == "equipement-lend-return"
+        name("Plain")   # there is a workflow of that id: never its id, or this would be a new version of it
+        assert hub.versions("plain") and model(page)["id"] == "plain-2"
+
+
+def test_an_id_made_from_the_title_takes_the_next_number_where_one_kept_from_the_writer_has_it(hub):
+    """Somebody else's draft has the id the title makes: the editor can't know, so the server numbers it, without saying why."""
+    sam = next(m for m in hub.members() if m["kind"] == "person" and m["id"] != "jo" and hub.is_policy_owner(m))
+    hub.keep_draft(sam, "workflow", json.dumps({"id": "lending", "title": "Lending", "record": "", "start": {"label": "Begun"}}))
+    with editing(hub) as page:
+        page.click("[data-settings]")
+        page.run("(() => { const i = document.querySelector('[placeholder=\"Name the workflow\"]'); i.focus(); i.select(); })()")
+        page.type("Lending")
+        page.until(f"{MODEL}.includes('\"lending\"')")
+        page.key("Enter")   # the popup is done, and what was typed stays
+        page.until(f"!{OPENED}")
+        page.click("#wf-propose [name=keep]")
+        page.until("location.pathname === '/workflows/lending-2'")
+    assert [v["author"] for v in hub.versions("lending-2")] == ["jo"] and len(hub.versions("lending")) == 1

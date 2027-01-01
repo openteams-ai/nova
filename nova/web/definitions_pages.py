@@ -1169,7 +1169,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         if kind == "view":
             seen["query"] = {"space": space} if space else {}
             return self.page_dashboard_edit(seen, did, source=self.hub.view_from_file(text, did), note=f"Read from the file {name}")
-        if not did and named and (self.hub.versions(named) if kind == "workflow" else self.hub.definition_versions(kind, named)):
+        if not did and named and (named in self._open_workflows(req["me"]) if kind == "workflow" else self.hub.definition_versions(kind, named)):
             did = named   # there is one of that id: its editor, where the change is seen against what is in force
             if kind == "screen":
                 self._screen_refusal(req["me"], did)

@@ -3334,8 +3334,23 @@ function editor(root, boot) {
   }
   const partAt = (path) => { const x = selectionAt(path); return x && x.type !== "workflow" ? x : null; };  // the workflow is no part of the drawing
   function focusPart(else_) { if (!(marked && graph && graph.focus(marked))) (else_ || addB).focus(); }
+  // The id of a workflow not saved yet is made from its title, as a record type's is, and is never one another has (boot.taken).
+  // One typed by hand is left as it is.
+  const slug = (title) => String(title || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    .replace(/^[^a-z]+|-+$/g, "") || "my-workflow";
+  function idFrom(title) {
+    const base = slug(title);
+    let id = base;
+    for (let n = 2; (boot.taken || []).includes(id); n++) id = base + "-" + n;
+    return id;
+  }
+  const madeIds = new Map();  // each id made here -> what it was made from, before any number: the server is told which it is
+  if (wf && (wf.id === "my-workflow" || wf.id === idFrom(wf.title))) madeIds.set(wf.id, wf.id === "my-workflow" ? wf.id : slug(wf.title));
+  function nameId() { if (!boot.locked_id && wf && madeIds.has(wf.id)) { wf.id = idFrom(wf.title); madeIds.set(wf.id, slug(wf.title)); } }
+  nameId();
   function changed(rebuild) {
     dirty = true;
+    nameId();
     if (pop.isOpen()) {  // one step, and drawn, once Done is pressed
       held.touched = true;
       if (rebuild) pop.draw();
@@ -5205,6 +5220,11 @@ function editor(root, boot) {
   form.addEventListener("submit", () => {  // the text tab sends its text; the diagram sends its model, which the hub writes out
     if (tab === "toml" || !wf) { sourceIn.value = tomlBox.value; modelIn.value = ""; }
     else { sourceIn.value = ""; modelIn.value = JSON.stringify(wf); }
+    if (form.elements.made) {
+      let id = wf && wf.id;
+      if (sourceIn.value) { try { id = JSON.parse(sourceIn.value).id; } catch (e) { id = null; } }
+      form.elements.made.value = madeIds.get(id) || "";
+    }
     dirty = false;
   });
   if (wf && !(boot.problems || []).length) followType();  // the organization's main record type may have states

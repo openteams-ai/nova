@@ -45,6 +45,8 @@ Two things hold at every level:
   (it is checked then, and waits for a second policy owner under the same version number) or drops it. Each draft is one person's; somebody else
   begins their own from it, and then neither of the two approves it. When another version comes into force meanwhile, the draft isn't sent until its author has seen that one and
   kept the draft again, so nothing approved is quietly undone.
+- **Create workflow makes a new one, never a version of one there is.** Its id is made from its title, with a number where that one is
+  taken; an id typed by hand that is taken is refused. A new version is proposed from the workflow's own page.
 - **A view is a record, and nobody approves it.** It runs no code, changes no record and shows each reader only the records they may
   read, so it is in force once it is saved ([A view](#a-view)). An organization that wants them reviewed gives the View type a workflow.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for

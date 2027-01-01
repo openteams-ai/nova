@@ -386,8 +386,8 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         page.chrome.events[:] = [e for e in page.chrome.events if e.get("method") != "Page.loadEventFired"]
         page.key("Enter")
         page.chrome.event("Page.loadEventFired")
-        assert hub.versions("my-workflow"), page.run("location.pathname + ': ' + document.body.innerText.slice(0, 2000)")
-    proposed = hub.versions("my-workflow")[0]
+        assert hub.versions("monday-quality-pack"), page.run("location.pathname + ': ' + document.body.innerText.slice(0, 2000)")
+    proposed = hub.versions("monday-quality-pack")[0]
     doc = remarks.raw(proposed["source"])
     assert proposed["status"] == "proposed" and doc["title"] == "Monday quality pack" and doc["deadline"] == {"within": "5d"}
     assert doc["trigger"] == {"schedule": "weekly mon 08:00"} and doc["record"] == "Customer"

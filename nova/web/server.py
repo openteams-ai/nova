@@ -244,6 +244,8 @@ def _json(obj) -> bytes:
 SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.top");if(t&&document.querySelector("#side .ot-panel"))'
             'document.getElementById("side").scrollTop=t}catch(e){}})()</script>')
 
+# What the editor of "Create workflow" sends with its text: that it is a new one, and the id its script made from the title, if it did.
+NEW_FIELDS = '<input type="hidden" name="new" value="1"><input type="hidden" name="made">'
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, UnreadPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ListPages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, SpecificationSetPages, SpecificationNewPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
@@ -4852,10 +4854,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return f'<div class="card run-head"><dl class="run-now">{rows}</dl>{extra}</div>'
 
     # ------------------------------------------------------------------------------------------ workflows
-    def _propose_form(self, source, note="", problems=None, unnamed=None, begun=None) -> str:
+    def _propose_form(self, source, note="", problems=None, unnamed=None, begun=None, new=False) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
-        return (f'{probs}<form method="post" action="/workflows/propose" class="card">{self._begun_field(begun)}<label>Workflow (JSON)'
+        return (f'{probs}<form method="post" action="/workflows/propose" class="card">{self._begun_field(begun)}{NEW_FIELDS if new else ""}<label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
@@ -5069,7 +5071,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 source = self._new_workflow(req["me"])
         problems = self.told(problems or [])
         if req["query"].get("plain"):
-            return self.layout(req, "Edit workflow", self._draft_said(req["me"], "workflow", wid, begun) + self._propose_form(source, note, problems, self._draft_unnamed(req["me"], source), begun))
+            return self.layout(req, "Edit workflow", self._draft_said(req["me"], "workflow", wid, begun) + self._propose_form(
+                source, note, problems, self._draft_unnamed(req["me"], source), begun, new=not wid))
         try:
             data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
         except remarks.TextError:
@@ -5087,7 +5090,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            "agent_work": self._draft_agent_work(source) if visual else [],
                            "unnamed": self._draft_unnamed(req["me"], source), "warnings": self._draft_warnings(source),
                            "starters": starters, "starter": None if wid else remarks.raw(self._new_workflow(req["me"])),
-                           "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
+                           "locked_id": bool(wid), "taken": [] if wid else sorted(self._open_workflows(req["me"])), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
         title = "Create workflow"
         crumbs = [("/workflows", "Workflows")]
@@ -5119,6 +5122,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             f'spellcheck="false" aria-label="Workflow text">{"" if visual else e(source)}</textarea></div>'
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
             f'<input type="hidden" name="source"><input type="hidden" name="model">{self._begun_field(begun)}<div class="status" id="wf-status"></div>'
+            f'{"" if wid else NEW_FIELDS}'
             f'<input name="note" value="{e(note)}" placeholder="What changes, and why" required aria-label="What changes, and why">'
             '<button>Propose change</button>' + self._naming_button([], "") +
             '<button name="keep" value="1" class="secondary" formnovalidate>Keep as a draft</button></form></div>'
@@ -5131,10 +5135,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         f = self.form(req)
         source = source_of(f)  # the text editor's text, or the visual editor's model written out
         naming = f.get("specification", "") if f.get("both") and not f.get("keep") else ""
-        items = [{"kind": "workflow", "id": self._source_id(source), "source": source}] if naming else []
         hub, me, note = self.hub, req["me"], f.get("note", "")
         begun = self._begun(req, "workflow", None)
+        items = []
         try:
+            if f.get("new"):   # from "Create workflow": never a version of a workflow there is
+                source = self._under_a_new_id(source, f.get("made", ""))
+            items = [{"kind": "workflow", "id": self._source_id(source), "source": source}] if naming else []
             draft = self._own_draft(me, "workflow", source)
             if naming and (begun or draft and draft.get("based_on")):
                 raise Invalid("A change begun from somebody else's draft is proposed on its own. Propose it, then name it on the page of "
@@ -5148,7 +5155,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             out = self._kept_or_proposed(me, "workflow", source, note, begun, bool(f.get("keep")))
         except Invalid as exc:
             wid = self._source_id(source)
-            wid = wid if wid and self.hub.versions(wid) else None
+            wid = wid if wid and not f.get("new") and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
                                            problems=self._own_problems(exc.problems or [str(exc)], items))
         raise Redirect(f"/workflows/{out['workflow_id']}#v{out['version']}")
@@ -5227,6 +5234,27 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def _unnamed_html(unnamed: dict) -> str:
         link = f' <a href="{e(unnamed["href"])}">{e(schema.sentence(unnamed["link"]))}</a>' if unnamed["href"] else ""
         return f'<p class="ed-type">{e(unnamed["says"])}{link}</p>'
+
+    def _open_workflows(self, me: dict) -> set[str]:
+        """The workflows ``me`` may open already: those in force that are not kept from them, and those they wrote a version of. Nothing
+        is told of any other, not even its id."""
+        hub = self.hub
+        in_force = {w["workflow"].id for w in hub.workflows()}
+        return ({wid for wid in in_force if not hub.kept_from(me, hub.definition_ref("workflow", wid))}
+                | {r["workflow_id"] for r in hub.db.workflow_versions.find({"author": me["id"]}, fields=["workflow_id"])})
+
+    def _under_a_new_id(self, source: str, made: str) -> str:
+        """A new workflow's text under an id no workflow has. An id Nova gave it (made from the title: ``made``, before any number; or the
+        one a new text starts with) takes the next free number; one typed by hand is refused, saying no more than that it is taken."""
+        wid = self._source_id(source)
+        if not wid or not self.hub.versions(wid):
+            return source
+        if wid == "my-workflow":
+            made = wid
+        if not made or not re.fullmatch(re.escape(made) + r"(-\d+)?", wid):
+            raise Invalid("the workflow has problems", [f"id: the id {wid} is taken, choose another id"])
+        free = next(x for n in itertools.count(2) if not self.hub.versions(x := f"{made}-{n}"))
+        return editor_text({**remarks.raw(source), "id": free})
 
     @staticmethod
     def _source_id(source: str) -> str:
