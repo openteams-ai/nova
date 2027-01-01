@@ -96,6 +96,8 @@ class Asks:
         self.run: dict | None = None   # the run itself, where it runs in one: what ``agent_for`` finds the work in
         self.pure = False   # it stands between an agent's answer and what is written (``nova/through.py``)
         self.trying = False   # it is tried before it is proposed (``nova/replaced.py``): it reads, and no more
+        self.saves = False   # it runs as a step of a run: what is open in an editor is saved before a file is read (``_saved_first``)
+        self.saved: set[str] = set()   # the records whose open files were saved for this run of it
         self.fetched, self.waited = 0, 0.0   # how often it fetched, and the seconds it waited for the network
         self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
@@ -314,6 +316,9 @@ class Asks:
         if self._give(face, [f["name"]]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
         at = f"{face['resourceType']}/{face['id']}"
+        if not (got := self._saved_first(member, at, f, face)):
+            return None
+        face, held = got
         part = self._part(member, at, held)
         if member.get("kind") == "automation":
             got = self.hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
@@ -437,7 +442,10 @@ class Asks:
         if self._give(face, [name]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
         at = f"{face['resourceType']}/{face['id']}"
-        part = self._part(member, at, held) if rows else None   # its rows may be a part; every other reading of the bytes is whole
+        if not (got := self._saved_first(member, at, f, face)):
+            return None
+        face, held = got
+        part = self._part(member, at, held) if rows else None
         if not rows:
             self._whole_for_doer(at, held)
         if any(blob == held["blob"] for blob, _ in had):
@@ -455,6 +463,23 @@ class Asks:
             return None
         self.read += len(got[0])
         return held, got[0]
+
+    def _saved_first(self, member: dict, at: str, f: dict, face: dict) -> tuple[dict, dict] | None:
+        """``(the record, what it says of the file)`` once what people are typing in it is saved, as a version of theirs: at a step
+        of a run only, never inside a transaction (a click's), and only for a file whoever set it going may read. An editor that
+        cannot save leaves the file as it was last saved. None: after the save there is no such file for them."""
+        hub, held = self.hub, schema.first(face, f["path"])
+        if not self.saves or at in self.saved or hub.db.in_transaction():
+            return face, held
+        if member.get("kind") != "automation" and not hub.may_read_file(member, at, held["blob"]):
+            return face, held   # (the read that follows refuses it)
+        self.saved.add(at)
+        hooks.save_open(hub, at)
+        t, _, rid = at.partition("/")
+        face = self._read(member, hub.record_type(t), rid)
+        if face is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
+            return None
+        return face, held
 
     def _whole_for_doer(self, ref: str, held: dict) -> None:
         """Refused where it is worked out for an agent (``Shows.doer``, read as the workflow) that is given the file only in part."""

@@ -1747,6 +1747,11 @@ then holds its name, type and size), in `asks` for another, whose type the step'
 the action going: somebody who may not open the record or the field, an agent whose model is off the premises or one given a file only in part is refused. At most 20 MB a
 file and 40 MB a run.
 
+At a step of a run, what people have typed into the file in the office editor and not yet saved is saved first, as a version of theirs, so the action reads what they
+see. Only for a file whoever set the action going may read, and only where the step runs by itself, outside the request of a click, as it does under `nova serve`.
+Nothing is saved for a gate, a check, a list, a card, a note, a trial or anything else only worked out to be shown. Where the editor cannot save, the action is given
+the file as it was last saved.
+
 **Writing one.** `{"name": "report.docx", "bytes": ...}` in a file field that `nova.change` changes (of the action's own record too, with its type in
 `writes.change` and the step's `writes`), or of a record in `create`. A file field is in `writes.set` only when it is one only a workflow writes (`by: workflow`), on the record the
 action works on. Nova keeps it as it keeps a file somebody adds, through the same
