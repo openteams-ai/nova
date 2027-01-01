@@ -204,8 +204,9 @@ def test_a_type_that_names_no_scheme_says_on_its_page_what_is_still_to_be_said(h
         assert "until a <a href=\"/records/PermissionSpecification\">permission specification</a> says who." in page
     hub.approve(M(hub, "amara"), "type", "SiteNote", p["version"])
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]
-    assert "no states until a workflow" in page and "says who." in page and "/define/types/SiteNote/access" not in page
+    # (in force, it goes by Nova's plain workflow: #768)
+    assert "no states until a workflow" not in page and "says who." in page and "/define/types/SiteNote/access" not in page
     group = next(g for g in hub.roles_of("rana") if not hub.role_agents_only(g))
     name_in_standard(hub, "SiteNote", {"view": [group]})
     page = call(server, "GET", "/define/types/SiteNote", amara)[1]
-    assert "no states until a workflow" in page and "Nobody may see or make" not in page
+    assert "no states until a workflow" not in page and "Nobody may see or make" not in page
