@@ -4,6 +4,7 @@ date, for the person looking. It was the page /pages/sbir/month, which leads the
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import re
 import urllib.error
 import urllib.request
 
@@ -340,7 +341,9 @@ def test_the_old_address_leads_to_the_view_which_has_no_button_and_writes_nothin
         urllib.request.build_opener(Stay).open(urllib.request.Request(web + "/pages/sbir/month", headers={"Authorization": f"Bearer {mine}"}))
     assert (moved.value.code, moved.value.headers["Location"]) == (303, PAGE)
     code, page = call(web, "GET", PAGE, mine)
-    assert code == 200 and "DEMO-C01-01" in page and "<form" not in page.split("<main", 1)[1].split("</main>", 1)[0].split("vw", 1)[1]
+    assert code == 200 and "DEMO-C01-01" in page
+    shown = page.split("<main", 1)[1].split("</main>", 1)[0].split("vw", 1)[1]
+    assert set(re.findall(r'<form[^>]* action="([^"]*)"', shown)) <= {f"{PAGE}/copy"} and shown.count("<form") <= 1   # (copying the view to a space)
     before = firm.db.events.count({"action": {"$regex": "^(create|update|delete)"}})
     call(web, "GET", PAGE, mine)
     assert firm.db.events.count({"action": {"$regex": "^(create|update|delete)"}}) == before

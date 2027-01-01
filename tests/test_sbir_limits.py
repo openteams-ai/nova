@@ -329,7 +329,7 @@ ASKED = {  # every page, panel and provider of the modules, and the test that as
     "test_sbir_limits.py": {"sbir.still-open", "sbir-asks", "sbir-scoring-documents", "sbir-kept-review", "sbir-before-approval", "sbir-facts"},
     "of the run's own record alone": {"dms.page-watch", "dms-document-fields", "sbir-batch", "sbir-topic", "sbir-research-topics", "sbir-research-areas", "sbir-dossier", "sbir-dossier-notes", "sbir-solicitation"},
     "of the assessment of the run's own record, which leaves limited documents out as it is written": {"sbir-changes", "sbir-scoring-next", "sbir-left-to-score", "sbir-left-to-check",
-                                                                                              "dms-left-to-score", "dms-left-to-check"},
+                                                                                              "dms-left-to-score", "dms-left-to-check", "dms-changes"},
 }
 
 
