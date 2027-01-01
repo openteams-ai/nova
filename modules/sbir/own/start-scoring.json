@@ -8,11 +8,7 @@
   "summary": "Reads the solicitation's profile for the criteria of the submission's phase and says which checks are to be made; with nothing to score by, or nobody to score, says why.",
   "record": "SbirPackage",
   "refuses": true,
-  "reads": [
-    "solicitation_number",
-    "phase",
-    "assessment"
-  ],
+  "reads": ["solicitation_number", "phase", "assessment"],
   "asks": {
     "SbirSolicitation": [
       "solicitation_number",
@@ -30,11 +26,7 @@
       "options"
     ]
   },
-  "asks_agents": [
-    "score",
-    "verify",
-    "rescore"
-  ],
+  "asks_agents": ["score", "verify", "rescore"],
   "params": [
     {
       "name": "after_changes",
