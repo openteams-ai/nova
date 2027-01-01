@@ -27,6 +27,8 @@ AT_LARGE: dict[str, list[tuple[str, str]]] = {
     "whether a record specification's page offers to write a specification for it: there is no such record yet": [
         ("nova/web/specification_lines.py", "written_for_it"), ("nova/web/specification_new_pages.py", "_writes"),
         ("nova/web/used_pages.py", "_to_name_it"), ("nova/web/used_pages.py", "_to_reach_it")],
+    "which lines of a specification a search looks in: one about a type the searcher may read nowhere is left out, and no record is named": [
+        ("nova/specifications.py", "without_unread")],
     "which types come with a specification, by name, for who may open the specification that lists them: no record is named": [
         ("nova/web/space_setup_pages.py", "_chain"), ("nova/web/space_setup_pages.py", "_types_with"), ("nova/web/space_setup_pages.py", "_no_line_yet"), ("nova/web/space_setup_pages.py", "_steps_between")],
     "which types no space holds have a line on Standard's page of screens, by name, for who may open the page: no record is named": [
