@@ -3487,6 +3487,8 @@ class CatalogMixin:
                 raise Invalid("the record type has problems", [f"field {f['name']}: who may read or change one field is said in a "
                                                               f"permission specification, so a field is given no list of its own "
                                                               f"({f['data_class']!r} here)" for f in new])
+            if new := self._new_checks(d, self.record_type(d.id)):
+                raise Invalid("the record type has problems", new)
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
     def _new_field_lists(self, rt) -> list[dict]:
@@ -3494,6 +3496,17 @@ class CatalogMixin:
         keeps in that list already is read as before (``nova/field_schemes.py``)."""
         had = {(f["name"], f.get("data_class")) for t in (rt.id, *rt.ancestors) if (old := self.record_type(t)) is not None for f in old.fields}
         return [f for f in rt.classed_fields if (f["name"], f["data_class"]) not in had]
+
+    def _new_checks(self, rt, old) -> list[str]:
+        """A record type has no checks (#768): what has to hold is asked by a gate, as a record moves. A check that the type in force
+        (``old``), or one it is under, says already is asked as before; only one that would be new with ``rt`` is refused."""
+        def said(t):
+            moves = (t.lifecycle or {}).get("transition") or []
+            return [*t.checks, *(c for m in moves for c in m.get("check") or [])]
+
+        had = {(c.get("code"), c.get("must")) for t in (old, *map(self.record_type, rt.ancestors)) if t is not None for c in said(t)}
+        return [f"check {c.get('code') or c['must']!r}: a record type has no checks. Put a gate on the way out in the workflow, "
+                f"or on its start" for c in said(rt) if (c.get("code"), c.get("must")) not in had]
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         from .hub import Invalid
@@ -3987,6 +4000,8 @@ class CatalogMixin:
                                                            new.append(self.check_definition(kind, given[kind, did]))))
                 else:
                     got["problems"] = problems_of(lambda: new.append(self.check_definition(kind, given[kind, did])))
+                    if kind == "type" and new:
+                        got["problems"] = self._new_checks(new[0], before[kind, did])
                     if kind == "block" and new:
                         got["problems"] = blocks.types(new[0]).said
                 if got["problems"]:

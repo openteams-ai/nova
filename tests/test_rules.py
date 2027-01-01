@@ -11345,6 +11345,7 @@ def test_a_date_shift_still_works_an_unquoted_date_is_refused_and_a_dashed_name_
     assert expr.value("a-b", ctx) == 3 and expr.value("a - b", ctx) == 4
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_types_check_holds_on_every_write_whoever_makes_it(hub):
     """A type's [[check]] is run on every write once its fields are sound, by whoever writes: a person, a workflow
     or the hub; it applies only while its ``when`` holds, and the refusal is the pack's message."""
@@ -11362,6 +11363,7 @@ def test_a_types_check_holds_on_every_write_whoever_makes_it(hub):
     assert hub.create_record(amara, "Bill", {"amount": "5.00"})  # no lines: its when does not hold
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_types_check_reads_fields_by_their_names_and_today(hub):
     """A check reads a field by its name wherever its path puts it, and ``today``."""
     _type(hub, '''id = "Promise"
@@ -11389,6 +11391,7 @@ message = "a promise is for more than nothing"
     assert str(hub.create_record(amara, "Promise", {"due": "2999-01-01", "money": {"value": 3}})["money"]["value"]) == "3.00"
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_type_whose_check_only_a_workflow_meets_is_offered_to_nobody_by_hand(hub):
     """A check that reads only fields a person never gives (``by = "workflow"`` or ``"move"``, stamps, the number)
     and does not hold without them refuses every record made by hand, so only a workflow makes one
@@ -11499,6 +11502,7 @@ def _dossier(hub):
     return amara, jo, d, p
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_move_waits_until_every_part_is_closed_and_signed_whoever_moves_it(hub):
     """A move's checks ([[lifecycle.transition.check]]) refuse it, in the pack's words, whoever moves the record;
     over its parts, it waits until none is open and each is signed, and a signed part changed since blocks it
@@ -11567,6 +11571,7 @@ message = "a note on it is checked"
 '''
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_move_checks_the_records_that_point_at_it_with_their_signatures(hub):
     """A move's check reads the records whose reference field (one, or a list's item) names this record:
     ``linked.<type>.<field>``, each {record, signed} as a part is, read for the hub whatever the mover may see. A note
@@ -11597,6 +11602,7 @@ def test_a_move_checks_the_records_that_point_at_it_with_their_signatures(hub):
     assert hub.move_record(jo, other, "done")["status"] == "done"
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_moves_check_reads_only_records_whose_reference_field_points_at_it(hub):
     """``linked.<type>.<field>`` names a type there is, a reference field of it, one that can point at this type; the
     fields it reads of them are theirs; and only a move's check reads them (a record's own check is kept on every
@@ -11633,6 +11639,7 @@ when = "record.title != 'exempt'"
 '''
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_move_s_check_may_be_code_that_reads_the_organization_and_one_not_loaded_refuses_the_move(hub, monkeypatch):
     """A move's check may name code (``code``: ``CHECKS`` in a pack's or module's pack.py) for a rule a condition
     cannot say, such as one the organization sets: it is given the record as it would be once moved (by its fields'
@@ -11689,6 +11696,7 @@ JOB_CHECKED =JOB.replace('requires = ["outcome"]\n', 'requires = ["outcome"]\n[[
                           'must = "record.hours == null or record.hours <= 8"\nmessage = "a job takes at most 8 hours"\n')
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_task_that_would_make_a_refused_move_is_not_finished(hub):
     """A person's step that makes a move is not finished when the move's check would refuse it (with what the answer
     writes): the step stays open and the record where it was. The check is the transition's, so the workflow's
@@ -11989,6 +11997,7 @@ def _stamped_jobs(hub, flow=None):
         hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub, frozen_clock):
     """A move's ``stamp`` fields are set by that move as it is made, in its own write: a member field to who made it,
     a date to the organization's today, a time to now (to the second). A signature that makes the move covers them and
@@ -12025,6 +12034,7 @@ def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub
     assert hub.records.read(*other.split("/"))["finished_by"] == "amara"
 
 
+@pytest.mark.usefixtures("checks_from_before")
 @pytest.mark.parametrize("flow", [JOB_FLOW, ARRIVING_JOB_FLOW], ids=["the-work-is-the-move", "the-edge-moves-after"])
 def test_a_workflows_move_is_stamped_with_whoever_did_the_work_it_follows(hub, flow, frozen_clock):
     """A move its workflow makes is stamped with a person, never the workflow: whoever did the step that is the move
@@ -13366,6 +13376,7 @@ def _import_books(hub):
     return amara, books
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_an_import_with_a_failing_row_writes_nothing(hub, monkeypatch, tmp_path, capsys):
     """Rule: records come in from a file (CSV or NDJSON) as a mapping says, each written by the hub's own create or
     update as the person or service importing, so every check holds; an agent does not import, and what the hub
@@ -14996,6 +15007,7 @@ def test_outside_and_unread_are_literal_tables_read_never_run_and_must_agree_wit
     t.test_a_pack_py_whose_run_tables_differ_from_the_literal_ones_is_refused(tmp_path / "b")
 
 
+@pytest.mark.usefixtures("checks_from_before")
 def test_a_move_s_checks_are_decided_before_the_work_is_consumed(parcels):
     """A person's work in a state with several ways out makes the move of the edge its outcome chose, and every check of
     that move that can be decided before the edge runs is decided at the call: its rules and code, its required fields. The call raises ``Can't <step>: <why>.``, the item stays open, nothing is written and no run is

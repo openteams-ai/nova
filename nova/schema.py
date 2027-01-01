@@ -290,6 +290,7 @@ answer that becomes a record, an engine calling the API.
     scale = 2
     required = true
 
+    # (no new check is taken on a proposed type, #768: a rule is a gate of the workflow)
     [[check]]                     # a rule every write keeps, whoever writes (a person, the API, an agent, a workflow,
     when = "record.status != 'draft'"   # a convert; a pack upgrade carries records over as they were): what ``must``
     must = "record.amount == sum(record.lines.*.amount)"   # hold while ``when`` does (none: always), over the record

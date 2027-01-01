@@ -48,6 +48,7 @@ import uses  # noqa: E402
 USES: uses.Recorder | None = uses.begin()   # while a run records which test uses which code (tests/uses.py)
 
 from nova import acting, clock, overlay_scripts, pack, remarks, sandbox  # noqa: E402
+from nova.catalog import CatalogMixin
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.store import Store  # noqa: E402
@@ -1788,3 +1789,10 @@ def field_lists_of_old(monkeypatch):
     this with ``monkeypatch.undo()``: so it is patched with the test's own."""
     from nova.hub import Hub
     monkeypatch.setattr(Hub, "_new_field_lists", lambda self, rt: [])
+
+
+@pytest.fixture
+def checks_from_before(monkeypatch):
+    """For a test of how a record type's ``check`` is asked, which an organization that has one goes on with: proposing a new one is
+    refused (#768)."""
+    monkeypatch.setattr(CatalogMixin, "_new_checks", lambda *a: [])

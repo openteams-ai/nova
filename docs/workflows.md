@@ -701,7 +701,9 @@ a check is replaced by one without it, and a gate says the same code or conditio
 asked the check: an organization with a workflow of its own, or one that hasn't approved the new one, is held as before. Approve the gates
 before the workflows that name them, or both together. At the upgrade, the checks of an organization's own types are written as gates on
 the start of their workflow and on every way out of a state in which a record can be edited; the upgrade's entry in the track
-(`organization.upgrade_applied`) names what moved and what stays.
+(`organization.upgrade_applied`) names what moved and what stays: a check stays where the type has no workflow of its own,
+where no gate can say it, where it is on a move, or where the type is a module's. No new check is taken on a type that is
+proposed.
 
 **What the approver is told.** A field a gate checked can still be edited where the state after the way out is not locked. The proposal
 says so for each gate about the record: the fields a condition or Nova's own gate reads, and for an action or code that what it reads

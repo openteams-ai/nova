@@ -39,6 +39,8 @@ JOB = {
     "check": [{"must": "record.title != ''", "message": "A work order needs a title"}],
 }
 
+pytestmark = pytest.mark.usefixtures("checks_from_before")
+
 
 def _in_force(hub, doc):
     p = hub.propose("type", M(hub, "rana"), remarks.dumps(doc), "")

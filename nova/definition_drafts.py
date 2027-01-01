@@ -150,6 +150,8 @@ class DefinitionDraftsMixin:
             raise Invalid(said, wrong)
         if kind == "type":
             self._not_renamed_away([d.id])
+            if new := self._new_checks(d, self.record_type(d.id)):
+                raise Invalid(said, new)
         return d
 
     def drop_draft(self, actor: dict, kind: str, did: str, version: int) -> None:

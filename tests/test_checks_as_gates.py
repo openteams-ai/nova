@@ -161,6 +161,18 @@ def test_a_check_with_no_workflow_to_list_it_stays_and_is_named(yard):
     assert done[-1]["moved"] == "" and done[-1]["left"].startswith("Job: Say what to do (")
 
 
+def test_a_new_check_on_a_type_is_refused_and_one_that_is_there_is_kept(yard):
+    una = M(yard, "una")
+    added = {"must": "record.what != 'later'", "message": "Say it now"}
+    with pytest.raises(Invalid) as no:
+        yard.propose("type", una, json.dumps({**the_job(), "check": [*CHECKS, added]}))
+    assert no.value.problems == ['check "record.what != \'later\'": a record type has no checks. Put a gate on the way out in the '
+                                 "workflow, or on its start"]
+    assert yard.propose("type", una, json.dumps({**the_job(), "check": CHECKS, "summary": "One job."}))["version"]
+    got = yard.check_together([{"kind": "type", "id": "Job", "source": json.dumps({**the_job(), "check": [*CHECKS, added]})}])
+    assert [p for p in got[0]["problems"] if "has no checks" in p]
+
+
 def test_a_check_on_a_module_s_type_stays_and_is_named(yard):
     put(yard, "type", "Job", {**the_job(), "check": CHECKS}, "yard")
     yard.run_pack_upgrades()
