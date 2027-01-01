@@ -141,6 +141,7 @@ def test_what_is_made_there_is_made_in_setup_s_frame(start, path, crumbs, line):
     code, _h, page = _open(app, path, "olivia-owner")
     assert code == 200 and (entries(page), spaces_in(page)) == (["Your work"], ["Setup"])
     said = re.search(r'<div class="crumbs">(.*?)</div>', page, re.S)[1]
+    said = re.sub(r'<span class="learn-this".*?<span role="status"></span></span>', "", said)   # "Learn this" (#789), no crumb
     assert [x for x in re.sub(r"<[^>]+>", "\n", said).split("\n") if x.strip(" /")] == crumbs
     assert marked(page) == [f"/records/{line}"] and 'data-id="Setup/setup" open' in page
 

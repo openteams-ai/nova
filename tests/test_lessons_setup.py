@@ -1,5 +1,6 @@
 """The part of Learn Nova that shows how Nova is set up (#789): where a lesson stands, whose it is, and that one whose pages are not
 recorded yet (a draft) is on no page."""
+import html
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -304,3 +305,14 @@ def test_the_pull_back_the_lessons_make_opens_from_the_repairs_page(centre):
     assert centre.records.read("Repair", repair["id"])["status"].endswith("checked")
     page = seen(centre, "sarah", f"/records/{ref}/move?to=fixing")
     assert "Not fixed yet" in page and f'action="/records/{ref}/move"' in page, page[:600]
+
+
+def test_each_lesson_of_the_part_ends_with_the_next_one_and_its_real_page(centre, monkeypatch):
+    """The shipped lessons, as a coordinator takes them: the next one after each but the last, and "Do it for real" after each
+    but the overview, which has no one page."""
+    those = learn.of_part(learn.lessons(centre), "setup")
+    assert those[0].id == "how-nova-fits" and len(those) == 13   # the overview, then twelve
+    for i, lesson in enumerate(those):
+        want = [(f"/learn/{those[i + 1].id}", f"Next: {html.escape(those[i + 1].title)}")] if i + 1 < len(those) else []
+        want += [(lesson.real, "Do it for real")] if lesson.id != "how-nova-fits" else []
+        assert end_of(centre, "david", lesson.id, monkeypatch) == want + [("/learn", "More lessons")], lesson.id

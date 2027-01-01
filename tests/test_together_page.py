@@ -25,7 +25,7 @@ def page(hub, server, tid, who="amara"):  # noqa: F811
 
 def actions(html):
     """Where the page's forms go, but a preview's, which go nowhere."""
-    return re.findall(r'<form method="post" action="([^"]+)"', html)
+    return [x for x in re.findall(r'<form method="post" action="([^"]+)"', html) if not x.startswith("/learn/")]   # "Not now" beside "Learn this"
 
 
 def section(html, kind, did):
