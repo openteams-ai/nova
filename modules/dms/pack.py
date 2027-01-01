@@ -1360,6 +1360,26 @@ UNREAD = {"dms.fill-document": {
     "into": {"DocumentPackage": ["assessment", "score", "score_about", "score_by_criterion", "score_passages", "score_not_read",
                                  "suggestions"]}}}
 
+# What each action gives back, as a literal too: an organization's own version of one gives back each of these (nova/replaced.py). An
+# action not listed here cannot be replaced yet, and its page says so.
+ACTION_OUTPUT = {
+    "dms.ask-trainees": [{"name": "asked", "type": "list"}, {"name": "withdrawn", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.withdraw-training": [{"name": "withdrawn", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.close-dropped": [{"name": "withdrawn", "type": "number"}, {"name": "paused", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.notify": [{"name": "told", "type": "list"}, {"name": "summary", "type": "text"}],
+    "dms.training-overdue": [{"name": "overdue", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "dms.open-training": [{"name": "training", "type": "string"}, {"name": "summary", "type": "text"}],
+    "dms.release-package": [{"name": "released", "type": "list"}, {"name": "asked", "type": "list"}, {"name": "left_blank", "type": "list"},
+                            {"name": "summary", "type": "text"}],
+    "dms.withdraw-package": [{"name": "withdrawn", "type": "boolean"}, {"name": "package", "type": "string"}, {"name": "stopped", "type": "list"},
+                             {"name": "summary", "type": "text"}],
+    "dms.leave-blank": [{"name": "document", "type": "string"}, {"name": "summary", "type": "text"}],
+    "dms.needed-after-all": [{"name": "document", "type": "string"}, {"name": "summary", "type": "text"}],
+    "dms.template-definitions": [{"name": "reference", "type": "string"}, {"name": "summary", "type": "text"}, {"name": "fields", "type": "number"},
+                                 {"name": "added", "type": "number"}, {"name": "undefined", "type": "number"}, {"name": "unused", "type": "number"},
+                                 {"name": "conflicts", "type": "number"}, {"name": "changed", "type": "boolean"}],
+}
+
 ACTION_PARAMS = {
     "dms.start-score": [
         {"name": "title", "label": "Round", "type": "string", "help": "what the round is called"},
