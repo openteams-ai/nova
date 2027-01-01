@@ -459,7 +459,7 @@ class UpgradesMixin:
         while True:
             wrong, breaks = {}, {}
             coming = {d[:2] for d in [*new, *changed]}
-            with self._as_if_in_force([*new, *changed]):
+            with self._as_if_in_force([*new, *changed], shipped=True):
                 for kind, did, src in [*new, *changed]:
                     try:
                         read = self.check_definition(kind, src, legacy=True)

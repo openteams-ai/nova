@@ -3972,12 +3972,13 @@ class CatalogMixin:
             hooks.editor_follows(self)
 
     @contextlib.contextmanager
-    def _as_if_in_force(self, texts):
+    def _as_if_in_force(self, texts, shipped: bool = False):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
         of its definition: all are put there in one transaction that is always undone. Another thread that reads the
         database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
         (``_definitions_apart``) and dropped. A check that compares a type with the one in force finds that one in
-        ``_trial.before``."""
+        ``_trial.before``. ``shipped``: the texts are a module's, so each is read as a module's version (what a module's version of a
+        type lets go is read from the one before it, ``workflow_says._former``)."""
         from .db import utcnow
         trial = self.__dict__.setdefault("_trial", threading.local())
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
@@ -3992,10 +3993,11 @@ class CatalogMixin:
                 for kind, did, source in texts:
                     table, col = self.KINDS[kind]
                     version = (self.db[table].max("version", {col: did}) or 0) + 1
+                    module = ((self.db[table].find_one({col: did, "status": "active"}) or {}).get("module") or "module") if shipped else ""
                     self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
                     self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
                                            "source": source, "author": "", "note": "", "created_at": utcnow(),
-                                           "approved_by": None, "approved_at": None, "module": "",
+                                           "approved_by": None, "approved_at": None, "module": module,
                                            **({"moves_after": True} if kind == "workflow" else {})})
                     # nothing sealed it: it is read as if the track had
                     self._sealed_ok.add((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))

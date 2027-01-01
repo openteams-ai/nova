@@ -16,7 +16,7 @@ from test_sbir_package_let_go import reviewed_by
 # module -> the types that named a workflow
 NAMED = {"tasks": ["Task"], "dms": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord"],
          "sbir": ["SbirBatch", "SbirPackage", "SbirSolicitation", "SolicitationPage"]}
-OWN = ("dms-document", "sbir-batch")
+OWN = ("dms-document", "sbir-batch", "sbir-submission")
 NOT_SO = ("follow no workflow", "follow the", "is removed", "lifecycle changes")
 
 
@@ -30,10 +30,10 @@ def files(module: Path) -> dict[str, tuple[Path, dict]]:
     return out
 
 
-def as_before(modules: Path) -> list[str]:
-    """The modules as they were: each type names its workflow, with which records start it. The files changed."""
+def as_before(modules: Path, which=tuple(NAMED)) -> list[str]:
+    """The modules ``which`` as they were: each type names its workflow, with which records start it. The files changed."""
     changed = []
-    for module, types in NAMED.items():
+    for module, types in ((m, NAMED[m]) for m in which):
         flows = files(modules / module)
         assert sorted(flows) == sorted(types)
         for tid, (path, flow) in flows.items():
@@ -58,10 +58,12 @@ def said(h) -> dict:
 
 
 @pytest.mark.parametrize("own", [False, True], ids=["the module's workflows", "its own versions"])
-def test_nothing_starts_or_stops_over_the_upgrade(tmp_path, monkeypatch, own):
+@pytest.mark.parametrize("how", ["one at a time", "all that waits", "sbir alone"])   # (one at a time: document control before SBIR)
+def test_nothing_starts_or_stops_over_the_upgrade(tmp_path, monkeypatch, how, own):
     now = packmod.MODULES_DIR
     shutil.copytree(now, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
-    changed = as_before(tmp_path / "modules")
+    modules = ("sbir",) if how == "sbir alone" else tuple(NAMED)
+    changed = as_before(tmp_path / "modules", modules)
     monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
     org = tmp_path / "naming-firm"
     shutil.copytree(Path(ORG), org)
@@ -80,26 +82,31 @@ def test_nothing_starts_or_stops_over_the_upgrade(tmp_path, monkeypatch, own):
             h.approve_workflow(h.member(owners[-1]), wid, version)
     was = said(h)
     assert all(was[t][0] for types in NAMED.values() for t in types if t in was) and was["Document"][0] and was["Task"][0]
-    for module in NAMED:
+    for module in modules:
         for name in (x for x in changed if x.startswith(f"{module}/")):
             shutil.copy(now / name, tmp_path / "modules" / name)
         path = tmp_path / "modules" / module / "module.json"
         manifest = json.loads(path.read_text())
         manifest["module"]["version"] = str(int(manifest["module"]["version"]) + 1)
         path.write_text(json.dumps(manifest))
-        who = reviewed_by(h, module)
+        if how == "all that waits" and module != modules[-1]:
+            continue   # (every module's files are in place before anything is upgraded)
+        who = reviewed_by(h, *(modules if how == "all that waits" else [module]))
         types = [f"type {t}" for t in NAMED[module] if t in was]
         told = h.upgrade_impact(h.module_looked_at(module), types)
         # every type follows what it followed, so the review has nothing to say of workflows
         assert {t: x for t, said_ in told.items() if (x := [n for n in said_ if any(y in n for y in NOT_SO)])} == {}, module
         page = App(h, dev=True).handle("GET", f"/modules/{module}", {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")[2]
         assert b"follow no workflow" not in page and b"lifecycle changes" not in page, module
-        h.upgrade_module(h.member(who), module)
+        if how == "all that waits":
+            h.upgrade_all_that_waits(h.member(who))
+        else:
+            h.upgrade_module(h.member(who), module)
         assert {t: x for t, x in said(h).items() if x != was.get(t)} == {}, module
-    owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
-    for row in sorted(h.db.type_versions.find({"status": "proposed"}), key=lambda r: len(h.record_type(r["type_id"]).ancestors)):
-        h.approve(h.member(next(x for x in owners if x != row["author"])), "type", row["type_id"], row["version"])   # (what waits for a person to approve it)
-        assert {t: x for t, x in said(h).items() if x != was.get(t)} == {}, row["type_id"]
-    assert "workflow" not in h.record_type("Document").doc and "workflow" not in h.record_type("SbirBatch").doc
+    # nothing waits for a person: a version of yours of a module's workflow keeps no module's type out
+    assert [(r["type_id"], r.get("note")) for r in h.db.type_versions.find({"status": "proposed"})] == []
+    # (alone, SBIR's types still hold what document control's say, which name theirs until it is upgraded)
+    assert how == "sbir alone" or "workflow" not in h.record_type("Document").doc
+    assert h.record_type("SbirPackage").workflow["id"] == "sbir-submission"
     if own:
         assert h.workflow("dms-document")[0].title.endswith("(ours)") and not h.workflow("dms-document")[0].usual
