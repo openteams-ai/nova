@@ -170,6 +170,7 @@ class Pack:
     agent_reads: dict = field(default_factory=dict)  # AGENT_READS: "<module>.<name>" -> fn(hub, record, file, data): a file agents are given only in part (nova/agent_reads.py)
     file_fields: dict = field(default_factory=dict)  # FILE_FIELDS: "<module>.<name>" -> fn(data, extension): a file's fields to fill in
     file_answers: dict = field(default_factory=dict)  # FILE_ANSWERS: "<module>.<name>" -> fn(hub, ref, keys): who answers them
+    file_changes: dict = field(default_factory=dict)  # FILE_CHANGES: "<module>.<name>" -> fn(hub, blob, extension): the open changes' authors
     file_fill: dict = field(default_factory=dict)  # FILE_FILL: "<module>.<name>" -> {"fields", "fill"}: a record's file fields through a chat
     selfchecks: dict = field(default_factory=dict)  # SELFCHECKS: check name -> fn(ctx): a check the module adds to ``nova selfcheck``
     env: dict = field(default_factory=dict)        # ENV: "NOVA_..." -> words: an environment variable the module reads, listed in ``nova --help``
@@ -1740,6 +1741,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.editing = hooks.read_editing(getattr(mod, "EDITING", {}), owner, where)
         pack.agent_reads = hooks.read_agent_reads(getattr(mod, "AGENT_READS", {}), owner, where)
         pack.file_fields = hooks.read_file_fields(getattr(mod, "FILE_FIELDS", {}), owner, where)
+        pack.file_changes = hooks.read_file_changes(getattr(mod, "FILE_CHANGES", {}), owner, where)
         pack.file_answers = hooks.read_file_answers(getattr(mod, "FILE_ANSWERS", {}), owner, where)
         pack.file_fill = hooks.read_file_fill(getattr(mod, "FILE_FILL", {}), owner, where)
         pack.selfchecks = hooks.read_selfchecks(getattr(mod, "SELFCHECKS", {}), where)
@@ -2628,7 +2630,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, OFFERS, CHECKS, GATES, UPGRADES), merged into the
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "provider_words", "standins", "guards", "offers", "action_checks", "action_said", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
-               "upgrades", "routes", "viewers", "editing", "agent_reads", "file_fields", "file_answers", "file_fill", "selfchecks", "env")
+               "upgrades", "routes", "viewers", "editing", "agent_reads", "file_fields", "file_changes", "file_answers", "file_fill", "selfchecks", "env")
 READ_TABLES = ("outside_read", "unread_read", "action_params", "action_outputs", "provider_gives")  # declared in a pack.py and read, not run: never what is dispatched
 
 

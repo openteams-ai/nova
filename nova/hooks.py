@@ -93,6 +93,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from typing import Callable
 
 from . import remarks, schema
@@ -591,6 +592,64 @@ def fields_of(hub, data: bytes, ext: str) -> list[dict] | None:
         if got is not None:
             return [{"key": str(f["key"]), "title": str(f["title"]), "state": str(f["state"])} for f in got]
     return None
+
+
+def read_file_changes(table, module: str | None, where: str) -> dict:
+    """``FILE_CHANGES`` of a pack.py, checked in words."""
+    if not isinstance(table, dict):
+        raise ValueError(f"{where}: FILE_CHANGES is a table of \"<module>.<name>\" = fn(hub, blob, extension)")
+    for key, fn in table.items():
+        _id_of(key, module, "FILE_CHANGES", where)
+        if not callable(fn):
+            raise ValueError(f"{where}: FILE_CHANGES {key}: a function fn(hub, blob, extension) giving the author of each change still open, or None")
+    return dict(table)
+
+
+def changes_of(hub, blob: str, ext: str) -> list[str]:
+    """The author of each tracked change still open in a stored file, from the first part that reads that kind of file; [] where none does,
+    or it cannot be read."""
+    for key, fn in sorted((getattr(hub.pack, "file_changes", None) or {}).items()):
+        try:
+            got = fn(hub, blob, ext)
+        except Exception as exc:  # noqa: BLE001 - a part that fails costs its reading alone
+            log.warning("%s did not read the changes of a file: %s", key, type(exc).__name__)
+            continue
+        if got is not None:
+            return [str(who) for who in got]
+    return []
+
+
+def open_changes(hub, member: dict, ref: str) -> list[dict]:
+    """The tracked changes still open in the files of the record ``ref`` and of what it holds (a package's documents), counted by record
+    and author: ``[{"ref", "own", "by", "agent", "count"}]``, ``own`` for ``ref`` itself, ``agent`` for an author who goes by the name of an
+    agent here. Of the records ``member`` may open, each at the revision they are shown, and of the fields they may read: nothing of the
+    rest, not even that there is more. What ``nova.changes`` answers, and what ``record.has_changes`` of a widget's ``when`` asks."""
+    from . import schema, visibility
+    from .hub import Denied, NotFound
+    from .integrations.convert import extension
+    reach, out = hub.reach(member), []
+    agents = {" ".join(m["name"].split()) for m in hub.db.members.find({"kind": "agent"}, fields=["name"])}
+    held = [r for r in hub.package_contents(ref) if not hub.kept_from(member, r, reach=reach) and hub.may(member, "view", r, reach=reach)]
+    for at in (ref, *held):
+        try:
+            face = hub.read_record(member, at)
+        except (NotFound, Denied):
+            continue
+        rt = hub.record_type_for_reading(at.partition("/")[0])
+        if rt is None or (visibility.withheld(face) or {}).get("whole"):
+            continue
+        hidden = {h["path"] for h in visibility.hidden_fields(hub, member, rt, where=face)}
+        found = Counter()
+        for f in rt.fields:
+            if f["type"] != "attachment" or f["path"] in hidden:
+                continue
+            for a in (x for got in schema.get(face, f["path"]) for x in (got if isinstance(got, list) else [got])):
+                if isinstance(a, dict) and a.get("blob"):
+                    ext = extension(a.get("name") or "", a.get("contentType") or "").lower()
+                    found.update(" ".join(who.split()) for who in changes_of(hub, a["blob"], ext))
+        out += [{"ref": at, "own": at == ref, "by": who, "agent": who in agents, "count": n}
+                for who, n in sorted(found.items(), key=lambda x: (x[0] not in agents, -x[1], x[0]))]
+    return out
 
 
 def read_file_answers(table, module: str | None, where: str) -> dict:

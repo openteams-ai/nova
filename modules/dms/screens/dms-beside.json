@@ -1,0 +1,21 @@
+{
+  "remark": "the card beside every record's page; a kind with a line of its own (a document, a package) names it in its own screen",
+  "id": "dms-beside",
+  "title": "Record: beside its page",
+  "for": "Record",
+  "as": ["beside"],
+  "shows": true,
+  "tab": [
+    {
+      "label": "Beside",
+      "fields": [
+        {
+          "widget": "list",
+          "title": "Open tracked changes",
+          "action": "dms.open-changes",
+          "when": "record.has_changes"
+        }
+      ]
+    }
+  ]
+}

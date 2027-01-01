@@ -1,0 +1,16 @@
+{
+  "remark": [
+    "The card \"Open tracked changes\" beside a record's page (#770): how many are open in its file and whose, and of a record that holds",
+    "others, in which of them. Nothing where there are none. It reads no field, so it stands on the page of any record; the type",
+    "named here is only where it is listed."
+  ],
+  "id": "dms.open-changes",
+  "title": "Open tracked changes",
+  "record": "Document",
+  "gives": "list",
+  "reads": [],
+  "output": [
+    {"name": "document", "type": "reference", "target": "*", "label": "In"},
+    {"name": "who", "type": "string", "label": "Changes"}
+  ]
+}

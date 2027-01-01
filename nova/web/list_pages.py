@@ -70,15 +70,21 @@ class ListPages:
         return out
 
     def _listed_row(self, columns: list[dict], row: dict) -> str:
-        """The first column names the row. A row that says a ``tone`` has its second beside the name, marked with it; the rest are under them."""
+        """The first column names the row: the first with something in it, where that one is empty. A row that says a ``tone`` has the next
+        beside the name, marked with it, or the name itself marked where nothing follows; the rest are under them."""
         def shown(cell) -> str:
             if isinstance(cell, dict):
                 return f"<a href=\"{e(self.record_href(cell['ref']))}\">{e(cell['text'])}</a>"
             return e(cell)
 
-        cells, rest = row["cells"], 1
+        first = next((i for i, v in enumerate(row["cells"]) if v is not None), None)
+        if first is None:
+            return ""
+        columns, cells, rest = columns[first:], row["cells"][first:], 1
         head = shown(cells[0])
-        if row["tone"] is not None and len(cells) > 1 and cells[1] is not None:
+        if row["tone"] and len(cells) == 1 and not isinstance(cells[0], dict):
+            head = self._tags([{"text": cells[0], "tone": row["tone"]}])
+        elif row["tone"] is not None and len(cells) > 1 and cells[1] is not None:
             head += " " + self._tags([{"text": cells[1]["text"] if isinstance(cells[1], dict) else cells[1], "tone": row["tone"]}])
             rest = 2
         under = [shown(v) if c["type"] in ("text", "reference") else f"{e(c['label'])}: {shown(v)}"

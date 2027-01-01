@@ -322,7 +322,7 @@ def test_a_new_template_in_a_limited_space_is_said_on_the_submission_with_no_nam
 
 # ------------------------------------------------------------------------------------------------ what the modules show and give
 ASKED = {  # every page, panel and provider of the modules, and the test that asks it as somebody a limit keeps out (or why none does)
-    "test_limits_packages.py": {"dms.score", "dms.suggestions", "dms.open-changes", "dms-still-to-fill", "dms-package-left",
+    "test_limits_packages.py": {"dms.score", "dms.suggestions", "dms-still-to-fill", "dms-package-left",
                                 "dms-next-to-fill", "dms-left-to-fill", "dms-left-blank", "dms-figures-drawn", "dms-package-score", "dms-template-undefined",
                                 "dms-scoring"},
     "a page that is now a view, and shows nothing of its own": {"sbir.month"},

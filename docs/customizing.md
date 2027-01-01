@@ -1363,6 +1363,7 @@ while it runs:
 Any widget may say `when`: a condition in the words of a view's, asked of the record of the page as the person is shown it, as in
 `"when": "record.at_start and not record.left_blank"`. The widget is there only while it holds, and a list's action is then not asked at
 all. `record.at_start` says the record is where its workflow starts, whatever that state is called (a field of that name is the field).
+`record.has_changes` says a tracked change is still open in a file of the record, or of one it holds that the person may open.
 A condition that names a field the type has not got is refused.
 On the canvas it is **Shown when** in a widget's settings, with a list that adds "is where its workflow starts" or that a field is filled in.
 
@@ -1374,6 +1375,9 @@ not there, its title neither, and one the page places itself is not drawn twice.
 and it is named in every screen specification there is; an organization changes it, picks another or takes the line out, space by space.
 Document control ships one for documents, with **Fields still to fill**.
 
+A screen whose `for` is `Record` stands beside the page of every record whose kind has no line of its own (so a kind's own screen names
+the card too where it is to keep it). It holds no fields, only lists that actions reading no field give, and it is changed as text.
+
 #### An action that gives a list
 
 `"gives": "list"` says an action only gives rows, which a screen or a view shows:
@@ -1382,6 +1386,10 @@ with its `label` and `type` (`string`, `text`, `number`, `decimal`, `boolean`, `
 returns at most 200 rows, and may add `notes`: up to 5 sentences of plain text (500 characters each) shown under the list. A card
 with notes and no rows is there. `input["record"]["at_start"]` says whether the record is where its workflow starts. A module may bring
 such an action, and a screen then names it by its id (`dms.fields-to-fill`).
+
+`nova.changes()`, for an action that gives a list, says how many tracked changes are open in the files of the record it is shown on and
+of what that record holds: `[{"ref", "own", "by", "agent", "count"}]`, of the files the person looking may open, and to a person only.
+Its approver is told of it.
 
 ```json
 {"id": "open-visits", "title": "Visits to make", "record": "Customer", "gives": "list",

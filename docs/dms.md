@@ -824,7 +824,8 @@ many. A file in review is locked, so a document that got there with one open is 
 - **It is a gate** (`dms-agent-changes-settled`, see [workflows.md](workflows.md#gates-what-has-to-hold-before-a-record-takes-a-way-out)),
   on *Send for review* and *Approve* of `dms-document` and `dms-package`. It takes no settings and needs no person. It is for any record type: another
   workflow whose records hold a Word file or an OpenDocument text names it on its own ways out.
-- **The record's page** has a card, **Open tracked changes**, with how many there are and whose. A package's lists its documents.
+- **The record's page** has a card, **Open tracked changes** (the action `dms.open-changes`, on the screens beside a page), with how many
+  there are and whose. A package's lists its documents.
 - **A person's own** open changes are counted there and hold nothing back.
 - **Whose a change is** comes from the file, which keeps its author's name and not who they are in Nova. It is an agent's when an agent here has that
   name, switched off or not. A person with the same name as an agent counts as the agent.

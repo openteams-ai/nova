@@ -40,6 +40,8 @@ ASK_WORDS = {"nova.records.one": "one record, by its address, or None", "nova.re
              "nova.group": "the names of the people and agents in a group the definition names (groups): group(\"manager\")",
              "nova.agent_for": "whether an agent here can do a work of the workflow, and search the web there (asks_agents): agent_for(\"dossier\")",
              "nova.shown": "the keys of the documents the agent of a work was shown (asks_shown): shown(\"draft\") gives {\"keys\", \"others\"}",
+             "nova.changes": "for an action that gives a list, the tracked changes still open in the files of its record and of what the record holds, "
+                             "of those the person looking may open: changes() gives [{\"ref\", \"own\", \"by\", \"agent\", \"count\"}]",
              "nova.later": "not done: run this step again in so many minutes: later(5, \"40 of 300 read\"), in a definition with goes_on"}
 # every key an action's definition has: a file that says anything else is refused, so nothing stands in one that no page shows
 FILE_KEYS = ("id", "title", "summary", "record", "params", "output", "settings", "reads", "organization", "asks", "writes", "fetches",
@@ -649,6 +651,8 @@ class ActionPages:
             who += f"<p>Once approved, {e(said_part)}.</p>"
         if said_active := a.active_in_words(self.hub):
             who += f"<p>It asks {e(said_active)}.</p>"
+        if a.asks_changes():
+            who += f"<p>It may ask {e(actionsmod.CHANGES_IN_WORDS)}.</p>"
         if a.asks_agents:
             who += f"<p>It may ask {e(a.agents_in_words())}.</p>"
         if a.asks_shown:
@@ -666,7 +670,8 @@ class ActionPages:
                         "where there are several.</p>")
         strangers = f"<p>What it shows or gives a step holds words from outside the organization: {e(a.outside)}.</p>" if a.outside else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
-                f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
+                f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. '
+                f'{"It stands on the page of any record" if a.gives and not a.reads else "Works on " + e(a.record) + " records"}.</p>'
                 f'{asks}{who}{limited}{files}{given}{places}{goes}{strangers}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'

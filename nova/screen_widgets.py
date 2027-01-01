@@ -10,7 +10,7 @@ A list may name an action of the organization's that gives one instead (``{"widg
 
 from __future__ import annotations
 
-from . import expr, schema
+from . import expr, hooks, schema
 from . import views as viewmod
 
 KINDS = {"list": "list", "board": "board", "number": "count"}   # a screen's name for it -> the view's
@@ -47,17 +47,27 @@ def read(x: dict, what: str, problems: list[str]) -> dict:
 
 def stands(hub, member: dict, w: dict, rt, rec: dict | None) -> bool:
     """Whether the widget ``w`` is there on the page of ``rec``, a record of ``rt`` as ``member`` is shown it: its ``when``, in the
-    words of a view's condition. ``record.at_start``: whether the record is where its workflow starts, which the name of its state
+    words of a view's condition. ``record.has_changes``: whether a tracked change is still open in a
+    file of it or of what it holds (``hooks.open_changes``). ``record.at_start``: whether the record is where its workflow starts, which the name of its state
     does not say (a field of that name is the field). One that cannot be worked out is not there."""
     if not (when := w.get("when")):
         return True
     if rec is None:
         return False
     record = {"at_start": hub.at_start(rec), **schema._named_values(rt, rec), **rec}
+    if "has_changes" not in rec and rt.field("has_changes") is None and "record.has_changes" in expr.paths(when):
+        record["has_changes"] = bool(hooks.open_changes(hub, member, f"{rec.get('resourceType') or rt.id}/{rec['id']}"))
     try:
         return expr.holds(when, {"record": record, "me": member.get("id"), "today": hub.engine.now().date().isoformat()})
     except expr.ExprError:
         return False
+
+
+def any_record(sc) -> bool:
+    """Whether the screen can stand beside the page of any record (``"for": "Record"``): it holds no field, and each of its widgets is a
+    list an action gives."""
+    held = [w for t in sc.tabs for w in t.get("widgets", {}).values()]
+    return sc.of_type == schema.ROOT and sc.shows is True and not sc.fields and all(w["widget"] == "list" and w["said"].get("action") for w in held)
 
 
 def view_of(rtype: str, sid: str, one: dict) -> viewmod.View:
@@ -78,6 +88,10 @@ def problems(hub, sc) -> list[str]:
     for w in (w for t in sc.tabs for w in t.get("widgets", {}).values() if w["widget"] in KINDS):
         what = f"the {w['widget']} widget{' ' + repr(w['title']) if w['title'] else ''}"
         of = hub.record_type(sc.of_type) if sc.of_type else None
+        if of is None and any_record(sc):
+            from . import list_actions
+            out += [f"{what}: {why}" for why in list_actions.problems(hub, w["said"]["action"], None)]
+            continue
         if of is None:
             out.append(f'{what}: the screen says which record type it is for ("for"), so that it can be asked about that record')
             continue

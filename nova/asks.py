@@ -125,6 +125,8 @@ class Asks:
             raise Refused(NEVER % str(what)[:40])
         if self.trying and what not in SHOWING:
             raise Refused(f"a try reads, changes nothing and reaches nothing outside, so it is not given {what}")
+        if what == "changes" and not isinstance(self, Shows):
+            raise Refused("the open changes are only given to an action that shows them")
         if self.pure and what in CHANGING:
             raise Refused(f"between an agent's answer and a document it changes nothing and reaches nothing outside, so it is not given {what}")
         try:
@@ -387,6 +389,18 @@ class Asks:
             return got
         by = hooks.answered_by(self.hub, str(ref), [f["key"] for f in got])
         return [{**f, "by": by.get(f["key"], "")} for f in got]
+
+    def changes(self, member: dict) -> list[dict]:
+        """The tracked changes still open in the files of the record it is shown on and of what that record holds (a package's documents),
+        counted by file's record and author: ``[{"ref", "own", "by", "agent", "count"}]``, ``own`` for the record itself, ``agent`` for an author who goes by the name of an agent
+        here. Of the records the person may open, each at the revision they are shown, and of the fields they may read: nothing of the rest,
+        not even that there is more. A person only: nobody else is given words of a file this way. Only for an action that shows (``Shows``)."""
+        hub = self.hub
+        if not self.a.asks_changes():
+            raise Refused("it asks for the open changes by a call its approver was not told of: write it as nova.changes()")
+        if member.get("kind") != "person" or "/" not in self.ref:
+            return []
+        return hooks.open_changes(hub, member, self.ref)
 
     def comments(self, member: dict, ref=None, field=None) -> list[dict] | None:
         """The comments left in a Word document, workbook, presentation or OpenDocument text it may be given (``file``), in the file's
@@ -777,11 +791,11 @@ class Asks:
             self.hub.db.action_kept.update({"_id": self._place()}, {"$set": {"value": self.keeping, "given": self.given, "run_id": run_id, "at": at}}, upsert=True)
 
 
-CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "blocks": Asks.blocks, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "active": Asks.active, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
+CALLS = {"cells": Asks.cells, "pages": Asks.pages, "fields": Asks.fields, "comments": Asks.comments, "changes": Asks.changes, "file": Asks.file, "table": Asks.table, "fetch": Asks.fetch, "records.one": Asks.one, "records.find": Asks.find, "text": Asks.text, "blocks": Asks.blocks, "change": Asks.change, "keep": Asks.keep, "kept": Asks.recall, "later": Asks.later, "group": Asks.group, "active": Asks.active, "agent_for": Asks.agent_for, "shown": Asks.shown, "limited": Asks.limited}
 CHANGING = ("change", "keep", "kept", "later", "fetch")   # what one that changes nothing and reaches nothing outside is not given
 
 
-SHOWING = ("records.one", "records.find", "text", "blocks", "file", "table", "cells", "pages", "fields", "comments", "group", "active", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
+SHOWING = ("records.one", "records.find", "text", "blocks", "file", "table", "cells", "pages", "fields", "comments", "changes", "group", "active", "agent_for")   # what one that shows a step may ask: reading, and nothing kept
 
 
 class Shows(Asks):
@@ -797,6 +811,8 @@ class Shows(Asks):
     def __call__(self, what: str, given: dict):
         if what not in SHOWING:
             raise Refused(f"an action that shows a step only reads: it may not ask {str(what)[:40]!r}")
+        if what == "changes" and self.doer is not None:
+            raise Refused("the open changes are given to the person looking, and here it is worked out as the workflow")
         if what == "group" and self.doer is not None:   # who is in a group is no flow a step can name: as the agent itself
             return Asks.group(self, self.doer, **given)
         if what == "active" and self.doer is not None:   # a yes or no about a member: asked for the agent that does the step

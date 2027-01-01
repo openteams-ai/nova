@@ -2931,7 +2931,11 @@ class CatalogMixin:
         """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a specification,
         can show it. One that says what type it is for: there is such a type, and it has the fields."""
         out = []
-        if sc.of_type:
+        if sc.of_type == schema.ROOT:
+            if not screen_widgets.any_record(sc):
+                out = [f'for: a screen for {schema.ROOT} stands beside the page of any record, so it is shown ("shows": true) and holds lists that '
+                       f'actions give, no fields']
+        elif sc.of_type:
             of = self.record_type(sc.of_type)
             out = [f"for: there is no record type {sc.of_type!r} in force"] if of is None else [
                 p for name in sc.suggested or ("",) for p in screensmod.misfits(of, name, sc)]

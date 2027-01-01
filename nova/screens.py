@@ -174,7 +174,7 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
         for path in expr.paths(w["when"]):
             head, _, field = path.partition(".")
             field = field.split(".")[0]
-            if head == "record" and field != "at_start" and rt.field(field) is None:
+            if head == "record" and field not in ("at_start", "has_changes") and rt.field(field) is None:
                 out.append(f"{rt.label} has no field {field!r}, which {whose} asks in a widget's when")
     if name == schema.BESIDE and any(t["fields"] for t in sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} beside its page, which holds widgets only: put its fields in a Details widget")

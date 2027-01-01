@@ -258,7 +258,7 @@ def test_the_card_of_a_package_lists_those_of_the_packages_and_folders_in_it(dms
     pkg, _, costs = parts(h)
     annex = ref(folder(h, "sam", "Annex", pkg))
     extra = ref(doc(h, "sam", "Extra letter", annex, ("Extra.docx", docx(para("Extra")))))
-    assert cards(h, "sam", pkg) == ""
+    assert "left blank" not in cards(h, "sam", pkg)
     blank(h, extra)
     got = cards(h, "sam", pkg)
     assert f'href="/records/{extra}"' in got and f'href="/records/{costs}"' not in got

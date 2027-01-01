@@ -10,12 +10,16 @@ from dmstree import decide, doc, ref, revise_document, space
 from nova import list_actions
 from nova import pack as packmod
 from test_dms_packages_let_go import BEFORE
+from test_screen_rows import own_specification
 from test_dms_required_fields import dms  # noqa: F401 - a fixture
 from test_dms_states_let_go import module_files
 from test_dms_templates import docx, para, sdt
 from test_module_added_pages import _get
 
 LINE = ("Document", "beside", "dms-document-beside")
+
+
+EVERY = ("Record", "beside", "dms-beside")   # the open changes, beside the page of a record of any kind
 
 
 def lines(hub, ref_: str) -> list[tuple]:
@@ -46,9 +50,11 @@ def upgrade(hub, tmp_path, now) -> None:
 def test_an_organization_from_before_has_the_card_after_the_upgrade(hub, tmp_path, monkeypatch):
     now = old_org(hub, tmp_path, monkeypatch)
     draft = ref(doc(hub, "sam", "Brief", space(hub, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    own = own_specification(hub)   # one a space had of its own before
     assert LINE not in lines(hub, "ScreenSpecification/standard")
     upgrade(hub, tmp_path, now)
     assert LINE in lines(hub, "ScreenSpecification/standard")
+    assert EVERY in lines(hub, "ScreenSpecification/standard") and EVERY in lines(hub, own)
     assert hub.screen_for(hub.record_type("Document"), "beside", hub.records.read(*draft.split("/"))).id == "dms-document-beside"
     got = list_actions.worked_out(hub, M(hub, "sam"), "dms.fields-to-fill", draft)
     assert [r["cells"][0] for r in got["rows"]] == ["Client (still shows the template's guidance)"]

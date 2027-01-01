@@ -20,6 +20,12 @@
           "action": "dms.fields-to-fill",
           "title": "Fields still to fill",
           "when": "record.at_start and not record.template and not record.left_blank"
+        },
+        {
+          "widget": "list",
+          "title": "Open tracked changes",
+          "action": "dms.open-changes",
+          "when": "record.has_changes"
         }
       ]
     }

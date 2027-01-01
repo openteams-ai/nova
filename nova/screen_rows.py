@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from . import approved, remarks, schema, specifications as specs, written_for
+from . import approved, remarks, schema, screen_widgets, specifications as specs, written_for
 from . import screens as screensmod
 
 SETTING = "screen_rows_brought"   # "<screen> <type> <name>" for each line put into Standard; " <specification>" after it for another
@@ -63,6 +63,8 @@ def _said(hub, sources: dict[str, str]) -> dict[str, dict]:
         said = remarks.loads(src)   # what it is shown as is the part's word, not a changed version's
         sc = hub.screen(sid) if said.get("as") else None
         rt = hub.record_type(sc.of_type) if sc is not None and sc.of_type else None
+        if sc is not None and screen_widgets.any_record(sc) and schema.BESIDE in (said.get("as") or ()):   # beside every record's page
+            out[f"{sid} {schema.ROOT} {schema.BESIDE}"] = {"type": schema.ROOT, "action": schema.BESIDE, "screen": sid}
         for name in said["as"] if rt is not None else ():
             # a type whose own text still says a screen for the name keeps it: what it says counts until it no longer does
             if name not in rt.shared_screens and rt.own_screen(name) is None and not screensmod.misfits(rt, name, sc):
@@ -126,7 +128,7 @@ def add_to(hub, actor: dict, refs: list[str], sources: dict[str, str], new: list
 def _into(hub, ref: str, rows: dict[str, dict], why: str) -> None:
     """:func:`add` for a specification that is not Standard, noting which lines Nova wrote there, so that they go with their module."""
     got, may = approved.in_force(hub, ref), specs.screened(hub)   # (a line for a type that no space holds is only Standard's)
-    lacking = _lacking(got[0]["data"], [r for r in rows.values() if may(r["type"])]) if got else []
+    lacking = _lacking(got[0]["data"], [r for r in rows.values() if may(r["type"]) or r["type"] == schema.ROOT]) if got else []
     if lacking:
         add(hub, ref, lacking, why)
         hub.db.set_setting(SETTING, sorted({*(hub.db.get_setting(SETTING) or ()),

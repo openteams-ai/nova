@@ -1,6 +1,7 @@
 """No approval while a tracked change an agent made is open in the file (#491): what ``modules/dms/lib/openchanges.py`` reads in a Word
 file and an OpenDocument text, the gate ``dms-agent-changes-settled`` on a document's and a package's ways out, and the card on the
 record's page. Every file is a few invented bytes built in code."""
+import dataclasses
 import io
 import json
 import zipfile
@@ -10,11 +11,13 @@ import pytest
 
 from conftest import M, item_for
 from dmslib import collabora as cool, lib, of, opened
-from dmstree import decide, doc, folder, open_run, package, read, ref, space, status
+from dmstree import decide, doc, folder, open_run, package, read, ref, revise_document, space, status
+from nova import list_actions, screens
 from nova.hub import Invalid
 from test_dms_required_fields import dms  # noqa: F401 - a fixture
 from test_dms_templates import docx, para
-from test_web import follow, server, token  # noqa: F401 - server is a fixture
+from test_module_added_pages import _get
+from test_web import call, follow, server, token  # noqa: F401 - server is a fixture
 
 MODULES = Path(__file__).resolve().parents[1] / "modules"
 AGENT, PERSON = "Drafting agent", "Sarah Martin"
@@ -236,29 +239,69 @@ def test_a_package_waits_for_the_changes_in_every_document_it_holds(dms):  # noq
 
 
 # --------------------------------------------------------------------------------------------------------- the page
-def panel(h, who: str, r: str):
-    return of(h).openchanges.panel(h, M(h, who), r, h.read_record(M(h, who), r))
+def card(h, who: str, r: str) -> list[tuple]:
+    """The rows of the card beside the page of ``r`` as ``who`` has it: ``(what it says, the document it is in, its mark)``."""
+    got = list_actions.worked_out(h, M(h, who), "dms.open-changes", r)
+    assert got.get("notes") == (["Each is accepted or rejected in the document itself."] if got["rows"] else [])
+    return [(x["cells"][1], (x["cells"][0] or {}).get("ref"), x["tone"] or "") for x in got["rows"]]
 
 
 def test_the_records_page_says_how_many_are_open_and_whose(dms, server):  # noqa: F811
     h, name = dms, agent_of(dms)["name"]
     r = a_doc(h, text(PERSON, PERSON, name))
-    shown = follow(server, f"/records/{r}", token(h, "sam"))[1]
-    assert "<h2>Open tracked changes</h2>" in shown and f"{name}: 2 changes" in shown and "An agent&#x27;s are open" in shown
-    got = panel(h, "sam", r)
-    assert got["lines"] == [f"{name}: 2 changes", f"{PERSON}: 4 changes"] and [t["text"] for t in got["tags"]] == ["An agent's are open"]
-    got = panel(h, "sam", a_doc(h, odt(PERSON, ""), "odt"))
-    assert got["lines"] == ["Someone the file does not name: 1 change", f"{PERSON}: 1 change"] and got["tags"] == []
-    assert panel(h, "sam", a_doc(h, docx(para("Settled.")))) is None
+    tok = token(h, "sam")
+    assert "dms.open-changes" in follow(server, f"/records/{r}", tok)[1]
+    shown = call(server, "GET", f"/listed/screen/dms-document-beside/dms.open-changes?of={r}&part=first", tok)[1]
+    assert f'<span class="loz moved">{name}: 2 changes</span>' in shown and f"<li>{PERSON}: 4 changes</li>" in shown   # the agent's is marked
+    assert card(h, "sam", r) == [(f"{name}: 2 changes", None, "attention"), (f"{PERSON}: 4 changes", None, "")]
+    assert card(h, "sam", a_doc(h, odt(PERSON, ""), "odt")) == [("Someone the file does not name: 1 change", None, ""), (f"{PERSON}: 1 change", None, "")]
+    assert card(h, "sam", a_doc(h, docx(para("Settled.")))) == []
 
 
 def test_a_packages_page_says_in_which_of_its_documents_and_only_of_those_the_reader_may_see(dms, monkeypatch):  # noqa: F811
     h, name = dms, agent_of(dms)["name"]
     p, docs = a_package(h, text(name, PERSON), docx(para("Settled.")), text(PERSON))
-    got = panel(h, "sam", p)
-    assert [(x["ref"], x["detail"]) for x in got["rows"]] == [(docs[0], "2 changes by an agent, 2 changes by people"), (docs[2], "2 changes by people")]
-    assert got["tags"] and got["rows"][0]["text"].endswith("Part 1")
+    assert card(h, "sam", p) == [("2 changes by an agent, 2 changes by people", docs[0], "attention"), ("2 changes by people", docs[2], "")]
+    assert "dms.open-changes" in _get(h, "sam", f"/records/{p}")
     kept = type(h).kept_from
     monkeypatch.setattr(type(h), "kept_from", lambda self, member, r, *a, **k: r == docs[0] or kept(self, member, r, *a, **k))
-    got = panel(h, "sam", p)
-    assert [x["ref"] for x in got["rows"]] == [docs[2]] and got["tags"] == []
+    assert card(h, "sam", p) == [("2 changes by people", docs[2], "")]
+
+
+def test_a_page_with_no_change_open_asks_for_none(dms):  # noqa: F811
+    h = dms
+    asks = lambda r, who="sam": "dms.open-changes" in _get(h, who, f"/records/{r}")
+    assert not asks(ref(folder(h, "sam", "Empty", space(h, "Work"))))
+    assert not asks(a_doc(h, docx(para("Settled."))))
+    assert asks(a_doc(h, text(PERSON)))
+
+
+def test_a_card_beside_any_record_holds_lists_of_actions_and_nothing_else(dms):  # noqa: F811
+    h = dms
+    source = lambda fields: json.dumps({"id": "anywhere", "title": "Anywhere", "for": "Record", "shows": True, "tab": [{"fields": fields}]})
+    asked = {"widget": "list", "action": "dms.open-changes"}
+    assert h.check_screen(screens.parse(source([asked]))) == []
+    for held in (["title"], [{"widget": "list", "type": "Document"}], [{"widget": "list", "action": "dms.fields-to-fill"}]):
+        assert h.check_screen(screens.parse(source(held))), held
+
+
+def test_its_approver_is_told_of_the_call_and_code_that_reaches_it_by_another_name_is_not(dms):  # noqa: F811
+    h = dms
+    page = _get(h, "rana", "/actions/dms.open-changes")
+    assert "how many tracked changes are open" in page and "the page of any record" in page
+    brought = h.action("dms.open-changes")[0]
+    assert brought.asks_changes()
+    aliased = dataclasses.replace(brought, code="def run(input, nova):\n    ask = nova.changes\n    return {'rows': [], 'notes': [str(ask())]}\n")
+    assert not aliased.asks_changes()
+
+
+def test_who_is_shown_the_revision_in_force_is_not_told_of_changes_in_the_draft_beside_it(dms):  # noqa: F811
+    h, name = dms, agent_of(dms)["name"]
+    r = a_doc(h, docx(para("Settled.")))
+    h.update_record(M(h, "sam"), r, {"status": "review"})
+    decide(h, r, "approve", "amara", workflow="dms-document")
+    revise_document(h, r)
+    replace(h, r, text(name))
+    assert card(h, "sam", r) == [(f"{name}: 2 changes", None, "attention")]
+    assert card(h, "liam", r) == []
+    assert "dms.open-changes" in _get(h, "sam", f"/records/{r}") and "dms.open-changes" not in _get(h, "liam", f"/records/{r}")

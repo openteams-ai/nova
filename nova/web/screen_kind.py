@@ -638,6 +638,8 @@ class ScreenPages:
                 said = str(remarks.raw(text).get("for") or "")
             except remarks.TextError:
                 return self.page_definition_edit({**req, "query": {**req["query"], "as": "json"}}, "screens", did)
+            if said == schema.ROOT:   # beside the page of any record: there is no type whose fields a canvas could offer
+                return self.page_definition_edit({**req, "query": {**req["query"], "as": "json"}}, "screens", did)
             users = self._screen_users(did)
             tid = said if said in types else tid if tid in types else users[0].id if len(users) == 1 else ""
             if pick := row.get("pick"):

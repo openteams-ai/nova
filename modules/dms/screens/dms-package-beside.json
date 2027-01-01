@@ -15,6 +15,12 @@
           "type": "Document",
           "where": "record.owned_by under of and record.left_blank != null and record.left_blank != ''",
           "columns": ["title", "blank_because", "blank_by", "blank_on"]
+        },
+        {
+          "widget": "list",
+          "title": "Open tracked changes",
+          "action": "dms.open-changes",
+          "when": "record.has_changes"
         }
       ]
     }

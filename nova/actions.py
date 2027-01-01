@@ -200,6 +200,14 @@ class Action:
         labels = [f["label"] for name in self.reads if name in named and rt is not None and (f := rt.field(name)) is not None and f["type"] == "member"]
         return " and ".join(f"whether the {schema.mid_sentence(x)} it names can still take work" for x in labels)
 
+    def asks_changes(self) -> bool:
+        """Whether its code asks ``nova.changes()``, written so: what the approver is told (:data:`CHANGES_IN_WORDS`) and what is answered
+        (``nova/asks.py``) go by this one, so code that reaches the call by another name asks nothing."""
+        try:
+            return any(isinstance(n, ast.Call) and ast.unparse(n.func) == "nova.changes" for n in ast.walk(ast.parse(self.code)))
+        except (SyntaxError, MemoryError, RecursionError, ValueError):
+            return False
+
     def agents_in_words(self) -> str:
         """What it may learn of the organization's agents, for its approver."""
         return (f"whether an agent here can do the work {', '.join(self.asks_agents)} of the workflow it runs in, and search the web "
@@ -628,8 +636,11 @@ def undeclared_access(a: Action) -> list[str]:
     return problems
 
 
+CHANGES_IN_WORDS = ("how many tracked changes are open in the files of the record it is shown on and of what that record holds, and the "
+                    "name each file gives their author, of the files the person looking may open")
+
 CALLED = {"nova.records.one": ("ref",), "nova.records.find": ("type", "where"), "nova.text": ("ref", "field"), "nova.blocks": ("ref", "field"),   # what a call is given, in its order
-          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.active": ("field",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
+          "nova.change": ("ref", "values"), "nova.keep": (), "nova.kept": (), "nova.fetch": ("id",), "nova.file": ("ref", "field"), "nova.table": ("ref", "field", "n", "start", "count"), "nova.cells": ("ref", "field"), "nova.pages": ("ref", "field"), "nova.fields": ("ref", "field"), "nova.changes": (), "nova.comments": ("ref", "field"), "nova.later": (), "nova.group": ("id",), "nova.active": ("field",), "nova.agent_for": ("work",), "nova.shown": ("work",), "nova.limited": ("ref",)}
 
 
 def wrong_files(a: Action) -> list[str]:

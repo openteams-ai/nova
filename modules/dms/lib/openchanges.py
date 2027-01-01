@@ -212,34 +212,4 @@ def settled(record: dict, settings: dict, hub, ref: str, reader: dict | None = N
 GATES = {"dms.agent-changes-settled": settled}
 
 
-# ------------------------------------------------------------------------------------------------------- the record's page
-def _changes(n: int) -> str:
-    return f"{n} change{'' if n == 1 else 's'}"
-
-
-def panel(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a record's page that says how many tracked changes are open in its file and whose, an agent's first; of a
-    package, in which of its documents. None when there are none."""
-    mine, reach, below = in_files(hub, ref, rec)[0], hub.reach(member), []
-    for r in hub.package_contents(ref):
-        if hub.kept_from(member, r, reach=reach) or not hub.may(member, "view", r, reach=reach):
-            continue
-        doc = hub.redact_all(member, [hub.records.read(*r.split("/", 1)) or {}])[0]
-        if found := in_files(hub, r, doc)[0]:
-            below.append((r, doc, found))
-    if not mine and not below:
-        return None
-    names = set(_agents(hub).values())
-    lines = [f"{who or 'Someone the file does not name'}: {_changes(n)}"
-             for who, n in sorted(mine.items(), key=lambda x: (x[0] not in names, -x[1], x[0]))]
-    rows, agents = [], sum(mine[x] for x in names)
-    for r, doc, found in below:
-        n = sum(found[x] for x in names)
-        people, agents = sum(found.values()) - n, agents + n
-        rows.append({"ref": r, "text": f"{hub.key_of(r) or ''} {doc.get('title') or ''}".strip(),
-                     "detail": ", ".join([f"{_changes(n)} by an agent"] * bool(n) + [f"{_changes(people)} by people"] * bool(people))})
-    return {"title": "Open tracked changes", "lines": lines, "rows": rows, "note": "Each is accepted or rejected in the document itself.",
-            "tags": [{"text": "An agent's are open", "tone": "attention"}] if agents else []}
-
-
-PANELS = {"dms.open-changes": {"of": schema.ROOT, "show": panel}}
+FILE_CHANGES = {"dms.tracked-changes": _of}
