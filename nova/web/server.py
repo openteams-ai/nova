@@ -5058,7 +5058,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 source = self._new_workflow(req["me"])
         problems = self.told(problems or [])
         if req["query"].get("plain"):
-            return self.layout(req, "Edit workflow", self._draft_said(req["me"], "workflow", wid, begun) + self._propose_form(source, note, problems, self._draft_unnamed(source), begun))
+            return self.layout(req, "Edit workflow", self._draft_said(req["me"], "workflow", wid, begun) + self._propose_form(source, note, problems, self._draft_unnamed(req["me"], source), begun))
         try:
             data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
         except remarks.TextError:
@@ -5074,7 +5074,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            "words": condition_words([data if visual else {}, starters]), "old": old,
                            "source_words": source_words.said_in(self.hub, req["me"], data) if visual else {},
                            "agent_work": self._draft_agent_work(source) if visual else [],
-                           "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source),
+                           "unnamed": self._draft_unnamed(req["me"], source), "warnings": self._draft_warnings(source),
                            "starters": starters, "starter": None if wid else remarks.raw(self._new_workflow(req["me"])),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
@@ -5166,7 +5166,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 "gate_words": self.gate_words(model or data),   # as the model has them: the editor asks for each by how it writes it
                 "source_words": source_words.said_in(self.hub, req["me"], data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
-                "unnamed": self._draft_unnamed(source), "warnings": self._draft_warnings(source)}
+                "unnamed": self._draft_unnamed(req["me"], source), "warnings": self._draft_warnings(source)}
 
     def _draft_warnings(self, source: str) -> list[str]:
         """What the check warns of in a workflow's text that is no problem, as the approver and the server's log read it
@@ -5179,12 +5179,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             return []
         return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]
 
-    def _draft_unnamed(self, source: str) -> dict | None:
+    def _draft_unnamed(self, me: dict, source: str) -> dict | None:
         """What the editor says of where records follow a workflow's text (``nova/workflow_naming.py``), as the member may be told
         it: ``says``, in words; ``href``: the workflow specifications, where that is where to go on; and ``choices``: those the
         member may name it in as they propose it. None when there is nothing to say. It says no more than the type's page does,
         which every member may open."""
-        me = self._local.me
         try:
             wf = wfmod.parse(source)
             said = workflow_naming.of(self.hub, wf)
