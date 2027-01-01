@@ -714,7 +714,7 @@ class ActionPages:
                         'from its versions below.</p></div>')
         if act:
             main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act, me, active["version"])}')
-        rows = []
+        rows, cards = [], []
         for v in versions:
             extra = ""
             if v["status"] == "draft":
@@ -755,11 +755,12 @@ class ActionPages:
                         f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td><td>{back}</td></tr>'
-                        + (f'<tr><td colspan="6">{extra}</td></tr>' if extra else ""))
-        main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
-                    f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table>'
-                    f'</div>')
+                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td><td>{back}</td></tr>')
+            if extra:   # under the table, not in it: what is read before approving is as wide as the page, on a phone too
+                cards.append(extra)
+        main.append(f'<div class="section"><h2>Versions</h2><div class="tablewrap"><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
+                    f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table></div>'
+                    f'{"".join(cards)}</div>')
         main.append(self.action_gates_html(aid))
         main.append(self.retire_section(req, "actions", aid, act is not None))
         return Says(act.title if act else aid, "".join(main), ("/actions", "Actions"),
