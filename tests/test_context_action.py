@@ -687,3 +687,18 @@ def test_the_approver_is_warned_that_nobody_may_start_one_only_a_person_starts(m
     monkeypatch.setattr(hub, "access_local_start", lambda wid: [])
     said = [n for n in hub.agent_impact_of(None, hub.workflow("look")[0]) if "may start" in n]
     assert said == ["Warning: Nobody may start Looking by hand until a group is on its Who may start it list."], said
+
+
+def test_a_refusal_for_what_is_not_here_yet_says_what_to_do_first(made):
+    hub, _ = made
+    said = refused(hub, looking(context=["action:own.nothing"], **{"as": "workflow", "tells_agent": ["Audit"]}))
+    assert not [p for p in said if "nothing its actions read" in p], said   # (what an action not there reads is unknown)
+    tag = {"id": "Tag", "label": "Tag", "plural": "Tags", "field": [{"name": "on", "type": "reference", "target": ["Peg"]}]}
+    told, = hub.check_together([{"kind": "type", "id": "Tag", "source": json.dumps(tag)}])
+    assert any("no record type 'Peg' to point at. If it is still coming, propose it first, or both together." in p for p in told["problems"]), told
+    with pytest.raises(Invalid) as e:
+        hub.propose_action(M(hub, "rana"), showing(id="early", asks={"Peg": ["title"]}, reads=[], code="def run(input, nova):\n    return {}\n"))
+    assert "A type that is still coming is approved before what names it." in " ".join(e.value.problems)
+    source = json.loads(looking())
+    source["edge"][0]["do"] = [{"id": "tell", "action": "own.nothing"}]
+    assert any("'own.nothing': one of your organization's own is approved before the workflow" in p for p in refused(hub, json.dumps(source)))

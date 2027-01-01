@@ -2273,11 +2273,11 @@ class CatalogMixin:
         for f in rt.references:
             for t in f["target"]:
                 if t != "*" and t not in known:
-                    problems.append(f"field {f['name']}: there is no record type {t!r} to point at")
+                    problems.append(f"field {f['name']}: there is no record type {t!r} to point at. {schema.NOT_HERE_YET}")
         for x in rt.links:
             for t in x["to"]:
                 if t != "*" and t not in known:
-                    problems.append(f"link {x['rel']!r}: there is no record type {t!r} to point at")
+                    problems.append(f"link {x['rel']!r}: there is no record type {t!r} to point at. {schema.NOT_HERE_YET}")
         for f in rt.references:  # a field that must share a scope: the types it points at have that scope too
             mine = rt.field(f["same"]) if f.get("same") else None
             for t in f["target"] if mine else []:

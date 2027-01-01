@@ -706,7 +706,9 @@ def undeclared_asks(hub, a: Action) -> list[str]:
             name = _const_key(k)
             f = rt.field(name) if rt is not None and name else None
             if name is not None and name not in a.asks[named] and not (f and rt.lifecycle and f["path"] == rt.lifecycle.get("path")):
-                problems.append(f"code: line {k.lineno}: it looks through {t} by {name}, which is not in asks (add it to asks)")
+                later = (f". {t} has a {name} only once a workflow it names is in force: where that is coming, put the type and the workflow "
+                         f"in force first" if name == schema.STATE_KEY and rt is not None and not rt.lifecycle else "")
+                problems.append(f"code: line {k.lineno}: it looks through {t} by {name}, which is not in asks (add it to asks){later}")
     return problems
 
 
@@ -724,7 +726,7 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
         raise DefinitionError([f"id: its module took this action away; the organization's version of {a.id} comes back with it"])
     rt = hub.record_type(a.record)
     if rt is None:
-        raise DefinitionError([f"record: there is no record type {a.record!r}"])
+        raise DefinitionError([f"record: there is no record type {a.record!r}. {schema.TYPE_FIRST}"])
     if rt.abstract and not names_all(rt):
         problems.append(f"record: {rt.label} is a base type with no records of its own; name a type under it")
     problems += [f"{where}: no action works on definitions ({t}): they change only by a proposal that a second policy owner approves"
@@ -749,13 +751,13 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     for t in a.create:
         ct = hub.record_type(t)
         if ct is None:
-            problems.append(f"writes.create: there is no record type {t!r}")
+            problems.append(f"writes.create: there is no record type {t!r}. {schema.TYPE_FIRST}")
         elif ct.abstract:
             problems.append(f"writes.create: {ct.label} is a base type with no records of its own")
     for where, t, wants in [*(("asks", *x) for x in a.asks.items()), *(("writes.change", *x) for x in a.change.items())]:
         at = hub.record_type(t)
         if at is None:
-            problems.append(f"{where}: there is no record type {t!r}")
+            problems.append(f"{where}: there is no record type {t!r}. {schema.TYPE_FIRST}")
             continue
         if t in hub.types_not_automated():
             problems.append(f"{where}: no action {'reads' if where == 'asks' else 'changes'} definitions ({t})")
@@ -772,7 +774,7 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     for where, t in [*(("writes.comments", t) for t in a.comments), *(("writes.move", t) for t in a.move)]:
         at = hub.record_type(t)
         if at is None:
-            problems.append(f"{where}: there is no record type {t!r}")
+            problems.append(f"{where}: there is no record type {t!r}. {schema.TYPE_FIRST}")
         elif t in hub.types_not_automated():
             problems.append(f"{where}: no action {'comments on' if where == 'writes.comments' else 'moves'} definitions ({t})")
         elif where == "writes.move":

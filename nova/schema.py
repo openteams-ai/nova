@@ -1077,6 +1077,11 @@ def sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+# What a refusal says to do first, where what it names may simply not be in force yet
+NOT_HERE_YET = "If it is still coming, propose it first, or both together."
+TYPE_FIRST = "A type that is still coming is approved before what names it."
+
+
 def a_an(words: str) -> str:
     """The words with "a" or "an" before them, by how they are said: an appointment, a unit, an SOP."""
     w = words.strip()

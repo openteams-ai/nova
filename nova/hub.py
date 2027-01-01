@@ -15050,7 +15050,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             tstate, tfield = states if target is rt else target.states(), (target.lifecycle or {}).get("field")
             for path, value in (s.params.get("set") or {}).items() if isinstance(s.params.get("set"), dict) else ():
                 if tstate and path == tfield and isinstance(value, str) and "{{" not in value and value not in tstate:
-                    problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)})")
+                    problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)}). A state that a workflow "
+                                    f"brings is there once that workflow is approved: approve it first.")
         return problems
 
     def own_action_keys(self) -> set[str]:

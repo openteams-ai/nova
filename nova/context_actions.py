@@ -683,7 +683,8 @@ def flow_problems(hub, wf, step) -> list[str]:
     where, out = f"step {step.id}", []
     every, closed = _closed_to_agents(hub, wf, step)
     out += [f"{where}: tells_agent: {x!r} is nothing its actions read" for x in step.tells_agent
-            if x != ONLINE and not any(_covered(hub, n, [x]) for n in every)]
+            if x != ONLINE and not any(_covered(hub, n, [x]) for n in every)
+            and all(in_force(hub, key_in(c)) for c in entries(step))]   # (an action not there yet is said apart, and what it reads is unknown)
     if step.scratch is not None or step.in_parts:
         out.append(f"{where}: a step that reads as the workflow keeps no scratchpad and is not worked in parts: what the agent is given "
                    f"goes into its answer alone")

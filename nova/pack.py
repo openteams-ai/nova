@@ -85,6 +85,11 @@ BASE_ID = "base"
 BASE_DIR = Path(os.environ.get("NOVA_BASE") or Path(__file__).resolve().parent.parent / "base")
 
 
+def _own_first(action: str) -> str:
+    """What a refusal of a missing action says to do first, where it is one of the organization's own, which may simply not be approved yet."""
+    return ": one of your organization's own is approved before the workflow that names it" if str(action).startswith("own.") else ""
+
+
 @dataclass
 class Skill:
     id: str
@@ -477,6 +482,7 @@ class Pack:
 
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
+        from . import schema
         problems = []
         roles = self.role_ids()
         classes = {dc["id"] for dc in self.all_data_classes()}
@@ -487,7 +493,7 @@ class Pack:
             problems += [f"signatures: {meaning!r}: there is no group {r!r} (groups: {', '.join(sorted(roles))})"
                          for r in said["roles"] if r != "everyone" and r not in roles]
         if wf.record and wf.record != "Record" and wf.record not in types:
-            problems.append(f"record: {wf.record!r} is not a record type of this organization")
+            problems.append(f"record: {wf.record!r} is not a record type of this organization. {schema.TYPE_FIRST}")
         if getattr(wf, "deadline_escalate_to", None) and wf.deadline_escalate_to not in roles:
             problems.append(f"deadline: there is no group {wf.deadline_escalate_to!r} (groups: {', '.join(sorted(roles))})")
         for r in getattr(wf, "cancel_by", None) or []:
@@ -500,13 +506,13 @@ class Pack:
             problems.append(f"trigger.start_note: there is no guard {wf.start_note!r} (a pack.py's GUARDS names it)")
         for s in getattr(wf, "on_cancel", None) or []:
             if s.action and not self.knows_action(s.action):
-                problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
+                problems.append(f"on_cancel {s.id}: there is no action {s.action!r}{_own_first(s.action)} (actions: {self.known_actions()})")
             problems += self._param_problems(s, f"on_cancel {s.id}", wf)
         given = {f["name"] for f in wf.inputs}
         for s in wf.steps:
             if t := s.through:   # (what it goes through is an action a step names, with its parameters)
                 if not self.knows_action(t.action):
-                    problems.append(f"step {s.id}: there is no action {t.action!r} (actions: {self.known_actions()})")
+                    problems.append(f"step {s.id}: there is no action {t.action!r}{_own_first(t.action)} (actions: {self.known_actions()})")
                 problems += self._param_problems(t, f"step {s.id}: through", wf)
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
@@ -516,14 +522,14 @@ class Pack:
                                 f"list none, and the Move list of its record type is empty): nobody takes it over, so it has no "
                                 f"escalate_to or people_role")
             if s.skill and s.skill not in skills:
-                problems.append(f"step {s.id}: there is no skill {s.skill!r}")
+                problems.append(f"step {s.id}: there is no skill {s.skill!r}. One of your organization's own is approved before the workflow that names it.")
             for f in s.fields:
                 for r in f.get("roles") or []:
                     if r not in roles:
                         problems.append(f"step {s.id}: field {f['name']}: there is no group {r!r} (groups: "
                                         f"{', '.join(sorted(roles))})")
             if s.action and not self.knows_action(s.action):
-                problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
+                problems.append(f"step {s.id}: there is no action {s.action!r}{_own_first(s.action)} (actions: {self.known_actions()})")
             problems += self._param_problems(s, f"step {s.id}", wf)
             for c in s.context:
                 if c.startswith("record:"):
