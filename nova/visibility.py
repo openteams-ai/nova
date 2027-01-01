@@ -1123,7 +1123,7 @@ def _step_given(hub, wf: Workflow) -> dict[str, set[str]]:
     which go on with the answer: a step that reads an earlier one whole has that one's too."""
     every = list(hub.record_types_for_reading().values())
     from . import context_actions
-    if not field_lines.limited(hub) and not any(field_lines.own_classed(hub, rt) for rt in every) and not any(context_actions.entries(s) for s in wf.steps):
+    if not field_lines.limited(hub) and not any(field_lines.own_classed(hub, rt) for rt in every) and not any(context_actions.shows(hub, s) for s in wf.steps):
         return {}
     types = [rt for t in hub.of_base(str(wf.record or "")) if (rt := hub.record_type_for_reading(t)) is not None] if wf.record else []
 

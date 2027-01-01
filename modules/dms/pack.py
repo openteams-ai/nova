@@ -767,7 +767,7 @@ PROVIDER_GIVES = {
         "gives": "the short titles of the documents still to fill, each with the titles of the first and last field of each part"},
     "dms-package-left": {"of": ["DocumentPackage", "Document"], "asks": True,
         "gives": "how many fields are left to fill, each such document's key, title and field titles, what is over a limit and what is left blank and why, naming only what its reader may be told of"},
-    "dms-next-to-fill": {"of": ["DocumentPackage", "Document"], "asks": False,
+    "dms-next-to-fill": {"of": ["DocumentPackage", "Document"], "asks": False, "beyond": ["the template's guidance and field definitions"],
         "gives": "the next fields to fill of one document of the package, with its key and title, the words around each field, the template's guidance and definitions, and what the package's documents already hold, but for a document that a limit keeps from more people than the package"},
     "dms-left-blank": {"of": ["DocumentPackage", "Document"], "asks": True,
         "gives": "the documents left blank on purpose, why, and who marked each, naming only what its reader may be told of"},

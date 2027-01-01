@@ -3804,6 +3804,7 @@ class CatalogMixin:
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "action" and any(s.action == key_of(did) or context_actions.PREFIX + key_of(did) in s.context
+                                              or did.removeprefix("provider.") != did and did[9:] in context_actions.providers_of(s)
                                               for s in (*wf.steps, *wf.on_cancel))))
             if not uses:
                 continue

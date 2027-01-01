@@ -2576,9 +2576,12 @@ def check_provider_gives(table: dict, own: set | None, where: str) -> None:
     if own is not None and (bad := sorted(set(table) - own)):
         raise ValueError(f"{where}: PROVIDER_GIVES names {', '.join(map(str, bad))}, which this part does not give (PROVIDERS)")
     for name, said in table.items():
-        if not (isinstance(said, dict) and set(said) == {"gives", "of", "asks"} and isinstance(said["gives"], str) and said["gives"].strip()
-                and isinstance(said["of"], list) and all(isinstance(t, str) for t in said["of"]) and isinstance(said["asks"], bool)):
-            raise ValueError(f"{where}: PROVIDER_GIVES {name}: it says gives (words), of (a list of record types) and asks (true or false)")
+        more = said.get("beyond", []) if isinstance(said, dict) else []
+        if not (isinstance(said, dict) and set(said) - {"beyond"} == {"gives", "of", "asks"} and isinstance(said["gives"], str) and said["gives"].strip()
+                and isinstance(said["of"], list) and all(isinstance(t, str) for t in said["of"]) and isinstance(said["asks"], bool)
+                and isinstance(more, list) and all(isinstance(w, str) and w.strip() for w in more)):
+            raise ValueError(f"{where}: PROVIDER_GIVES {name}: it says gives (words), of (a list of record types) and asks (true or false), "
+                             f"and may say beyond (a list of words: what it also uses that no record of those types holds)")
 
 
 def too_old(m: Pack, versions: dict) -> list[str]:

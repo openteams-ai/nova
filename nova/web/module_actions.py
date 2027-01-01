@@ -12,7 +12,7 @@ import inspect
 import re
 
 from .. import actions as actionsmod, pack as packmod, workflows as wfmod
-from .. import gates, replaced, schema
+from .. import gates, provided, replaced, schema
 from ..hub import NotFound
 from ..setup_space import SETUP_REF
 
@@ -196,6 +196,17 @@ class ModuleActionPages:
         out = []
         for aid, row in sorted(replaced.ours(hub, mid).items()):
             fn, mine = part.actions.get(aid), row["source"]
+            if name := provided.name_of(aid):
+                if (fn := part.providers.get(name)) is None:
+                    continue
+                a = actionsmod.parse(mine)
+                code, differs = packmod.function_in(folder, fn)
+                gives = lambda table: f"# gives: {(table.get(name) or {}).get('gives', 'not said')}\n"   # noqa: E731
+                before = gives(part.provider_gives) + (packmod.code_of(fn) or "")
+                now = None if code is None else gives(look.provider_gives) + code
+                out.append(self._three_texts(f"what is given as {provided.words(hub, name)}", before, now,
+                                             f"# gives: {a.provider_gives}\n{a.code}", differs, name in look.provider_gives))
+                continue
             if fn is not None:
                 now, differs = packmod.function_in(folder, fn)
                 before = _declared(part.action_params.get(aid), part.action_outputs.get(aid)) + (packmod.code_of(fn) or "")
@@ -241,6 +252,60 @@ class ModuleActionPages:
         texts = "".join(f'<h4>{title}</h4><pre class="code">{e(text.rstrip())}</pre>' for title, text in
                         (("The module’s before", before), ("The module’s now", now), ("Yours", mine)))
         return f'<details class="section"><summary>The module changed {e(what)}: compare it with yours</summary>{texts}</details>'
+
+    def _provider_bar(self, me, name: str) -> str:
+        """Why there is no version to make of the provider ``name``, as ``me`` may be told, or ""."""
+        hub = self.hub
+        if why := provided.cannot(hub, name):
+            return why
+        bars = [f"“{wf.title if not self._shut_definition(me, 'workflow', wf.id) else 'a workflow you may not open'}” {said}"
+                for wf, step in provided.uses(hub, name) if (said := provided.barred(hub, step, name))]
+        if bars:
+            return f"No version of yours can stand in for it while {'; '.join(dict.fromkeys(bars))}"
+        return "" if provided.uses(hub, name) else "No step uses it, so a version of yours would change nothing"
+
+    def providers_table(self, me) -> str:
+        """The table of what modules give a step, under the actions that came in packages."""
+        hub = self.hub
+        names = sorted(n for part in (*hub.pack.modules, *hub.pack.connectors) for n in part.providers) if hub.pack else []
+        if not self.may_read_actions(me) or not names:
+            return ""
+        rows = ""
+        for name in names:
+            used = len(provided.uses(hub, name))
+            said = (hub.pack.provider_gives.get(name) or {}).get("gives") or ""
+            rows += (f'<tr><td><a href="/actions/{e(provided.aid(name))}">{e(provided.words(hub, name))}</a></td>'
+                     f'<td>{e(said) if said else "<span class=muted>Its module does not say</span>"}</td>'
+                     f'<td style="white-space:nowrap">{e(schema.counted(used, "step") if used else "No step")}</td></tr>')
+        return ('<section class="section" id="given" aria-labelledby="given-h"><h2 id="given-h">What modules give a step</h2>'
+                '<p class="muted">Code that came in a package and works out what a step is shown.</p><div class="tablewrap"><table><thead><tr>'
+                '<th scope="col">What it is</th><th scope="col">What it gives</th><th scope="col">Used by</th></tr></thead>'
+                f'<tbody>{rows}</tbody></table></div></section>')
+
+    def page_provider(self, req, name: str):
+        me, hub = req["me"], self.hub
+        part = provided.part_of(hub, name)
+        if part is None or not self.may_read_actions(me):
+            raise NotFound(f"there is no provider {name!r}")
+        key, said = provided.aid(name), hub.pack.provider_gives.get(name)
+        why = self._provider_bar(me, name)
+        offer = ('<p class="muted">Only a person writes one.</p>' if me["kind"] != "person" else f"<p>{e(why)}.</p>" if why else
+                 f'<p>You can write your own, which is given in its place on every step that names it once another policy owner has '
+                 f'approved it. {e(provided.cannot_reach(hub, name))}</p><a class="btn" href="/actions/{e(key)}/edit">Make your own version</a>')
+        steps = "".join(
+            f'<li><a href="/workflows/{e(wf.id)}">{e(wf.title)}: {e(s.title or s.id)}</a></li>' for wf, s in provided.uses(hub, name)
+            if not self._shut_definition(me, "workflow", wf.id))
+        hidden = any(self._shut_definition(me, "workflow", wf.id) for wf, _ in provided.uses(hub, name))
+        used = (f'<ul class="plain">{steps}</ul>' if steps else "") + (
+            '<p class="muted">Some you may not open.</p>' if hidden else "" if steps else '<p class="muted">No step uses it.</p>')
+        code = packmod.code_of(part.providers[name])
+        shown = f'<pre class="code">{e(code.rstrip())}</pre>' if code else '<p class="muted">Nova cannot show this one\'s code.</p>'
+        body = (f'<p class="muted">From: {e(str(part.organization.get("name") or part.id))}. In a step: <code>provider:{e(name)}</code>.</p>'
+                f'<div class="section"><h2>What it gives</h2><p>{e(said["gives"]) if said else "Its package does not say."}</p></div>'
+                f'<div class="section"><h2>Your own version</h2>{offer}</div>'
+                f'<div class="section"><h2>Where it is used</h2>{used}</div>'
+                f'<div class="section"><h2>Code</h2>{shown}</div>')
+        return self.layout(req, provided.words(hub, name), body, crumbs=[("/actions", "Actions")])
 
     def own_version_offer(self, me, key: str) -> str:
         """On the page of a module's Python action: making a version of it that stands in for it, or why there is none to make."""

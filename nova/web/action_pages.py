@@ -15,7 +15,7 @@ import textwrap
 
 from .. import agent_reads, actions as actionsmod
 from .. import remarks
-from .. import replaced
+from .. import provided, replaced
 from .. import schema
 from .. import pack as packmod
 from .. import workflows as wfmod
@@ -284,6 +284,11 @@ class ActionPages:
                     doc[key] = value
                 else:
                     doc.pop(key, None)
+        if "provider_gives" in f:   # the form of a version of a module's provider has it
+            if told := str(f.get("provider_gives") or "").strip():
+                doc["provider_gives"] = told
+            else:
+                doc.pop("provider_gives", None)
         for at, key in ((doc, "asks"), (doc, "settings"), (doc, "fetches"), (doc["writes"], "change"), (doc["writes"], "move")):
             if key in at or lists[key]:
                 at[key] = lists[key]
@@ -414,7 +419,23 @@ class ActionPages:
                 "summary": said_by(self.hub.pack.actions[aid], aid), "params": json.dumps(self.hub.pack.action_params[aid]),
                 "output": json.dumps(outputs), "comment": False, "code": code}
 
+    def _own_provider_start(self, me, aid: str, name: str) -> dict:
+        """What the editor opens with for a first version of a module's data provider: an action that shows a step."""
+        hub = self.hub
+        used = replaced.uses(hub, aid)
+        if not (self.may_read_actions(me) and used and not self._provider_bar(me, name)):
+            raise NotFound(f"there is no provider {name!r} to make a version of")
+        said = hub.pack.provider_gives[name]
+        code = (f"# Your version of what a step is given as “{provided.words(hub, name)}”. It stands in for the module's once approved.\n"
+                f"def run(input):\n"
+                f'    return {{"sections": []}}\n')
+        return {"id": aid, "title": self.human(name), "record": next((w.record for w, _, _ in used if w.record), said["of"][0]), "reads": "",
+                "set": "", "create": "", "summary": "", "params": "[]", "output": "[]", "comment": False, "code": code,
+                "provider_gives": "", "outside": (hub.pack.outside or {}).get(name, "")}
+
     def page_action_edit(self, req, aid):
+        if (name := provided.name_of(aid)) and not self.hub.action_versions(aid):
+            return self._action_editor(req, self._own_provider_start(req["me"], aid, name), new=True)
         if self.hub.replaced(aid) and not self.hub.action_versions(aid):
             return self._action_editor(req, self._own_version_start(req["me"], aid), new=True)
         v, note = self._opened(req, aid)
@@ -436,10 +457,11 @@ class ActionPages:
 
     @staticmethod
     def _values_more(doc: dict) -> dict:
+        given = {"provider_gives": str(doc.get("provider_gives") or "")} if provided.name_of(str(doc.get("id") or "")) else {}
         """The fields of the controls under "More about what it may do", and the notes."""
         def names(x) -> str:
             return ", ".join(map(str, x)) if isinstance(x, list) else str(x or "")
-        return {"groups": names(doc.get("groups")), "asks_agents": names(doc.get("asks_agents")), "asks_shown": names(doc.get("asks_shown")),
+        return {**given, "groups": names(doc.get("groups")), "asks_agents": names(doc.get("asks_agents")), "asks_shown": names(doc.get("asks_shown")),
                 "limits_from": names(doc.get("limits_from")), "outside": str(doc.get("outside") or ""),
                 "within": bool(doc.get("within")), "goes_on": bool(doc.get("goes_on")), "gives": bool(doc.get("gives")),
                 "remark": ActionPages._remark_words(doc)}
@@ -499,6 +521,9 @@ class ActionPages:
                 f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">{held}{self._begun_field(begun)}'
                 f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>{e(actionsmod.key_of(aid))}</code></p>'
                 f'{text("title", "Title")}{text("summary", "What it does")}'
+                + (f'<p class="muted">{e(provided.cannot_reach(self.hub, name))}</p>'
+                   + text("provider_gives", "What yours gives a step", "one line; its approver reads it beside the module’s")
+                   if (name := provided.name_of(aid)) else "") +
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
                 f'{text("set", "Fields it may set", "separated by commas")}'
                 f'{text("organization", "Settings of the organization it is given", "each as group.field of a settings form, separated by commas")}'
@@ -644,6 +669,8 @@ class ActionPages:
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
     def page_action(self, req, aid):
+        if (name := provided.name_of(aid)) and not self.hub.action_versions(aid):
+            return self.page_provider(req, name)
         if aid in self.python_actions() and not self.hub.action_versions(aid):   # Python in a package, and no version of it here
             return self.page_python_action(req, aid)
         if not self.hub.action_versions(aid):
@@ -661,9 +688,13 @@ class ActionPages:
         main = []
         theirs = hub.replaced(aid)   # a module's Python, of which these are the organization's versions
         if theirs:
-            module = hub.pack.actions[aid]
-            main.append(f'<p>A version of yours of the module’s action <code>{e(aid)}</code>. {"It runs in its place." if act else "The module’s own is what runs."}</p>'
-                        f'<details class="section"><summary>The module’s own code</summary><pre class="code">{e((packmod.code_of(module) or "").rstrip())}</pre></details>')
+            name = provided.name_of(aid)
+            module = provided.part_of(hub, name).providers[name] if name else hub.pack.actions[aid]
+            of = (f"what the module gives a step as “{provided.words(hub, name)}” (<code>provider:{e(name)}</code>). "
+                  f"{'A step is given it in that one’s place.' if act else 'The module’s own is what a step is given.'}" if name else
+                  f"the module’s action <code>{e(aid)}</code>. {'It runs in its place.' if act else 'The module’s own is what runs.'}")
+            main.append(f'<p>A version of yours of {of}</p><details class="section"><summary>The module’s own code</summary>'
+                        f'<pre class="code">{e((packmod.code_of(module) or "").rstrip())}</pre></details>')
         if act and "." in aid and not active["module"] and (got := replaced.of_module(hub, aid)):   # the module moved on since
             main.append(self.drift_html(replaced.drift(hub, me, got[0], hub.pack.action_params, hub.pack.action_outputs, only=aid), ""))
         if act is None and replaced.not_restored(hub, aid):
@@ -704,6 +735,8 @@ class ActionPages:
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
                              f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')
+                if pact and (name := provided.name_of(aid)):
+                    body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, pact, name))
                 if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
                     body += (f'<h4>Once approved it runs in place of the module’s here</h4>{self.action_used(me, pact.key if pact else aid)}'
                              f'<p class="muted">Work under way keeps the one it began with.</p>')

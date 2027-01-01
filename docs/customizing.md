@@ -1841,6 +1841,26 @@ reads it; a nest of values is `"type": "json"`:
 ACTION_OUTPUT = {"visitors.sign-out": [{"name": "summary", "type": "text"}]}
 ```
 
+**What a module's provider gives a step can be replaced too**, where the module declares it (`PROVIDER_GIVES`,
+[Writing workflows](workflows.md)). The Actions page lists each provider with
+its code; **Make your own version** writes an action `provider.<name>` that only reads and answers with `"sections"`, as an action
+that shows a step does, and says in `provider_gives`, in one line, what it gives. Approved, it is what a step that names
+`provider:<name>` is given, and it stands in nowhere else: no step runs it or names it by hand.
+
+- It reads as whoever does the step, never as the workflow, even where the module's gives what they may not open.
+- It reads and asks for the declared record types (and types under them) and nothing else: no organization setting, group or agent.
+  Where the module's holds words from outside, it says `outside` too. Any field of those types that the doer may open it may give.
+- The approver reads the module's sentence beside yours, and that what it gives goes to the agent where an agent does the step.
+- A run keeps what it began with: the module's where it started before the approval, yours after **Back to the default**.
+- The module's code that checks the step's answer is still given the module's own.
+- An upgrade that declares less than your version reads stops it being worked out, and the review page says so.
+
+There is none where a step takes a part of the provider's answer by name (`in_parts`, `fields_from`, `lines_for`,
+`choices_from`, `subtasks`), warns with it (`warn`) or has a skill with a check: the provider's page says which workflow does.
+
+A module may say in the same table, under `beyond` (a list of words), what its provider also uses that no record of those types
+holds; the page says before anybody writes a version that it cannot reach them.
+
 **A gate a module ships as code** (its `"code"` names a function in the module's `GATES` or `CHECKS`) can be replaced too. Its
 page shows the function, and **Make your own version** opens the gate's form without it: pick one of your actions that only
 answers, or write a condition. Whoever approves it reads what the module's refuses, which fields of the record yours is given,

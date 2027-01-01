@@ -12,7 +12,7 @@ import json
 import re
 import types
 
-from . import actions as actionsmod, decimals, schema
+from . import actions as actionsmod, decimals, provided, schema
 from .fields import TYPES
 from .db import utcnow
 from .store import DESC
@@ -22,6 +22,8 @@ UNSAID = "{name} does not say what {what} this action {does}, so no version of y
 
 def _signature(part, aid: str, params: dict, outputs: dict):
     """``(its parameters, its outputs, what it gives)`` as ``part`` says the action ``aid``, or None where it has none."""
+    if name := provided.name_of(aid):   # a version of a data provider takes and gives what every action that shows a step does
+        return ([], [], "") if says(part, aid, params, outputs) else None
     if aid in part.action_sources:
         a = actionsmod.parse(part.action_sources[aid])
         return a.params, a.output, a.gives
@@ -33,6 +35,8 @@ def of_module(hub, aid: str):
     brought; None for any other. Either list is None where the part does not say it."""
     if "." not in aid or not hub.pack:
         return None
+    if name := provided.name_of(aid):
+        return (part, [], [], "") if (part := provided.part_of(hub, name)) else None
     for part in (*hub.pack.modules, *hub.pack.connectors):
         if brings(part, aid) and (said := _signature(part, aid, hub.pack.action_params, hub.pack.action_outputs)):
             return (part, *said)
@@ -43,6 +47,8 @@ def cannot(hub, aid: str) -> str | None:
     """Why no version of a module's action can stand in for it, whatever it says, or None."""
     if (got := of_module(hub, aid)) is None:
         return None
+    if name := provided.name_of(aid):
+        return provided.cannot(hub, name)
     part, params, output, _ = got
     name = str(part.organization.get("name") or part.id)
     from .web_access import unread_of
@@ -63,6 +69,10 @@ def problems(hub, a) -> list[str]:
     """Why the action ``a`` cannot stand in for the module's action of its id; [] for one no module brought."""
     if (got := of_module(hub, a.id)) is None:
         return []
+    if name := provided.name_of(a.id):
+        return provided.problems(hub, name, a)
+    if a.provider_gives:
+        return ["provider_gives: of a version of a module's provider only"]
     if why := cannot(hub, a.id):
         return [why]
     return _differences(a, *got[1:])
@@ -84,7 +94,9 @@ def _differences(a, params, output, gives) -> list[str]:
 
 
 def uses(hub, key: str):
-    """``[(workflow, step, on cancel)]`` of the workflows in force that name the action ``key``."""
+    """``[(workflow, step, on cancel)]`` of the workflows in force that name the action ``key``, or the provider it is a version of."""
+    if name := provided.name_of(key):
+        return [(wf, s, False) for wf, s in provided.uses(hub, name)]
     out = []
     for w in hub.workflows():
         wf = w["workflow"]
@@ -129,12 +141,15 @@ def record_of(hub, member: dict, said: str, types: list[str]) -> tuple[str, dict
 def try_on(hub, member: dict, source: str, record: str, params: dict) -> dict:
     """Run the text of an action on a record and say what it would write. Nothing is written: the code is given what ``member`` may
     read, may only read while it runs (``asks.SHOWING``), as the first step that names the action would let it, and what it answers is
-    checked and not applied. ``{"ref", "set", "create", "comment", "notice", "output", "missing", "log"}``."""
+    checked and not applied. ``{"ref", "set", "create", "comment", "notice", "output", "missing", "log"}``; of a version of a data
+    provider, ``output`` is what a step would be given."""
     from . import asks as asksmod
     from .hub import Denied, Invalid
     if not may_try(hub, member):
         raise Denied("trying code that nobody has approved yet is for a policy owner")
     a = hub.check_action(source)
+    if name := provided.name_of(a.id):
+        return _try_shown(hub, member, a, name, record)
     ref, rec = record_of(hub, member, record, [a.record])
     try:
         checked = actionsmod.coerce(a.params, params)
@@ -159,6 +174,22 @@ def try_on(hub, member: dict, source: str, record: str, params: dict) -> dict:
             "missing": [f["name"] for f in (theirs[2] if theirs else ()) if writes["output"].get(f["name"]) is None]}
 
 
+def _try_shown(hub, member: dict, a, name: str, record: str) -> dict:
+    """:func:`try_on` for a version of a data provider: worked out as for the first step that names it, about the record of the run,
+    as ``member`` would be given it."""
+    from . import asks as asksmod, context_actions
+    from .hub import Invalid
+    wf, step = next(((w, s) for w, s in provided.uses(hub, name) if not provided.barred(hub, s, name)), (None, None))
+    types_of = [wf.record] if wf is not None and wf.record else [a.record]
+    ref, _ = record_of(hub, member, record, types_of)
+    answer = context_actions.worked_out(hub.engine, a, 0, ref, member, asksmod.Shows, step=step.id if step else "try")[0]
+    try:
+        shown = context_actions.held(answer)
+    except ValueError:
+        raise Invalid('it did not return "sections" as a step is shown them') from None
+    return {"ref": ref, "set": {}, "create": [], "comment": None, "notice": None, "output": shown, "log": "", "missing": []}
+
+
 def in_words(done: dict) -> list[tuple[str, str]]:
     """What a try found it would do, as ``(what, words)``."""
     say = lambda v: json.dumps(v, default=decimals.jsonable, ensure_ascii=False)   # noqa: E731
@@ -167,19 +198,25 @@ def in_words(done: dict) -> list[tuple[str, str]]:
 
 
 # ------------------------------------------------------------------------------------------- the module moves on
+def _of(mid: str) -> dict:
+    """The rows of versions of what the module ``mid`` brings: its actions, ``<mid>.<name>``, and its providers, ``provider.<mid>-<name>``."""
+    return {"$or": [{"action_id": {"$regex": "^" + re.escape(mid + ".")}}, {"action_id": {"$regex": "^" + re.escape(provided.aid(mid) + "-")}}]}
+
+
 def ours(hub, mid: str) -> dict:
-    """The organization's versions in force of the actions of the module ``mid``, by their ids."""
-    return {r["action_id"]: r for r in hub.db.action_versions.find(
-        {"status": "active", "module": "", "action_id": {"$regex": "^" + re.escape(mid + ".")}})}
+    """The organization's versions in force of the actions and providers of the module ``mid``, by their ids."""
+    return {r["action_id"]: r for r in hub.db.action_versions.find({"status": "active", "module": "", **_of(mid)})}
 
 
 def brings(part, aid: str) -> bool:
+    if name := provided.name_of(aid):
+        return name in part.providers
     return aid in part.actions or aid in part.action_sources
 
 
 def says(part, aid: str, params: dict, outputs: dict) -> bool:
     """:func:`brings` for a module whose code was read and not run: what it declares is what can be told of it."""
-    return brings(part, aid) or aid in params or aid in outputs
+    return brings(part, aid) or aid in params or aid in outputs or provided.name_of(aid) in part.provider_gives
 
 
 def _steps_that_fail(hub, actor: dict, a, theirs, coming: dict) -> list[str]:
@@ -211,13 +248,16 @@ def drift(hub, actor: dict, part, params: dict, outputs: dict, coming: dict | No
         if only not in (None, aid) or not (theirs := _signature(part, aid, params, outputs)):
             continue
         a = hub.action(aid)[0]
-        if found := _moved_on(hub, actor, a, theirs, coming or {}):
+        if found := _moved_on(hub, actor, a, theirs, coming or {}, part):
             out.append((aid, *found))
     return out
 
 
-def _moved_on(hub, actor: dict, a, theirs, coming: dict) -> tuple | None:
+def _moved_on(hub, actor: dict, a, theirs, coming: dict, part) -> tuple | None:
     """``(what differs, the steps)`` of the version ``a`` beside what the module says of its action, or None where nothing does."""
+    if name := provided.name_of(a.id):
+        differs = provided.beyond(hub, name, a, part)
+        return (differs, []) if differs else None
     differs = _differences(a, *theirs)
     if theirs[0] is not None:
         differs += [f"params: yours needs {f['name']}, which the module's action is no longer given" for f in a.params
@@ -252,7 +292,7 @@ def coming_back(hub, actor: dict, part, params: dict, outputs: dict, coming: dic
     out = []
     for aid, row in returning(hub, part.id):
         theirs = row and _signature(part, aid, params, outputs)
-        found = _moved_on(hub, actor, actionsmod.parse(row["source"]), theirs, coming) if theirs else None
+        found = _moved_on(hub, actor, actionsmod.parse(row["source"]), theirs, coming, part) if theirs else None
         out.append((aid, row is not None, says(part, aid, params, outputs), *(found or ([], []))))
     return out
 
@@ -277,7 +317,7 @@ def put_aside(hub, actor: dict, mid: str, gone, why: str, root: int) -> list[str
     """Retire the organization's versions of the actions of ``mid`` that ``gone(id)`` says it no longer has, and close those that
     wait: a version is of the module's action, and goes with it (:func:`restore` brings it back). Returns those retired."""
     out = []
-    rows = hub.db.action_versions.find({"status": {"$in": ["active", "proposed"]}, "action_id": {"$regex": "^" + re.escape(mid + ".")}})
+    rows = hub.db.action_versions.find({"status": {"$in": ["active", "proposed"]}, **_of(mid)})
     for row in rows:
         aid = row["action_id"]
         # (where the organization's version came first, the module's own text, put in force or waiting since, goes here too;

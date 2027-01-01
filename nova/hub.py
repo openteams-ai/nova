@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in, limited_values, replaced, through
+from . import acting, agent_writes, brought_in, limited_values, provided, replaced, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -13656,7 +13656,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if fetching is None:
             fetching = self._fetching_steps(wf)
         return (any(web_access.reads(step, sid) for sid in fetching)
-                or any(context_actions.outside_of(self, context_actions.key_in(c)) for c in context_actions.entries(step)))
+                or any(context_actions.outside_of(self, context_actions.key_in(c)) for c in context_actions.entries(step))
+                or any(a.outside for a in provided.versions(self, step)))   # (a version of a provider of its own says it)
 
     def _fetching_steps(self, wf: wfmod.Workflow) -> list[str]:
         """The ids of the automation steps of ``wf`` whose action fetches from the internet, in the versions in force now. Each action is
@@ -14948,6 +14949,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     problems.append(f"step {s.id}: as: workflow is for an action of the organization's own")
                 continue
             where = f"step {s.id}"
+            if provided.name_of(s.action):
+                problems.append(f"{where}: {s.action} is your organization's version of what a step is given: no step runs it")
+                continue
             if any(s is c for c in cancel):
                 problems.append(f"on_cancel {s.id}: {s.action} does not run when a run is cancelled")
             if getattr(s, "for_each", None):
@@ -15422,8 +15426,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {"action_id": aid, "version": version}
 
     def replaced(self, aid: str) -> bool:
-        """Whether the action ``aid`` is a module's Python, so that a version of it here is the organization's own."""
-        return bool(self.pack) and aid in self.pack.actions
+        """Whether the action ``aid`` is a module's Python (or stands for a module's data provider), so that a version of it here is the organization's own."""
+        return bool(self.pack) and (aid in self.pack.actions or provided.name_of(aid) in self.pack.providers)
 
     def gone_back(self, aid: str) -> bool:
         """Whether people put a module's own action back in the place of the organization's version (``nova/replaced.py``)."""

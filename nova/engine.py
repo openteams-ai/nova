@@ -43,6 +43,7 @@ from . import clock
 from . import drawing_agent
 from . import ids as newid
 from . import protocols
+from . import provided
 from . import expr
 from . import frames
 from . import gates
@@ -1840,6 +1841,7 @@ class Engine:
                     action_pins[s.action] = hub.action(actionsmod.id_of(s.action))[1]["version"]
                 except Exception:  # noqa: BLE001 - reported when the step runs
                     pass
+        action_pins.update(provided.pins(hub, wf))   # and of the organization's versions of the providers its steps name
         skills = {}
         for s in wf.steps:  # and the skill versions, so a skill changed mid-run does not change what agents were told
             b = None
@@ -8115,6 +8117,15 @@ class Engine:
                     data[c] = got
             elif c.startswith("provider:"):
                 name = c[9:]
+                if version := provided.standing(run, name):
+                    # the organization's version in its place, as the run began with it (``nova/provided.py``)
+                    if (got := context_actions.shown(self, run, step, member, provided.entry(name), item, version)) is not None:
+                        data[provided.entry(name)] = got
+                        if getattr(hub.pack.providers.get(name), "per_visit", False):
+                            per_visit.append(provided.entry(name))
+                    else:   # Nova's own automation, which checks an answer the workflow itself gives: the module's
+                        data[c] = hub.pack.providers[name](self, run, step, member)
+                    continue
                 fn = CORE_PROVIDERS.get(name) or hub.pack.providers.get(name)
                 if fn is None:  # its module's code is not running, or no part has it: said in words
                     from .hub import ProviderMissing
@@ -8988,7 +8999,8 @@ class Engine:
             if guard:  # it sees what the answerer was shown, and who answers (a person or an agent)
                 # a model is not the person a guard may ask for
                 by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
-                found = guard(values, {**ctxview, "by": by}, **taken(guard, hub=hub)) or []
+                checked = provided.for_checks(self, ctxview, run, step, member)
+                found = guard(values, {**checked, "by": by}, **taken(guard, hub=hub)) or []
             else:
                 found = []
             if why := self._answer_checked(member, item, run, step, values, ctxview["context"]):
@@ -9144,7 +9156,8 @@ class Engine:
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
                 problems = self._to_refuse(member, item, guard(
-                    dict(values), {**self.context(member, item_id), "by": {"id": member["id"], "kind": member["kind"]}},
+                    dict(values), {**provided.for_checks(self, self.context(member, item_id), run, step, member),
+                                   "by": {"id": member["id"], "kind": member["kind"]}},
                     **taken(guard, hub=hub)) or [])
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)

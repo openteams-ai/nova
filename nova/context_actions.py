@@ -69,8 +69,8 @@ def unfit(a) -> str | None:
 
 
 def in_force(hub, key: str):
-    """``(action, version)`` of the organization's own action ``key`` in force, or None."""
-    if not str(key).startswith(actionsmod.PREFIX):
+    """``(action, version)`` of the organization's own action ``key``, or of its version of a module's provider, in force, or None."""
+    if not str(key).startswith((actionsmod.PREFIX, "provider.")):
         return None
     try:
         a, row = hub.action(actionsmod.id_of(key))
@@ -169,7 +169,8 @@ def outside_fields(hub) -> dict[str, dict[str, str]]:
 
 def problems(hub, wf) -> list[str]:
     """Why a step of the workflow may not be shown what an action it names works out."""
-    out, held = [], None
+    from . import provided
+    out, held = provided.step_problems(hub, wf), None
     for s in wf.steps:
         if as_workflow(s):
             out += flow_problems(hub, wf, s)
@@ -202,6 +203,8 @@ def offered(hub) -> list[dict]:
     about for it to be one (None: any, for it reads no record)."""
     out = []
     for aid in sorted(hub.db.action_versions.distinct("action_id", {"status": "active"})):
+        if aid.startswith("provider."):   # (a version of a module's provider is shown where the provider is named, and nowhere else)
+            continue
         got = in_force(hub, actionsmod.key_of(aid))
         if got and not unfit(a := got[0]):
             out.append({"value": PREFIX + a.key, "title": a.title, "outside": bool(a.outside),
@@ -229,6 +232,7 @@ def _has_check(hub, skill: str) -> bool:
 
 def said_to_approver(hub, wf) -> list[str]:
     """What the workflow's approver reads of each action that shows a step: what it may read."""
+    from . import provided
     from .hub import EVERYONE
     out, titles = [], {s.id: s.title or s.id for s in wf.steps}
     for s in wf.steps:
@@ -255,7 +259,8 @@ def said_to_approver(hub, wf) -> list[str]:
                            f"who may not be able to open {_words(hub, told)} themselves")
             if ONLINE in s.tells_agent:
                 out.append(f"the step “{s.title}” reads as the workflow: what it gives so may go to an agent with internet access")
-        for c in entries(s):
+        stood = {provided.entry(n): n for n in providers_of(s) if in_force(hub, provided.aid(n))}
+        for c in [*entries(s), *stood]:
             if not (got := in_force(hub, key_in(c))):
                 continue
             a = got[0]
@@ -267,8 +272,10 @@ def said_to_approver(hub, wf) -> list[str]:
                 f"the organization's settings {a.organization_in_words(hub)}" if a.organization else "",
                 f"the names of who is in {a.groups_in_words(hub)}" if a.groups else "",
                 a.active_in_words(hub)) if x) or "no record"
-            out.append(f"the step “{s.title}” is shown what the action “{a.title}” works out, which may read {reads}, each only as far as "
-                       f"{'the workflow may, for an agent' if as_workflow(s) else 'whoever does the step may'}"
+            what = (f"what your organization’s version “{a.title}” works out in place of “{provided.words(hub, stood[c])}”" if c in stood
+                    else f"what the action “{a.title}” works out")
+            out.append(f"the step “{s.title}” is shown {what}, which may read {reads}, each only as far as "
+                       f"{'the workflow may, for an agent' if as_workflow(s) and c not in stood else 'whoever does the step may'}"
                        + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
     return [*out, *_provided(hub, wf), *_made_from(hub, wf)]
 
@@ -287,7 +294,7 @@ def _provided(hub, wf) -> list[str]:
     out = []
     for s in wf.steps:
         for name in providers_of(s):
-            if name in CORE_PROVIDERS:   # Nova's own lists: names everybody here sees
+            if name in CORE_PROVIDERS or in_force(hub, "provider." + name):   # Nova's own lists; or the organization's version, said above
                 continue
             said = (hub.pack.provider_gives if hub.pack else {}).get(name)
             if said is None:
@@ -403,11 +410,10 @@ def _shut_out(hub, wf, step, types: list[str]) -> str:
 def classes(hub, step, record_type: str | None) -> set[str]:
     """The classes kept from some who read the run's record that the actions showing this step may give: what the step answers is read by
     those who read them (``visibility.step_given``)."""
+    from . import provided
     out: set[str] = set()
-    for c in entries(step):
-        if not (got := in_force(hub, key_in(c))):
-            continue
-        a = got[0]
+    shown_by = [got[0] for c in entries(step) if (got := in_force(hub, key_in(c)))]
+    for a in [*shown_by, *provided.versions(hub, step)]:   # (a run may be given any version ever approved)
         out |= actionsmod.asked_schemes(hub, a)
         rt = hub.record_type(a.record)
         out |= {x for n in a.reads if rt is not None and (f := rt.field(n)) for x in field_lines.guards(hub, rt, f)}
@@ -704,21 +710,33 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
     return got, answers, record, block
 
 
-def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict | None = None) -> dict | None:
+def shows(hub, step) -> bool:
+    """Whether an action works out something the step is given, now or for a run under way."""
+    from . import provided
+    return bool(entries(step) or provided.versions(hub, step))
+
+
+def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict | None = None, version: int | None = None) -> dict | None:
     """What ``member``, a person or an agent, is shown of the step's ``entry``; None for anybody else (nothing is worked out as the
     workflow). A failing action leaves a line in its place; an agent's work then waits (``ProviderMissing``)."""
     from . import asks as asksmod   # (it reads through ``visibility``, which reads this)
     hub = engine.hub
     if not member or member.get("kind") not in ("person", "agent"):
         return None
+    from . import provided
     key = key_in(entry)
-    got = in_force(hub, key)
+    stands_for = provided.name_of(key) if version else ""   # a version of a module's provider: the one the run began with, in force or not
+    got = None
     try:
-        if not got or unfit(got[0]):
+        if stands_for:
+            got = hub.action(key, version)[0], version
+        else:
+            got = in_force(hub, key)
+        if not got or unfit(got[0]) or stands_for and provided.beyond(hub, stands_for, got[0]):
             raise _Bad("not in force")
         a, version = got
         ref = str(run.get("record") or "")
-        flows = as_workflow(step) and member.get("kind") == "agent" and item is not None
+        flows = not stands_for and as_workflow(step) and member.get("kind") == "agent" and item is not None
         if flows and not (item.get("status") == "claimed" and item.get("claimed_by") == member["id"]):
             return _without(f"“{a.title}” is given to the agent once it has taken the work.")
         if flows:   # only as the workflow reads it, and only what the step names beyond what the agent may read

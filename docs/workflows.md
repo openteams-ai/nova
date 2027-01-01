@@ -2998,7 +2998,9 @@ nothing.
 `{"sbir-batch": {"of": ["SbirBatch"], "asks": False, "gives": "the published text of every topic of the batch"}}`. Whoever approves
 a workflow reads it for each step that names one in its `context`, `warn`, `in_parts.over`, `subtasks` or `fields_from`
 ("The step “Research” is given …"). Where the provider does not ask, the groups that take the step and may not view those types
-are named too. A provider with no sentence is said as "what its module's code works out".
+are named too. A provider with no sentence is said as "what its module's code works out". An organization may have its own
+version of a declared provider ([Customizing](customizing.md)); a workflow that takes a part of that provider by name, warns with
+it or has its skill check the answer against it is refused until the module's is put back.
 
 A `context` or `in_parts.over` may also name an earlier automation's answer (`look-up.topics`). Where an action of the organization's
 own made it of records or fields that somebody who takes the step may not open, whoever approves the workflow reads what the answer

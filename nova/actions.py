@@ -123,6 +123,7 @@ class Action:
     goes_on: bool = False   # its step may stay open and run it again later (``nova.later``)
     refuses: bool = False   # it may answer ``{"refuse": words}``: it writes nothing, and it is no fault (:class:`Refusal`)
     output: list[dict] = field(default_factory=list)
+    provider_gives: str = ""   # of a version of a module's data provider: what it gives a step, in its author's words (``nova/provided.py``)
     gives: str = ""   # "list": it only gives rows, which a screen or a view shows (``nova/list_actions.py``); ``output`` says their columns
     agent_reads: str = ""   # the file field of its record it stands for where agents are concerned (``nova/agent_reads.py``)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
@@ -399,6 +400,11 @@ def parse(source: str) -> Action:
     if "outside" in doc and not (isinstance(outside, str) and outside.strip() and len(outside) <= 200 and outside.isprintable()):
         problems.append('outside: one line of up to 200 characters that says what its words from outside are and who wrote them')
         outside = ""
+    told = doc.get("provider_gives", "")
+    if doc.get("provider_gives") not in (None, "") and not (aid.startswith("provider.") and isinstance(told, str) and told.strip() and len(told) <= 500
+                                        and told.isprintable()):
+        problems.append("provider_gives: one line of up to 500 characters, of a version of a module's provider: what it gives a step")
+        told = ""
     asks, leaves_out = _asks(doc.get("asks"), problems)
     a = Action(id=aid, title=str(doc.get("title", "")), record=str(doc.get("record") or ""),
                summary=str(doc.get("summary", "")).strip(), params=io["params"], output=io["output"], settings=io["settings"],
@@ -414,7 +420,7 @@ def parse(source: str) -> Action:
                move=_by_type(writes.get("move"), "writes.move", problems), limits_from=_names(doc.get("limits_from"), "limits_from", problems),
                goes_on=doc.get("goes_on") is True, within=OWN_SPACE if doc.get("within") == OWN_SPACE else "",
                refuses=doc.get("refuses") is True,
-               outside=str(outside).strip(), code=code, source=source,
+               outside=str(outside).strip(), provider_gives=str(told).strip(), code=code, source=source,
                gives=LIST if doc.get("gives") == LIST else "",
                agent_reads=str(doc.get("agent_reads") or ""))
     if "agent_reads" in doc and not (isinstance(doc["agent_reads"], str) and doc["agent_reads"]):
