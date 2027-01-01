@@ -196,7 +196,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=155", "spaces>=9"],
+    "requires": ["dms>=160", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
