@@ -14,7 +14,7 @@ import urllib.parse
 
 from .. import acting
 from ..access_edit import ACTION_LABELS, EVERYONE, LISTS, POWER_LABELS, POWER_WORDS, POWERS
-from ..groups import GROUP_TYPE
+from ..groups import CHAT_OPENS, GROUP_TYPE
 from ..hub import KEY_TEXT, Denied, Invalid, NotFound
 from ..setup_flow import RULES, another
 from ..visibility import withheld
@@ -40,6 +40,7 @@ class AccessPages:
         R("GET", r"/settings/access", self.page_access_review)
         R("GET", r"/settings/groups/new", self.page_group_new)
         R("POST", r"/settings/groups/new", self.post_group_new)
+        R("POST", r"/settings/groups/chat", self.post_group_chat)
 
     # ------------------------------------------------------------------------------------------ whose access report
     REPORTED_HELP = "Its key, its title, or its address (Type/id)"
@@ -134,7 +135,29 @@ class AccessPages:
         if self._may_review_access(me):
             out.append(f'<p><a href="/settings/access?by=group&amp;id={e(urllib.parse.quote(gid))}">What this group may do</a></p>')
         out.append("</section>")
-        return "".join(out)
+        return "".join(out) + self._group_chat_section(me, gid)
+
+    def _group_chat_section(self, me, gid: str) -> str:
+        """On the page of a group for people only: whether a person's own chat may act with it, what that opens, and proposing it."""
+        hub = self.hub
+        if hub.chat_opening_refusal(gid):
+            return ""
+        opened = bool(hub.db.roles.get(gid).get("chat_may_act"))
+        waiting = self._waiting({"me": me}, "group_chat", gid)
+        ask = ""
+        if self._owner(me) and not waiting:
+            ask = (f'<form method="post" action="/settings/groups/chat" class="stack"><input type="hidden" name="group" value="{e(gid)}">'
+                   f'<input type="hidden" name="open" value="{0 if opened else 1}">{NOTE}<div class="filters"><button class="secondary">'
+                   f'{"Propose to stop this" if opened else "Propose to allow this"}</button></div></form>')
+        return (f'<section class="group-chat" id="chats"><h2>Chats</h2><p>A person\'s own chat may act with this group: '
+                f'<strong>{"yes" if opened else "no"}</strong>.</p><p class="muted">{e(CHAT_OPENS)}</p>{waiting}{ask}</section>')
+
+    def post_group_chat(self, req):
+        f, hub = self.form(req), self.hub
+        gid = str(f.get("group", ""))
+        hub.propose_group_chat(req["me"], gid, f.get("open") == "1", note=str(f.get("note", "")))
+        from .server import Redirect
+        raise Redirect(f"/records/{GROUP_TYPE}/{urllib.parse.quote(gid)}?done=proposed")
 
     # ------------------------------------------------------------------------------------------ a new group
     def new_group_button(self, me) -> str:
@@ -365,7 +388,7 @@ class AccessPages:
         elif by == "group" and who:
             body = self._access_of_group(req, who)
         else:
-            body = (self._waiting(req, "group") if by == "group" else self._key_said(me)) + self._access_index(by)
+            body = (self._waiting(req, "group") + self._waiting(req, "group_chat") if by == "group" else self._key_said(me)) + self._access_index(by)
         return self.layout(req, "Who may do what", self._flash(req=req) + intro + tabs + body, actions=self.new_group_button(me),
                            crumbs=[("/settings", "Settings"), (None, "Who may do what")])
 

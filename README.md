@@ -868,7 +868,7 @@ The `Origin` header is checked: another site gets a 403 (allow more with `NOVA_M
 `Authorization: Bearer`, and cookies are not accepted (401): a member's own (`nova_...`), or, when the four
 `NOVA_OIDC_ISSUER`, `NOVA_MCP_AUDIENCE`, `NOVA_MODEL_CLIENTS`, `NOVA_MCP_RESOURCE` settings are set, a Keycloak access
 token from Tapas's connector, which is a model acting for the person: it reads without the person's `people_only`
-groups, what it writes is marked as an agent's words, and the track says `via: "model"` with the client (see
+groups (but those opened to chats), what it writes is marked as an agent's words, and the track says `via: "model"` with the client (see
 [docs/tapas.md](docs/tapas.md), "Nova over MCP from Tapas"). A server that is switched off is a
 404. **Settings → Connections (MCP)** lists each server's URL and tool count, shows how to connect, and lets a policy
 owner switch servers on and off, which is tracked. For clients that start a command:

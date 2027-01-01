@@ -418,6 +418,10 @@ ENTRIES = (
        needs=(Need("name", "text", "its name"), Need("description", "text", "what it is", False), Need("people", "text", "its people, a list", False),
               Need("who_can", "choice", "who can be in it (left out: anyone)", False), Need("note", "text", "why", False)),
        may=more.may_group, run=more.new_group),
+    _e("group.chat", "Chats and a group", "Propose whether a person's own chat may act with a group for people only. What the people in it may see "
+       "and change, their own chats may then too. Signing, deciding and approving stay theirs.", ORGANIZATION, "post_group_chat", DO,
+       "propose_group_chat", needs=(Need("group", "choice", "which group"), Need("chats", "choice", "may, or not"), Need("note", "text", "why", False)),
+       may=more.may_group_chat, run=more.group_chat),
     _e("member.add", "Add a person or agent", "Add somebody. It waits for one yes on the team's page.", ORGANIZATION,
        "post_team_add api_member_add", DO, "add_member",
        needs=(Need("name", "text", "their name"), Need("kind", "choice", "person, agent or service"), Need("id", "text", "their id"),

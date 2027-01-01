@@ -735,6 +735,19 @@ def may_group(hub, member, thing):
     return {"who_can": WHO_IN_A_GROUP} if _owns_policy(hub, member) else None
 
 
+def may_group_chat(hub, member, thing):
+    if not _owns_policy(hub, member):
+        return None
+    got = {r["id"]: r.get("name") or r["id"] for r in hub.roles() if not hub.chat_opening_refusal(r["id"])}
+    return {"group": got, "chats": {"may": "a person's own chat may act with it", "not": "it may not"}} if got else None
+
+
+def group_chat(hub, member, thing, given):
+    said = _one(given.get("chats"), "chats", ("may", "not"))
+    hub.propose_group_chat(member, str(given["group"]), said == "may", note=str(given.get("note") or ""))
+    return {"said": "the change is proposed; it holds once it is approved in Nova"}
+
+
 def new_group(hub, member, thing, given):
     people = _people(hub, member, _many(given.get("people")), None)
     who = _one(given.get("who_can") or "anyone", "who_can", WHO_IN_A_GROUP)

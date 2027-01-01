@@ -105,7 +105,7 @@ says something different of the same list, its new text is proposed beside the o
 one who upgraded approves or declines it; a list nobody changed here takes the new text at once). The
 Organization page ends with "About this organization": the base, each module and the overlay with their versions. They
 change when upgraded, not on a page. A group marked **people only** (in the overlay's group, or on
-its record) is refused to an agent or a service, and an agent that was in it before leaves it. That a model off the premises can be
+its record) is refused to an agent or a service, and an agent that was in it before leaves it. A person's own chat does not act with it unless that is proposed and approved on its page ([docs/tapas.md](tapas.md)). That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 
 **Every definition is also a record.** Nova keeps one for each workflow, record type, screen, skill, block, action and gate, with the

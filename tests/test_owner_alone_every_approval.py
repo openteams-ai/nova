@@ -136,6 +136,15 @@ def new_group(hub, who):
             lambda: "night-shift" in M(hub, "liam")["roles"], "policy.approved")
 
 
+def group_chat(hub, who):
+    """Whether chats may act with a group for people only (``Hub.propose_group_chat``)."""
+    hub.db.roles.insert({"_id": "night-shift", "id": "night-shift", "name": "Night shift", "description": "", "module": "",
+                         "people_only": 1, "agents_only": 0, "made_by": who})
+    row = hub.propose_group_chat(M(hub, who), "night-shift", True)
+    return (lambda actor, **kw: hub.approve_policy(actor, "group_chat", row["key"], row["version"], **kw),
+            lambda: not hub.role_shut_to_chat("night-shift"), "policy.approved")
+
+
 def drawing(hub, who):
     """A record a power signs into force (``Hub.approve_record``): the code of a drawing."""
     from test_drawings import Wall
@@ -157,7 +166,7 @@ def setup_code(hub, who):
 
 
 CONTROLS = [groups, switch_off, profile, mcp_access, record_type, skill, workflow, block, own_action, together, retirement,
-            setting, access_list, sign_in_groups, new_group, drawing, setup_code]
+            setting, access_list, sign_in_groups, new_group, group_chat, drawing, setup_code]
 
 
 # ------------------------------------------------------------------------------------------------ the one story
@@ -412,7 +421,7 @@ def test_every_way_to_approve_alone_is_walked_here():
                      "install_connector", "install_module", "upgrade_connector", "upgrade_module", "upgrade_overlay", "upgrade_pack",
                      "waiting_approvals", "leave_out_waiting"}
     assert set(policy.KINDS) == {"setting", "hosted", "internet", "overlay", "access", "frames", "sign_in", "group",
-                                 "space_permissions", "code"}
+                                 "group_chat", "space_permissions", "code"}
     approves = {n for n, _ in inspect.getmembers(Hub, callable) if re.match(r"approve(_|$)", n)} - {"approve_refusal"}   # (it only says why not)
     plain = approves - named
     assert plain == {"approve_module_code", "approve_connector_code"}, plain   # reviews: one signature of the two, never both

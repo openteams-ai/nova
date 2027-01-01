@@ -199,7 +199,7 @@ def hides_item(hub, member: dict, item: dict, run: dict | None = None) -> bool:
     from .visibility import Viewer
     if item.get("kind") in ("notice", "hold"):
         return True
-    if item.get("role") and hub.role_people_only(item["role"]):
+    if item.get("role") and hub.role_kept_from_chat(member, item["role"]):
         return True
     try:
         run = run or hub.engine.run(item["run_id"])
@@ -295,7 +295,7 @@ def notices_for_model(hub, member: dict) -> dict:
             refs = {str(r) for r in (*notices.records_in(item), run.get("record"), run.get("subject")) if r and "/" in str(r)}
             shown = next((str(r) for r in (about.get("about"), item.get("given"), run.get("record")) if r and "/" in str(r)), None)
             if (kind is None or shown is None or hub.records.read(*shown.split("/", 1)) is None
-                    or item.get("role") and hub.role_people_only(item["role"])
+                    or item.get("role") and hub.role_kept_from_chat(member, item["role"])
                     or not item.get("assignee") and item.get("role") not in mine
                     or not all(may_see_ref(hub, member, r) and notices.opens(viewer, r) and not notices.shut(viewer, r) for r in refs)):
                 out["more"] = True

@@ -391,7 +391,7 @@ class DeletionMixin:
         mark, a group for people only) is told to have it done on the page."""
         words = "only an organization owner or a policy owner restores a deleted record"
         if acting.is_model(member) and (self.is_organization_owner(member) or any(
-                self.role_people_only(o.split(":", 1)[1]) for o, r, _ in self.authz.read(subject=f"member:{member['id']}")
+                self.role_shut_to_chat(o.split(":", 1)[1]) for o, r, _ in self.authz.read(subject=f"member:{member['id']}")
                 if r == "member" and o.startswith("group:"))):
             words += (f". From a chat neither the owner's mark nor a group for people only counts: do it on the record's page, "
                       f"/records/{ref}")

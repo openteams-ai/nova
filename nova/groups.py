@@ -26,6 +26,8 @@ GROUP_TYPE = "UserGroup"          # the type the records are of, under it
 GROUP_SCHEME = "access-groups"    # who may view them: everyone; nobody writes one by hand
 GROUPS_SEEN = (f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
+CHAT_OPENS = ("What the people in it may see and change, their own chats may then too. Signing, deciding and approving "
+              "stay theirs.")   # what "a person's own chat may act with this group" opens, as the page and the approval say it
 SPONSORS = "agent-sponsor"        # the group Nova makes itself in every organization: who may answer for an agent or a service
 SPONSORS_ARE = {"name": "Agent sponsors", "description": "The people who may answer for an agent or a service, and give it its credentials.",
                 "people_only": 1, "agents_only": 0, "made_by": HUB["id"]}
@@ -221,6 +223,51 @@ class GroupsMixin:
                                     f"A new group waits for your approval: {name}",
                                     f"{actor.get('name') or actor['id']} proposed a new group, {name}. {self.approver_of(RULES, True)} "
                                     f"approves it, on Who may do what, in Setup.", self.GROUPS_HREF)
+
+    def chat_opening_refusal(self, gid: str) -> str | None:
+        """Why a person's own chat cannot be let act with a group, in words, or None: it is a group for people only that a definition
+        offers, and not Nova's own of agent sponsors (who answers for an agent is a person's own matter)."""
+        row = self.db.roles.get(gid) if gid else None
+        if not row or gid in self.undefined_role_ids():
+            return "there is no such group"
+        if not row.get("people_only"):
+            return "only a group for people only is closed to chats"
+        if gid == SPONSORS:
+            return "the agent sponsors are for people themselves, not their chats"
+        return None
+
+    def propose_group_chat(self, actor: dict, gid: str, opened: bool, note: str = "") -> dict:
+        """Propose that a person's own chat may (or no longer may) act with a group for people only. Approved as a new group is."""
+        from .hub import Invalid
+        self._may_propose(actor, "group_chat")
+        if why := self.chat_opening_refusal(gid):
+            raise Invalid(why)
+        row = self.db.roles.get(gid)
+        if bool(row.get("chat_may_act")) == bool(opened):
+            raise Invalid("a person's own chat may act with this group already" if opened else "a person's own chat does not act with this group")
+        from .setup_flow import RULES   # (it imports this module)
+        name = row.get("name") or gid
+        return self._policy_propose(actor, "group_chat", gid, {"open": bool(opened), "name": name}, note,
+                                    f"A change to the group {name} waits for your approval",
+                                    f"{actor.get('name') or actor['id']} proposed a change to what chats may do with the group {name}. "
+                                    f"{self.approver_of(RULES, True)} approves it, on Who may do what, in Setup.", self.GROUPS_HREF)
+
+    def _group_chat_words(self, row: dict) -> dict:
+        p = row["payload"]
+        if p["open"]:
+            return {"title": f"Let chats act with the group {p['name']}",
+                    "lines": ["A person's own chat may act with this group.", CHAT_OPENS]}
+        return {"title": f"Stop chats acting with the group {p['name']}",
+                "lines": ["A person's own chat no longer acts with this group: it is left out of what their chat may see and change."]}
+
+    def _apply_group_chat(self, actor: dict, row: dict) -> None:
+        from .hub import Invalid
+        gid, opened = row["key"], bool(row["payload"]["open"])
+        if why := self.chat_opening_refusal(gid):
+            raise Invalid(why)
+        self.db.roles.set(gid, {"chat_may_act": 1 if opened else 0})
+        self._defs_reset()
+        self.track.append(actor, "group.chat_opened" if opened else "group.chat_closed", self.group_ref(gid), data={"asked_by": row["author"]})
 
     def _group_words(self, row: dict) -> dict:
         p = row["payload"]

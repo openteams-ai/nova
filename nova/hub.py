@@ -5288,7 +5288,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                      o.startswith("group:") and r == "member" and o != f"group:{EVERYONE}"
                      and o.split(":", 1)[1] not in gone)
         if acting.client_for(mid):  # a model acting for them holds nothing of a group for people only
-            out = [r for r in out if not self.role_people_only(r)]
+            out = [r for r in out if not self.role_shut_to_chat(r)]
         return out
 
     def retire_undefined_role_assignments(self, actor: dict | None = None, why: str = "") -> dict[str, list[str]]:
@@ -5413,6 +5413,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self.db.roles.get(rid) if rid else None
         return bool(row and row.get("people_only"))
 
+    def role_shut_to_chat(self, rid: str) -> bool:
+        """Whether a model acting for a person leaves this group out of their standing: a group for people only, unless it
+        is one a person's own chat may act with (``nova/groups.py``, ``propose_group_chat``; off unless approved). What asks
+        whether a group counts for a model asks this; what asks whether an agent may hold it asks ``role_people_only``."""
+        row = self.db.roles.get(rid) if rid else None
+        return bool(row and row.get("people_only") and not row.get("chat_may_act"))
+
+    def role_kept_from_chat(self, member: dict, rid: str) -> bool:
+        """Whether a model acting for the member is told nothing of what is addressed to this group: a group for people only,
+        unless it is opened to chats and the member is in it (``roles_of``, as the model holds them). Opening a group shows its
+        people's chats their own; it shows nothing more to anybody else's."""
+        return self.role_people_only(rid) and (self.role_shut_to_chat(rid) or rid not in self.roles_of(member["id"]))
+
     def role_agents_only(self, rid: str) -> bool:
         """Whether only an agent or a service may hold this group: the group says ``agents_only``. A person is refused it
         when they are given groups, and it never counts a person among its holders."""
@@ -5433,7 +5446,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 want = 1 if r.get(key) else 0
                 if (row.get(key) or 0) == want:
                     continue
-                self.db.roles.set(r["id"], {key: want})
+                # (what was approved for the group as it was does not open it as it is now)
+                self.db.roles.set(r["id"], {key: want, **({"chat_may_act": 0} if key == "people_only" else {})})
                 self.track.append(actor, f"role.{key}_set", f"role:{r['id']}", data={key: bool(want)})
                 if want:
                     drop(actor, r["id"], why)
@@ -5509,11 +5523,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # who hold it keep it, and a reinstall gives all of it back
         gone = {f"group:{r}" for r in self.undefined_role_ids()}
         if acting.client_for(member["id"]):
-            # a model acting for them: no group for people only, the organization's owner implies nothing, and a power
+            # a model acting for them: no group for people only (but one opened to chats), no owner's mark, and a power
             # over the organization is held only through a group
             if relation == "owner" and obj == "organization:main":
                 return False
-            gone |= {f"group:{r['id']}" for r in self.db.roles.find({"people_only": 1}, fields=["id"])}
+            gone |= {f"group:{r['id']}" for r in self.db.roles.find({"people_only": 1}, fields=["id", "chat_may_act"]) if not r.get("chat_may_act")}
             gone |= {"organization#owner", "direct:organization:main"}
         return self.authz.check(member_ref(member["id"]), relation, obj, frozenset(gone)) if gone \
             else self.authz.check(member_ref(member["id"]), relation, obj)
