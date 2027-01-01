@@ -1595,7 +1595,7 @@ def cmd_module_plan(args):
     _say_other_version(hub, args.name)
     _say_other_publisher(hub, args.name)
     _say_unread(plan.get("unread"))
-    for key, what in (("clashes", "refused: not this module's"), ("handed_over", "handed over"),
+    for key, what in (("code_says", "what its actions may read and write, and for whom"), ("clashes", "refused: not this module's"), ("handed_over", "handed over"),
                       ("along", "upgraded with it: review it too"), ("code_names", "your code names what is handed over"),
                       ("new", "added, active"),
                       ("remarked", "remarks only: put in force, no approval"),

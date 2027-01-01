@@ -65,6 +65,13 @@ def view_of(rtype: str, sid: str, one: dict) -> viewmod.View:
     return viewmod.View(id=f"screen-{sid}", title=one["title"], of=rtype, widgets=[one])
 
 
+def action_problems(hub, sc, brought: set[str]) -> list[str]:
+    """Why a list of the screen that names one of the actions ``brought`` cannot show it (:func:`problems`'s question, of those alone)."""
+    from . import list_actions
+    return [f"the list widget: {why}" for t in sc.tabs for w in t.get("widgets", {}).values()
+            if w["widget"] in KINDS and (key := w["said"].get("action")) in brought for why in list_actions.problems(hub, key, sc.of_type)]
+
+
 def problems(hub, sc) -> list[str]:
     """Why the record types in force can't answer the screen's lists, boards and numbers, in plain words."""
     out: list[str] = []

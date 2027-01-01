@@ -75,6 +75,12 @@ def problems(hub, a) -> list[str]:
         return ["provider_gives: of a version of a module's provider only"]
     if why := cannot(hub, a.id):
         return [why]
+    part = got[0]
+    stands_for = actionsmod.parse(part.action_sources[a.id]).agent_reads if a.id in part.action_sources else ""
+    if a.agent_reads != stands_for:
+        return _differences(a, *got[1:]) + [
+            f"agent_reads: the module's action stands for the file {stands_for!r} where agents are concerned, so yours does too" if stands_for
+            else "agent_reads: the module's action stands for no file, so yours does not"]
     return _differences(a, *got[1:])
 
 

@@ -39,17 +39,8 @@ class Failed(Exception):
 
 def in_force(hub, key: str):
     """``(action, version)`` of the action ``key`` in force that gives a list, or None."""
-    got = _in_force(hub, key)
+    got = context_actions.in_force(hub, key)
     return got if got and got[0].gives else None
-
-
-def _in_force(hub, key: str):
-    """``(action, version)`` of the action ``key`` that is a record and in force, the organization's own or one a part brought."""
-    try:
-        a, row = hub.action(actionsmod.id_of(key))
-    except Exception:  # noqa: BLE001 - none in force, or one that cannot be read
-        return None
-    return (a, row["version"]) if actionsmod.key_of(a.id) == key else None
 
 
 def offered(hub, record_type: str | None) -> list[dict]:
@@ -62,7 +53,7 @@ def offered(hub, record_type: str | None) -> list[dict]:
 
 def problems(hub, key: str, record_type: str | None) -> list[str]:
     """Why a widget cannot show the action ``key``: on the page of a ``record_type`` record, or (None) where there is no record."""
-    if not (got := _in_force(hub, key)):
+    if not (got := context_actions.in_force(hub, key)):
         return [f"there is no action {key!r} in force: approve it first"]
     a = got[0]
     if not a.gives:

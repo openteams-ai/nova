@@ -64,6 +64,7 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import actions as actions_ids
 from . import field_lines
 from . import definitions, hooks, prompts, remarks
 from . import overlay_scripts
@@ -535,8 +536,9 @@ class Pack:
                         problems.append(f"step {s.id}: context {c!r}: the start form has no field {c[6:].split('.')[0]!r}"
                                         + (f" (it has {', '.join(sorted(given))})" if given else " (it asks nothing)"))
                 elif c.startswith("action:"):   # (whether there is such an action: ``context_actions.problems``)
-                    if not c.startswith("action:own."):
-                        problems.append(f'step {s.id}: context {c!r}: an action that shows a step is one of the organization\'s own, "action:own.<id>"')
+                    if not actions_ids.BROUGHT.fullmatch(c[len("action:"):]) or c.startswith("action:provider."):
+                        problems.append(f'step {s.id}: context {c!r}: an action that shows a step is named "action:own.<id>", or a module\'s '
+                                        f'"action:<module>.<id>"')
                 elif c.startswith("provider:"):
                     name = c[9:]
                     if not self.knows_provider(name):
@@ -559,7 +561,6 @@ def parse_skill(source: str) -> Skill:
     written for its trade) are about, so they are not said to it: a module that no one trade owns says so for its
     skills, or an agent would carry a trade's words into work that has none. (A ``chat`` key an older skill carries is
     ignored.)"""
-    from . import actions as actions_ids
     from .workflows import DefinitionError
 
     try:

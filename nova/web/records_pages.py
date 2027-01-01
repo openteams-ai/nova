@@ -15,7 +15,7 @@ import urllib.parse
 
 from .. import hooks, markup
 from .. import pack as packmod
-from .. import connectors, module_package
+from .. import agent_reads, connectors, module_package
 from ..module_records import CONNECTOR_TYPE
 from .. import export as exportmod
 from .. import defaults, drawings, keep, keylinks, limits, listing, permission_lines, pictures, places, schema, setup_flow, specifications, visibility
@@ -6782,6 +6782,7 @@ class RecordPages:
         plan = hub.module_plan(mid, look)
         out.append(self._own_versions_html(me, mid, look, plan))
         rows = [("unread", "Its code sends an agent's words unread, or reads words strangers wrote"),
+                ("code_says", "What its actions may read and write, and for whom: putting this version in force approves it"),
                 ("asks", "It asks to reach these. No agent does until the organization approves it, on Settings under Where data goes"),
                 ("clashes", "Refused: these belong to someone else, so the module cannot change them"),
                 ("handed_over", "Handed over to another module, with who may do what"),
@@ -7020,12 +7021,13 @@ class RecordPages:
         """The part of an installed module's page that asks for its removal, or settles the ask."""
         hub, asked = self.hub, self.hub.module_removal_request(mid)
         noun = hub.part_kind(mid)
+        again = "".join(f"<p>Once it is removed, {e(x)}.</p>" for x in agent_reads.removal_words(hub, mid))
         if asked:
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             barred = hub.ask_refusal(me, MODULES)
             refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             return (f'<div class="section"><h2>Removal is asked for</h2><p>{self.who(asked["by"])} asked to remove '
-                    f'this {noun} ({e(asked.get("reason") or "no reason given")}). {e(schema.sentence(second(two)))} approves it.</p>'
+                    f'this {noun} ({e(asked.get("reason") or "no reason given")}). {e(schema.sentence(second(two)))} approves it.</p>{again}'
                     + (f'<p class="muted">{e(held)}</p>' if two and (held := hub.held_words(me["id"], asked["by"])) else "")
                     + ("" if refused or barred else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
@@ -7042,7 +7044,7 @@ class RecordPages:
         return (f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
                 f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
                 f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
-                f'have them again if it is installed again. {e(schema.sentence(second(hub.ask_rule(MODULES)[0])))} approves the removal.{stays}</p>'
+                f'have them again if it is installed again. {e(schema.sentence(second(hub.ask_rule(MODULES)[0])))} approves the removal.{stays}</p>{again}'
                 f'<form method="post" action="/modules/{e(mid)}/remove" class="stack"><label>Why *<input name="reason" '
                 f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
                 f'remove the {noun}</button></form></div>')

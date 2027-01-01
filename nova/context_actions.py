@@ -1,4 +1,5 @@
-"""An organization's own action that works out what a step is shown (#770): ``"context": ["action:own.<id>"]``.
+"""An action that works out what a step is shown (#770): ``"context": ["action:own.<id>"]``, or ``"action:<module>.<id>"`` for one a module
+brings in two files. One rule for both.
 
 Such an action only answers, as a module's provider does: it writes nothing, fetches nothing and does not go on later. ``run`` returns
 
@@ -45,7 +46,7 @@ STRANGERS_UNSAID = ("Not shown to this agent: it holds words from outside the or
 
 
 def key_in(entry: str) -> str:
-    """The action a context entry names: ``own.<id>``."""
+    """The action a context entry names: ``own.<id>``, or a module's ``<module>.<id>``."""
     return entry[len(PREFIX):]
 
 
@@ -68,15 +69,22 @@ def unfit(a) -> str | None:
     return None
 
 
+def names_action(key: str) -> bool:
+    """Whether ``key`` is how a definition names an action that is a record: the organization's own ``own.<id>``, or one a module or a
+    connector brought, ``<module>.<id>``. Not its version of a data provider, which a step names by the provider (``nova/provided.py``)."""
+    return bool(actionsmod.BROUGHT.fullmatch(str(key))) and not str(key).startswith("provider.")
+
+
 def in_force(hub, key: str):
-    """``(action, version)`` of the organization's own action ``key``, or of its version of a module's provider, in force, or None."""
-    if not str(key).startswith((actionsmod.PREFIX, "provider.")):
+    """``(action, version)`` of the action ``key`` in force, or None: the organization's own, or a module's (the organization's version of it
+    where one stands in, ``nova/replaced.py``). One rule for both, at every place that asks one to show, check or list."""
+    if not names_action(key) and not str(key).startswith("provider."):   # (the organization's version of a provider, for provided.py)
         return None
     try:
         a, row = hub.action(actionsmod.id_of(key))
     except Exception:  # noqa: BLE001 - none in force, or one that cannot be read
         return None
-    return a, row["version"]
+    return (a, row["version"]) if actionsmod.key_of(a.id) == key else None   # one way to name each
 
 
 def title_of(hub, key: str) -> str:
@@ -182,7 +190,7 @@ def problems(hub, wf) -> list[str]:
         for c in entries(s):
             where = f"step {s.id}: context {c!r}"
             key = key_in(c)
-            if not key.startswith(actionsmod.PREFIX) or s.kind not in ("task", "gate"):   # (the first is said by the pack's check)
+            if not names_action(key) or s.kind not in ("task", "gate"):   # (the first is said by the pack's check)
                 continue
             if not (got := in_force(hub, key)):
                 out.append(f"{where}: there is no action {key!r} in force: approve it first")

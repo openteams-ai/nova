@@ -41,6 +41,7 @@ import json
 import logging
 
 from . import actions, filetext, remarks, schema, visibility
+from . import replaced
 from .fields import coerce
 
 log = logging.getLogger(__name__)
@@ -65,8 +66,10 @@ class Part:
 
     def rows(self, sheet: str, rows: list[tuple[int, list[str]]]) -> tuple[list[tuple[int, list[str]]], str]:
         """The rows of ``sheet`` agents are given, as ``(number, cells)``, and :data:`NOTE` for a sheet not given whole."""
+        was = dict(rows)   # the file's own words: a rule that gives a cell's own words takes no other rule's change back
         for given in (sheets[sheet] for sheets in self.sheets if sheet in sheets):
-            rows = [(n, [given[n].get(i, text) for i, text in enumerate(cells, 1)]) for n, cells in rows if n in given]
+            rows = [(n, [text if (new := given[n].get(i, own)) == own else new for i, (text, own) in enumerate(zip(cells, was[n]), 1)])
+                    for n, cells in rows if n in given]
         return rows, NOTE if self.partly(sheet) else ""
 
 
@@ -101,7 +104,8 @@ def _own_rules(hub) -> list[tuple]:
             out.append((a.id, a.record, a.agent_reads, a, row["version"]))
         except Exception:  # noqa: BLE001 - changed behind Nova
             out.append((a.id, a.record, a.agent_reads, None, row.get("version")))
-    return sorted(out, key=lambda r: r[0])
+    # the organization's own first, then what came with a module (its id has a dot): where two reword one cell, the module's words are given
+    return sorted(out, key=lambda r: ("." in r[0], r[0]))
 
 
 def whole_again(hub, aid: str, new=None) -> str:
@@ -128,9 +132,18 @@ def whole_again(hub, aid: str, new=None) -> str:
                 may += got
                 asked = [m for m in asked if m not in got]
     who = ", ".join(sorted(m["name"] for m in may))
+    stays = any(r[0] != aid and r[2] == field and (hub.is_a(r[1], record) or hub.is_a(record, r[1])) for r in own_rules(hub))
     return (f"agents get {f['label']} of {schema.mid_sentence(rt.plural)} whole again"
-            + (", but for what a module's own rule keeps back of it" if getattr(hub.pack, "agent_reads", None) else "")
+            + (", but for what another rule for that file keeps back of it" if stays else
+               ", but for what a module's own rule keeps back of it" if getattr(hub.pack, "agent_reads", None) else "")
             + (f" (today {who} may open one, and will read all of it there)" if may else " (no agent may open one today)"))
+
+
+def removal_words(hub, mid: str) -> list[str]:
+    """For whoever asks for or approves the removal of the module ``mid``: :func:`whole_again` of each file one of its actions, or the
+    organization's version of one, stands for."""
+    part = next((m for m in (*hub.pack.modules, *hub.pack.connectors) if m.id == mid), None)
+    return [said for r in own_rules(hub) if part is not None and replaced.brings(part, r[0]) and (said := whole_again(hub, r[0]))]
 
 
 def filled_problems(hub, rt) -> list[str]:
@@ -212,7 +225,7 @@ def of(hub, member: dict | None, ref: str, file: dict, data=None, rec: dict | No
         return None
     rec = rec if rec is not None else hub.records.read(*ref.split("/", 1))
     # own rules first: where a module's has words for the same cell, its words are the ones given
-    rules = [(f"own.{r[0]}", functools.partial(_own, hub, member, ref, file, data, rec, r)) for r in own]
+    rules = [(actions.key_of(r[0]), functools.partial(_own, hub, member, ref, file, data, rec, r)) for r in own]
     rules += [(key, functools.partial(fn, hub, rec, file, data or (lambda: hub.db.get_file(file["blob"])[0]))) for key, fn in sorted(asked.items())]
     said, modules = [], False
     for key, ask in rules:

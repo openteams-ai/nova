@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in, limited_values, provided, replaced, through
+from . import acting, agent_writes, brought_in, limited_values, module_says, provided, replaced, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -53,6 +53,7 @@ from . import schema
 from . import person_paths
 from . import pictures
 from . import ranks
+from . import screen_widgets
 from . import shown as shownmod
 from . import visibility
 from . import reach as reachmod
@@ -4213,6 +4214,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             if self.db.records.exists({"type": old})],
                 **self.hand_over_plan(m)}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
+        plan["code_says"] = module_says.code_says(m)    # what installing it approves of the actions it brings as records
         plan["asks"] = web_access.asks_words(m.asks)
         plan["unnamed"] = packmod.unnamed_actions(m.action_sources, [*m.workflow_sources.values(), *(t for (kind, _), t in m.extensions.items() if kind == "workflow")])
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
@@ -4502,6 +4504,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if (kind, did) not in first and not (kind == "screen" and self.shown_as(did)):   # (a type the organization changed may show it)
                     self._retire_removed(actor, new, kind, did, root)
             replaced.restore(self, actor, new, root)
+            self._defs_reset()
+            self._check_module_places(new)
             retyped = {**handed, **(self._retype_upgrade(actor, new, root) if new.replaces_types else {})}
             self.module_problems.pop(new.id, None)
             self._defs_reset()
@@ -4887,10 +4891,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         finally:
             self._installing = self._codes_to_come = False
 
+    def _check_module_places(self, m) -> None:
+        """Where a definition of ``m`` names an action of its own as one that shows a step, checks or lists, that it may: asked as it is
+        of an organization's own, in the same functions. Once all of it is in."""
+        brought = set(m.action_sources)
+        if not brought:
+            return
+        for sid, sk in m.skills.items():
+            if sk.check in brought and (problems := self.check_problems(sk.check, gates.ANSWER)):
+                raise Invalid(f"the skill {sid} in {m.id} has problems", problems)
+        for wid in m.workflow_sources:
+            if not self._active_row("workflow", wid):
+                continue
+            wf = self.workflow(wid)[0]
+            problems = [p for key, use, named in (("start_check", gates.START, wf.start_check), ("start_note_check", gates.NOTE, wf.start_note_check))
+                        if named in brought for p in (f"trigger.{key}: {why}" for why in self.check_problems(named, use, wf.record))]
+            if any(context_actions.key_in(c) in brought for s in wf.steps for c in context_actions.entries(s)):
+                problems += context_actions.problems(self, wf)
+            if problems:
+                raise Invalid(f"the workflow {wid} in {m.id} has problems", problems)
+        for sid in m.screen_sources:
+            sc = self._def_get("screen", sid)
+            if sc is not None and (problems := screen_widgets.action_problems(self, sc, brought)):
+                raise Invalid(f"the screen {sid} in {m.id} has problems", problems)
+
     def _check_codes(self, parts) -> None:
         """What of each part is checked once all of it is in: a screen that says what it is shown for, and the types that are keyed
         from another record's code, which may be a field one of the modules adds."""
         for p in parts:
+            self._check_module_places(p)
             for sid, src in p.screen_sources.items():
                 sc = self._def_parse("screen", src, None)
                 # no type names it, so it is asked itself, once the workflows that bring fields are in
@@ -14248,6 +14277,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and that it asks {said}" if (said := d.active_in_words(self)) else "")
                     + (f"; and that {said}" if (said := d.agent_reads_in_words(self)) else "")
+                    + (f"; and that this stands in place of what the module {got[0].id} keeps from agents of that file"
+                       if d.agent_reads and (got := replaced.of_module(self, d.id)) else "")
                     + (f"; and that it may ask {d.agents_in_words()}" if d.asks_agents else "")
                     + (f"; and that it may ask {d.shown_in_words()}" if d.asks_shown else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole

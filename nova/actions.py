@@ -809,7 +809,8 @@ def _agent_reads_problems(hub, a: Action, rt) -> list[str]:
            for g in rt.fields if g.get("from_file") == f["name"]]
     return out + [f"agent_reads: “{other.title if other else aid}” already stands for {f['label']} of {rt.label}: one action for a type and a field"
                   for aid, record, field, other, _ in agent_reads.own_rules(hub)
-                  if aid != a.id and field == f["name"] and (hub.is_a(a.record, record) or hub.is_a(record, a.record))]
+                  # (one of the organization's own and one a module brought both hold, each keeping back more)
+                  if aid != a.id and ("." in aid) == ("." in a.id) and field == f["name"] and (hub.is_a(a.record, record) or hub.is_a(record, a.record))]
 
 
 def unnameable(hub, name: str) -> str | None:

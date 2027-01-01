@@ -1406,7 +1406,9 @@ are said to be so under the list. Its approver reads "gives a list; changes noth
 #### Showing something worked out on a step
 
 A step's `context` may name one of your own actions, `"context": ["action:own.open-items"]`. In the workflow editor it is in the
-step's Context box by its title. Such an action only answers: it declares no `writes`, no `fetches` and no `goes_on`, and needs no
+step's Context box by its title. A module's action in two files is named by its id, `"action:<module>.<id>"`, and the same holds for it here as
+for a check, the start's check, a list on a screen or a view and what agents are given of a file: one rule for both, whoever brought it. Whoever
+installs or upgrades the module reads what each of its actions may read and write and for whom, which is its approval. Such an action only answers: it declares no `writes`, no `fetches` and no `goes_on`, and needs no
 parameter. `run(input)` or `run(input, nova)` returns sections, each with words, rows or parts:
 
 ```python
@@ -1488,6 +1490,8 @@ Where it fails, answers anything else, or goes by a field the agent may not read
 `asks`, `fetches`, `goes_on`, `groups` or required parameter. There is one such action for a type and a field, none for a file whose words are written into another field
 (`from_file`), and a version of the type that would write them into one is refused. The version in force counts while a change or a retirement of it waits, and whoever
 approves one that ends it reads that agents get the file whole again and which of them may open one today. Where a module keeps back a part of the same file too, an agent gets what both give.
+A module's action and one of your own may stand for the same type and field: both hold, each keeping back more. A row either leaves out is left out, a cell either
+rewords stays reworded, and where both reword one cell the module's words are given. Your own version of a module's action stands for the same file as it does.
 
 ### Where what an action reads may go
 

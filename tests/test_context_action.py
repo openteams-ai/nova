@@ -114,10 +114,11 @@ def test_whatever_an_action_may_write_keeps_it_from_being_one_that_only_answers(
             assert why and "writes" in why, key
 
 
-def test_a_step_names_only_an_action_of_the_organization_in_force(made):
+def test_a_step_names_only_an_action_in_force(made):
     hub, _ = made
     a_problem(refused(hub, looking(context=["action:own.nothing"])), "there is no action")
-    a_problem(refused(hub, looking(context=["action:tasks.tell-overdue"])), "one of the organization's own")
+    a_problem(refused(hub, looking(context=["action:tasks.nothing"])), "there is no action")
+    a_problem(refused(hub, looking(context=["action:show"])), "is named")
 
 
 def test_a_later_version_that_does_more_than_answer_is_not_approved(made):
