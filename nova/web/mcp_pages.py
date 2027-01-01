@@ -223,7 +223,7 @@ class McpPages:
                          f'{e(s["unavailable"])}</span>')
                 n = "—"
             else:
-                n = str(len(mcp.tools(hub, s["id"], me)))
+                n = str(len(mcp.listed(mcp.tools(hub, s["id"], me))))
                 state = ('<span class="loz success">on</span>' if s["enabled"] else '<span class="loz">off</span>')
                 if req_:
                     state += ' <span class="loz moved">waiting for approval</span>'

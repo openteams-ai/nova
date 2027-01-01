@@ -9,7 +9,7 @@ each is a question of its own."""
 
 from __future__ import annotations
 
-from . import naming
+from . import mcp_general, naming
 from .hub import HubError, Invalid
 
 NAME = "change_several"
@@ -47,7 +47,7 @@ def tool(ts: list[dict], obj) -> dict | None:
     return {"name": NAME, "title": "Make several changes at once",
             "description": f"Make up to {MOST} changes as one: all of them are saved, or none. Use it whenever a person asked for "
                            f"more than one, so they confirm once. Each change is a tool of this list that makes, changes or moves "
-                           f"a record (create_*, update_*, move_*{''.join(f', {named[w]}' for w in BESIDE if w in named)}), "
+                           f"a record (create_*, update_*, move_record{''.join(f', {named[w]}' for w in BESIDE if w in named)}), "
                            f"with its arguments. They are made in order: a move that is the caller's own to make (starting their work, finishing it) comes before the "
                            f"change that gives the record to someone else. Where a "
                            f"record is asked for, $1 is the record change 1 made or changed, $2 that of change 2; a record "
@@ -64,7 +64,7 @@ def tool(ts: list[dict], obj) -> dict | None:
 def run(hub, member: dict, changes: list[dict], ts: list[dict], one) -> dict:
     """Make the changes for ``member``. ``ts``: the tools the caller is shown. ``one(tool, arguments, batch)`` runs one of them and gives what
     it answers; ``batch`` is the :class:`Batch` it reads ``$1`` and the versions from."""
-    mine = {t["name"]: t for t in ts if t["_call"][0] in ONE_OF}
+    mine = {t["name"]: t for t in ts if t["_call"][0] in ONE_OF or t["_call"] == ("general", "move")}
     results: list[dict] = []
     refused: list = []
 
@@ -79,6 +79,9 @@ def run(hub, member: dict, changes: list[dict], ts: list[dict], one) -> dict:
                 if t is None:
                     raise Invalid(f"{name} is not a tool that can be one of several changes")
                 batch.at = n
+                if t["_call"][0] == "general":   # the move of the type it is about
+                    with hub.reading_as(member):
+                        t, args = mcp_general.resolve(hub, member, t, args, ts, batch)
                 with hub.db:  # one block: what a refused change began is undone before the next is tried
                     out = one(t, args, batch)
                 out.pop("_text", None)

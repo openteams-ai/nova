@@ -1619,7 +1619,7 @@ final state, under a signature that covers what it says, or part of a package th
 - On the pages: **Delete…** in a record's "…" menu.
 - By the API: `DELETE /api/records/<Type>/<id>` with `{"reason": "..."}` and, as for a change, the version you read (the `If-Match`
   header, or `_version` in the body).
-- By a tool: `delete_<type>`, offered to who is on the list.
+- By a tool: `delete_record` from a person's chat, `delete_<type>` for an agent, offered to who is on the list.
 
 An organization owner or a policy owner restores one from **Setup, Deleted**, from the record's own page, or with
 `POST /api/records/<Type>/<id>/restore`. It comes back where it was; that place must still be there, and a value that must be unique

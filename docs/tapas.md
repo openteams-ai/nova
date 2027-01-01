@@ -225,7 +225,8 @@ with `via: "model"`, the client and the id they share (`together`).
 
 **Tapas tool marks.** Tapas reads `readOnlyHint` only as a first guess: each tool's mode (read, write or off) is the
 admin's, and a tool with no mode counts as a write. Mark `list_definitions`, `read_definition`, `check_change` and
-`list_my_proposals` as `read` and `propose_change` as `write`; a tool added later is a write until marked. On the laptop
+`list_my_proposals` as `read` and `propose_change` as `write`; a tool added later is a write until marked. `search_records`
+and `read_record` only read, so an administrator can mark them `read` and leave `delete_record` and `move_record` as writes. On the laptop
 twin, `scripts/tapas_local.py connect` sets the modes from Nova's hints again each time it runs. Tapas treats a write as
 destructive (an extra "cannot be undone" confirmation) unless the tool says `destructiveHint: false`, which
 `propose_change` does. The person approves a write in Tapas on its arguments alone (each top-level argument is a row on

@@ -138,7 +138,10 @@ from . import decimals
 #        people hold open saved before it writes (``Engine.about_to_write(ref, save_open=True)``) (#770).
 # 1.368: an action may name ``asks_shown`` and ask ``nova.shown(work)``: the keys of the documents that work's agent was shown, never their
 #        words. A fill takes a note at several fields or at none, and says in the document what it left out of an unread write.
-CORE_CONTRACT = "1.368"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.369: a person's chat is listed one ``search_records``, ``read_record``, ``delete_record`` and ``move_record`` over MCP in place of
+#        those four for each type (on ``all``, one of each for every server); ``read_record`` gives the moves on with what each asks.
+#        The names from before are answered, unlisted. An agent's tools are unchanged (#790).
+CORE_CONTRACT = "1.369"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

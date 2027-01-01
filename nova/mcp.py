@@ -43,7 +43,7 @@ from collections import OrderedDict
 
 from . import field_lines
 from . import fields as fieldmod
-from . import acting, export, keep, mcp_address, mcp_assign, mcp_comments, mcp_do, mcp_files, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
+from . import acting, export, keep, mcp_address, mcp_assign, mcp_comments, mcp_do, mcp_files, mcp_general, mcp_lists, mcp_moves, mcp_names, mcp_pictures, mcp_reading, mcp_several, prompts, query, schema, sources, views_access, views_rows, visibility, web_access
 from . import views as viewmod
 from . import specifications
 from . import state_keys
@@ -606,6 +606,8 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
         out = _tools(hub, sid, member)
         if hub.is_answer_only(member):
             out = [t for t in out if t["_call"][0] in web_access.READ_CALLS]
+        if member.get("kind") == "person" and sid not in (CORE, SETUP):   # one search, read, delete and move for all types
+            out = mcp_general.over(hub, out, _obj)
         several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # a plan a person agreed to
         return [*out, several] if several else out
 
@@ -914,15 +916,21 @@ def all_tools(hub, member: dict, opened) -> list[dict]:
     to its own). A type a module handed over is offered once: by the module that has it now, where that server is open too."""
     twice = {sid: {t for t in _given_on(hub, sid) if hub._owner_of("type", t) in opened} for sid in opened}
     out = [{**t, "name": all_name(sid, t["name"]), "_server": sid, "_tool": t["name"]}
-           for sid in opened for t in tools(hub, sid, member) if t["_call"][0] != "several" and t["_call"][1] not in twice[sid]]
+           for sid in opened for t in tools(hub, sid, member)
+           if t["_call"][0] not in ("several", "general") and t["_call"][1] not in twice[sid]]
+    if member.get("kind") == "person":   # one search, read, delete and move for the types of all of them
+        out = mcp_general.over(hub, out, _obj)
+        out = [{**t, "name": all_name(ALL, t["name"]), "_server": ALL, "_tool": t["name"]} if t["_call"][0] == "general" else t
+               for t in out]
     several = mcp_several.tool(out, _obj) if member.get("kind") == "person" else None  # one, whose changes are on any of them
     return [*out, {**several, "name": all_name(ALL, several["name"]), "_server": ALL, "_tool": several["name"]}] if several else out
 
 
 def listed(ts: list[dict]) -> list[dict]:
     """The tools as a chat is given them: the list goes to its model with every message, so what only a check needs is left out. A call
-    is checked against the whole schema (``check_args``), and one refused says why in words."""
-    return [_listed(t) for t in ts]
+    is checked against the whole schema (``check_args``), and one refused says why in words. A tool that is only answered
+    (``_unlisted``, ``nova/mcp_general.py``) is not in the list."""
+    return [_listed(t) for t in ts if not t.get("_unlisted")]
 
 
 def _listed(tool: dict) -> dict:
@@ -1052,10 +1060,24 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
     with hub.definitions_read_once():   # (listing only reads: what is asked about each type is asked once)
         mine = {t["name"]: t for t in (ts if ts is not None else tools(hub, sid, member))}
     tool = mine.get(name)
+    general, unsettled, asked_as = None, None, {}
+    if tool is not None and tool["_call"][0] == "general":   # the tool of one type that it means is the one run
+        general, asked_as = tool["_call"][1], {"asked_as": name}
+        try:
+            with hub.reading_as(member):
+                tool, args = mcp_general.resolve(hub, member, tool, args, list(mine.values()))
+            if sid == ALL:   # it is the tool's server's: its name there, its client, its place on the track
+                sid, conn = tool["_server"], {**(opened or {}).get(tool["_server"], {}),
+                                              **{k: v for k, v in (conn or {}).items() if k == "client_info"}}
+            name = tool.get("_tool", tool["name"])
+        except Exception as exc:  # noqa: BLE001 - answered below, as any failure of a call is
+            unsettled = exc
     seq = hub.track.append(member, "mcp.called", f"mcp:{sid}", cause=cause,
-                           data={"how": how, "server": sid, "tool": name, "listed": tool is not None,
+                           data={"how": how, "server": sid, "tool": name, "listed": tool is not None, **asked_as,
                                  **_conn_data(conn)})
     try:
+        if unsettled is not None:
+            raise unsettled
         if tool is None:
             raise Refused(f"{name} is not one of the tools {member['name']} may use on the {sid} server")
         with hub.reading_as(member), visibility.saver_told() as kept:   # (what its answer calls a record is said for them)
@@ -1078,7 +1100,10 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
                 reads = tool["annotations"]["readOnlyHint"]
                 once = hub.db.reads_once(cached_only=tool["_call"][0] not in ("inbox", "view")) if reads else contextlib.nullcontext()
                 with once, hub.definitions_read_once() if reads else contextlib.nullcontext():
-                    out = visibility.told(hub, member, _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}"))   # names no record they may not open
+                    out = _answer(hub, sid, member, tool, args, seq, f"{how} {sid}/{name}")
+                    if general == "read":   # (first, so that a long record does not cut them off the text)
+                        out = {"moves": mcp_general.moves(hub, member, out["ref"], list(mine.values())), **out}
+                    out = visibility.told(hub, member, out)   # names no record they may not open
         if said := visibility.kept_said(hub, kept):
             out = {**out, "kept": said, "_text": " ".join([out.get("_text") or json.dumps(out, default=str)[:400], *said])}
         failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
@@ -1699,13 +1724,13 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
                 raise RpcError(INVALID_PARAMS, "name is text and arguments an object")
             tool = next((t for t in mine() if t["name"] == name), None) or _by_old_name(hub, mine(), name)
             if tool is None and acts_as_agent(member):
-                tool = next((t for t in of(_anyone(member)) if t["name"] == name), None)
+                tool = next((t for t in of(_anyone(member)) if t["name"] == name and t["_call"][0] != "general"), None)
             server_id = name.split(SEPARATOR, 1)[0]
             if tool is None and sid == ALL and server_id in (refused or {}):
                 result = _refused_server(hub, member, server_id, name, refused[server_id], conn)
             elif tool is None:
                 raise RpcError(INVALID_PARAMS, f"Unknown tool: {name}")
-            elif sid == ALL and tool["_server"] == ALL:  # several changes, each on the track of its own tool's server
+            elif sid == ALL and tool["_server"] == ALL:  # several changes or a general tool: on the track of the tool's server that is run
                 result = call_tool(hub, ALL, member, name, args, ts=mine(), conn=conn, opened=opened)
             elif sid == ALL:  # the call is the tool's server's: its name there, its client, its place on the track
                 its = tool["_server"]

@@ -768,12 +768,19 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 | `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
-`search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (the lifecycle's moves, by hand or
+`search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `delete_<type>`, `move_<type>` (the lifecycle's moves, by hand or
 by finishing the open task, with the fields each needs), `start_<workflow>` and `view_<view>`. Their input schemas come from the type's fields
 (required, choices as enums). The list is filtered to what the calling member may do. A
 definition change, proposed and then approved by a second person, is the only thing that changes it. Clients learn of
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
 controlled documents in force that the member may read.
+
+**A person's chat is listed four tools for all types.** In place of `search_<type>`, `read_<type>`, `delete_<type>` and
+`move_<type>`, its list has one `search_records` (the type named in the call), `read_record`, `delete_record` and
+`move_record` on each server that has record types, and one of each on `all`. Each runs the tool of the record's type for
+that person, with its checks. `read_record` also gives the moves from where the record stands, what each asks, and which
+are a person's on the page; `move_record` takes the record's own fields in `fields`. The names by type are still answered,
+only not listed, and an agent's tools are by type as before.
 
 **Plain names work.** Wherever a tool asks for a record, its key (`ENG-12`) or its name will do as well as its id or
 `Type/id`, and a person goes by name, or `me`: "give ENG-12 to Sarah" is one call. A person is looked for among those the
@@ -796,7 +803,7 @@ one that is refused says why. `$1` stands for the record change 1 made, wherever
 a record and the ones under it. A deletion or a change of kind is never one of several. A person and a model acting for one
 have the tool; an agent does not.
 
-**A move says what it still needs.** `move_<type>` is the record page's own move, with its checks. When it needs a
+**A move says what it still needs.** `move_record` (`move_<type>`) is the record page's own move, with its checks. When it needs a
 person for the work it sets going, a field, or the open task's answer, nothing changes and the answer
 (`error: "missing"`) lists each under `missing`: the argument to give it in, its choices, and who may be chosen. Two
 moves that lead to one state are both given back. The result carries the `link` to the record's page, so a chat sends

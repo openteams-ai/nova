@@ -103,7 +103,7 @@ its number stays. Nothing is made from it until it is released again, as its nex
 **Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
 is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
 list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the
-change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_documentfolder`.
+change `{"status": "removed", "_comment": "why"}`), and by the tool `delete_record` (`delete_documentfolder` for an agent).
 
 - It is refused, saying why, while the folder holds something (*It still holds 2 document folders. Move or delete them first.*), and
   while the template or the package it is in is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to
