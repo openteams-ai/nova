@@ -539,9 +539,10 @@ def comment_words(s: dict) -> str:
             f"({'This may be wrong as it stands. ' if s.get('wrong') else ''}{GAINS[s['gain']][:1].upper()}{GAINS[s['gain']][1:]}.)")
 
 
-def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None) -> dict:
+def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None, may=None) -> dict:
     """Leave each open suggestion as a comment in its document, by the name of who made it (``by``), at its field or at the first field that
     stands under its heading; each is left once. Only a draft Word document or workbook takes one (:func:`package_fields.fill_document`).
+    ``may``: ``f(ref, record)``, which documents take one (all, when None).
     ``{"placed": n, "unplaced": [the suggestions no comment could be left for]}``: those are still on the package's page."""
     pf = lib.package_fields   # noqa: F821
     got = assessment_of(_package(hub, pkg))
@@ -550,7 +551,7 @@ def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None) -> dict:
     placed, unplaced = 0, []
     for ref in dict.fromkeys(s["document"] for s in waiting):
         mine, doc = [s for s in waiting if s["document"] == ref], hub.records.read(*ref.split("/", 1))
-        file = pf.document_file(hub, doc) if doc and ref in documents else None
+        file = pf.document_file(hub, doc) if doc and ref in documents and (may is None or may(ref, doc)) else None
         held = pf.held_words(*file) if file else {}
         notes = [{"keys": [s["field"]] if s.get("field") else fields_at(documents[ref], s, held), "text": comment_words(s)} for s in mine] if file else []
         made = pf.fill_document(hub, actor, ref, doc, {}, run_id=run_id, by=by, notes=notes) if any(n["keys"] for n in notes) else None
@@ -830,7 +831,14 @@ def _next_word(hub, ref: str) -> str:
 
 def _may_go_on(engine, run: dict, ref: str, heads: list[str]) -> None:
     """Whether what the quoted steps were given and shown may be read by everybody who may read each field a score is said in."""
-    hub, kept, sources = engine.hub, (run.get("ctx") or {}).get("run") or {}, {}
+    if (sources := used_by(engine, run, ref, heads)) and not flows.lets(engine.hub, sources, ref, WRITES_FIELDS):
+        raise ValueError("Not everybody who may open this package may read what was used here, so it is not kept on it.")
+
+
+def used_by(engine, run: dict, ref: str, heads: list[str]) -> dict:
+    """What the quoted steps were given and shown, but the package ``ref`` itself: ``{record: its fields, or None for the record}``, as
+    ``flows.lets`` asks it."""
+    kept, sources = (run.get("ctx") or {}).get("run") or {}, {}
     for sid in heads:
         for d in engine.sources_shown(run, sid):
             if d.get("ref"):
@@ -839,8 +847,7 @@ def _may_go_on(engine, run: dict, ref: str, heads: list[str]) -> None:
             for r, names in ((held or {}).get(sid) or {}).items():
                 if r != ref and sources.get(r, ()) is not None:
                     sources[r] = sorted({*sources.get(r, ()), *names})
-    if sources and not flows.lets(hub, sources, ref, WRITES_FIELDS):
-        raise ValueError("Not everybody who may open this package may read what was used here, so it is not kept on it.")
+    return sources
 
 
 def _answerers(run: dict, step) -> tuple[list[dict], list[str]]:

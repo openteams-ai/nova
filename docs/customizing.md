@@ -1547,6 +1547,10 @@ words there too, as Markdown, in the same write. Each is a file field that only 
 .docx (`into`) or .md (`keep_as`) file. The record is a draft; everybody who may read the field may read what the words were made of,
 or nothing is written; and the record says nobody has read it until a person signs a decision about it or presses **I have read it**.
 
+**Having a package's suggestions acted on.** A step that reads `provider:dms-changes` is given what a score suggested that an agent may change,
+and `dms.save-changes` as its `save` writes the new words over the agent's own, marked unread; `dms.leave-suggestions` then leaves the rest as comments
+in the documents. See [document control](dms.md).
+
 **Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
 automation is then a document action, and `through` names an action of your own that works out what goes in:
 

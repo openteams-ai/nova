@@ -558,6 +558,21 @@ one that whoever does the step may not open is left out and said so, and no pass
 with a score of their own is saved unmarked, and no agent's answer replaces it. A person who goes on with no score ends the scoring there, and the package
 says so.
 
+**Acting on a score's suggestions (`dms.save-changes`, `dms.leave-suggestions`).** The work that changes reads
+`provider:dms-changes`: each open suggestion that is an agent's to make, at a field, and that field as it stands. A field is offered only when an agent
+wrote it and no person has changed it since, in a draft document of the run's own draft package that is no template and not left blank. One that signs, or
+that a person answers, is never offered, nor is one in a document kept closer than the package. A document whoever does the step may not open is left out,
+and only the number left out is said.
+
+`dms.save-changes` is the step's `save`, with `"unread": true`, and takes `changes` (lines `DOCUMENT | TAG | the field's new words`), `done` (lines
+`NUMBER | done or left | what was changed, or why not`), `agent`, `by_kind` and `outside`. What is open in the office editor is saved first, and what may
+be changed is worked out again at the write, so a field somebody edited meanwhile is left as it is. The documents and the package are marked as not read by
+anybody, with who answered said by Nova. Words that do not fit the field, a web address, HTML and a placeholder are left out and said beside the
+suggestion. A field somebody has only read, without editing it, is still the agent's: it may be written again, and is then unread again. A person who goes
+on without an answer changes nothing, and every suggestion stays open.
+
+`dms.leave-suggestions` takes nothing. It puts each suggestion still open, once, as a comment into its document, in the reviewer's name, drafts only.
+
 **A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
 office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and
 the words beside it ("Summary, Total price: #VALUE!"), at most 12 of them, and `more`, how many others there are. The summary names them too. It is reported and stops nothing. When the office editor is

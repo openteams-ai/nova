@@ -747,6 +747,7 @@ PROVIDER_WORDS = {
     "dms-next-to-fill": "the next fields of the package to fill",
     "dms-left-blank": "the documents left blank on purpose, and why",
     "dms-figures-drawn": "the figures drawn in the document",
+    "dms-changes": "what a reviewer suggested that an agent may change, and the fields as they stand",
     "dms-package-score": "the package's score in short",
     "dms-template-undefined": "the fields of a template that have no definition",
 }
@@ -755,7 +756,8 @@ PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-left-to-fill": pro
              "dms-figures-drawn": provide_figures_drawn,
              **lib.templates.PROVIDERS,   # noqa: F821
              **lib.scores.PROVIDERS,   # noqa: F821 - lib/scores.py: a package's score in short, for who approves it
-             **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
+             **lib.field_definitions.PROVIDERS,   # noqa: F821 - lib/field_definitions.py: the field list of a template
+             **lib.suggestion_changes.PROVIDERS}   # noqa: F821 - lib/suggestion_changes.py: what an agent may change after a score
 
 
 def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
@@ -1319,27 +1321,37 @@ ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 
            "dms.notify": act_notify, "dms.close-dropped": act_close_dropped,
            "dms.start-score": lib.scores.act_start_score, "dms.save-score": lib.scores.act_save_score,   # noqa: F821
            "dms.write-words": lib.words.act_write_words,   # noqa: F821 - words into a document's own Word file (lib/words.py)
-           "dms.write-table": lib.tables.act_write_table}   # noqa: F821 - a record's table into its own Word file (lib/tables.py)
+           "dms.write-table": lib.tables.act_write_table,   # noqa: F821 - a record's table into its own Word file (lib/tables.py)
+           "dms.save-changes": lib.suggestion_changes.act_save_changes}   # noqa: F821 - named here too, for UNREAD
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
 ACTIONS.update(lib.left_blank.ACTIONS)   # noqa: F821 - a document of a package intentionally left blank (lib/left_blank.py)
+ACTIONS.update(lib.suggestion_changes.ACTIONS)   # noqa: F821 - a package's suggestions acted on (lib/suggestion_changes.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 OFFERS = {**lib.templates.OFFERS, **lib.folders.OFFERS}   # noqa: F821 - which records an action's parameter offers
 ACTION_CHECKS = lib.templates.ACTION_CHECKS   # noqa: F821 - what a proposed step would be refused for
-ACTION_SAID = lib.templates.ACTION_SAID   # noqa: F821 - what a step does, in words
+ACTION_SAID = {**lib.templates.ACTION_SAID, **lib.suggestion_changes.ACTION_SAID}   # noqa: F821 - what a step does, in words
 
 
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
 # what may write an agent's words before anybody has read them (nova/web_access.py): only what an action that changes nothing worked out
 # providers whose words an agent that read outside words may have written (nova/web_access.py): the work that reads them goes to a person
-OUTSIDE = {"dms-scoring": "the documents of one package, which an agent that read the web may have written, and what is asked of them"}
-UNREAD = {"dms.fill-document": {
+OUTSIDE = {"dms-scoring": "the documents of one package, which an agent that read the web may have written, and what is asked of them",
+           "dms-changes": "what a reviewer agent suggested, and the words an agent wrote in the package's documents, either of which may come from the web"}
+UNREAD = {"dms.save-changes": {
+    "params": ["changes", "done", "agent", "by_kind", "outside"],
+    "words": "writes again, from an agent's answer and before anybody has read it, words an agent wrote in the package's draft documents and no "
+             "person has edited since; each such document then says that nobody has read it, and what was done about each suggestion is kept on "
+             "the package",
+    "into": {"Document": ["file"], "DocumentPackage": ["assessment", "score", "score_about", "score_by_criterion", "score_passages",
+                                                       "score_not_read", "suggestions"]}},
+          "dms.fill-document": {
     "params": ["document", "documents", "next_part", "values", "figures", "notes", "table_rows", "sources", "mark", "said", "by", "left_blank"],
     "words": "writes what an action that changes nothing worked out from the agent's answer into draft documents' own files, each of which then "
              "says that nobody has read it",
@@ -1382,6 +1394,14 @@ ACTION_OUTPUT = {
 }
 
 ACTION_PARAMS = {
+    "dms.save-changes": [
+        {"name": "changes", "label": "Changes", "type": "json", "help": "lines: document | field | the whole new words of the field"},
+        {"name": "done", "label": "What was done", "type": "json", "help": "lines: suggestion's number | done or left | what was changed, or why not"},
+        {"name": "agent", "label": "Changed by", "type": "string", "help": "{{<step>.by_name}}"},
+        {"name": "by_kind", "label": "Changed by (kind)", "type": "string", "help": "{{<step>.by_kind}}"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}"},
+    ],
+    "dms.leave-suggestions": [],
     "dms.start-score": [
         {"name": "title", "label": "Round", "type": "string", "help": "what the round is called"},
         {"name": "criteria", "label": "Criteria", "type": "json", "help": "[{name, asks, weight}], at most 50, scored one at a time"},
