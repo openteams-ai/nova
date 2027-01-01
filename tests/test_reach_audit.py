@@ -476,8 +476,6 @@ FUNCTIONS = {
     ("nova/specification_split.py", "_draft"): "a change that waits goes into the draft it belongs to, by Nova; its writers stay its authors",
     ("nova/specification_split.py", "_strip"): "the record specification without what is said elsewhere from now on, written by Nova",
     ("nova/flows.py", "lets"): "answers yes or no to the engine's own write check, and nothing of the record: only whether it is kept from somebody",
-    ("nova/limited_values.py", "told"): "where a workflow's version can't be read: only whether a failure's words hold what a limited field of the run's "
-                                        "record holds, to leave them out; nothing of the record is given back",
 }
 
 

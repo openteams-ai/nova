@@ -391,14 +391,16 @@ def test_a_run_whose_workflow_cannot_be_read_says_nothing_of_the_value_to_anyone
         assert "log" not in st and "traceback" not in st and st["action_version"] == 1 and SECRET not in json.dumps(got), who
 
 
-def test_a_run_with_no_own_action_whose_workflow_cannot_be_read_is_shown_as_it_was(hub, monkeypatch):
+def test_a_run_with_no_own_action_whose_workflow_cannot_be_read_says_its_error_to_who_reads_every_field(hub, monkeypatch):
+    """Nothing says any more what the error was worked out from, so who may not read a field of the record is not told it."""
     def down(*_a, **_k):
         raise ValueError("the pager is down")
     monkeypatch.setitem(engmod.CORE_ACTIONS, "record.comment", down)
     put_in_force(hub, flow({"by": "jo", "body": "hello"}, action="record.comment"))
     run = go(hub)
     unreadable_workflow(hub)
-    assert json.loads(get(hub, "jo", f"/api/runs/{run['id']}"))["steps"]["weigh"]["error"] == "the pager is down"
+    told = {who: json.loads(get(hub, who, f"/api/runs/{run['id']}"))["steps"]["weigh"]["error"] for who in ("amara", "jo")}
+    assert told["amara"] == "the pager is down" and told["jo"].endswith(": not shown to you")
 
 
 # --------------------------------------------------------------------------------- what the person who sets it going is told
