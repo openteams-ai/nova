@@ -42,7 +42,7 @@ def test_a_submission_s_research_is_saved_by_document_control_and_the_fill_is_gi
     assert [text.index(f"\n{n}\n") for n in names] == sorted(text.index(f"\n{n}\n") for n in names)
     assert "8 of 8 areas were finished." in text and "never sent to the agency" in text and "No person has checked it yet." in text
     assert "The strongest argument" in text and theirs.PAGE in text and stage(team, ref) == "drafting"
-    assert not pkg.get("dossier_note") and pkg["dossier"]["name"].startswith("Deep research")
+    assert not pkg.get("dossier_note") and pkg["dossier"]["name"].startswith("Deep research (not checked by a person)")
     assert pkg["meta"]["unread"]                                            # until a person signs or says they have read it
     got = theirs.provided(team, ref, "sbir-dossier")
     assert got["found"] and [a["area"] for a in got["areas"]] == names

@@ -87,7 +87,7 @@ def _files_of_the_module():
 
 
 def _files_of_the_module_standins() -> dict:
-    return dict(getattr(packmod.load_module(str(sbir_own.MODULE)).module, "STANDINS", {}))
+    return dict(getattr(_files_of_the_module(), "STANDINS", {}))   # the copy a test patches, as ``sbir_code`` gives it
 
 
 def _lib(hub):

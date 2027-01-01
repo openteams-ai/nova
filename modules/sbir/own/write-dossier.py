@@ -88,4 +88,4 @@ def run(input):
             f"- {escaped(a['name'])}: " + (f"without {', '.join(NOTES[m].lower() for m in a['missing'])}" if a["parts"] else "nothing was kept")
             for a in unfinished)]
     about = one(input["record"]["fields"].get("title")) or "submission"
-    return {"output": {"title": f"Deep research: {about}", "words": "\n\n".join(out)}}
+    return {"output": {"title": f"Deep research (not checked by a person) {about}", "words": "\n\n".join(out)}}
