@@ -9002,6 +9002,7 @@ button.dz-x{height:24px;width:24px;padding:0;font-size:16px}
 @container (max-width:220px){.dz-kindl,.dz-grip{display:none}}
 .dz-layout{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.dz-layout p{margin:0;flex:1 1 260px}
 .dz-tabs{margin:0 0 8px}
+#screen-editor .dz-empty{top:auto;bottom:136px}   /* in the canvas: its tabs stand above it */
 .dz-tablist{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--border);padding:0 0 4px}
 .dz-tab{background:transparent;box-shadow:none;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .dz-tab[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg)}

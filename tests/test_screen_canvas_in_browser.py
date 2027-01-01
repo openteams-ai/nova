@@ -373,3 +373,13 @@ def test_the_canvas_has_room_and_the_second_column_starts_closed(hub, width):
         page = tab.run('document.getElementById("screen-editor").clientWidth')
         assert closed and above == (page < 700), (canvas, closed, above, page)
         assert canvas >= (560 if width == 1440 else 400), (canvas, page)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_word_that_a_tab_is_empty_stands_in_the_canvas_and_not_over_its_tabs(hub, width):
+    put(hub, "type", BERTH)
+    with opened(hub, window=(width, 900)) as tab:
+        tab.go("/define/screens/new?for=Berth")
+        tab.until('document.querySelector(".dz-palette [data-kind]") && !document.getElementById("dz-empty").hidden')
+        assert tab.run("""(() => { const m = document.getElementById("dz-empty").getBoundingClientRect(),
+          c = document.getElementById("dz-canvas").getBoundingClientRect(); return m.top >= c.top && m.bottom <= c.bottom; })()""")
