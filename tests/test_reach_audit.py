@@ -319,6 +319,7 @@ FUNCTIONS = {
     ("nova/agent_reads.py", "of"): "which rows of a file an agent is given, for a module to say from the record as it is stored: whoever hands out the "
                                    "file's words asked reach first (a source's readable, a mention's read_record, a step's own record, read_file), and "
                                    "the answer only takes from them",
+    ("nova/agent_reads.py", "whole_again"): "which agents may open a file of the field today, for whoever approves: only their names are told, and may_read_file is asked for each agent and record",
     ("nova/mentions.py", "_given_in_part"): "whether the file an agent was mentioned in is one it is given only in part, asked once its reach is "
                                             "(``context``, ``read_tool``); the answer is one fixed sentence or none",
     ("nova/specifications.py", "read"): "the core's own list of what the specifications in force give each type, to choose a workflow or a screen and to "
