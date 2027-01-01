@@ -337,6 +337,13 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   can be given in none of its states. In every state
   but an open one the record's own fields are written by its workflow alone. `"signatures": ["…"]` lists which of the type's
   signatures may be given there; where any state of a workflow says it, a meaning none lists is given nowhere.
+  An entry may also say who signs: `{"meaning": "…", "by": ["<group>"], "not_by": ["record.editors"]}` (the same wherever the
+  meaning is given). From the first approved version that says it, the workflow's word on who is all there is: a meaning it
+  lists alone is anyone's who may read the record, one it brings needs no `signature` on the type, and one of the type's that
+  it lists in no state is given nowhere. A record is signed as the workflow it follows says, where an approved version of that
+  workflow says who or has an empty list; else as its type's usual workflow or the type says. A signature a type gives a power
+  to (`power`), that moves the record (`moves_to`) or asks its readers (`readers`) stays the type's alone to say. Whoever
+  approves the workflow reads who may sign what, in which states, and what changes. A signature given stays given.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the
   meaning the type's `package.signed` names. Where one way in asks it, every way into that state does, a change of workflow
   included.

@@ -36,7 +36,7 @@ WORDS = {
     "locked": "whether it is locked there", "put_aside": "whether a record is put aside there", "final": "whether it is final there",
     "edit_by": "who may edit it there", "comment_by": "who may comment there",
     "contents": "what it does to what is kept in the record", "contents_go_on": "whether what is kept in the record goes on meanwhile",
-    "signatures": "which signatures may be given there", "out_of_use": "whether a record that takes it is out of use",
+    "signatures": "which signatures may be given there", "signers": "who may sign what", "out_of_use": "whether a record that takes it is out of use",
     "drop_revision": "whether it drops a revision", "escalation": "whether the escalation group may take it", "writes": "what it does",
     "uncounted": "whether it counts in the work above it", "within": "the state it is a step inside", "by_automation": "whether only Nova takes it", "on": "when Nova takes it",
 }

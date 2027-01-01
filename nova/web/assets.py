@@ -4645,7 +4645,7 @@ function editor(root, boot) {
   const textOnly = (words_) => hint(words_.replace(/\.$/, "") + ". Changed in its text.");
   function keptHere(s) {  // what the state does to what is kept in the record, and the signatures given there
     const inside = s.within && !s.contents && !s.signatures;
-    const signed = s.signatures && s.signatures.map((m) => "\u201c" + m + "\u201d");
+    const signed = s.signatures && s.signatures.map((m) => "\u201c" + (m.meaning || m) + "\u201d");
     return inside ? null : F.section("What is kept in it", "What the state does to the records kept in this one.",
       select("While it is here", s, "contents", kept(cat.contents, s.contents), { blank: "nothing is said", rebuild: true,
         after: () => { if (s.contents !== "open") delete s.contents_go_on; } }),

@@ -123,6 +123,26 @@ MARK_KEYS = ("in_force", "locked", "put_aside")
 START = "start"
 
 
+def _signature_entries(raw, signers: dict, bare: set, where: str, problems: list) -> list[str] | None:
+    """The meanings a state's ``signatures`` lists, in order, noting in ``signers`` who each says signs it; None where it is no list
+    of meanings, each once."""
+    out = []
+    for x in raw if isinstance(raw, list) else [None]:
+        said = x if isinstance(x, dict) else {"meaning": x}
+        meaning = said.get("meaning")
+        by, not_by = said.get("by", []), said.get("not_by", [])
+        if not (isinstance(meaning, str) and meaning.strip()) or set(said) - {"meaning", "by", "not_by"} or meaning in out \
+                or not all(isinstance(v, list) and all(isinstance(n, str) and n for n in v) for v in (by, not_by)):
+            return None
+        out.append(meaning)
+        if not isinstance(x, dict):
+            bare.add(meaning)
+        elif signers.setdefault(meaning, {"roles": list(by), "not_by": list(not_by)}) != {"roles": list(by), "not_by": list(not_by)}:
+            problems.append(f"{where}: signatures: {meaning!r} is said with another by or not_by in another state: say the same "
+                            f"wherever it is given")
+    return out
+
+
 def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
     """The title of the diversion that put the record where it is, when the move is the entry's (``[start]``) and a
     diversion of it, not the entry's own move, did: a pass that starts again where an earlier one ended (a loop's
@@ -1182,6 +1202,8 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
     lands: dict[str, list[str]] = {sid: [] for sid in state_ids}  # state -> steps that may move the record there
     shape_states = []
+    signers: dict = {}   # meaning -> {"roles", "not_by"}, where a state says who signs it
+    bare: set = set()    # meanings a state lists alone
     unmarked: list[Problem] = []   # what a new version is refused for (``Hub.check_workflow``), and one in force runs on with
     for si, s in enumerate(raw_states):
         since = len(problems)
@@ -1215,9 +1237,9 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         if "contents_go_on" in s and (not isinstance(s["contents_go_on"], bool) or s["contents_go_on"] and s.get("contents") != "open"):
             problems.append(f"{state_said(sid)}: contents_go_on is true or false, said beside \"contents\": \"open\": what is kept in "
                             f"the record follows its own workflows meanwhile")
-        if "signatures" in s and not (isinstance(s["signatures"], list) and all(isinstance(x, str) and x.strip() for x in s["signatures"])
-                                      and len(set(s["signatures"])) == len(s["signatures"])):
-            problems.append(f"{state_said(sid)}: signatures is a list of the meanings that may be given there, each once")
+        if "signatures" in s and (meanings := _signature_entries(s["signatures"], signers, bare, state_said(sid), problems)) is None:
+            problems.append(f"{state_said(sid)}: signatures is a list of the meanings that may be given there, each once: the meaning "
+                            f'alone, or {{"meaning": ..., "by": [groups], "not_by": [names]}} to say who signs it')
         if len(rules) == 2:
             problems.append(f"{state_said(sid)}: its edit_by says who edits it, so a comment_by there says nothing: comments on the record "
                             f"are the permission specification's")
@@ -1357,7 +1379,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
                              **{k: r for k, r in rules.items() if r},
                              **({"contents": s["contents"]} if s.get("contents") in CONTENTS else {}),
                              **({"contents_go_on": True} if s.get("contents_go_on") is True else {}),
-                             **({"signatures": list(s["signatures"])} if isinstance(s.get("signatures"), list) else {}),
+                             **({"signatures": meanings} if isinstance(s.get("signatures"), list) and meanings is not None else {}),
                              **({"saves": {a["answers"]: {k: a[k] for k in ("id", "title", "action", "params", "unread", "on_fail", "through") if a.get(k)}
                                                for a in scripts[sid]}} if sid in scripts else {}),
                              "automated": automated})
@@ -1500,7 +1522,9 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     # (a workflow with no work anywhere, its records only moved by hand, has nothing to finish: it need mark no state)
     if raw_states and not unmarked and any(s.get("work") for s in shape_states) and not any(s.get("terminal") for s in shape_states):
         unmarked.append(Problem("state: say of at least one state that the work on the record is finished there (\"terminal\": true)"))
-    shape = {"start": entry, "states": shape_states, "edges": edges, **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
+    problems += [f"signatures: {m!r} says who signs it in one state and not in another: say the same by and not_by wherever it "
+                 f"is given" for m in sorted(bare & set(signers)) if signers[m] != {"roles": [], "not_by": []}]
+    shape = {"start": entry, "states": shape_states, "edges": edges, **({"signers": signers} if signers else {}), **({"pull_backs": [e for e, _ in pull_backs]} if pull_backs else {}),
              **({"automation_edges": [e for e, _ in by_nova]} if by_nova else {}),
              **({"drop_edges": drops} if drops else {}),
              **({"unmarked": unmarked} if unmarked else {})}

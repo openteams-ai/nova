@@ -5275,6 +5275,7 @@ class RecordPages:
     def may_sign(self, me, rt, rec: dict, ref: str, st) -> bool:
         """Whether the Signatures tab has its form for a member now: a person, a record that is not deleted, and a signature its
         type leaves to them (one of a meaning of their own where it names none)."""
+        rt = self.hub.signing_type(rt.id, rec)
         return me["kind"] == "person" and not self.hub.deleted_mark(rec) and (not rt.signatures or bool(self._signs_now(me, rt, ref, st)[0]))
 
     def _signatures_panel(self, me, rt, rec, ref, st, kept: dict | None = None, error: Exception | None = None) -> str:
@@ -5313,6 +5314,7 @@ class RecordPages:
                        'approval is made in that work, not by signing here: a signature on the record does not '
                        'complete it.</p><ul class="plain">' + "".join(
                            f'<li><a href="{e(self.run_href(r))}">{e(self.hub.run_title(me, r))}</a></li>' for r in open_work) + "</ul></div>")
+        rt = hub.signing_type(rt.id, rec)
         if rt.signatures:
             open_, kept_off = self._signs_now(me, rt, ref, st)
             off = "".join(f"<p class='muted'>You do not sign it “{e(g['meaning'])}”: {e(why)}.</p>"

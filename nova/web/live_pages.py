@@ -222,6 +222,7 @@ class LivePages:
         return "".join(self._av(m["id"]) for m in people)
 
     def _read_and_sign(self, me, rt, rec, ref, st) -> str:
+        rt = self.hub.signing_type(rt.id, rec)
         asks = [g for g in rt.signatures if g.get("readers") and (not g["states"] or st in g["states"])
                 and not g.get("moves_to")]
         if not asks or me.get("kind") != "person":

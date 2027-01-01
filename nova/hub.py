@@ -13295,6 +13295,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         shows the record, then signs with ``seen`` set to this, so a change in between refuses the signature."""
         return self._record_digest(self.read_record(member, ref, raw=True))
 
+    def signing_type(self, rtype: str, rec: dict | None):
+        """The type whose signatures say who may sign ``rec``: as the workflow the record follows has it, in the version its state
+        is read from, where that workflow answers it (``workflow_says.answers_for_signing``); else the type as in force, whose workflow is its
+        usual one. Every place that offers or takes a signature asks here."""
+        base = self.record_type(rtype)
+        own = self.type_for(base, rec) if base is not None else None
+        wid = (own.workflow or {}).get("id") if own is not None else None
+        return own if own is not base and wid and workflow_says.answers_for_signing(self, wid) else base
+
     def sign_record(self, member: dict, ref: str, meaning: str, comment: str = "", *, seen: str | None = None) -> dict:
         """A person's electronic signature on a record: bound to its current version and the hash of its contents,
         so a later change shows the signature no longer covers what the record says. Agents never sign.
@@ -13314,23 +13323,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         meaning = (meaning or "").strip()
         if not meaning:
             raise Invalid("say what your signature means")
-        kind = rt.signature(meaning)
-        if rt.signatures:
+        signs = self.signing_type(rtype, rec)
+        kind = signs.signature(meaning)
+        if signs.signatures:
             if not kind:
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed as one of: "
-                              + ", ".join(repr(g["meaning"]) for g in rt.signatures))
+                              + ", ".join(repr(g["meaning"]) for g in signs.signatures))
             if kind["roles"] and not set(kind["roles"]) & set(member["roles"]) and not self.key_for(member, kind["roles"]):
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}"})
                 raise Denied(f"signing {meaning!r} needs the {self.role_name(kind['roles'])}")
-            if kind["states"] and rt.lifecycle:
-                st = schema.first(rec, rt.lifecycle["path"])
+            if kind["states"] and signs.lifecycle:
+                st = schema.first(rec, signs.lifecycle["path"])
                 if st not in kind["states"] and kind["states"] == [None]:   # (``catalog._of_workflow``)
-                    raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not signed {meaning!r} here: its workflow has no state "
+                    raise Invalid(f"{schema.a_an(schema.mid_sentence(signs.label))} is not signed {meaning!r} here: its workflow has no state "
                                   f"it is signed in")
                 if st not in kind["states"]:
-                    raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed {meaning!r} only while it is "
-                                  f"{' or '.join(schema.mid_sentence(rt.state_label(x)) for x in kind['states'])} "
-                                  f"(it is {schema.mid_sentence(rt.state_label(st))})")
+                    raise Invalid(f"{schema.a_an(schema.mid_sentence(signs.label))} is signed {meaning!r} only while it is "
+                                  f"{' or '.join(schema.mid_sentence(signs.state_label(x)) for x in kind['states'])} "
+                                  f"(it is {schema.mid_sentence(signs.state_label(st))})")
             if kind.get("power"):   # it puts what it signs into force, so the move that does so is what is signed
                 raise Invalid(f"{meaning!r} is signed by the move that names it, not on its own")
             why = self.not_by_refusal(kind.get("not_by"), member, ref, self.records.read(rtype, rid))

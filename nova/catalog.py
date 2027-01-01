@@ -89,7 +89,16 @@ def _says_of_type(rt: schema.RecordType, wf) -> list[str]:
     """What the states and edges of ``wf`` say that the record type ``rt`` (as written) cannot take, in words: what is done to
     what is kept in a record that keeps nothing, a signature the type does not declare, a field that is not there."""
     shape, one, out = wf.shape, schema.a_an(schema.mid_sentence(rt.label)), []
+    signers = shape.get("signers") or {}
     meanings = {g["meaning"] for g in rt.signatures} | set(rt.dropped_signatures)   # (one it dropped is asked of none of its records)
+    meanings |= set(signers)   # (one the workflow says who signs is the record's by that)
+    for g in rt.signatures:
+        if g["meaning"] in signers and _types_own(g):
+            out.append(f"the {wf.id} workflow: signatures: {g['meaning']!r} is {schema.a_an(schema.mid_sentence(rt.label))}'s own to say: "
+                       f"who signs it is not a workflow's")
+    for m, x in signers.items():
+        schema._signature_not_by(m, x["not_by"], rt.fields, problems := [])
+        out += [f"the {wf.id} workflow: {p}" for p in problems]
     for st in shape["states"]:
         where = f"state {st.get('label') or st['id']} of the {wf.id} workflow"
         if st.get("contents") and not rt.package:
@@ -162,10 +171,30 @@ def asks_signature(gates: list | None, meaning: str | None) -> bool:
                                  for x in gates or [])
 
 
-def _signatures_in(signatures: list, wf, states: list) -> list:
+def _types_own(g: dict) -> bool:
+    """A signature only a type says: one of the organization's powers, one that moves the record, or one its readers are asked."""
+    return bool(g.get("power") or g.get("moves_to") or g.get("readers"))
+
+
+def _signatures_in(signatures: list, wf, states: list, said_who: bool = False) -> list:
     """The signatures of a type with the states in which the workflow ``wf`` lets each be given (``signatures`` of a state), where
-    any of its states says so: a meaning none lists is given in none. Where none says, as the type has them."""
+    any of its states says so: a meaning none lists is given in none. Where none says, as the type has them. Where the workflow says
+    who signs (``signers``, or ``said_who``: an approved version of it did), the groups and ``not_by`` are the ones it says, and a
+    meaning it brings is one of the record's; a meaning of the type's that it lists in no state is given in none, never dropped (a
+    record with no signatures at all is signed with any words)."""
+    signers = wf.shape.get("signers") or {}
     said = [s for s in wf.shape["states"] if "signatures" in s]
+    if signers or said_who:
+        given: dict = {}
+        for s in said:
+            for m in s["signatures"] if s["id"] in states else []:
+                given.setdefault(m, []).append(s["id"])
+        have = {g["meaning"]: g for g in signatures}
+        for m in given:
+            have.setdefault(m, {"meaning": m, "power": None, "moves_to": None, "readers": False})
+        return [{**g, "states": given.get(m) or [None], **({} if _types_own(g) else
+                 {"roles": list(signers.get(m, {}).get("roles") or []), "not_by": list(signers.get(m, {}).get("not_by") or [])})}
+                for m, g in have.items()]
     if not said:
         return signatures
     return [{**g, "states": [s["id"] for s in said if g["meaning"] in s["signatures"] and s["id"] in states] or [None]}
@@ -1410,7 +1439,8 @@ class CatalogMixin:
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, repr(rt.workflow),
+        said_who = workflow_says.says_who(self, wf.id)
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, said_who, repr(rt.workflow),
                repr(rt.lent is not None and rt.lifecycle))
         defs = self._defs
         if key in defs:
@@ -1591,7 +1621,7 @@ class CatalogMixin:
             merged.package = _package_in(merged, wf)
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s, h in merged.package["hold"].items()
                                                                 if s in states and h != "editable")]))
-        merged.signatures = _signatures_in(merged.signatures, wf, states)
+        merged.signatures = _signatures_in(merged.signatures, wf, states, said_who)
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
         merged.making = gates.Making(self, merged, wf)

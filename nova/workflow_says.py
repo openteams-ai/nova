@@ -330,12 +330,17 @@ def with_it(hub, rt: schema.RecordType) -> schema.RecordType:
     return hub._worked_out(("workflow says of", id(rt), repr((said, keepers, instead, own, alone))), work)[1]
 
 
+def _group_problems(hub, wf) -> list[str]:
+    roles = hub.role_ids() if (signers := (wf.shape or {}).get("signers")) else ()
+    return [f"signatures: {m!r}: there is no group {r!r}" for m, x in (signers or {}).items() for r in x["roles"] if r not in roles]
+
+
 def problems(hub, wf, before=None) -> list[str]:
     """Why a workflow cannot say what its ``only_makes``, ``stands_in`` and ``change_kind_by`` say. ``before``: the version in force, at an
     approval: only what this one newly says is asked, so nothing in force is refused."""
     old_makes, old_stands, old_kinds = (before.only_makes, before.stands_in, before.change_kind_by) if before is not None \
         else ({}, {}, {})
-    return (_usual_problems(hub, wf, before) + _only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
+    return (_group_problems(hub, wf) + _usual_problems(hub, wf, before) + _only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
             + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o})
             + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v})
             + (_draft_problems(hub, wf) if before is None or before.agent_drafts != wf.agent_drafts else []))
@@ -380,6 +385,25 @@ def _of_module(hub, wf) -> bool:
     proposed beside it, is none)."""
     return bool(hub.db.workflow_versions.count({"workflow_id": wf.id, "status": "proposed", "module": {"$nin": [None, ""]},
                                                 "source": wf.source}))
+
+
+def _signature_lists(hub, wid: str) -> list[list]:
+    """Each state's ``signatures`` in the approved versions of the workflow ``wid``, as written."""
+    def work():
+        return [s["signatures"] for row in rows(hub) if row["workflow_id"] == wid and row["status"] in ("active", "retired")
+                for s in _doc(row).get("state") or [] if isinstance(s, dict) and isinstance(s.get("signatures"), list)]
+    return hub._worked_out(("signature lists", wid), work)
+
+
+def says_who(hub, wid: str) -> bool:
+    """Whether an approved version of ``wid`` ever said who signs something: from then on what it says of who is all there is."""
+    return any(isinstance(x, dict) for said in _signature_lists(hub, wid) for x in said)
+
+
+def answers_for_signing(hub, wid: str) -> bool:
+    """Whether a record that follows ``wid`` is signed as it says, not as its type's usual workflow does: it says who, or that
+    there is nothing to sign somewhere."""
+    return says_who(hub, wid) or [] in _signature_lists(hub, wid)
 
 
 def kept_words(rt) -> str:
@@ -449,11 +473,57 @@ def _reached(hub, rt, member: dict | None) -> str:
         f"{', and there are others' if len(refs) > seen else ''}."
 
 
+def _signing_words(hub, rt, g: dict) -> str:
+    """Who may give the signature ``g`` on a record of ``rt``, and in which states, in words."""
+    who = " or ".join(hub.role_name(r) for r in g["roles"]) if g["roles"] else "anyone who may read it"
+    states = g["states"]
+    where = "in any state" if not states else "in no state" if states == [None] \
+        else "while " + " or ".join(schema.mid_sentence(rt.state_label(s)) for s in states)
+    kept = ["whoever wrote or changed it" if n == "record.editors" else f"whoever {n} names" for n in g.get("not_by") or []]
+    return f"{who} may sign it {where}" + (f"; not {' or '.join(kept)}" if kept else "")
+
+
+def _wider(was: dict | None, now: dict) -> bool:
+    """Whether somebody may give it by ``now`` who could not by ``was``, or somewhere they could not."""
+    if was is None:
+        return True
+    return bool(was["roles"] and (not now["roles"] or set(now["roles"]) - set(was["roles"]))
+                or set(was.get("not_by") or []) - set(now.get("not_by") or [])
+                or was["states"] and (not now["states"] or set(now["states"]) - set(was["states"]) - {None}))
+
+
+def _told_signatures(hub, old, new) -> list[str]:
+    """Who may sign what on the records that follow the workflow, and what approving ``new`` changes in that: said where it, or the
+    version in force, says who signs. Those who may sign more than before are said first."""
+    from .catalog import _types_own   # (which imports this)
+    says = bool(new.shape and new.shape.get("signers")) or says_who(hub, new.id)
+    if not says:
+        return []
+    out = []
+    for rt in sorted(hub.record_types().values(), key=lambda r: r.id):
+        if rt.abstract or new.record not in _chain(rt) or (written := hub._written_type(rt.id)) is None:
+            continue
+        then = hub.type_following(written, old) if old is not None and old.shape else written
+        lent = old is None or not (old.shape or {}).get("signers") and not says_who(hub, new.id)
+        before = {g["meaning"]: g for g in then.signatures}
+        for g in hub.type_following(written, new).signatures:
+            if _types_own(g):
+                continue
+            was = before.get(g["meaning"])
+            line = f"“{g['meaning']}” on {schema.a_an(schema.mid_sentence(rt.label))}: {_signing_words(hub, rt, g)}"
+            now_, then_ = _signing_words(hub, rt, g), _signing_words(hub, then, was) if was else None
+            if then_ != now_:
+                said = f", as the {rt.label} record type said" if lent and was else ""
+                line += f" (until now: {then_ or 'nobody by this name'}{said})"
+            out.append((not _wider(was, g), line + "."))
+    return [line for _, line in sorted(out, key=lambda x: x[0])]
+
+
 def told(hub, old, new, module: bool = False, member: dict | None = None) -> list[str]:
     """What approving ``new`` in place of ``old`` (the version in force, or None) does to what people may do, for the
-    approver to read: who makes records by hand, who changes their kind, and whether an agent is asked for drafts. ``module``:
+    approver to read: who makes records by hand, who may sign what, who changes their kind, and whether an agent is asked for drafts. ``module``:
     the version is a module's."""
-    return _told_usual(hub, old, new, module, member) + _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new, module)
+    return _told_usual(hub, old, new, module, member) + _told_signatures(hub, old, new) + _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new, module)
 
 
 def _told_drafts(hub, old, new, module: bool) -> list[str]:
