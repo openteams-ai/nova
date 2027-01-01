@@ -1,0 +1,18 @@
+{
+  "remark": [
+    "The providers sbir-dossier and sbir-dossier-notes as one action of an organization's own (#770), so that the saved research is read one way: a step's",
+    "context names it, action:own.dossier-shown. It gives the research in short and, while the submission is filled, the areas that match the fields being",
+    "filled, in full. The module does not run it yet."
+  ],
+  "id": "sbir.dossier-shown",
+  "title": "The submission's deep research",
+  "summary": "The deep research saved on the submission: in short, and in full for the areas that match what is being filled.",
+  "record": "SbirPackage",
+  "reads": ["dossier", "dossier_note"],
+  "organization": ["sbir.research_areas"],
+  "asks": {
+    "Document": ["title", "left_blank", "file", "owned_by"],
+    "SbirPackage": ["dossier"]
+  },
+  "outside": "the deep research made for one submission, in short and in part in full, written by an agent after it read pages on the web"
+}
