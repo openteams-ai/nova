@@ -36,13 +36,14 @@ from .sandbox import Refused
 
 MAX_PLACES = 10
 MAX_FETCHES = 20          # in one run of the action
-MAX_BYTES = 2_000_000     # of one answer
+MEGABYTES = 2             # of one answer, unless the place says more ("megabytes")
+MOST_MEGABYTES = 10
 WAIT = 60.0               # seconds one run waits for the network, all in all
 EACH = 20.0               # seconds for one fetch
 APART = 1.0               # seconds, at least, between two fetches of one host
 MAX_NUMBER = 1_000_000    # the largest whole number a place takes
 YEARS = (1900, 2200)
-KEYS = {"id", "address", "values", "why", "remark", "send"}
+KEYS = {"id", "address", "values", "why", "remark", "send", "megabytes"}
 MAX_SENT, MAX_SENT_TEXT = 30, 200   # the fields a form is sent, and the characters of a fixed one
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -139,11 +140,16 @@ def parse(value, settings: list[dict], problems: list[str]) -> list[dict]:
         if send is not None and (wrong := _send_problem(send, address)):
             problems.append(f"{at}: {wrong}")
             continue
+        big = p.get("megabytes", MEGABYTES)
+        if type(big) is not int or not 1 <= big <= MOST_MEGABYTES:
+            problems.append(f"{at}: megabytes is the most one answer may be, a whole number from 1 to {MOST_MEGABYTES}")
+            big = MEGABYTES
         holes = set(HOLE.findall(address)) | {m[1] for text in (send or {}).values() if (m := HOLE.fullmatch(text))}
         problems += [f"{at}: the address has {{{n}}}, which values does not say" for n in sorted(holes - set(values))]
         problems += [f"{at}: values names {str(n)[:48]}, which the address does not have" for n in sorted(set(values) - holes)]
         problems += [f"{at}: {str(n)[:48]}: {wrong}" for n, d in values.items() if (wrong := _value_problem(d, settings))]
-        out.append({"id": pid, "address": address, "values": values, "why": str(why or "").strip(), **({"send": send} if send else {})})
+        out.append({"id": pid, "address": address, "values": values, "why": str(why or "").strip(), **({"send": send} if send else {}),
+                    **({"megabytes": big} if big != MEGABYTES else {})})
     return out
 
 
@@ -159,7 +165,13 @@ def words(place: dict, settings: dict) -> str:
         else:
             said.append(f"{name} is {'a whole number' if declared['type'] == 'integer' else 'a date'}")
     sent = f"its form, sent {', '.join(f'{n} = {t}' for n, t in place['send'].items())}, at " if place.get("send") else ""
-    return f"{sent}{place['address']}" + (f", where {' and '.join(said)}" if said else "") + f", because: {place['why']}"
+    big = f", up to {place['megabytes']} MB an answer" if "megabytes" in place else ""
+    return f"{sent}{place['address']}" + (f", where {' and '.join(said)}" if said else "") + f"{big}, because: {place['why']}"
+
+
+def most(place: dict) -> int:
+    """The bytes one answer from the place may be."""
+    return place.get("megabytes", MEGABYTES) * 1_000_000
 
 
 # ------------------------------------------------------------------------------------------------- one fetch
@@ -202,7 +214,7 @@ def sent(place: dict, given: dict, settings: dict) -> dict:
 
 def spec(place: dict) -> dict:
     """What an approval of the place holds."""
-    return {k: place[k] for k in ("address", "values", "send") if k in place}
+    return {k: place[k] for k in ("address", "values", "send", "megabytes") if k in place}
 
 
 def turn(host: str) -> None:

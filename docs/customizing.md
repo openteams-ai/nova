@@ -1714,8 +1714,10 @@ The definition names each place whole. The code gives only the values that the p
 - A server whose `NOVA_ALLOW_INTERNET` is not `1` fetches nothing, whatever was approved, and Where data goes says so.
 - **Two approvals.** The action's approver reads each place and why. The organization approves it too: a policy owner proposes it on **Settings, Where
   data goes**, under **What actions ask to fetch**, and another approves it (the organization's owner may alone, with a reason). Until then the step
-  fails and says which place waits. Withdrawn, the next fetch is refused. A version that changes the address or what a value may be is approved there again.
-- At most 20 fetches a run, 2 MB each, and 60 seconds of waiting for the network (not counted in the code's 5 seconds), at least a second apart for one host.
+  fails and says which place waits. Withdrawn, the next fetch is refused. A version that changes the address, what a value may be or how big an answer may be is approved there again.
+- One answer is 2 MB at most, unless the place says `"megabytes": n`, 1 to 10. Whoever approves the place reads it ("up to 10 MB an answer"),
+  and a version that changes it is approved again.
+- At most 20 fetches a run, and 60 seconds of waiting for the network (not counted in the code's 5 seconds), at least a second apart for one host.
 - Each fetch is on the track: the action, the place, the address, the status and the size. Not the text.
 - A click and the clock are alike. Checking an action fetches nothing.
 

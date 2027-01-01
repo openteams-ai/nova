@@ -560,8 +560,8 @@ class Asks:
             fetches.turn(internet._split(address)[1])
             if (left := fetches.WAIT - self.waited - (fetches._clock() - began)) <= 0:
                 raise Refused(f"it waited {fetches.WAIT:g} seconds for the network in one run, and fetches no more")
-            got = self._submit(address, send) if send else internet.fetch(address, {}, https_only=True, same_host=True, raw=True,
-                                                                          max_bytes=fetches.MAX_BYTES, timeout=min(fetches.EACH, left))
+            got = self._submit(address, send, fetches.most(place)) if send else internet.fetch(address, {}, https_only=True, same_host=True, raw=True,
+                                                                          max_bytes=fetches.most(place), timeout=min(fetches.EACH, left))
         except (internet.InternetError, outside.Blocked, outside.Failed) as exc:
             failed = type(exc).__name__
             raise Refused(f"{place['id']} was not fetched: {exc}") from None
@@ -575,13 +575,13 @@ class Asks:
         return {k: got[k] for k in ("status", "content_type", "text", "truncated", "wait_until") if k in got}
 
     @staticmethod
-    def _submit(address: str, send: dict) -> dict:
+    def _submit(address: str, send: dict, most: int) -> dict:
         """The form on the page at ``address``, sent: answered as a fetch is."""
         parts = urlsplit(address)
         service = outside.Service(f"{parts.scheme}://{parts.netloc}", public=True, forms=(parts.path,))
         got = {"status": 200, "content_type": "", "text": "", "truncated": False, "size": 0}
         try:
-            status, headers, raw = service.submit_form(parts.path, fields=send, max_bytes=fetches.MAX_BYTES)
+            status, headers, raw = service.submit_form(parts.path, fields=send, max_bytes=most)
         except outside.RateLimited as exc:
             return {**got, "status": 429, "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
         except outside.Refused as exc:

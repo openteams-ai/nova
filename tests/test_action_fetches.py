@@ -25,6 +25,9 @@ CODE = """def run(input, nova):
 """
 
 
+NINE = b'"topic","words"\r\n' + b'"A-1","said with ""quotes"" and a\nsecond line"\r\n' * 200_000   # 9 MB of a file of rows
+
+
 class _Stub(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -33,7 +36,7 @@ class _Stub(BaseHTTPRequestHandler):
         self.server.hits.append(self.path)
         path = self.path.split("?")[0]
         away = {"/away": f"http://localhost:{self.server.server_port}/topics", "/within": "/topics"}.get(path)
-        body = b"x" * 3_000_000 if path == "/big" else b"y" * 1_500_000 if path == "/long" else self.server.said.encode()
+        body = NINE if path == "/nine" else b"x" * 3_000_000 if path == "/big" else b"y" * 1_500_000 if path == "/long" else self.server.said.encode()
         self.send_response(302 if away else 200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(0 if away else len(body)))
@@ -328,6 +331,31 @@ def test_an_answer_is_two_megabytes_at_most_and_reaches_the_code_whole(world):
         assert st["state"] == "done" and run["ctx"]["look"]["said"] == said, st
 
 
+def test_a_place_may_say_its_answer_is_longer_and_the_code_takes_nine_megabytes(world):
+    hub, refs, site = world
+    code = (r"""import re
+def run(input, nova):
+    got = nova.fetch('topics')
+    cells = re.findall(r'"([^"]*(?:""[^"]*)*)"', got['text'])
+    return {'output': {'said': '%s %s %s' % (len(got['text']), got['truncated'], len(cells))}}
+""")
+    approved(hub, fetching([place(site.url, "/nine", megabytes=10)], code=code))
+    assert "up to 10 MB an answer" in hub.policy_words(approve_place(hub))["lines"][0]
+    run, st = run_it(hub, refs)
+    assert st["state"] == "done" and run["ctx"]["look"]["said"] == f"{len(NINE)} False 400002", st
+    approved(hub, fetching([place(site.url, "/nine", megabytes=3)], code=code))   # another size is approved again
+    assert run_it(hub, refs)[1]["state"] == "failed"
+    approve_place(hub)
+    run, st = run_it(hub, refs)
+    assert st["state"] == "done" and run["ctx"]["look"]["said"].startswith("3000000 True "), st
+
+
+@pytest.mark.parametrize("big", [0, 11, "10", 2.5, True])
+def test_the_most_an_answer_may_be_is_a_whole_number_of_megabytes_up_to_ten(hub, big):
+    _world(hub)
+    a_problem(problems(hub, fetching([place("https://www.example.org", megabytes=big)])), "a whole number from 1 to 10")
+
+
 def test_waiting_for_the_network_is_not_counted_as_novas_time_to_answer(monkeypatch):
     now = [0.0]
     monkeypatch.setattr(sandbox, "_ticks", lambda: now[0])
@@ -526,6 +554,10 @@ def test_a_form_that_says_to_wait_a_redirect_and_a_long_answer(forms):
         site.how = how
         with pytest.raises(sandbox.Refused, match=says):
             get(ask, agency="A")
+    approved(hub, fetching([form(site.url, megabytes=4)], FORM_CODE))
+    approve_place(hub)
+    site.how = "big"
+    assert len(get(ask_of(hub, refs), agency="A")["text"]) == 3_000_000
 
 
 def test_a_form_that_is_sent_something_else_is_approved_again(forms):
