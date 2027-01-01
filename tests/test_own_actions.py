@@ -291,6 +291,14 @@ def test_a_workflow_step_may_name_only_an_action_in_force_on_its_record_type(hub
     a_problem(refused(json.dumps(each)), "once per item")
 
 
+def test_a_workflow_s_drawing_says_the_action_by_its_title(hub):
+    from nova.web.server import App
+    approved(hub, customer_action())
+    live(hub)
+    said = json.dumps(App(hub, dev=False).flow_details(hub.workflow("own-run")[0]), ensure_ascii=False)
+    assert "Runs the organization's own “Tidy a customer” step" in said and "NoneType" not in said and "None singleton" not in said
+
+
 def test_a_run_sets_a_field_makes_a_record_and_comments_as_the_automation(hub):
     approved(hub, customer_action())
     before = len(hub.records.search("Customer", limit=None))

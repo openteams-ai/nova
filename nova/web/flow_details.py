@@ -25,6 +25,7 @@ import json
 
 import re
 
+from .. import actions
 from .. import person_paths
 from .. import workflows as wfmod
 from ..schema import a_an
@@ -626,7 +627,7 @@ class FlowDetails:
         if act:
             said = ctx.action_words(act)
             return (f"{said}{each}{keep}." if said else
-                    f"Runs the organization's own “{self.human(act.split('.')[-1])}” step{each}{keep}.")
+                    f"Runs the organization's own “{ctx.own_title(act)}” step{each}{keep}.")
         if a.get("to"):
             return (f"Sends the record to {ctx.state_name(a['to'])}"
                     + (f" instead of {ctx.state_name(e['to'])}" if e and e.get("to") else " instead") + f"{keep}.")
@@ -713,7 +714,7 @@ class _Ctx:
         """What a pack's action does, as its own first line says it: the first clause of its docstring, without the
         marks that name code; "" when it says nothing."""
         fn = self.hub.pack.actions.get(act) if self.hub.pack else None
-        doc = " ".join((getattr(fn, "__doc__", None) or "").split())
+        doc = " ".join((fn.__doc__ or "").split()) if fn is not None else ""   # (an action that is a record has no function: None has words too)
         if not doc:
             return ""
         doc = doc.replace("``", "").replace("`", "")
@@ -721,6 +722,11 @@ class _Ctx:
         first = re.split(r"(?<=[.!?])\s|\s\(|; ", doc, maxsplit=1)[0].rstrip(".:,; ")
         first = _sentence(first)
         return first if len(first) <= 150 else first[:147].rsplit(" ", 1)[0] + "…"
+
+    def own_title(self, act: str) -> str:
+        """The title of an action that is a record, as its page says it; else its id in words."""
+        said = self.hub.action_title(actions.id_of(act)) if self.hub.action_is_written(act) else ""
+        return said if said and said != actions.id_of(act) else self.app.human(act.split(".")[-1])
 
     def block_title(self, bid) -> str:
         if self._blocks is None:
