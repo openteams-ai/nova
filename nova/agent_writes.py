@@ -203,14 +203,16 @@ def _sees(hub, member: dict, rec: dict, names) -> bool:
 
 
 def read_refusal(hub, member: dict, ref: str) -> str | None:
-    """Why ``member`` may not say they have read what an agent wrote into ``ref``, or None."""
+    """Why ``member`` may not say they have read what an agent wrote into ``ref``, or None. A lock doesn't stop it, by the record's own
+    state (``closed``) or by a package that holds it (``package_locked``): reading is what a review is for, and it changes nothing in
+    the record. Whoever could edit it before the lock may, and nobody else."""
     rec = hub.records.read(*ref.split("/", 1))
     found = mark_of(rec)
     if not found:
         return "nothing on it waits to be read"
     if not _a_person(member):
         return "only a person says they have read it"
-    if why := hub.edit_refusal(member, hub.record_type_for_reading(rec["resourceType"]), ref, rec, closed=True):
+    if why := hub.edit_refusal(member, hub.record_type_for_reading(rec["resourceType"]), ref, rec, closed=True, package_locked=True):
         return why
     if not _sees(hub, member, rec, found.get("fields") or []):
         return "some of what was written is not yours to read"

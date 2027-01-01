@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from nova import notices, schema
+from nova import agent_writes, notices, schema
 from nova import ids as newid
 from nova.store import DESC, utcnow
 
@@ -375,6 +375,20 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     return {"reference": ref, "released": True, "asked": asked}
 
 
+def _refuse_unread(hub, docs: list, closer: set) -> None:
+    """Nothing is released while a document holds what an agent wrote and nobody has read. The words are the package's history, so
+    they name by key the documents everybody who opens it may open, and only count the others (``closer``)."""
+    unread = [r for r, d in docs if agent_writes.mark_of(d) and not hub.marked(d, "in_force")]
+    if not unread:
+        return
+    named = [hub.key_of(r) for r in unread if r not in closer and hub.key_of(r)]
+    if others := len(unread) - len(named):
+        named.append(f"{others} {'other ' if named else ''}document{'' if others == 1 else 's'}")
+    said = ", ".join(named[:-1]) + (" and " if len(named) > 1 else "") + named[-1]
+    raise ValueError(f"Nothing was released: an agent wrote into {said} and nobody has read that yet. A person opens "
+                     f"{'it' if len(unread) == 1 else 'each'} and says “I have read it”, and then the release is run again")
+
+
 def act_release_package(engine, run, step, params, actor):
     """dms.release-package: release each document a package holds (``package``: the run's record) that is not finished yet, each through
     ``publish``, as the package's own run: the ones released or superseded by themselves while it was drafted stay as they are; one marked as intentionally left blank with them, as it is marked. The package is let go when it moves to released, and each document is then walked
@@ -390,6 +404,8 @@ def act_release_package(engine, run, step, params, actor):
     done, asked = [], []
     docs = lib.package_fields.package_documents(hub, pkg)   # noqa: F821
     finished = hub.finished([d for _, d in docs])
+    closer = hub.kept_closer([r for r, _ in docs], pkg)   # the package's history says nothing of what fewer may see than it (dms 112)
+    _refuse_unread(hub, [(r, d) for r, d in docs if r not in finished], closer)
     for ref, _ in docs:
         if ref not in finished:
             got = publish(hub, engine, run, actor, ref, days)
@@ -397,7 +413,6 @@ def act_release_package(engine, run, step, params, actor):
                 done.append(ref)
                 asked += got["asked"]
     blank, name = [r for r, _ in lib.left_blank.in_package(hub, pkg)], hub.key_of(pkg) or pkg   # noqa: F821
-    closer = hub.kept_closer([r for r, _ in docs], pkg)   # the package's history says nothing of what fewer may see than it (dms 112)
     told, blanks = [r for r in done if r not in closer], [r for r in blank if r not in closer]
     said = f"Released {len(told)} document{'' if len(told) == 1 else 's'} in {name}" if told or closer.issuperset(r for r, _ in docs) else \
         f"Every document in {name} was released by itself before"

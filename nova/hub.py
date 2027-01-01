@@ -12789,12 +12789,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """``A document that is released is not edited.`` and what reopens it (``rt``: the type the record follows)."""
         return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is not edited. {schema.reopened_words(rt, st)}"
 
-    def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None, closed: bool = False) -> str | None:
+    def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None, closed: bool = False,
+                          package_locked: bool = False) -> str | None:
         """Why an edit to ``rec`` (a change to its words, not a move) would be refused now for a lock, in words, or None.
         These are the save's own checks (``update_record``): the record's own state, when it is locked, unless by a
         workflow; and the package it is below, or the record a part is covered by, while that holds it
         (``_check_package_lock``, asked about the record with a change). A live editor asks before anyone types. ``closed``: the
-        record's own state doesn't stop it (``asked_refusal``)."""
+        record's own state doesn't stop it (``asked_refusal``). ``package_locked``: a package that holds it locked doesn't either; one
+        that keeps it frozen still does."""
         rt = self.type_for(rt, rec)
         if self.deleted_mark(rec):
             return "It was deleted: it is not changed unless it is restored first."
@@ -12802,17 +12804,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not closed and not self._by_workflow(member, run_id):
             return self._not_edited_words(rt, st)
         try:
-            self._check_package_lock(rt, rec, {**rec, "\x00edit": True}, member, run_id)  # any change at all
+            self._check_package_lock(rt, rec, {**rec, "\x00edit": True}, member, run_id, locked_too=package_locked)  # any change at all
         except Invalid as ex:
             return str(ex)
         return None
 
-    def edit_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False, closed: bool = False) -> str | None:
+    def edit_refusal(self, member: dict, rt, ref: str, rec: dict, *, given: bool = False, closed: bool = False,
+                     package_locked: bool = False) -> str | None:
         """Why ``member`` may not edit the record ``rec`` by hand as it stands, in words, or None: the questions a save asks of
         the record as a whole (``update_record``), asked before anyone types. The type's Edit list, a record deleted, locked
         or held by its package, a draft that is only some people's (``edit_by``). ``field_refusal`` asks
         about one of its fields. A save still asks all of them itself. ``given``: it is done through work they were given, which an
-        agent does without direct writes. ``closed``: a state closed to editing doesn't stop it."""
+        agent does without direct writes. ``closed``: a state closed to editing doesn't stop it. ``package_locked``: nor does a
+        package that holds it locked (``edit_lock_refusal``)."""
         if is_member_type(rt):   # by whom each field is for, not by the type's Edit list (``people.py``)
             if not self.may_change_members(member, ref):
                 return "a member's record is changed by whoever manages members"
@@ -12820,7 +12824,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return f"{member['name']} may not write {self.records_words(rt.id)}"
         if why := self.change_limit_refusal(member, rec, reach=self._reach_now(member)):
             return why
-        why = self.edit_lock_refusal(member, rt, rec, closed=closed) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
+        why = self.edit_lock_refusal(member, rt, rec, closed=closed, package_locked=package_locked) or self.edit_by_refusal(member, self.type_for(rt, rec), ref, rec)
         if why:
             return why
         return None
@@ -12871,14 +12875,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return ": ".join([str(exc), *(["; ".join(more)] if (more := [p for p in getattr(exc, "problems", None) or [] if p != str(exc)]) else [])])
         return None
 
-    def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None) -> None:
+    def _check_package_lock(self, rt, before: dict | None, after: dict, member: dict, run_id: str | None, *, locked_too: bool = False) -> None:
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
         ``frozen``, by no one; a pack upgrade is let through either way. Nothing new is added to a package that let go
         (released: ``package_closed_words``). While the package governs (``package_governs``), the contents' own
         state is moved only by the package's run, never by hand (but to a state its lifecycle
         puts aside, ``gone``, by a person while the package is editable), and a record with a run
-        open of its own does not move into one. A package is never made inside another."""
+        open of its own does not move into one. A package is never made inside another. ``locked_too``: ask as though what holds it
+        locked let this through, for what leaves the record itself as it is (``agent_writes.read_refusal``)."""
         if not self.package_types():
             return
         if before is not None and {k: v for k, v in before.items() if k != "meta"} == \
@@ -12900,7 +12905,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for pkg in dict.fromkeys(p for p in (was, now) if p):
             if pkg.hold == "let_go" and pkg is now and (was is None or was.ref != pkg.ref) and ran != pkg.ref:
                 raise Invalid(f"{self.package_closed_words(pkg, member)} Its {plural} are not {'added' if before is None else 'moved in'}")
-            if pkg.hold in ("locked", "frozen") and not (pkg.hold == "locked" and ran == pkg.ref):
+            if pkg.hold in ("locked", "frozen") and not (pkg.hold == "locked" and (locked_too or ran == pkg.ref)):
                 how = ("added" if before is None else "moved in" if pkg is now and (was is None or was.ref != pkg.ref)
                        else "moved out" if pkg is was and (now is None or now.ref != pkg.ref) else "changed")
                 holder = pkg.holder if self.package_told(pkg, member) else None

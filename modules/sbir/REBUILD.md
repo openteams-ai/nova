@@ -111,8 +111,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
   - what the module says in a comment on the submission (what could not be established, documents cited and not shown, rows and
     figures left out) is a comment in the document, and a note that cannot be placed in the file is not said anywhere;
   - a document cited by its number or title is no source: only keys are matched; the month's kept review is not among what was shown;
-  - each draft written says nobody has read it, and a release refuses such a document until a person says they have read it (which they
-    can no longer do once the review has locked it);
+  - each draft written says nobody has read it, and a release refuses such a document until a person who may edit it says they have
+    read it, before the review or while it has the documents locked;
   - what an agent was shown counts as what it may have written from: where fewer may read one of those documents than the draft,
     nothing of that answer is written;
   - a cell of a new row under a column whose heading signs or certifies is not left out (an own action is not told the headings).

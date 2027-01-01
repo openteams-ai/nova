@@ -139,7 +139,7 @@
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "147",
+    "version": "148",
     "requires": ["spaces"],
     "hand_over": [
       {

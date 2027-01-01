@@ -1507,6 +1507,9 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - A comment such a step writes is said to have been written after reading words from outside, on the page and to a chat.
 - It goes when a person who may edit the record presses **I have read it**, finishes work that shows them what was written, or puts the
   record into force or signs a move of it themselves. No agent, automation or chat takes it off.
+- **I have read it** is there while the record is locked too, by its own state or by a package in review that holds it: reading changes
+  nothing in the record. It is not there on one a withdrawn package keeps as it was. A package's release refuses while one of its
+  documents is unread, naming it by key.
 - While it is there, only a person's own move puts the record into force, and they are told first.
 - An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
   `{{record...}}`) writes only into a draft, and what it writes into is marked too.
