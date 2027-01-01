@@ -237,3 +237,30 @@ def test_a_chat_takes_nothing_out_of_force_and_reviews_no_code(harbour):
         for review in (hub.approve_module_code, hub.approve_connector_code):
             with pytest.raises(Denied, match="only a person does this"):
                 review(me, "anything")
+
+
+# ------------------------------------------------------------------------------------------------ a view
+LINKS = [{"kind": "links", "title": "Go to", "links": [{"label": "The calendar", "href": "/schedule"}]}]
+
+
+def test_a_view_the_space_takes_from_people_alone_is_kept_outside_it_for_its_person(harbour):
+    hub, ids = harbour
+    said = call(hub, "olive", "create_view", {"name": "Boats here", "space": ids["space"], "widgets": LINKS}, model=True)
+    assert "saved outside the space" in said["content"][0]["text"] and "choose the space" in said["content"][0]["text"]
+    proposed = call(hub, "olive", "propose_change", {"kind": "view", "id": "other", "space": ids["space"],
+                                                          "text": json.dumps({"id": "other", "title": "Other", "widget": LINKS})},
+                       sid="setup", model=True)
+    assert "saved outside the space" in proposed["content"][0]["text"]
+    sarah = hub.member("sarah")
+    for vid in ("boats-here", "other"):
+        v = hub.view(vid)
+        assert not v.space and hub.view_out_of_sight(sarah, v) and not hub.view_out_of_sight(hub.member("olive"), v)
+    assert hub.copy_view(hub.member("olive"), "boats-here", ids["space"])["ref"]   # the person puts it in
+    assert "Copy to another space" in view_page(App(hub, dev=True), "/views/boats-here", "olive")
+
+
+def test_a_view_goes_into_the_space_once_the_group_is_opened(harbour):
+    hub, ids = harbour
+    opened(hub)
+    said = call(hub, "olive", "create_view", {"name": "Boats there", "space": ids["space"], "widgets": LINKS}, model=True)
+    assert "outside" not in said["content"][0]["text"] and hub.view("boats-there").space == ids["space"]

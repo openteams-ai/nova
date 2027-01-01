@@ -20,7 +20,7 @@ import urllib.parse
 from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, mcp_shapes, remarks, schema, schema_export, setup_flow, specification_set, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
-from .view_records import data_of, groups_of
+from .view_records import OUTSIDE_ITS_SPACE, data_of, groups_of
 
 REFUSED_KIND = ("the chat reads and proposes record types, workflows, views, screens, skills, gates, settings pages, agent profiles, blocks, actions and specifications, and Setup's workflow; "
                 "scripts and the values of settings are changed in Nova")
@@ -297,7 +297,11 @@ class ViewKind(Kind):
 
     def checked(self, hub, member: dict, got: dict) -> None:
         did, written = got["id"], got["text"]
-        why = hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create") \
+        got["outside"] = not got["active"] and hub.view_kept_outside(member, got["space"], {**data_of(written), "id": did})
+        if got["outside"]:
+            got["impact"] = ["Saving it keeps it outside the space, so it isn't in the left panel: only people may put views there. Only its "
+                             "person sees it, until they open it and choose the space."]
+        why = (None if got["outside"] else hub.view_change_refusal(member, got["space"], "edit" if got["active"] else "create")) \
             or hub.view_roles_refusal(member, hub.records.read(hub.view_type(), did), got["space"], groups_of(data_of(written)))
         got["problems"] += [why] if why else \
             hub.view_problems({**data_of(written), "sidebar": None, "id": did, "space": {"reference": got["space"]}}, member) if got["space"] \
@@ -305,10 +309,15 @@ class ViewKind(Kind):
 
     def propose(self, hub, member: dict, got: dict, note: str, extra: dict, seq: int | None) -> dict:
         did = got["id"]
-        out = hub.save_view(member, got["text"], f"From the {extra['client']} chat, written by a model" + (f": {note}" if note else ""), cause=seq,
-                            expected_version=got["active"]["version"] if got["active"] else None, space=got["space"])
+        outside = got.get("outside")
+        with hub.db:
+            out = hub.save_view(member, got["text"], f"From the {extra['client']} chat, written by a model" + (f": {note}" if note else ""), cause=seq,
+                                expected_version=got["active"]["version"] if got["active"] else None, space=None if outside else got["space"])
+            if outside:
+                hub.keep_to_one(member, out["ref"])
+        said = OUTSIDE_ITS_SPACE.format(VIEW_PAGE.format(did)) if outside else f" ({VIEW_PAGE.format(did)})"
         return {"kind": self.id, "id": did, "version": out["version"], "status": "active", "link": VIEW_PAGE.format(did), "diff": got["diff"],
-                "impact": got["impact"], "_text": f"saved the view {did}, version {out['version']}: it is in force ({VIEW_PAGE.format(did)})"}
+                "impact": got["impact"], "_text": f"saved the view {did}, version {out['version']}: it is in force{said}"}
 
     def mine(self, hub, member: dict) -> list[dict]:
         waits = {w["_id"] for w in hub.waiting_view_changes()}

@@ -117,9 +117,18 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 `/mcp` points to it.
 
 **What a model may read and do for the person.**
-- It reads with the person's groups, minus every group marked `"people_only": true`; the organization's `owner`
-  relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR space, reached only
+- It reads with the person's groups, minus every group marked `"people_only": true` that is not opened to chats (below); the
+  organization's `owner` relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR space, reached only
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
+- **A group opened to chats.** On the page of a group for people only a policy owner may propose "A person's own chat may
+  act with this group" (a chat may propose it too, `group.chat`); another policy owner approves it, or the organization's owner
+  alone with a reason. It is off by default. What the people in it may see and change, their own chats may then too. Signing,
+  deciding and approving stay theirs: no chat is offered them, and no model approves anything or takes a record out of
+  force. It shows nobody else's chat anything more. A newer definition that changes whether the group is for people only
+  closes it again. Nova's own group of agent sponsors cannot be opened.
+- **A view for a space.** Where only people may put views in a space, a view the chat saves for it is kept outside the space,
+  where only its person sees it, and the chat says so: they open it and use "Copy to another space". (Where the chat may
+  not make a view of the whole organization either, nothing is saved.)
 - What it writes is marked as an agent's words, so a later reader gets it framed as content.
 - A move that puts a record into force, a signed one and a decision are not offered, and are refused with the link to the
   record's page, where the person makes them: a chat sends for review and gives the link. It is also refused where a call

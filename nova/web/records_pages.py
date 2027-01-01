@@ -5915,6 +5915,7 @@ class RecordPages:
             out.append(self.view_of_html(req, me, v, req["query"].get("of") or None))
         else:
             out.append(self.view_widgets(req, me, v) or "<p class='muted'>There is nothing here that you may see.</p>")
+        out.append(self.copy_view_form(me, v))
         tree = next((w.get("type") for w in v.widgets if w.get("kind") == "tree"), None) if hasattr(v, "widgets") else None
         return self.pictured(req, self.layout(
             req, v.title, "".join(out) + self.picture_scripts(req), subnav=self.navigator(me, tree) if tree else "",

@@ -141,6 +141,10 @@ from . import decimals
 # 1.369: a person's chat is listed one ``search_records``, ``read_record``, ``delete_record`` and ``move_record`` over MCP in place of
 #        those four for each type (on ``all``, one of each for every server); ``read_record`` gives the moves on with what each asks.
 #        The names from before are answered, unlisted. An agent's tools are unchanged (#790).
+# 1.370: a group for people only may be opened to chats: a person's own chat may then act with it (``Hub.propose_group_chat``, ``do_it``
+#        ``group.chat``; off by default, approved as a new group is). Signing, deciding and approving stay a person's, and no model
+#        approves anything or takes a record out of force. A view a chat saves in a space that only people may put views in is saved
+#        outside it, limited to its person, and said so (#790).
 # 1.371: what an agent kept, was shown or opened (``{{<work>.kept}}`` and the like) counts as that agent's words whoever finished the work; and where only
 #        people's words are written into a record that holds an agent's words nobody has read, the note names them. ``dms.write-words`` takes
 #        ``known_in``, a file field only a workflow writes whose addresses count as opened (``through.known`` in ``UNREAD``).

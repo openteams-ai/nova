@@ -54,6 +54,7 @@ out, or anything about keys, tokens and passphrases.
 ## What the chat cannot do
 
 - Approve, sign, decide, or press Yes.
+- Put a view into a space that only people may put views in: it saves the view for you alone, and you open it and copy it there.
 - Enter passphrases, keys or tokens.
 - Write a prompt for chats, or a module's own settings (what it starts with, its shortcuts).
 - Set up the organization for the first time.

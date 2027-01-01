@@ -55,7 +55,7 @@ from .move_space import LOCKS_OUT
 from .people import kind_of_type, names_all
 from .places import moves_by_place
 from .store import Shut, TooLong, Transient
-from .view_records import is_view_type
+from .view_records import OUTSIDE_ITS_SPACE, is_view_type
 from . import decimals
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # newest first; what initialize may agree on
@@ -1387,8 +1387,17 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         old = {n: a[n] for n in specifications.NAMES.values() if a.get(n) and rt.field(n) is None} if rt.space else {}
         # as the page's form starts: who may do what is Nova's standard one; which workflow and screen specification is asked where there are several
         first = {} if old or not rt.space else {n: v for n, v in specifications.standards(hub, rt).items() if not a.get(n)}
-        rec = hub.create_record(member, target, {**_values(rt, a), **first, **old}, cause=seq)
-        return {**_summary(hub, rt, rec), "_text": f"made {target}/{rec['id']}"}
+        data = {**_values(rt, a), **first, **old}
+        space = schema.ref_of(data.get("space")) if is_view_type(rt) else None
+        outside = hub.view_kept_outside(member, space, data)
+        with hub.db:
+            if outside:
+                data = {k: v for k, v in data.items() if k not in ("space", "sidebar")}
+            rec = hub.create_record(member, target, data, cause=seq)
+            if outside:
+                hub.keep_to_one(member, f"{target}/{rec['id']}")
+        said = OUTSIDE_ITS_SPACE.format(f"/views/{rec['id']}") if outside else ""
+        return {**_summary(hub, rt, rec), "_text": f"made {target}/{rec['id']}{said}"}
     if what == "move_to_place":
         ref = hub.resolve_ref(a["ref"]) or a["ref"]
         if acting.is_model(member) and not acting.may_see_ref(hub, member, ref):

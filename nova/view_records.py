@@ -43,6 +43,11 @@ FIELDS = {"title": "name", "summary": "summary", "of": "of", "roles": "groups", 
           "default_for": "default_for", "widget": "widgets", "remark": "remark"}   # a file's key -> the record's field
 
 
+# what a chat is told when the view it saved is kept outside its space (``view_kept_outside``), after what was saved
+OUTSIDE_ITS_SPACE = (". It is saved outside the space, so it isn't in the left panel: only people may put views there, and only you see it. "
+                     "Open it and choose the space ({})")
+
+
 def is_view_type(rt) -> bool:
     """Whether a record type is of the views Nova keeps."""
     return rt is not None and rt.is_a(VIEW_BASE)
@@ -501,6 +506,24 @@ class ViewRecordsMixin:
             return f"a policy owner {does} views for the whole organization, until the {action.capitalize()} list of the type View names who does{there}"
         return f"the {self.group_words(groups)} group{'' if len(groups) == 1 else 's'} {does[:-1] if len(groups) > 1 else does} views for the whole organization: " \
                f"the {action.capitalize()} list of the type View says who{there}"
+
+    def view_kept_outside(self, member: dict, space: str | None, data: dict) -> bool:
+        """Whether a view a chat saves in ``space`` is saved outside it, for the person to put in themselves: the chat may not make a
+        view there and the person may (only people may put views there), the chat may make one of the whole organization, and the
+        view holds in either place."""
+        if not (space and acting.is_model(member) and self.view_change_refusal(member, space, "create")):
+            return False
+        with acting.asking_for_themselves(self, member) as who:
+            if self.view_change_refusal(who, space, "create"):
+                return False
+        return self.view_change_refusal(member, None, "create") is None \
+            and not self.view_problems({**data, "sidebar": None, "space": {"reference": space}}, member) \
+            and not self.view_problems({**data, "sidebar": None, "space": None}, member)
+
+    def keep_to_one(self, member: dict, ref: str) -> None:
+        """A view saved outside its space (:meth:`view_kept_outside`) is seen by its person alone, until they put it there: Nova limits it
+        so itself, since a view of the whole organization is otherwise everyone's."""
+        self.write_limit(member, ref, SEE, [member["id"]], [], "Saved from a chat for a space, outside it: theirs until they put it there")
 
     VIEW_ACTS = {"create": "makes", "edit": "changes", "delete": "deletes", "move": "moves"}
 
