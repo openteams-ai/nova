@@ -85,18 +85,25 @@ def coming(hub, m) -> list[dict]:
     return out
 
 
-def check_chosen(hub, refs: list[str]) -> None:
+def offered(hub, actor: dict) -> list[str]:
+    """Those of :func:`others` that ``actor``, who puts a module in, may open and change. None for who is no person."""
+    return [ref for ref in others(hub) if hub.may(actor, "view", ref) and hub.may(actor, "edit", ref)] if actor.get("kind") == "person" else []
+
+
+def check_chosen(hub, actor: dict, refs: list[str]) -> None:
     from .hub import Invalid
-    if other := sorted(set(refs) - set(others(hub))):
-        raise Invalid(f"a module's screens can't be put into {', '.join(other)}: choose among the screen specifications offered")
+    if other := sorted(set(refs) - set(offered(hub, actor))):
+        named = [f"the screen specification {(specs.says(hub, ref) or {}).get('name')}"   # (by its name only to who may open it)
+                 if actor.get("kind") == "person" and hub.may(actor, "view", ref) else "a screen specification" for ref in other]
+        raise Invalid("; ".join(f"{words} isn't among the screen specifications offered" for words in dict.fromkeys(named)))
 
 
-def add_to(hub, refs: list[str], sources: dict[str, str], new: list[dict]) -> None:
-    """The lines of ``new`` (:func:`coming`, asked before the install) into each of the specifications ``refs`` of :func:`others`
-    too, as whoever installs them chose; in the transaction of the install."""
+def add_to(hub, actor: dict, refs: list[str], sources: dict[str, str], new: list[dict]) -> None:
+    """The lines of ``new`` (:func:`coming`, asked before the install) into each of the specifications ``refs`` too, as ``actor``, who
+    installs them, chose among those :func:`offered`; in the transaction of the install."""
     if not refs:
         return
-    check_chosen(hub, refs)
+    check_chosen(hub, actor, refs)
     keys = {f"{r['screen']} {r['type']} {r['action']}" for r in new}
     rows = {k: row for k, row in _said(hub, sources).items() if k in keys}
     for ref in refs:

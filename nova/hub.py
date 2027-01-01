@@ -3778,7 +3778,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._modules_noted(c.id)
             self.keep_groups()   # the groups it brings
             self._say_lines(actor, lines, had, root)
-            screen_rows.add_to(self, screens_in or [], m.screen_sources, new_screens)
+            screen_rows.add_to(self, actor, screens_in or [], m.screen_sources, new_screens)
             self.keep_shipped(strict=m.id, cause=root)
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
@@ -4526,7 +4526,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.keep_groups()
             screen_rows.carry(self, drew)
             self._say_lines(actor, lines, had, root)
-            screen_rows.add_to(self, screens_in or [], new.screen_sources, new_screens)
+            screen_rows.add_to(self, actor, screens_in or [], new.screen_sources, new_screens)
             self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
             specification_link.name_unnamed(self)   # a space this version gives the field to stays as it was
         return {"module": new.id, "version": new.version, **defs, "plan": plan,

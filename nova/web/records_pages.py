@@ -6936,7 +6936,7 @@ class RecordPages:
         form that puts the module in, as the lines are. Nothing where there is no other one to choose."""
         from .specification_screens import SLOTS
         hub = self.hub
-        others = [ref for ref in screen_rows.others(hub) if not self._record_closed(me, ref)] if coming else []
+        others = [ref for ref in screen_rows.offered(hub, me) if not self._record_closed(me, ref)] if coming else []
         if not others:
             return ""
         shown = "".join(f"<li>{e(r['label'])}: {e(SLOTS.get(r['action'], r['action']))}</li>" for r in coming)

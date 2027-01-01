@@ -183,7 +183,7 @@ def test_a_specification_that_is_not_offered_is_refused_and_nothing_is_installed
     specs.lending(hub)
     ship(mods, types=[PLACED], screens=[SAID])
     hub.approve_module_code(M(hub, "amara"), "loans")
-    with pytest.raises(Invalid, match="choose among"):
+    with pytest.raises(Invalid, match="Standard isn't among"):
         hub.install_module(M(hub, "rana"), "loans", screens_in=[STANDARD])
     assert "loans" not in hub.installed_modules()
 
@@ -213,3 +213,18 @@ def test_standard_s_own_form_offers_the_types_nothing_is_kept_of(shop):
     page = _get(shop, "rana", f"/records/{STANDARD}?edit=1")
     assert f"<b>{label}</b>" in page and "Not a type of record a space may hold" not in page
     assert f"<b>{label}</b>" not in _get(shop, "rana", f"/records/{SCREENS}/new")
+
+
+@pytest.mark.parametrize("denied, words", [(("view", "edit"), "a screen specification isn't among"),
+                                           (("edit",), "the screen specification Shed screens isn't among")])
+def test_a_specification_the_installer_may_not_open_or_change_is_not_written(hub, mods, monkeypatch, denied, words):  # noqa: F811
+    specs.lending(hub)
+    own = own_specification(hub)
+    ship(mods, types=[PLACED], screens=[SAID])
+    hub.approve_module_code(M(hub, "amara"), "loans")
+    real = type(hub).may   # (who may open or change one of the two alone: the answer to this one question)
+    monkeypatch.setattr(type(hub), "may", lambda self, who, act, what, *a, **k: not (what == own and act in denied) and real(self, who, act, what, *a, **k))
+    with pytest.raises(Invalid, match=words):
+        hub.install_module(M(hub, "rana"), "loans", screens_in=[own])
+    assert "loans" not in hub.installed_modules() and in_it(hub, own) == []
+    assert "screens_in" not in _get(hub, "rana", "/modules/loans")
