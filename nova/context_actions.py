@@ -9,6 +9,8 @@ Such an action only answers, as a module's provider does: it writes nothing, fet
 and the step is given ``{"sections": [...], "parts": [...]}``: the sections with words or rows, and the parts of the others in one list, which a
 step may work through (``in_parts`` over ``action:own.<id>.parts``, keyed by ``ref``).
 
+**What it is given** is an action's ``input``, with ``input["step"]``: the id of the step it is worked out for.
+
 **It reads as whoever does the step.** The record it works on and everything it asks Nova for (``nova/asks.py``) are what that person or agent may
 read, field by field, and what is closed to them is absent. It is worked out each time the step is shown and kept nowhere. Nobody's own
 automation is given it: an answer the workflow itself gives is checked without it.
@@ -34,7 +36,9 @@ PREFIX = "action:"
 MAX_SECTIONS, MAX_PARTS, MAX_ROWS, MAX_COLUMNS = 50, 200, 200, 20
 MAX_TITLE, MAX_TEXT, MAX_PART, MAX_CELL, MAX_COLUMN = 200, 40000, 30000, 2000, 80
 MAX_ALL = 400_000   # characters of all one action gives one step
-REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/\-]{0,99}")
+# a part's name, which is not framed as the words are: no spaces, but one short word and a colon before it ("redo: a-1"), to name the same
+# things apart in one scratchpad
+REF = re.compile(r"(?:[a-z]{1,20}: )?[A-Za-z0-9][A-Za-z0-9._/\-]{0,99}")
 
 CLOSED_TO_AGENTS = ("Not shown to an agent: it holds words from records that not everybody who reads this work may open.")
 STRANGERS_UNSAID = ("Not shown to this agent: it holds words from outside the organization, which the action's definition does not say.")
@@ -544,7 +548,7 @@ def count_read(engine, run: dict, step, item: dict) -> None:
             at[ref] = sorted({*at.get(ref, ()), *names})
 
 
-def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_run: dict | None = None, **run):
+def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_run: dict | None = None, step: str = "", **run):
     """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
     ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
     from . import asks as asksmod
@@ -564,7 +568,7 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
         except asksmod.Refused:
             record = None
     given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,
-             **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {})}
+             **({"organization": actionsmod.organization_values(hub, a)} if a.organization else {}), **({"step": step} if step else {})}
     got = actionsmod.run_sandboxed(a.code, given, answer=answers, files=block.files, **run)["output"]
     return got, answers, record, block
 
@@ -589,9 +593,10 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
         if flows:   # only as the workflow reads it, and only what the step names beyond what the agent may read
             answer, answers, record, block = worked_out(
                 engine, a, version, ref, engine.automation_actor(run), partial(asksmod.Shows, doer=member,
-                                                                               steered=bool(agent_writes.mark_of(_record(hub, ref)))), of_run=run)
+                                                                               steered=bool(agent_writes.mark_of(_record(hub, ref)))), of_run=run,
+                step=step.id)
         else:
-            answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run)
+            answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run, step=step.id)
         out = held(answer)
     except Exception:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
         line = f"“{got[0].title if got else key}” could not be worked out, so this step is shown without it."

@@ -1361,7 +1361,8 @@ return {"sections": [
 ```
 
 The step is given `sections` and, in one list, `parts`, which it may work through (`in_parts` over `action:own.open-items.parts`,
-keyed by `ref`). At most 50 sections, 200 rows of 20 columns, 200 parts, 40,000 characters in a section, 30,000 in a part and
+keyed by `ref`). A `ref` has no spaces, but may begin with one short word and a colon (`again: task-12`). Such an action is also
+given `input["step"]`, the id of the step it is worked out for, so that two steps of one workflow can name their parts apart. At most 50 sections, 200 rows of 20 columns, 200 parts, 40,000 characters in a section, 30,000 in a part and
 400,000 in all.
 
 **It reads as whoever does the step.** Its record and what it asks Nova for are what that person or agent may read, field by
