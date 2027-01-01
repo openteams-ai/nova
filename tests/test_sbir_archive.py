@@ -6,7 +6,7 @@ import json
 import pytest
 
 from builders import sbir_own
-from nova import approved, permission_lines as pl
+from nova import approved, permission_lines as pl, plain
 from test_sbir import firm, proposed, read, submissions  # noqa: F401 - firm is a fixture
 from test_sbir_month_screen import OPEN, row, show
 
@@ -137,6 +137,31 @@ def test_the_upgrade_archives_the_retired_agencies_as_one_more_version(firm):
     assert read(h, gone)["meta"]["versionId"] == str(int(versions[gone]) + 1) and read(h, stays)["meta"]["versionId"] == versions[stays]
     move(h, "priya", gone, "active")   # and it is a record like any other from here
     h.update_record(h.member("priya"), stays, {"notes": "Still followed"})
+
+
+def test_the_upgrade_names_the_retired_agencies_of_an_organization_whose_own_workflow_is_about_them(firm):
+    """Nova gives such a type no "plain": the upgrade says which agencies are left, and does not wait for ever."""
+    h = firm
+    two_agencies(h)
+    ref = plain.standard(h)
+    said = approved.in_force(h, ref)[0]["data"]
+    lines = [r for r in said["workflows"] if r["type"] != "Agency"]
+    approved.put_again(h, ref, {**{k: v for k, v in said.items() if k not in ("meta", approved.STATUS)}, "workflows": lines}, "said")
+    with h._definitions_change():
+        pass
+    own = {"id": "agencies", "title": "Agencies of ours", "record": "Agency", "usual": True, "start": {"to": "followed"},
+           "state": [{"id": "followed", "label": "Followed", "terminal": True}]}
+    version = h.propose_workflow(h.member("sophie"), json.dumps(own))["version"]
+    h.approve_workflow(h.member("daniel"), "agencies", version)
+    gone = f"Agency/{sorted(h.records.search('Agency', limit=None), key=lambda r: r['id'])[0]['id']}"
+    h.db.records.c.update_one({"_id": gone}, {"$set": {"data.retired": True}})
+    h.db.records.c.update_many({"type": "Agency"}, {"$unset": {"workflow": "", "data.meta.workflow": "", "data.status": ""}})   # as before plain
+    h.db.set_setting(plain.GIVEN, [t for t in h.db.get_setting(plain.GIVEN) if t != "Agency"])
+    plain.keep(h)
+    done = h.db.get_setting("pack_upgrades_done")
+    h.db.set_setting("pack_upgrades_done", [u for u in done if u != "sbir-8-archive-retired-agencies"])
+    (told,) = [x for x in h.run_pack_upgrades() if x["upgrade"] == "sbir-8-archive-retired-agencies"]
+    assert (told["archived"], told["retired_and_not_archived"]) == (0, h.key_of(gone))
 
 
 def test_the_gate_that_keeps_a_batch_released_lets_it_be_archived_and_brought_back(firm):
