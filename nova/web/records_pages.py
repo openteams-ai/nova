@@ -4241,7 +4241,7 @@ class RecordPages:
                 f'<p class="muted">It is not here yet.</p>{who}</figure>')
 
     def _viewer_widget(self, me, rt, widget: dict, rec: dict, unseen=(), *, attach_below: str = "") -> str:
-        """A viewer widget of a record's page (``{"widget": "collabora.viewer", "of": "file"}``, #771): the file the field
+        """A viewer widget of a record's page (``{"widget": "<connector>.viewer", "of": "file"}``, #771): the file the field
         holds, shown by that part's viewer, which asks of the record who may open, edit and comment, as it does everywhere.
         While the part isn't there, the file's name and a download. Nothing of a field the reader may not read (``unseen``)."""
         f = rt.field(widget["of"])

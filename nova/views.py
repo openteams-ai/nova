@@ -430,7 +430,7 @@ def _grid(g, where: str, problems: list[str]) -> dict | None:
 
 
 def _viewer(w: dict, i: int, where: str) -> tuple[dict, list[str]]:
-    """A connector's viewer on a view of one record (``{"kind": "collabora.viewer", "of": "file"}``, #771): it lists nothing, and shows
+    """A connector's viewer on a view of one record (``{"kind": "<connector>.viewer", "of": "file"}``, #771): it lists nothing, and shows
     the file the named field of that record holds."""
     # (what every widget holds, as one that lists nothing has it)
     one, problems = widget({"kind": "links", "title": w.get("title", ""), "grid": w.get("grid"), "links": [{"label": "-", "href": "/"}]}, i)

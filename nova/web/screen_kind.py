@@ -8,7 +8,7 @@ in the palette; one the screen has is said to be there, without its name (``~0``
 The canvas holds it as ``{"screen": the text without its tabs, "tabs": [...], "block": [{"field", "tab", "width" or "grid"}]}``; a
 tab that places its fields is marked ``$placed``, and a block written as more than a name keeps what was written under ``entry``. A
 block or tab with ``locked`` is not to be changed, and one with ``added`` is not the screen's to write. A viewer widget is
-``{"widget": "collabora.viewer", "title", "of": as written, "shows": the type's own name, ...}``. A widget is a block too,
+``{"widget": "<connector>.viewer", "title", "of": as written, "shows": the type's own name, ...}``. A widget is a block too,
 ``{"widget", "title", "fields": as written, "names": {written: the type's own}, "tab", "width" or "grid"}``; a list, a board or a
 number has ``said`` (what it says of the records it shows) in place of the fields. The script is
 ``screen_assets.py``.

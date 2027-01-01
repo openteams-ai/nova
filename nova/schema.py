@@ -3382,13 +3382,13 @@ ENTRY = 'a name, or {"field": "client", "width": 6}'
 # and a list, a board or a number of other records, said as a view's widget says it (``nova/screen_widgets.py``)
 SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number"}   # name -> what it is called
 WIDGET_KEYS = {"widget", "title", "width", "at", "remark"}   # of every widget; ``details`` has ``fields``, the others what they say
-# and a file of the record in a part's own viewer (#771): {"widget": "collabora.viewer", "of": "file"}. The name is that of the part
+# and a file of the record in a part's own viewer (#771): {"widget": "<connector>.viewer", "of": "file"}. The name is that of the connector
 # whose viewer it is, installed here or not, so that a screen outlives the connector it names
 VIEWER_WIDGET = re.compile(r"([a-z][a-z0-9-]*)\.viewer")
 
 
 def viewer_part(name) -> str:
-    """The part whose viewer the widget of this name is (``collabora`` of ``collabora.viewer``), else ""."""
+    """The connector whose viewer the widget of this name is (``<connector>`` of ``<connector>.viewer``), else ""."""
     got = VIEWER_WIDGET.fullmatch(name) if isinstance(name, str) else None
     return got.group(1) if got else ""
 
@@ -3493,7 +3493,7 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
     viewer = viewer_part(name)
     if not isinstance(name, str) or name not in SCREEN_WIDGETS and not viewer:
         problems.append(f"{where}: there is no widget {name!r} (a screen has: {', '.join(SCREEN_WIDGETS)}) and no "
-                        f"connector's viewer is called so (as collabora.viewer)")
+                        f"connector's viewer is called so (one is called by its connector, then .viewer)")
         return None
     what = f"{where}: the {name} widget"
     from . import screen_widgets   # it stands on the views, which read this module as they load
