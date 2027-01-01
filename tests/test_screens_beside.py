@@ -6,6 +6,7 @@ import pytest
 import specs
 from conftest import M
 from nova.hub import Invalid
+from nova.web import screen_kind
 from specs import SCREENS, approve, change, draft, space
 from test_module_added_pages import _get
 from test_screen_rows import PLACED, in_it, mods, own_specification, put_in, rows  # noqa: F401 - mods is a fixture
@@ -120,3 +121,9 @@ def test_a_when_that_cannot_be_asked_is_refused(hub, mods, when, words):  # noqa
     with pytest.raises(Invalid) as no:
         hub.install_module(M(hub, "rana"), "loans")
     assert words in str(getattr(no.value, "problems", no.value)) + str(no.value)
+
+
+def test_a_field_given_another_name_is_called_by_it_in_a_when():
+    sc = {"tab": [{"fields": [{"widget": "details", "fields": ["note"], "when": "record.note == 'out' and record.at_start"}]}]}
+    [one] = screen_kind._renamed(sc, {"note": "remarks"})["tab"][0]["fields"]
+    assert one["fields"] == ["remarks"] and one["when"] == "record.remarks == 'out' and record.at_start"
