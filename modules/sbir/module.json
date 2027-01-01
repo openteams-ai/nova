@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.379",
+    "requires_core": "1.381",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "61",
+    "version": "62",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "62: the module says what each of its actions gives back and what each of its data providers gives. Where a topic has no section in the kept review, its submission is given the month's summary and that it was not found, and no other topic's section. The month's workflow, its collection and what agents are given of the bid workbook can be built as an organization's own; the module does not run them yet (modules/sbir/REBUILD.md). No stored data changes. Needs core 1.381.",
       "61: an agency's and a solicitation profile's owner are marked on the field as who has the record; who that is stays the same. What the fill and the deep research are shown, and the checks of their answers, can be built in an organization's own actions; the module does not run them yet (modules/sbir/REBUILD.md). No stored data changes. Needs core 1.379.",
       "60: own/research-topics is an automation that gives the topics to look up as a table, so that the researcher needs no access to the batch (not run by the module). Needs core 1.378.",
       "59: the month's workflow says that only it makes batches and submissions, and the workflow for a changed solicitation page that it runs in place of document control's; nothing stored changes. The round of changes after a score can be built in an organization's own workflow (own/pick-changes, own/scoring-solicitation, own/check-score, own/check-improve; not run by the module). Needs core 1.377 and dms 155.",

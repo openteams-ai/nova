@@ -188,7 +188,16 @@ from . import decimals
 #   other screen specifications that whoever installs it chooses (``screens_in`` of ``install_module`` and ``upgrade_module``, ``screens`` of
 #   ``module_plan``); a screen specification lists every type a screen can be for (data provider ``screen-types``) (#766). The review of a
 #   module's upgrade shows its text before and now beside the organization's own version of an action or a gate (#769)
-CORE_CONTRACT = "1.380"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.381: a place an own action fetches from may say that its answer is up to 10 MB (``megabytes``), part of what its approval holds; an action asked
+#   as a check is given the organization settings it names; an own action may stand for a file where agents are concerned (``agent_reads``), and an
+#   agent then gets only the sheets, rows and words it gives; the approver reads which file and for whom (#770). A way out that only Nova takes may
+#   say why (``help``); one with a condition that a task takes by hand does the task first; the chat says what a move waits for, and ``search_<type>``
+#   takes a state as ``<workflow>/<state>`` (#768). A package says what each of its data providers gives, of which types, and whether it asks who it is
+#   for (``PROVIDER_GIVES``), and whoever approves a workflow reads it; what an action gives back may be said as ``json`` (``ACTION_OUTPUT``), and
+#   such an action can't be replaced yet (#769). A screen that a type of an organization draws is also a screen of its own, named in the screen
+#   specifications (``drawn`` on a screen); a ``screen.show`` of a screen that is missing is said to the approver and refuses nothing; a module's
+#   screens go only into specifications that whoever installs it may open and change (#766)
+CORE_CONTRACT = "1.381"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
