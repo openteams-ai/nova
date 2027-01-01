@@ -87,8 +87,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | without-dossier | 8/16 | action | the history's own comment (`update_record(comment=)`) |
 | pick-changes | 15/54 | action | G15 |
 | save-changes | 53/414 | action | G1, G5, G8 |
-| start-scoring | 45/131 | action | G3, G15 |
-| save-score | 27/340 | action | G5, G8; document control keeps scores (`dmslib.scores`) |
+| start-scoring | 45/131 | action over `dms.start-score` (built) | G3, G15 |
+| save-score | 27/340 | `dms.save-score` (built, dms 144): no own action | differs: no check of statements against company documents, and the documents are one provider read again at each visit |
 | scoring-next | 11/53 | action | only old runs need it |
 | leave-suggestions | 12/38 | action | G1 (comments in files) |
 

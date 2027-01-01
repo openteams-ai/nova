@@ -1258,7 +1258,8 @@ ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 
            "dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
            "dms.publish": act_publish, "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
-           "dms.notify": act_notify, "dms.close-dropped": act_close_dropped}
+           "dms.notify": act_notify, "dms.close-dropped": act_close_dropped,
+           "dms.start-score": lib.scores.act_start_score, "dms.save-score": lib.scores.act_save_score}   # noqa: F821
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
@@ -1276,14 +1277,39 @@ ACTION_SAID = lib.templates.ACTION_SAID   # noqa: F821 - what a step does, in wo
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
 # what may write an agent's words before anybody has read them (nova/web_access.py): only what an action that changes nothing worked out
+# providers whose words an agent that read outside words may have written (nova/web_access.py): the work that reads them goes to a person
+OUTSIDE = {"dms-scoring": "the documents of one package, which an agent that read the web may have written, and what is asked of them"}
 UNREAD = {"dms.fill-document": {
     "params": ["document", "documents", "next_part", "values", "figures", "notes", "table_rows", "sources", "mark", "said", "by", "left_blank"],
     "words": "writes what an action that changes nothing worked out from the agent's answer into draft documents' own files, each of which then "
              "says that nobody has read it",
     "through": {"into": {"Document": ["file", "left_blank", "blank_because"]}, "target": ["document", "documents"], "answered_by": "by",
-                "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted", "for_a_person"]}}}
+                "keeps": ["document", "reference", "documents", "more", "left_blank", "rows", "noted", "for_a_person"]}},
+          "dms.save-score": {
+    "params": ["score", "why", "passages", "suggestions", "about", "agent", "by_kind", "outside"],
+    "words": "saves an agent's score of the package its run is about, and its suggestions, on the package, labelled as an agent's estimate and "
+             "as words nobody has read, every quoted passage that is not in its document and every suggestion whose place is not there left out; "
+             "it changes no document and stops nothing",
+    "into": {"DocumentPackage": ["assessment"]}}}
 
 ACTION_PARAMS = {
+    "dms.start-score": [
+        {"name": "title", "label": "Round", "type": "string", "help": "what the round is called"},
+        {"name": "criteria", "label": "Criteria", "type": "json", "help": "[{name, asks, weight}], at most 50, scored one at a time"},
+        {"name": "checks", "label": "Checks", "type": "json", "help": "[{id, title, asks}], at most 50, made one at a time after the criteria"},
+        {"name": "said", "label": "Whose weights", "type": "string"},
+        {"name": "note", "label": "Why there is no score", "type": "text", "help": "with no criteria and no checks, said on the package"},
+    ],
+    "dms.save-score": [
+        {"name": "score", "label": "Score", "type": "json", "help": "a whole number from 1 to 5, {{<step>.score}}; a check has none"},
+        {"name": "why", "label": "Why", "type": "text", "help": "{{<step>.why}}"},
+        {"name": "passages", "label": "Passages", "type": "json", "help": "lines: document | heading | the words quoted"},
+        {"name": "suggestions", "label": "Suggestions", "type": "json", "help": "lines: document | heading or field | wrong or better | level, some or none | agent or person | what to change"},
+        {"name": "about", "label": "What was answered", "type": "string", "help": "the criterion's name or the check's id; an answer to anything but what is next is refused"},
+        {"name": "agent", "label": "Scored by", "type": "string", "help": "{{<step>.by_name}}"},
+        {"name": "by_kind", "label": "Scored by (kind)", "type": "string", "help": "{{<step>.by_kind}}"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}"},
+    ],
     "dms.notify": [
         {"name": "to", "label": "Who is told", "type": "json", "required": True,
          "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "

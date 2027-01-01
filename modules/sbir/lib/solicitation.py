@@ -176,19 +176,10 @@ def standin(ctx):
 
 
 def _room(engine, run, step, member, head) -> int:
-    """The characters of the solicitation the step's prompt can hold: by the model of ``member`` when it is the agent reading,
-    else the smallest of the agents that could take the step. With no such agent (a person does it) there is no model to
-    measure: the file reader's usual limit."""
-    from nova import filetext, models, web_access
-    agents = [member] if (member or {}).get("kind") == "agent" else engine.agents_that_could(step)
-    if not agents:
-        return filetext.MAX_TEXT
-    skill = engine.skill_of(run, step)
-    used = (len(models.SYSTEM) + len(skill.instructions if skill else "") + len(step.instructions or "")
-            + sum(len(str(f.get("help") or "")) for f in step.fields or [])
-            + len(web_access.framed("the solicitation, written by the agency", head)))
-    gateway = engine.hub.models
-    return min(gateway.text_room(gateway.spec_of(a), used) for a in agents)
+    """The characters of the solicitation the step's prompt can hold (document control's ``model_room``)."""
+    from nova import web_access
+    lib = next(m.module for m in engine.hub.pack.modules if m.id == "dms").lib
+    return lib.scores.model_room(engine, run, step, member, web_access.framed("the solicitation, written by the agency", head))
 
 
 def _wide(text) -> int:

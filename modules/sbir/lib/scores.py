@@ -23,7 +23,7 @@ SCORE, CHECK, RESCORE = "score", "verify", "rescore"   # the work's ids in the s
 SKILL = "sbir-reviewer"
 ASKED = "score-again"       # the SME's choice to have it scored again: the edge back to the scoring
 MAX_SHOWN = 300000          # characters of the documents one visit is shown, whatever the model could hold: about 90,000 tokens
-KEPT_FREE = 6000            # of the room, for the criterion or check itself and what the hub adds
+KEPT_FREE = 6000            # of the room, for the criterion or check itself and what the hub adds (document control's ``shown_within``)
 RULES_CAP = 40000           # characters of what the solicitation asks for
 PIECE = 9000                # characters of statements in one visit: with the research beside them they fit a reading conversation (CONTEXT_CHARS)
 MAX_PIECES = 8              # visits spent on statements
@@ -112,18 +112,10 @@ def shown(engine, run, step, member, beside: int = 0, blanks: bool = True) -> tu
     """``(the submission's documents as one visit is given them, what was cut, in words)``: as much of them as the window of the reviewer's
     model holds with ``beside`` characters of other things next to them, each framed as words to judge and never instructions.
     ``blanks``: also the ones left blank, each as why it is."""
-    from nova import web_access
     lib = _dms(engine.hub).scores
     documents = [d for d in lib.read_package(engine.hub, str(run["record"])) if blanks or not d.get("blank")]
-    room = MAX_SHOWN if step is None else min(MAX_SHOWN, _lb().solicitation._room(engine, run, step, member, ""))
-    room = most = max(0, room - beside - KEPT_FREE)
-    while True:   # a prompt holds the words as JSON, which is wider than they are
-        given, cut = lib.shown_package(documents, most)
-        given = [{**d, "words": web_access.framed(SOURCE, d["words"])} for d in given]
-        wide = _wide(given)
-        if wide <= room or not most:
-            return given, cut
-        most = min(most - 1, most * room // wide)
+    room = MAX_SHOWN if step is None else _lb().solicitation._room(engine, run, step, member, "")
+    return lib.shown_within(documents, room, beside, SOURCE)
 
 
 def provide_documents(engine, run, step, member) -> dict:

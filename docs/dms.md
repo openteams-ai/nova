@@ -544,6 +544,18 @@ Suggestions, What the score rests on, and the documents that were Not read in fu
 them. A row about a document the reader may not open is left out, and it is said that there are some. No other line names a document (its key or title). Before, two cards said this. They stay on a package's page until the changed type is approved, on one whose view screen
 has no place for all six fields, and until its fields are written. The upgrade writes the latest score of each package that has one, once, with no new version.
 
+**Scoring a package from a workflow of your own (version 144).** `dms.start-score` begins a round on the package its run is about, from `criteria`
+(`[{name, asks, weight}]`) and `checks` (`[{id, title, asks}]`), at most 50 of each and each named once; given neither, `note` says on the package why there
+is no score. `dms.save-score` keeps one answer, on the criterion or check that is next (`about`, when given, must name it), and ends the round after the last.
+Both write only the run's own record, only a package, and only while it is a draft. Nothing else writes these fields.
+
+The work that scores reads the package by the provider `provider:dms-scoring` (what is next, the five levels and the documents, cut to what the model holds;
+one that whoever does the step may not open is left out and said so, and no passage is looked for in it) and is split into sub-tasks by
+`provider:dms-left-to-score` or `provider:dms-left-to-check`. Its words are written after reading words from outside, so `dms.save-score` is its `save`, with
+`"unread": true`, and only an agent listed with internet access takes it. What an agent wrote is marked as not read by anybody; a person who does the step
+with a score of their own is saved unmarked, and no agent's answer replaces it. A person who goes on with no score ends the scoring there, and the package
+says so.
+
 **A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
 office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and
 the words beside it ("Summary, Total price: #VALUE!"), at most 12 of them, and `more`, how many others there are. The summary names them too. It is reported and stops nothing. When the office editor is

@@ -25,11 +25,13 @@ What the organization scores by, and who scores, is the caller's (an overlay's w
 
 Nothing here stops, sends or approves anything: a score is an estimate for people to read."""
 
+import json
 import re
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from nova import clock, filetext, schema, visibility
+from nova import acting, agent_writes, clock, filetext, flows, keep, models, schema, visibility, web_access
+from nova.workflows import TEMPLATE
 
 FIELD = "assessment"
 SAID = ("score", "score_about", "score_by_criterion", "score_passages", "score_not_read", "suggestions")   # the fields a package's page says it in (:func:`as_fields`)
@@ -334,9 +336,10 @@ def _has_fields(hub, pkg: str) -> bool:
     return rt is not None and all(rt.field(name) for name in SAID)
 
 
-def _write(hub, actor: dict, pkg: str, got: dict, words: str, run_id=None) -> None:
+def _write(hub, actor: dict, pkg: str, got: dict, words: str, run_id=None, version=None) -> None:
     got = tidy(hub, got)
-    hub.update_record(actor, pkg, {FIELD: got, **(as_fields(got) if _has_fields(hub, pkg) else {})}, run_id=run_id, comment=unnamed(hub, words))
+    hub.update_record(actor, pkg, {FIELD: got, **(as_fields(got) if _has_fields(hub, pkg) else {})}, run_id=run_id, comment=unnamed(hub, words),
+                      expected_version=version)
 
 
 def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(), said: str = "", by: str = "", note: str = "",
@@ -354,7 +357,8 @@ def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(
                    "said": _one(said, 300), "note": "",
                    "criteria": [{"name": _one(c["name"], 200), "asks": str(c.get("asks") or "")[:2000], "weight": int(c.get("weight") or 1), "score": None}
                                 for c in criteria],
-                   "checks": [{"id": str(c["id"]), "title": _one(c["title"], 200), "done": False} for c in checks]})
+                   "checks": [{"id": str(c["id"]), "title": _one(c["title"], 200), "done": False,
+                              **({"asks": str(c["asks"])[:2000]} if c.get("asks") else {})} for c in checks]})
     if len(rounds) > MAX_ROUNDS:
         del rounds[1:len(rounds) - MAX_ROUNDS + 1]
     if checks:
@@ -364,7 +368,8 @@ def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(
     return {"round": n}
 
 
-def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passages=(), suggestions=(), by: str = "", cut=(), run_id=None) -> dict:
+def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passages=(), suggestions=(), by: str = "", cut=(), run_id=None,
+                version=None, reader=None) -> dict:
     """Keep one answer in the open round of a package: for the criterion or the check that is next (:func:`next_of`). ``passages`` and
     ``suggestions`` are the lines :func:`sort_answer` takes; what is not in the documents is left out and counted (``dropped``). Each suggestion is
     said to be for an agent or a person by what stands at its place now. ``cut`` is what the reviewer was not shown (:func:`shown_package`): the
@@ -376,7 +381,7 @@ def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passag
         raise ValueError("There is nothing left to score or check in this round.")
     got = assessment_of(rec)
     now = got["rounds"][-1]
-    documents = read_package(hub, pkg)
+    documents = [d for d in read_package(hub, pkg) if not reader or _may_read(hub, reader, d["ref"])]
     good, ideas, problems = sort_answer(documents, passages, suggestions)
     if "criterion" in what:
         row = now["criteria"][what["at"] - 1]
@@ -404,7 +409,7 @@ def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passag
     said = tidy(hub, {"rounds": [now, {"cut": [_one(c, 1000) for c in cut]}]})["rounds"]
     lines = [_one(c, 300) if isinstance(c, str) else c for r in said for c in r.get("cut") or []]
     now["cut"] = [c for n, c in enumerate(lines) if c not in lines[:n]][:20]
-    _write(hub, actor, pkg, got, words, run_id)
+    _write(hub, actor, pkg, got, words, run_id, version)
     return {"about": about, "score": row.get("score"), "suggestions": len(ideas), "dropped": len(problems)}
 
 
@@ -736,6 +741,250 @@ def provide_summary(engine, run, step, member) -> list[str]:
 
 
 UPGRADES = {"dms-103-score-fields": upgrade_fields}
-PROVIDERS = {"dms-package-score": provide_summary}
 PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
           "dms.suggestions": {"of": "DocumentPackage", "show": panel_suggestions}}
+
+
+# ------------------------------------------------------------------------------------------- what a workflow's edge calls (dms 144)
+# ``dms.start-score`` and ``dms.save-score``: the only way an organization's own workflow writes an assessment. Each writes it on the record
+# its run is about and on no other, only where that record is a package that is still open to change.
+MAX_ROWS = 50          # criteria, and checks, of one round
+MAX_ASKS = 2000        # characters of what a criterion or a check asks
+
+
+def _open_package(hub, run: dict) -> tuple[str, dict]:
+    """``(its ref, the record)`` the run is about, where an assessment may be written on it; otherwise a ``ValueError`` that says why not."""
+    ref = str(run.get("record") or "")
+    rec = _package(hub, ref)
+    if not (_has_fields(hub, ref) and hub.record_type(ref.split("/", 1)[0]).field(FIELD)):
+        raise ValueError(f"The type of this record has no fields a score is said in.")
+    if why := agent_writes.not_a_draft(hub, rec):
+        raise ValueError(f"No score is written on it: it {why}.")
+    return ref, rec
+
+
+def _rows(value, what: str) -> list[dict]:
+    if isinstance(value, str) and value.strip():
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise ValueError(f"The {what} are a list.") from None
+    if not value:
+        return []
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        raise ValueError(f"The {what} are a list.")
+    if len(value) > MAX_ROWS:
+        raise ValueError(f"A round holds at most {MAX_ROWS} {what}: {len(value)} were given.")
+    return value
+
+
+def _named(rows: list[dict], key: str, what: str) -> None:
+    seen = set()
+    for row in rows:
+        name = " ".join(str(row.get(key) or "").split())
+        if not name or len(name) > 200:
+            raise ValueError(f"Each {what} has a name of at most 200 characters.")
+        if name.casefold() in seen:
+            raise ValueError(f"Two {what}s are named {name}.")
+        seen.add(name.casefold())
+        if len(str(row.get("asks") or "")) > MAX_ASKS:
+            raise ValueError(f"What {name} asks is more than {MAX_ASKS} characters.")
+
+
+def act_start_score(engine, run, step, params, actor):
+    """``dms.start-score``: start a round of scoring on the package its run is about (:func:`start_round`), or, given no ``criteria`` and no
+    ``checks``, say on it why there is no score (``note``). ``{"next": "score", "check" or "", "summary"}``."""
+    hub = engine.hub
+    ref, _ = _open_package(hub, run)
+    criteria, checks = _rows(params.get("criteria"), "criteria"), _rows(params.get("checks"), "checks")
+    _named(criteria, "name", "criterion")
+    _named(checks, "title", "check")
+    _named([{"name": c.get("id")} for c in checks], "name", "check id")
+    for c in criteria:
+        if c.get("weight") not in (None, "") and not (str(c["weight"]).isdigit() and 1 <= int(c["weight"]) <= 100):
+            raise ValueError(f"The weight of {c['name']} is a whole number from 1 to 100.")
+    title, note = _one(params.get("title") or "Score", 100), " ".join(str(params.get("note") or "").split())
+    if not criteria and not checks:
+        if not note:
+            raise ValueError("Give what to score by or check, or say why there is no score.")
+        no_score(hub, actor, ref, note, run_id=run.get("id"))
+        return {"next": "", "summary": _one(note, 300)}
+    start_round(hub, actor, ref, title=title, criteria=criteria, checks=checks, said=str(params.get("said") or ""), note=note, run_id=run.get("id"))
+    return {"next": _next_word(hub, ref), "summary": f"{title}: {len(criteria)} criteria" + (f" and {len(checks)} checks." if checks else ".")}
+
+
+def _next_word(hub, ref: str) -> str:
+    what = next_of(hub.records.read(*ref.split("/", 1))) or {}
+    return "score" if "criterion" in what else "check" if "check" in what else ""
+
+
+def _answerers(run: dict, step) -> list[dict]:
+    """What the work the step quotes answered."""
+    heads = dict.fromkeys(m.group(1).split(".")[0] for m in TEMPLATE.finditer(json.dumps(step.params or {}, default=str)))
+    return [got for sid in heads if isinstance(got := (run.get("ctx") or {}).get(sid), dict) and sid in (run.get("steps") or {})], list(heads)
+
+
+def _stopped(hub, actor, ref: str, exc: Exception, run_id, what: str = "stopped") -> str:
+    """Say on the package that the scoring {what}, because something in Nova went wrong. The words said."""
+    words = f"The scoring {what}, because something in Nova went wrong ({' '.join(str(exc).split())[:200] or type(exc).__name__})."
+    no_score(hub, actor, ref, words, run_id=run_id)
+    return words
+
+
+def _finish(hub, actor, ref: str, run_id) -> str:
+    """End the open round, nothing being left in it. What came of it, in words; one that cannot be ended costs none of its answers."""
+    try:
+        with hub.db:
+            got = close_round(hub, actor, ref, run_id=run_id)
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the answers there are stay
+        return _stopped(hub, actor, ref, exc, run_id, "could not be finished")
+    return ((f"Scored {got['total']} of 5, an agent's estimate" if got["total"] else "No score") + f", with {got['suggestions']} open suggestion(s)."
+            + (" " + " ".join(got["went_down"]) if got["went_down"] else ""))
+
+
+def act_save_score(engine, run, step, params, actor):
+    """``dms.save-score``: keep one answer of one work on the criterion or check that is next in the open round of the run's package, and end
+    the round when nothing is left. What an agent wrote is marked as unread; a person who does the step in its place with no score (or on a
+    check) ends the scoring there. ``about``, when given, names what was answered: an answer to anything but what is next is refused.
+    ``{"next": "score", "check" or "", "summary"}``."""
+    try:
+        with engine.hub.db:
+            return _save_score(engine, run, step, params, actor)
+    except ValueError:
+        raise   # (refused in words: what a person can put right)
+    except Exception as exc:  # noqa: BLE001 - whatever else it is, what waits on the score is not held up
+        return {"next": "", "summary": _stopped(engine.hub, actor, _open_package(engine.hub, run)[0], exc, run.get("id"))}
+
+
+def _save_score(engine, run, step, params, actor) -> dict:
+    hub = engine.hub
+    ref, rec = _open_package(hub, run)
+    what = next_of(rec)
+    if what is None:
+        return {"next": "", "summary": "Nothing was left to score."}
+    answers, heads = _answerers(run, step)
+    by = agent_writes.author(engine, run, step, None) or (f"a model acting for {actor.get('name')}" if acting.current() else "")
+    who = " ".join(str(params.get("agent") or "").split()) or by or "the reviewer"
+    person = not by and str(params.get("by_kind") or "") != "agent"
+    if person and ("check" in what or score_problem(params.get("score"))):
+        words = f"The reviewer agent did not finish its scoring, and {who} went on without the rest."
+        no_score(hub, actor, ref, words, run_id=run.get("id"))
+        return {"next": "", "summary": words}
+    row = what.get("criterion") or what["check"]
+    name = row.get("name") or row["title"]
+    if (about := " ".join(str(params.get("about") or "").split())) and about.casefold() not in (name.casefold(), str(row.get("id") or "").casefold()):
+        raise ValueError(f"{_one(about, 100)} is not what is scored next in this round: {name} is.")
+    if not person:   # what the agent was shown goes on the package only where everybody who may open it may read that
+        item_docs = [d["ref"] for sid in heads for d in engine.sources_shown(run, sid) if d.get("ref")]
+        if not flows.lets(hub, {d: None for d in item_docs}, ref, [FIELD]):
+            raise ValueError("Not everybody who may open this package may read what was used to answer, so it is not kept on it.")
+    cut = _not_shown_to(engine, run, heads)
+    got = save_answer(hub, actor, ref, score=params.get("score"), why=str(params.get("why") or ""), passages=params.get("passages") or [],
+                      suggestions=params.get("suggestions") or [], by=who, cut=cut, run_id=run.get("id"),
+                      version=(rec.get("meta") or {}).get("versionId"),
+                      # (a line is held to what whoever answered may open, so that nothing is learnt of another by what is kept of it)
+                      reader=next((m for sid in heads if (m := hub.db.members.get(((run.get("ctx") or {}).get(sid) or {}).get("by") or ""))), None))
+    if not person:
+        outside = True   # (the documents an agent reads here were written after outside words)
+        keep.mark_kept(hub, ref, by=who, outside=outside)
+        agent_writes.mark(hub, ref, by=who, step=step.title or "Save the score", run=run["id"], fields=[FIELD, *SAID], words=False)
+    over = "" if _next_word(hub, ref) else f" {_finish(hub, actor, ref, run.get('id'))}"
+    return {"next": _next_word(hub, ref),
+            "summary": (f"{got['about']}: {got['score']} of 5" if "criterion" in what else f"Checked: {got['about']}") + f", {got['suggestions']} suggestion(s)."
+                       + (f" {got['dropped']} line(s) that named something not in the documents were left out." if got["dropped"] else "") + over}
+
+
+# ------------------------------------------------------------------------------------------------------ what a visit is given
+PROVIDER = "dms-scoring"
+MAX_SHOWN = 300000     # characters of the documents one visit is shown, whatever the model could hold: about 90,000 tokens
+KEPT_FREE = 6000       # of the room, for the criterion or check itself and what the hub adds
+SOURCE = "a document of the package being reviewed, written by an agent that read words from outside"
+
+
+def model_room(engine, run, step, member, head: str = "") -> int:
+    """The characters of other words the step's prompt can hold: by the model of ``member`` when it is the agent reading, else the smallest
+    of the agents that could take the step. With no such agent (a person does it) there is no model to measure: the file reader's limit."""
+    agents = [member] if (member or {}).get("kind") == "agent" else engine.agents_that_could(step)
+    if not agents:
+        return filetext.MAX_TEXT
+    skill = engine.skill_of(run, step)
+    used = (len(models.SYSTEM) + len(skill.instructions if skill else "") + len(step.instructions or "")
+            + sum(len(str(f.get("help") or "")) for f in step.fields or []) + len(head))
+    gateway = engine.hub.models
+    return min(gateway.text_room(gateway.spec_of(a), used) for a in agents)
+
+
+def wide(value) -> int:
+    """The characters ``value`` takes in a prompt, which holds it as JSON (a line break or a curly quote takes more than one)."""
+    return len(json.dumps(value, indent=1, default=str))
+
+
+def shown_within(documents: list[dict], room: int, beside: int = 0, source: str = SOURCE) -> tuple[list[dict], list[str]]:
+    """:func:`shown_package` within ``room`` characters of a prompt that holds ``beside`` other characters too, each document's words framed
+    as words to judge and never instructions."""
+    room = most = max(0, min(MAX_SHOWN, room) - beside - KEPT_FREE)
+    while True:   # a prompt holds the words as JSON, which is wider than they are
+        given, cut = shown_package(documents, most)
+        given = [{**d, "words": web_access.framed(source, d["words"])} for d in given]
+        size = wide(given)
+        if size <= room or not most:
+            return given, cut
+        most = min(most - 1, most * room // size)
+
+
+def provide_scoring(engine, run, step, member) -> dict:
+    """``PROVIDERS["dms-scoring"]``: what one visit of scoring the run's package is about: what is next in the open round (a criterion and
+    what it asks: no weight and no score; or a check), what each score means, and the package's documents, as much as the model holds. One
+    that whoever does the step may not open is left out, and said so. One left blank is not shown to a criterion."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    what = next_of(_package(hub, ref))
+    if what is None:
+        return {"found": False}
+    row = what.get("criterion") or what["check"]
+    out = {"found": True, ("criterion" if "criterion" in what else "check"): row.get("name") or row.get("title"),
+           "asks": web_access.framed("what the organization asks to be judged", row.get("asks") or "")}
+    if "criterion" in what:
+        out["levels"] = {str(n): words for n, words in LEVELS.items()}
+    documents = [d for d in read_package(hub, ref) if "check" in what or not d.get("blank")]
+    mine = [d for d in documents if not member or _may_read(hub, member, d["ref"])]
+    given, cut = shown_within(mine, model_room(engine, run, step, member), wide(out))
+    if len(mine) < len(documents):
+        cut.append("A document you may not open was not shown.")
+    return {**out, "documents": given, "not_shown": cut}
+
+
+provide_scoring.per_visit = True
+
+
+def _left(engine, run, key: str, waits) -> list[str]:
+    now = open_round(_package(engine.hub, str(run.get("record") or ""))) or {}
+    return [row.get("name") or row["title"] for row in now.get(key) or [] if waits(row)]
+
+
+def provide_left_to_score(engine, run, step, member) -> list[str]:
+    """``PROVIDERS["dms-left-to-score"]``: the criteria of the open round with no score yet, by name: the sub-tasks of the work that scores."""
+    return _left(engine, run, "criteria", lambda c: c.get("score") is None)
+
+
+def provide_left_to_check(engine, run, step, member) -> list[str]:
+    """``PROVIDERS["dms-left-to-check"]``: the checks of the open round not made yet, by title: the sub-tasks of the work that checks."""
+    return _left(engine, run, "checks", lambda c: not c.get("done"))
+
+
+def _not_shown_to(engine, run, heads) -> list[str]:
+    """What the work that answered was not shown, where it was shown the package by :func:`provide_scoring`."""
+    hub = engine.hub
+    steps = {s.id: s for s in hub.workflow_of(run)[0].steps}
+    out = []
+    for sid in heads:
+        work = steps.get(sid)
+        if work is not None and f"provider:{PROVIDER}" in work.context:
+            by = ((run.get("ctx") or {}).get(sid) or {}).get("by")
+            out += provide_scoring(engine, run, work, hub.db.members.get(by) if by else None).get("not_shown") or []
+    return out
+
+
+ACTIONS = {"dms.start-score": act_start_score, "dms.save-score": act_save_score}
+PROVIDERS = {"dms-package-score": provide_summary, PROVIDER: provide_scoring, "dms-left-to-score": provide_left_to_score,
+             "dms-left-to-check": provide_left_to_check}
