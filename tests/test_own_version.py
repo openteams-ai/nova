@@ -396,3 +396,10 @@ def test_a_version_that_came_back_is_as_approved_to_nova_s_own_check(tmp_path, m
     remove_module(hub, M(hub, "lee"), "pump")
     _put_in(hub, "pump")
     assert hub.verify()["problems"] == [] and said(greeted(hub)[1]) == "ours"
+
+
+def test_a_replaced_action_stands_once_in_the_list_beside_the_page(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    assert get(hub, "/actions/pump.hello").count('<li><a href="/actions/pump.hello"') == 1
+    stand_in(hub, remarks.dumps(PY))
+    assert get(hub, "/actions/pump.hello").count('<li><a href="/actions/pump.hello"') == 1

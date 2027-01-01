@@ -135,7 +135,9 @@ class SettingsPages:
         _, kind = self.SETTINGS_HELD.get(setting, ("", None))
         if kind == "action":   # and those that are Python in a package, for who may read the records of them
             own, shipped = self._held_definitions(me, kind, setting), self.python_actions() if self.may_read_actions(me) else {}
-            return own + self._by_name([Held(key, f"{setting}/{key}", group="From modules") for key in shipped])
+            have = {h.href for h in own}  # (a module's action the organization has a version of stands among its own)
+            return own + self._by_name([Held(key, f"{setting}/{key}", group="From modules") for key in shipped
+                                        if f"{setting}/{key}" not in have])
         if kind:   # every member reads the definitions the organization runs
             return self._held_definitions(me, kind, setting)
         return self._held_team(me) if setting == "/team" else self._held_modules(me) if setting == "/modules" else []
