@@ -786,16 +786,22 @@ def count_read(engine, run: dict, step, item: dict) -> None:
             at[ref] = sorted({*at.get(ref, ()), *names})
 
 
-def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_run: dict | None = None, step: str = "", **run):
-    """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
-    ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
-    from . import asks as asksmod
-    hub = engine.hub
+def block_for(hub, a, version: int, ref: str):
+    """The block of an action worked out only to be shown, about the record ``ref`` ("": none)."""
     block = actionsmod.OwnBlock(a, version)
     block.follows = hub.reach(None).follows(ref) if ref else None
     block.beyond = actionsmod.beyond_schemes(hub, a)
     block.limits, block.given, block.given_limits = limits.holding(hub, ref) if ref else set(), [], set()
     block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
+    return block
+
+
+def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_run: dict | None = None, step: str = "", **run):
+    """Run ``a`` for ``member`` about the record ``ref`` ("": none), only reading (``answering``: ``asks.Shows`` or one under it):
+    ``(what it returned, what answered it, the record as it was given it or None, its block)``."""
+    from . import asks as asksmod
+    hub = engine.hub
+    block = block_for(hub, a, version, ref)
     answers = answering(hub, block, ref, member)
     answers.run = of_run   # what ``agent_for`` finds the work in
     record = None

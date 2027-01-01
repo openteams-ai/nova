@@ -116,14 +116,15 @@ def quietly(*, not_asked: bool = False):
 
 def unfit(a, asker: str = "gate") -> str | None:
     """Why the action ``a`` cannot be what ``asker`` (a gate, a check) asks, or None: it only answers, and nothing fills an action's
-    parameters."""
+    parameters. The one asker that may ask Nova while it runs is the note above a start's form (``"note"``): it is worked
+    out for whoever opens the form, who alone is shown it."""
     if a.gives:
         return f"it gives a list, and a {asker} answers whether it may"
     if a.writes_any():
         return f"it writes ({a.writes_in_words()}), and a {asker} only answers"
     if a.fetches:
         return f"it fetches from the internet, and a {asker} only answers"
-    if a.asks or actionsmod.takes_nova(a.code):
+    if (a.asks or actionsmod.takes_nova(a.code)) and asker != "note":
         return f"it asks Nova for other things while it runs, and a {asker} is given only " + ("its record" if asker == "gate" else "what it checks")
     if need := [p["name"] for p in a.params if p.get("required") and p.get("default") is None]:
         return f"it takes {', '.join(need)}, which nothing gives it on a {asker}"
@@ -146,6 +147,10 @@ def answered(a, given: dict, version) -> tuple[bool, str | None]:
         raise NotAnswered("its action ran out of time" if late else "its action failed") from None
     except Exception:  # noqa: BLE001 - what fails has not said yes
         raise NotAnswered("its action failed") from None
+    return _yes_or_no(answer)
+
+
+def _yes_or_no(answer: dict) -> tuple[bool, str | None]:
     if set(answer) == {"ok"} and answer["ok"] is True:
         return True, None
     said = answer.get("message")
@@ -1016,7 +1021,7 @@ class GatesMixin:
                 if source is None:
                     return [f"there is no action {aid!r} in force: approve it first"]
                 a = actionsmod.parse(source)
-        why = unfit(a, "check")
+        why = unfit(a, "note" if use == NOTE else "check")
         if not why and a.reads:
             if use == ANSWER:
                 why = ("it reads fields of a record, and a check of an answer is given the answer, the step's inputs and what was "
@@ -1142,7 +1147,37 @@ class GatesMixin:
             if rec:
                 shaped, left = self._record_given(rt, a.reads, actor if person else None, ref, None, rec)
                 given.update(record=shaped(rec), left_out=left)
+        if use == NOTE and a is not None and (a.asks or actionsmod.takes_nova(a.code)):
+            return self._asked_for(actor, aid, given, wf.record, ref or "")
         return self._asked_check(aid, use, given, wf.record)
+
+    def _asked_for(self, actor: dict, aid: str, given: dict, record: str | None, ref: str):
+        """A note that asks Nova while it runs: answered as for a step it shows, as ``actor`` reads (what they may not open is
+        not there), keeping nothing, and never from the answer another was given. Nobody at the start (the clock, another
+        workflow) is shown no note, and one that fails or runs too long is left out."""
+        none = (aid, True, None, None)
+        if actor.get("kind") not in ("person", "agent"):
+            return none
+        from . import context_actions, list_actions
+        from .actions import organization_values
+        try:
+            a, row = self.action(aid)
+            if self.check_problems(aid, NOTE, record, a):
+                return none
+            with self.reading_as(actor):
+                block = context_actions.block_for(self, a, row["version"], ref)
+                answers = list_actions.Lists(self, block, ref, actor)
+                answer = actionsmod.run_sandboxed(a.code, {
+                    "params": coerce(a.params, {}), "settings": coerce(a.settings, {}), **_plain(given),
+                    **({"organization": organization_values(self, a)} if a.organization else {}),
+                    "today": self.engine.now().date().isoformat(), "now": utcnow()},
+                    answer=answers, files=block.files, timeout=list_actions.TIMEOUT)["output"]
+            if answers.late:
+                return none
+            ok, said = _yes_or_no(answer)
+        except Exception:  # noqa: BLE001 - what went wrong is not said (it may hold what a record says), and the form stands
+            return none
+        return a.title, ok, said[:MAX_CHECK_SAID] if said else None, None
 
     def start_refusal(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> str | None:
         """Why ``trigger.start_check`` does not let ``wf`` start, or None."""

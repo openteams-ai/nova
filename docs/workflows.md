@@ -2614,6 +2614,13 @@ schedule's start leaves every classed field out). Such a workflow is about that 
 long, refuses the start and says that the check itself failed. What it says to a schedule's start is kept nowhere. Pick one in
 the workflow editor, under How it starts.
 
+**A note that looks first.** The note's action alone may ask Nova while it runs (`asks`, `nova.records.find` and the other
+calls that only read): "no agency is chosen yet" has to count the agencies. It is answered as the person who opens the start
+form may read, so it says nothing of what they may not open; it keeps nothing and is shown to that person alone. Nobody at a
+start (a schedule, another workflow) is asked no note. A note that asks and fails, or runs too long, is left out, and never
+stops the start. Whoever approves the action reads which types and fields it asks. Every other check goes on being refused
+`asks`.
+
 A late run is flagged once, `run.deadline_missed` on the track, and keeps `deadline_at` and `deadline_missed_at` (a
 run that finishes late before the tick sees it is marked too). Schedules: `hourly`, `every 15m` to `every 24h`
 (stretches counted from midnight), `daily 07:00`, `weekdays 07:00`, `weekly mon 08:00` or `weekly mon,wed,fri 08:00`,
