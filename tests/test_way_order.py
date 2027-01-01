@@ -482,7 +482,7 @@ def test_whoever_moved_it_reads_where_the_record_is(hub, filing, monkeypatch, wa
         def queued(run, wf, step, actor, cause):
             run["steps"][step.id] = {"state": "queued"}
             hub.engine._save(run)
-        monkeypatch.setattr(hub.engine, "_in_background", lambda step: step.id == "file")
+        monkeypatch.setattr(hub.engine, "_in_background", lambda run, step: step.id == "file")
         monkeypatch.setattr(hub.engine, "_queue_job", queued)
     app = App(hub, dev=True)
     code = posted(app, f"/records/{ref}/move", to="done", verdict="sound", _comment="all good")[0]

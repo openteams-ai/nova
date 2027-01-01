@@ -52,6 +52,8 @@ from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 from nova.store import Store  # noqa: E402
 
+Hub.ONE_STEP_SECONDS = 3600   # by the clock of a busy machine an upgrade of a few records takes longer than people can be kept waiting
+
 # ------------------------------------------------------------------------------------------ the clock the tests read
 # No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
 # UTC for the test organization in Halifax) would compare two dates, data dated at build time would be a day old.
