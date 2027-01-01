@@ -7,6 +7,7 @@ from conftest import M, set_access
 from test_mcp_setup import check, on, text_of
 from test_subtasks import TYPE, edge, item_for, state, task
 
+from nova import workflows as wfmod
 from nova.hub import Invalid
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
@@ -251,3 +252,9 @@ def test_the_chat_s_check_shows_the_note(written):
     on(written)
     out = text_of(check(written, kind="workflow", id="pieces-flow", text=pieces("add")))
     assert out["problems"] == [] and BARRED.format(scribe(written)) in out["impact"]
+
+
+def test_the_way_out_names_what_an_action_says_it_gives_and_else_only_says_by_name(written):
+    step = lambda action: wfmod.Step(id="made", title="Made", kind="automation", action=action)   # noqa: E731
+    assert written._first_given(step("record.create")) == "id"
+    assert written._first_given(step("context.set")) == "" and written._first_given(step("own.not-there")) == ""

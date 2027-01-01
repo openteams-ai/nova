@@ -14386,9 +14386,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if ref is None:
                     notes.append(f"{head} the {what} records it is given: let its group view them, or do not give it them")
                 else:
-                    first = next((f["name"] for f in wf.step(ref).fields), "<field>")
-                    notes.append(f'{head} what "{ref}" gave ({what}): give it single fields by name, such as {ref}.{first}')
+                    such = f", such as {ref}.{first}" if (first := self._first_given(wf.step(ref))) else ""
+                    notes.append(f'{head} what "{ref}" gave ({what}): give it single fields by name{such}')
         return notes
+
+    def _first_given(self, step) -> str:
+        """The name of the first value a step says it gives: a person's or an agent's work its fields, a block and an own action their
+        declared output, another action the keys of its answer (``mcp_shapes``). "" where it says none."""
+        from . import mcp_shapes
+        try:
+            if step.kind != "automation":
+                said = [f["name"] for f in step.fields]
+            elif step.block:
+                said = [f["name"] for f in self.block(step.block)[0].outputs]
+            elif self.action_is_written(step.action):
+                said = [f["name"] for f in self.action(actionsmod.id_of(step.action))[0].output]
+            else:
+                fn = mcp_shapes.step_actions(self).get(step.action)
+                said = mcp_shapes._answers(step.action, fn) if fn else []
+        except NotFound:   # a block or an action not approved yet
+            return ""
+        return said[0] if said else ""
 
     def action_check_notes(self, wid: str, version: int, member: dict) -> list[str]:
         """What a step's action would refuse a proposed version for when it runs, as things stand now (``ACTION_CHECKS``), for its approver:
