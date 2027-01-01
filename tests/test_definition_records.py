@@ -268,7 +268,7 @@ def test_a_search_of_everything_leaves_them_out_and_one_by_type_finds_them(yard)
     assert not kinds(hub.search_records(una, None, text="yard", limit=200)) & set(hub.definition_types())
     assert not kinds(query.run(hub, una, 'text ~ "yard"').rows) & set(hub.definition_types())
     assert [r["id"] for r in hub.search_records(una, "WorkflowDefinition", text="yard")] == ["yard-job"]
-    assert [r["id"] for r in query.run(hub, una, "type = WorkflowDefinition AND status = in-force").rows] == ["yard-job"]
+    assert sorted(r["id"] for r in query.run(hub, una, "type = WorkflowDefinition AND status = in-force").rows) == ["plain", "yard-job"]
     anything = views_access.seen_by(hub, una, {"kind": "table", "type": schema.ROOT}).kinds   # a list of records of any type, on a view
     assert "Job" in anything and not set(anything) & set(hub.definition_types())
     listed = {rt.id for rt in mcp._types(hub, mcp.ORGANIZATION)}

@@ -462,7 +462,7 @@ class SpecificationLines:
         place = self._flow_and_spaces(me, f, rec)
         shown = self._shown_types(me, rec, (r["type"] for r in effects.rows(rec, f["name"])))
         types, unused = shown or (sorted(place.types, key=lambda t: specifications.label(self.hub, t).casefold()), set())
-        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{place(t)}</li>' for t in types)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), anywhere=rec.get("id") == specifications.STANDARD)}{place(t)}</li>' for t in types)
         return (f'<fieldset class="spec-follows" data-wide><legend>{e(f["label"])}</legend><input type="hidden" name="{e(f["path"])}" value="{LINES}">'
                 '<p class="muted">Which workflow a new record of each type follows. One made before keeps the workflow it began with.</p>'
                 f'<ul class="spec-lines">{lines}</ul>{"" if shown else self._types_without(place.types)}</fieldset>')
@@ -523,7 +523,7 @@ class SpecificationLines:
             none = "Its workflow is said by the record that holds it." if (rt := self.hub.record_type(t)) and schema.scope_of(rt) \
                 else "No workflow is about it."
             return said(t) or f'<p class="muted">{none}</p>'
-        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused))}{line(t)}</li>' for t in types)
+        lines = "".join(f'<li class="spec-line">{self._type_what(t, self._not_used_note(t in unused), anywhere=rec.get("id") == specifications.STANDARD)}{line(t)}</li>' for t in types)
         linked = written_for.linked(rec)
         head = f'<p>Written for the record specification {self.record_link(linked)}.</p>' if linked else ""
         return f'{head}<ul class="spec-lines">{lines}</ul>{"" if shown else self._types_without(types)}'

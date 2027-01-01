@@ -40,7 +40,7 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from . import approved, permission_lines, remarks, schema, setup_space, space_panel, written_for
+from . import approved, permission_lines, plain, remarks, schema, setup_space, space_panel, written_for
 from . import screens as screensmod
 
 SCHEME = "specifications"
@@ -209,7 +209,8 @@ def _workflows_problems(hub, rec: dict) -> list[str]:
     out, kept = _twice(hub, rows), set(hub.kept_in_spaces())
     for r in rows:
         t, wid = r["type"], r.get("workflow")
-        if t not in kept:
+        # (Standard holds where no space does: a workflow about every type may be named there for any type)
+        if t not in kept and not (rec.get("id") == STANDARD and hub.record_type(t) is not None and plain.every_type(hub, wid)):
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif schema.scope_of(hub.record_type(t)):
             out.append(f"{label(hub, t)} takes its workflow from the record that owns it, so a specification does not say one for it")
@@ -1016,10 +1017,13 @@ def in_order(hub, space: dict | None, kinds: list[str]) -> list[str]:
 def workflow_of(hub, rt, rec: dict) -> str | None:
     """The workflow the specification that holds for ``rec`` gives a new record of ``rt``, or None: its usual one. A type whose workflow
     a scope record chooses keeps to that choice."""
-    if not rt.owner or schema.scope_of(rt):
+    if schema.scope_of(rt):
         return None
-    said = said_for(hub, WORKFLOWS, rec)
-    given = next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)
+    of = lambda said: next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)   # noqa: E731
+    given = of(said_for(hub, WORKFLOWS, rec)) if rt.owner else None   # (a record in no space goes by no specification of one)
+    if not given and not (rt.written or rt).workflow:   # a type with no workflow of its own, in any space: Standard's line, if about every type
+        given = of(says(hub, plain.standard(hub)) or {})
+        given = given if plain.every_type(hub, given) else None
     return given if given and hub._active_workflow(given) is not None else None
 
 

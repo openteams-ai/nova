@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlencode
 
 from conftest import M
-from nova import approved, permission_lines, remarks, space_choice, specification_pick, specifications
+from nova import approved, permission_lines, plain, remarks, space_choice, specification_pick, specifications
 from nova.hub import member_ref
 from nova.web.server import App
 from test_carried_workflow import BY_HAND, POSTED, UNSAID
@@ -20,6 +20,12 @@ HOME = {"owner": ["Space"]}
 NOTE = {"id": "LoanNote", "label": "Loan note", "plural": "Loan notes", "scheme": "workshop-service", "title": "{words}", "owner": ["EquipmentLoan"],
         "field": [{"name": "words", "label": "Words", "required": True}]}
 SKETCH = {**NOTE, "id": "Sketch", "label": "Sketch", "plural": "Sketches", "owner": ["Space"]}
+
+
+def without_plain(hub, *types) -> None:
+    """The types ``types``, not made yet, are looked at already: they are given no workflow (``nova/plain.py``), for a test of what a type
+    with no states does."""
+    hub.db.set_setting(plain.GIVEN, sorted({*(hub.db.get_setting(plain.GIVEN) or []), *types}))
 
 
 def lending(hub):

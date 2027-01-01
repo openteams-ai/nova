@@ -10,6 +10,7 @@ from conftest import snapshot_hub
 from nova import pack as packmod
 from nova import views as viewmod
 from nova.web.server import App
+from specs import without_plain
 from test_core_is_neutral import NEUTRAL
 
 HELD = {"name": "owned_by", "label": "Kept in"}
@@ -48,6 +49,7 @@ def _build(h):
     h.install(NEUTRAL)
     una, finn = h.member("una"), h.member("finn")
     h.add_member(una, {"id": "kit", "name": "Kit Boudreau", "kind": "person", "roles": ["online-desk"]})
+    without_plain(h, "YardNote")   # a note goes nowhere
     for doc in TYPES:
         h.approve(finn, "type", doc["id"], h.propose("type", una, json.dumps(doc), "what the basins hold")["version"])
     ids = {}

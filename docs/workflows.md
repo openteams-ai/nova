@@ -800,6 +800,21 @@ written before that may still list states and moves in a `lifecycle`, and what f
 **About every type.** `"record": "Record"` makes a workflow that any type can be given, by a line of a workflow
 specification. It holds states and ways taken by hand, and nothing that needs to know a record's fields: no work, no
 automation, no trigger, no condition on a way, no gate that names a field. One with more is refused.
+
+**Draft, active, archived.** Nova ships one such workflow, `plain` (`nova/base/workflows/plain.json`), so that every type of record
+has states. A type that names no workflow and lists no states follows it by a line of the workflow specification Standard, which an
+organization may change or take out; a space's own specification may say another for the records it holds.
+
+- A new record is **active**, and so is one that was there before: nothing is written to it. **Draft** differs in the word alone.
+  **Archived** is finished, not deleted: the record is listed and linked as before, and is brought back by hand.
+- Every way asks the **Move** list. **Delete** is beside it, on the Delete list, as for any record.
+- When an organization from before gets it, each permission specification's Move list for those types becomes its Edit list, and
+  whoever was on the Move list alone is put on View: nobody sees or does more or less. A type that is made later goes by the lists that
+  are chosen for it.
+- A type with a field of its own named `status` is given none, and nor is a space, a member, a specification or anything else of
+  Nova's own. The track says which (`organization.types_given_a_workflow`).
+- An organization with no space type has no specifications, so its types are given no workflow.
+
 The states form moves that record:
 
 - **A type with a lifecycle**: each state id is a value of its state field. The type lists the values the field

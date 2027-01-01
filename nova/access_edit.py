@@ -694,7 +694,7 @@ class AccessEditMixin:
                     continue
                 named = self._groups_on(f"exit:{wf.id}/{x['id']}", "taker")
                 via = not named   # an exit with no list of its own is taken by the type's Move list
-                ok = has(named) if named else bool(wf.record) and has(self.scheme_lists(self.lists_or_none(wf.record))["move"])
+                ok = has(named) if named else any(has(self.scheme_lists(self.lists_or_none(t))["move"]) for t in self.types_moved_by(wf))
                 exits.append({**x, "can": ok, "via_work": via})
             flows.append({"id": wf.id, "title": wf.title, "start": has(self._groups_on(f"workflow:{wf.id}", "starter")),
                           "exits": exits})

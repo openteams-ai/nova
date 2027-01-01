@@ -1,0 +1,26 @@
+{
+  "remark": [
+    "Nova's own workflow about every record type (#768): what a type that says no states goes through, by a line of the workflow",
+    "specification Standard. A new record is active, which is where it begins and what a record with no state written is. Draft and",
+    "Active differ in the word alone: nothing asks anybody to move a record on from Draft. Archived is finished, not deleted: the",
+    "record is read, listed and linked as before, and is brought back by hand. Every way asks the Move list. Delete is beside it,",
+    "on the Delete list, as for any record."
+  ],
+  "id": "plain",
+  "title": "Draft, active, archived",
+  "summary": "A record is a draft, active or archived. People move it by hand, and bring it back.",
+  "record": "Record",
+  "start": {"to": "active", "label": "Made"},
+  "state": [
+    {"id": "draft", "label": "Draft"},
+    {"id": "active", "label": "Active"},
+    {"id": "archived", "label": "Archived", "terminal": true}
+  ],
+  "edge": [
+    {"id": "to-draft", "label": "Back to draft", "from": "active", "to": "draft"},
+    {"id": "activate", "label": "Make active", "from": "draft", "to": "active"},
+    {"id": "archive", "label": "Archive", "from": "active", "to": "archived"},
+    {"id": "archive-draft", "label": "Archive", "from": "draft", "to": "archived"},
+    {"id": "bring-back", "label": "Bring back", "from": "archived", "to": "active"}
+  ]
+}

@@ -5885,7 +5885,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             wf, _ = self.workflow(wid)
         except NotFound:
             return False
-        return bool(wf.record) and self.allowed(member, "move", ("type", wf.record))
+        return any(self.allowed(member, "move", ("type", t)) for t in self.types_moved_by(wf))
+
+    def types_moved_by(self, wf) -> list[str]:
+        """The types whose records the workflow ``wf`` is about: its record type; of one about every type (``Record``), those that a
+        specification gives it."""
+        if wf.record != schema.ROOT:
+            return [wf.record] if wf.record else []
+        return sorted({g["type"] for g in specifications.workflows_given(self) if g["workflow"] == wf.id})
 
     def require(self, member: dict, relation: str, obj: str, what: str) -> None:
         if not self.can(member, relation, obj):

@@ -1,0 +1,201 @@
+"""A record type that says no states follows Nova's own ``plain`` workflow (#768, ``nova/plain.py``): by a line of the workflow
+specification Standard, with who may move taken from who may edit, and nobody doing more or less than before."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from conftest import M, snapshot_hub, workshop_overlay
+from nova import approved, permission_lines as pl, plain, query, specifications
+from nova.hub import Denied
+from builders import workshop
+from specs import change
+from test_web import call, server, token  # noqa: F401 - a fixture
+
+PACKS = Path(__file__).parent / "packs"
+STANDARD = "WorkflowSpecification/standard"
+ARCHIVED = "archived"
+
+
+def lines(hub) -> dict:
+    return {r["type"]: r["workflow"] for r in specifications.says(hub, STANDARD).get("workflows") or []}
+
+
+def allowed(hub) -> dict:
+    """Who may do what, by specification and type: everything a person's or an agent's groups are asked of."""
+    out = {}
+    for ref in [pl.STANDARD, *pl.said(hub)]:
+        by = pl.by_type_of(pl.in_force(hub, ref))
+        for t, rt in hub.record_types().items():
+            out[ref, t] = {a: pl.on(by(rt), a, pl.limited_by_editors(hub, t)) for a in pl.ACTS}
+    return out
+
+
+def build(hub_):
+    workshop.build(hub_, workshop_overlay())
+
+
+def before(monkeypatch, key="plain-before"):
+    """The workshop as a Nova from before left it: no type was given a workflow."""
+    monkeypatch.setattr(plain, "keep", lambda *a, **k: None)
+    h = snapshot_hub(key, workshop_overlay(), build)
+    monkeypatch.undo()
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    return h
+
+
+def desk(hub) -> dict:
+    """Somebody on the lists of customers."""
+    return next(m for m in hub.members("person") if "workshop-front-desk" in (m.get("roles") or []))
+
+
+def versions(hub, rec) -> int:
+    return len(list(hub.db.record_versions.find({"type": rec["resourceType"], "id": rec["id"]}, fields=["_id"])))
+
+
+def test_a_type_with_no_states_is_said_to_follow_plain_in_standard(hub):
+    said = lines(hub)
+    assert said["Customer"] == said["Fault"] == "plain"
+    assert "Task" not in said and "Space" not in said   # states of its own; a space
+    assert "Coverage" not in said   # it has a field of its own named status
+    told = [e["data"] for e in hub.db.events.find({"action": "organization.types_given_a_workflow"})]
+    assert any("Coverage: it has a field of its own named status" in x["left"] for x in told)
+
+
+def test_a_new_record_is_active_and_is_archived_and_brought_back_by_hand(hub):
+    rec = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{rec['id']}"
+    rt = hub.type_for(hub.record_type("Customer"), rec)
+    assert rt.states_by == "plain" and rt.state_of(rec) == "active"
+    for to in ("draft", "active", ARCHIVED, "active"):
+        rec = hub.move_record(desk(hub), ref, to, comment="why")
+        assert rt.state_of(rec) == to
+    rec = hub.move_record(desk(hub), ref, ARCHIVED)
+    assert not hub.is_gone(rec)   # done with, not deleted
+    assert ref in [f"Customer/{r['id']}" for r in hub.records.search("Customer", limit=None)]
+
+
+def test_a_record_that_was_there_is_active_and_nothing_is_written_to_it(monkeypatch):
+    hub = before(monkeypatch)
+    rec = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{rec['id']}"
+    had = versions(hub, rec)
+    events = len(list(hub.db.events.find({"subject": ref}, fields=["seq"])))
+    plain.keep(hub)
+    now = hub.records.read("Customer", rec["id"])
+    assert now["meta"]["versionId"] == rec["meta"]["versionId"] and "status" not in now
+    assert versions(hub, now) == had and len(list(hub.db.events.find({"subject": ref}, fields=["seq"]))) == events
+    assert hub.type_for(hub.record_type("Customer"), now).state_of(now) == "active"
+    assert len(query.run(hub, desk(hub), "type = Customer and state = active").rows) == len(hub.records.search("Customer", limit=None))
+    once = lines(hub)
+    plain.keep(hub)
+    assert lines(hub) == once
+
+
+def test_who_may_move_is_taken_from_who_may_edit_and_nobody_does_more_or_less(monkeypatch):
+    """A Move list that differs from the Edit list, as an organization may have written it while it asked nothing."""
+    hub = before(monkeypatch, "plain-moved")
+
+    def say(lines_):
+        out = [dict(x) for x in lines_]
+        n = next(n for n, x in enumerate(out) if "Customer" in x["types"])
+        out[n] = {**out[n], "move": ["workshop-manager"]}
+        return out
+    approved.put_again(hub, pl.STANDARD, {"lines": say(pl.in_force(hub, pl.STANDARD))}, "said")
+    with hub._definitions_change():
+        pass
+    was = allowed(hub)
+    assert was[pl.STANDARD, "Customer"]["move"] == {"workshop-manager"}
+    plain.keep(hub)
+    now, followed = allowed(hub), lines(hub)
+    assert followed["Customer"] == "plain"
+    for at, acts in was.items():
+        for act in ("view", "create", "edit", "comment", "delete", "limit"):
+            assert now[at][act] == acts[act], (at, act)   # whoever was on Move alone still views
+        assert now[at]["move"] == (acts["edit"] if at[1] in followed else acts["move"]), at
+    assert "workshop-manager" in now[pl.STANDARD, "Customer"]["view"]
+    told = [e["data"]["move_replaced"] for e in hub.db.events.find({"action": "organization.types_given_a_workflow"})]
+    assert any(f"{pl.STANDARD}, Customer: Move was " in x for x in told)
+
+
+def test_a_line_that_had_no_effect_is_left_without_it_and_named(monkeypatch):
+    """A type kept in no space, said to follow a workflow of its own before a save refused that: nothing begins on it."""
+    hub = before(monkeypatch, "plain-idle")
+    said = specifications.says(hub, STANDARD)
+    approved.put_again(hub, STANDARD, {"workflows": [*(said.get("workflows") or []),
+                                                     {"type": "Customer", "workflow": "workshop-customer-follow-up"}]}, "said")
+    hub._defs_reset()
+    plain.keep(hub)
+    rec = hub.records.search("Customer", limit=1)[0]
+    assert not hub.type_for(hub.record_type("Customer"), rec).lifecycle
+    told = [e["data"]["without_effect"] for e in hub.db.events.find({"action": "organization.types_given_a_workflow"})]
+    assert any("Customer: workshop-customer-follow-up" in x for x in told)
+
+
+def installed(name: str):
+    """The organization installed as a real one is, and document control with it: its spaces are what the specifications are for, and an
+    organization with none has no line to say this in."""
+    def build_(hub) -> None:
+        hub.install(str(PACKS / name))
+        for module in ("spaces", "dms"):
+            hub.sync_modules()
+            if module not in hub.installed_modules():
+                hub.install_module({"id": "installer", "kind": "installer", "name": "Installer"}, module)
+    return build_
+
+
+# (the others of tests/packs are for what a module's own folder is like, and have no spaces)
+@pytest.mark.parametrize("name", ["dunmarrow", "flows", "neutral", "office", "sailing-school", "station"])
+def test_no_organization_of_the_tests_does_more_or_less_by_it(monkeypatch, name):
+    monkeypatch.setattr(plain, "keep", lambda *a, **k: None)
+    hub = snapshot_hub(f"plain-{name}", str(PACKS / name), installed(name), 
+                       modules=[] if "dms" in (PACKS / name / "pack.json").read_text() else ["spaces", "dms"])
+    monkeypatch.undo()
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    was = allowed(hub)
+    plain.keep(hub)
+    now, followed = allowed(hub), lines(hub)
+    assert followed, "nothing to compare"
+    print(name, sorted(followed), {at[1]: sorted(a["move"] - now[at]["move"]) for at, a in was.items() if a["move"] != now[at]["move"]})
+    assert set(now) == set(was)
+    for at, acts in was.items():
+        for act in ("view", "create", "edit", "comment", "delete", "limit"):
+            assert now[at][act] == acts[act], (at, act)
+        assert now[at]["move"] == (acts["edit"] if at[1] in followed else acts["move"]), at
+
+
+def test_standard_says_it_on_its_page_and_still_saves_with_the_lines_for_types_in_no_space(hub, server):
+    owner = next(m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main"))
+    change(hub, STANDARD, owner["id"], about="Said again.")
+    assert lines(hub)["Customer"] == "plain"
+    for ref in ("WorkflowSpecification/standard", f"Customer/{hub.records.search('Customer', limit=1)[0]['id']}"):
+        code, page = call(server, "GET", f"/records/{ref}", token(hub, owner["id"]))
+        assert code == 200, (ref, code)
+        assert ("Draft, active, archived" if "Specification" in ref else "Archive") in page
+        assert "Not a type of record a space may hold" not in page
+
+
+def test_its_page_offers_the_moves_and_a_list_says_where_it_is(hub, server):
+    who = desk(hub)
+    rec = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{rec['id']}"
+    offered = lambda: [m["label"] for m in hub.transition_screen(who, ref)["may"]]   # noqa: E731
+    assert offered() == ["Back to draft", "Archive"]
+    cred = token(hub, who["id"])
+    assert 'name="to" value="archived"' in call(server, "GET", f"/records/{ref}", cred)[1]
+    assert "Archive" in call(server, "GET", f"/records/{ref}/moves", cred)[1]
+    hub.move_record(who, ref, ARCHIVED)
+    assert offered() == ["Bring back"]
+    assert hub.stage_of(who, [hub.records.read("Customer", rec["id"])]) == {ref: "Archived"}
+    assert ">Archived<" in call(server, "GET", "/records/Customer", cred)[1]
+
+
+def test_the_access_pages_say_who_takes_its_ways_by_the_move_lists_of_the_types_that_follow_it(hub):
+    mover, other = desk(hub), next(m for m in hub.members("person") if "workshop-front-desk" not in (m.get("roles") or []))
+    for who in (mover, other):
+        (flow,) = [f for f in hub.access_of_member(who)["workflows"] if f["id"] == "plain"]
+        assert {x["can"] for x in flow["exits"]} == {hub.may_take_exit(who, "plain", "archive")}
+    assert hub.may_take_exit(mover, "plain", "archive")
+    (group,) = [f for f in hub.access_of_group("workshop-front-desk")["workflows"] if f["id"] == "plain"]
+    assert all(x["can"] and x["via_work"] for x in group["exits"])

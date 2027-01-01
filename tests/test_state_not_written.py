@@ -2,7 +2,7 @@
 for that state finds it, and its next change says nothing of a state."""
 from conftest import M
 from nova import query
-from specs import lending, space
+from specs import lending, space, without_plain
 from test_check_together import in_force
 
 HEADING = {"id": "Heading", "label": "Heading", "plural": "Headings", "scheme": "workshop-service", "title": "{words}", "owner": ["Space"],
@@ -14,6 +14,7 @@ FLOW = {"id": "heading-flow", "title": "Headings", "record": "Heading", "start":
 
 def test_a_record_with_no_state_written_is_found_where_its_workflow_begins_and_says_nothing_of_it(hub):
     lending(hub)
+    without_plain(hub, "Heading")   # a type from before every type had a workflow
     in_force(hub, ("type", HEADING))
     liam = M(hub, "liam")
     made = hub.create_record(liam, "Heading", {"words": "Before", "owned_by": {"reference": space(hub)}})

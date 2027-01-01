@@ -481,6 +481,8 @@ WRITES = {
     ("nova/hub.py", "Hub.rewrite_record"): "a pack's upgrade step, keeping a record as its new definitions say it; never one in a final state",
     ("nova/hub.py", "Hub._write_listed"): "its place in a list and the section it is in, a reference: never its state",
     ("nova/approved.py", "put_again"): "what Nova itself keeps in force (the standard permission specification), and leaves in force",
+    ("nova/plain.py", "_say_lines"): "an upgrade's: a workflow specification being written names what the one in force now names; its state is what it was",
+    ("nova/plain.py", "_move_as_edit"): "an upgrade's: a permission specification being written says what the one in force now says; its state is what it was",
     ("nova/specifications.py", "give"): "the specifications a space follows, references: never its state",
     ("nova/specification_join.py", "_save"): "an upgrade's: a specification says what others said; nothing is written when one answer would differ",
     ("nova/permission_lines.py", "_name.write"): "an upgrade's: a permission specification is given the name of its record specification, not another state",

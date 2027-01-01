@@ -33,7 +33,7 @@ from . import list_actions, screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
 from . import state_keys
-from . import approved, permission_lines, screen_rows, setup_flow, specification_join, specifications
+from . import approved, permission_lines, plain, screen_rows, setup_flow, specification_join, specifications
 from . import state_moves, type_changes, workflow_naming
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
@@ -3597,11 +3597,14 @@ class CatalogMixin:
             kinds, spaces = specifications.keep(self, actor)
             old = bool(kinds) and specifications.unjoined(self)   # asked here, where what is in force is read once
             types = [self.record_type(t) for t in spaces] if kinds else []   # and the types of spaces, for the same
+            unlooked = not old and bool(kinds) and plain.unlooked(self)   # asked here too, where what is in force is read once
             if not old:
                 screen_rows.follow(self)  # what types still draw is a screen of its own too (#766), with what is read once here
                 screen_rows.mend(self)    # and a specification that was given lines only Standard may have loses them
         for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, rt, old)
+        if unlooked:
+            plain.keep(self, actor)   # (after the change above: Standard's permission lines for a type that came are written by then)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
             specification_join.join(self)
         screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
