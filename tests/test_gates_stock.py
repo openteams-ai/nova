@@ -52,6 +52,7 @@ class Asks(gates.GatesMixin):
     former_checks = lambda self, rt: []   # no types' history here
     pack = None
     _worked_out = lambda self, key, work: work()   # nothing is kept from one question to the next
+    db = SimpleNamespace(get_setting=lambda key: None)   # no field was ever in an access list of its own
     engine = SimpleNamespace(now=lambda: datetime(2026, 11, 20, 9, 0))
     groups = {"una": ["yard-lead"], "bo": ["shipwright"], "yard-agent": ["shipwright"]}
     names = {"yard-lead": "Yard lead", "shipwright": "Shipwright"}

@@ -23,6 +23,8 @@ NEWER = (
          "exit:dms-folder/", "exit:dms-training/read-late:",
          # and of a package's and a template's (test_dms_packages_let_go.py compares those, before and after, for each person)
          "exit:dms-package/withdraw-", "exit:dms-template/propose-withdrawal-draft:",
+         # and of a document's (test_dms_documents_let_go.py compares those, in every state of every kind, for each person)
+         "exit:dms-document/propose-retirement-draft:", "exit:dms-document/discard:",
          "type:PermissionSpecification:",   # #682: who may do what, as records: ``specified`` says who has a part in them
          # #627: the members' records, which every person may view; since #753 a person's, an agent's and a service's each of a type of its own
          "type:UserGroup:", "type:Member:", *(f"type:{t}:" for t in KIND_TYPES.values()),

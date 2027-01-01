@@ -91,7 +91,8 @@ def test_a_gate_keeps_the_edge_back_and_a_condition_takes_it_off_the_page(yard):
     hub, sales = yard
     one = task(hub, sales, "A punt")
     hub.move_record(M(hub, "bo"), one, "quoted")
-    assert offered(hub, "bo", one)["Talk terms"]
+    # what its gate wants filled in, the move's own form asks for: it is offered, and refused without it
+    assert offered(hub, "bo", one)["Talk terms"] is None and 'name="due"' in _get(hub, "bo", f"/records/{one}/move?to=negotiating")
     with pytest.raises((Denied, Invalid)):
         hub.move_record(M(hub, "bo"), one, "negotiating")
     assert status(hub, one) == "quoted" and "Lost" in offered(hub, "bo", one)
