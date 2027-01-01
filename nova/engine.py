@@ -141,9 +141,33 @@ def act_message_send(engine, run, step, params, actor):
         if limited:
             hub._outbox_event(actor, "outbox.held", row)
         return oid
+    each_record = str(engine.each_now() or "")
+    wf = hub.workflow_of(run)[0] if step else None
+    limited = limited_values.quoted_in(engine, run, wf, step, ("subject", "body"), each_record)
+
+    def told(m: dict | None):
+        """The subject, the body and the classes of the message as it goes to ``m``."""
+        if not limited:
+            return subject, body, classes
+        if limited_values.withheld(hub, m, run, limited) is None:   # they read it all: kept from who may not, as it is listed
+            return subject, body, classes | {c for found in limited for c in field_lines.guards_of(hub, found)}
+        ctx = engine.telling_ctx(run)
+        said = [str(limited_values.words_for(engine, m, run, wf, step, k, v, ctx, each_record)) for k, v in (("subject", subject), ("body", body))]
+        if gap and gap not in said[1]:
+            said[1] = f"{said[1].rstrip()}\n\n{gap}"
+        return said[0], said[1], classes
+
     split = _split_for_directive(hub, run, str(to), names)
+    if split is None and limited and str(to).startswith("role:"):   # those who may read it get it whole, the others its name
+        holders = hub.active_holders(str(to)[5:], persons_only=True)
+        if holders and len({told(m)[:2] for m in holders}) > 1:
+            split = [(m, None) for m in holders]
     if split is None:
-        out = {"message_id": put(to, subject, body, classes, files), "to": to}
+        who = str(to).split(":", 1)[-1]
+        reader = next(iter(hub.active_holders(str(to)[5:], persons_only=True)), None) if str(to).startswith("role:") else \
+            hub.member(who) if hub.db.members.exists({"_id": who}) else None
+        said = told(reader)
+        out = {"message_id": put(to, said[0], said[1], said[2], files), "to": to}
         return {**out, "address": to_address["address"]} if to_address else out
     # a message to a role about a file whose directive keeps it from some who hold the role: each holder gets their
     # own, and those it is kept from are told only that there is one, and to open it on the hub
@@ -165,7 +189,7 @@ def act_message_send(engine, run, step, params, actor):
             ids.append(put(f"member:{m['id']}", neutral_scope if kept == "reach" else neutral_subject,
                            NEUTRAL_SCOPE_BODY if kept == "reach" else NEUTRAL_BODY, base))
         else:
-            ids.append(put(f"member:{m['id']}", subject, body, classes, files))
+            ids.append(put(f"member:{m['id']}", *told(m), files))
     return {"message_id": ids[0] if ids else None, "message_ids": ids, "to": to}
 
 
@@ -634,6 +658,13 @@ def act_notice_send(engine, run, step, params, actor):
     held = sorted(visibility.given_classes(wf, step, visibility.input_classes(hub, wf))) if wf else []
     needs = [notices.step(step.id), f": content needs access to: {', '.join(held)}"[:200]] if held else ""
     ids = []
+    each_record = str(engine.each_now() or "")
+    named = limited_values.quoted_in(engine, run, wf, step, ("text",), each_record)
+
+    def text_for(m: dict | None) -> str:
+        if not named:
+            return text
+        return str(limited_values.words_for(engine, m, run, wf, step, "text", text, engine.telling_ctx(run), each_record)).strip()[:200]
 
     def words(m: dict | None, said: str, otherwise="") -> dict:
         # an approved workflow may tell somebody what they can't open; what they could open as it was sent, they read while they can
@@ -642,8 +673,9 @@ def act_notice_send(engine, run, step, params, actor):
 
     def tell(mid: str, opens=None) -> None:
         m = hub.member(mid)
-        ids.append(engine._notice(run, step, [words(m, text, f"Something about {notices.RECORD}")], assignee=mid, priority=prio, about=about or None,
-                                  said={**({"visit": words(m, opens), "summary": words(m, text)} if opens else {}), **({"about": words(m, about)} if about and held else {})}))
+        said = text_for(m)
+        ids.append(engine._notice(run, step, [words(m, said, f"Something about {notices.RECORD}")], assignee=mid, priority=prio, about=about or None,
+                                  said={**({"visit": words(m, opens), "summary": words(m, said)} if opens else {}), **({"about": words(m, about)} if about and held else {})}))
 
     def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
         return engine.may_be_given(m, record)
@@ -683,7 +715,7 @@ def act_notice_send(engine, run, step, params, actor):
                 escalated[m["id"]] = m["name"]
                 tell(m["id"])
         if not next_up:
-            ids += engine.alert(run, step, [words(None, text, f"Something about {notices.RECORD}")], role=esc, priority=prio, about=about or None)
+            ids += engine.alert(run, step, [words(None, text_for(None), f"Something about {notices.RECORD}")], role=esc, priority=prio, about=about or None)
     return {"told": list(told.values()), "notices": ids,
             "summary": (f"Told {', '.join(told.values())}" if told else
                         "Nobody on duty who can see the record is in the group: the next in line was told"
@@ -4557,6 +4589,14 @@ class Engine:
                 return fn(self, run, step, params, actor) or {}
         finally:
             self._via, self._local.quoting = before, quoting
+
+    def telling_ctx(self, run: dict) -> dict:
+        """What a step's parameters are filled from, as the step running now fills them (its ``for_each`` item included)."""
+        live = self._live_ctx(run)
+        if each := self.each_now():
+            record = self.hub.records.read(*str(each).split("/", 1)) if "/" in str(each) else None
+            live = {**live, "each": each, "each_record": record or {}}
+        return live
 
     def inputs_came_from(self, run: dict, step) -> dict:
         """The limited fields behind each input a step gives to the run it starts."""

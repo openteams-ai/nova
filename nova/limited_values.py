@@ -271,3 +271,33 @@ def entry_told(hub, member: dict, run: dict, wf, path: str, value):
 def params_told(hub, member: dict, run: dict, wf, step, params: dict) -> dict:
     """A step's parameters, filled in, as ``member`` may read them."""
     return _params_told(hub, member, hub.engine, run, wf, step, step.params, params) if anything_limited(hub) else params
+
+
+# ----------------------------------------------------------------------------------------------------- at telling people
+def quoted_in(engine, run: dict, wf, step, keys, each_record: str = "") -> set[str]:
+    """The limited fields the parameters ``keys`` of ``step`` put in words."""
+    said = [(step.params or {}).get(k) for k in keys] if step else []
+    return of(engine, run, wf, said, each_record, step.for_each) if step and anything_limited(engine.hub) else set()
+
+
+def words_for(engine, member: dict | None, run: dict, wf, step, key: str, value, ctx: dict, each_record: str = ""):
+    """The parameter ``key`` of ``step`` (``value``, as filled in) as it is told to ``member`` (None: somebody outside, who
+    reads no limited field): where it quotes a field they may not read, the field's name stands in its place."""
+    raw = (step.params or {}).get(key)
+    if not isinstance(raw, str):
+        return value
+
+    def named(m):
+        says = withheld(engine.hub, member, run, of(engine, run, wf, m.group(0), each_record, step.for_each))
+        return f"({says})" if says else m.group(0)
+    changed = TEMPLATE.sub(named, raw)
+    return value if changed == raw else engine._render({key: changed}, ctx)[key]
+
+
+def says_quoted(engine, wf, step) -> set[str]:
+    """As :func:`quoted_in`, of a workflow as it is written, before any run of it."""
+    ahead = {"record": f"{wf.record or ''}/", "ctx": {}}
+    return quoted_in(engine, ahead, wf, step, TOLD.get(step.action, ()))
+
+
+TOLD = {"message.send": ("subject", "body"), "notice.send": ("text",)}   # what of each is words people are told

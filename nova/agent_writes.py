@@ -17,7 +17,7 @@ import json
 import re
 from types import SimpleNamespace
 
-from . import acting, cited, field_lines, schema, visibility, web_access
+from . import acting, cited, field_lines, limited_values, schema, visibility, web_access
 from .store import utcnow
 from .workflows import TEMPLATE
 
@@ -357,7 +357,7 @@ def signed(engine, member: dict, item: dict, run: dict, cause=None) -> None:
 # ------------------------------------------------------------------------------------- what is copied on by another automation
 _QUOTED = re.compile(r"(?<![\w.])(each_record|record)(?:\.(\w+))?")
 _WRITES_WORDS = ("record.update", "record.create", "record.child", "record.comment")
-KEEPS_WORDS = (*_WRITES_WORDS, "notice.send", "booking.book")   # what of a record a step quotes stays here for people to read (``kept_apart``)
+KEEPS_WORDS = (*_WRITES_WORDS, "booking.book")   # what of a record a step quotes stays here for people to read (``kept_apart``)
 
 
 def quoted(params: dict) -> dict[str, set[str]]:
@@ -690,6 +690,15 @@ def told(hub, wf) -> list[str]:
     """What the workflow lets happen to an agent's words, a line each, for who approves it: a module's (``web_access.unread_in``), and the
     steps of the organization's own actions."""
     out = web_access.unread_in(wf, hub.pack)
+    for s in wf.steps:
+        for found in sorted(limited_values.says_quoted(hub.engine, wf, s)):
+            tid, _, name = found.partition(".")
+            rt = hub.record_type_for_reading(tid)
+            f = next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)
+            if f is not None:
+                what = "a message" if s.action == "message.send" else "a notice"
+                out.append(f"“{s.title}” puts the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)} in {what}. Only some "
+                           "may read it: everyone else is told that it is not shown to them.")
     steps = {s.id: s for s in wf.steps}
     from . import through
     for s in wf.steps:

@@ -127,6 +127,14 @@ def with_gone(hub, rt) -> list[dict]:
     return out
 
 
+def guards_of(hub, found: str) -> set[str]:
+    """:func:`guards` of the field named ``Type.field``, without the record's own class."""
+    tid, _, name = found.partition(".")
+    rt = hub.record_type_for_reading(tid)
+    f = next((g for g in held(hub, rt) if g["name"] == name), None)
+    return guards(hub, rt, f) - {rt.scheme} if f is not None else set()
+
+
 def held(hub, rt) -> list[dict]:
     """Every field a record of ``rt`` may hold a value in: the type's own, and those it had (:func:`gone`)."""
     return [*rt.fields, *gone(hub, rt)] if rt is not None else []
