@@ -692,9 +692,10 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
     if a.reads and "/" in ref and hub.is_a(ref.split("/")[0], a.record):
         rt = hub.record_type(ref.split("/")[0])
         try:
-            record = answers._give(answers._read(member, rt, ref.split("/", 1)[1]), a.reads)
-            if a.gives and record is not None:   # whether it is where its workflow starts, which the name of its state does not say
-                record = record | {"at_start": hub.at_start(hub.records.read(*ref.split("/", 1)))}
+            seen = answers._read(member, rt, ref.split("/", 1)[1])
+            record = answers._give(seen, a.reads)
+            if a.gives and record is not None:   # whether it is where its workflow starts, which the name of its state does not say: of the
+                record = record | {"at_start": hub.at_start(seen)}   # revision they are shown, never that a draft of it is under way
         except asksmod.Refused:
             record = None
     given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,

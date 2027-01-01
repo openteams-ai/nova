@@ -6,7 +6,7 @@ import pytest
 
 from builders import org as orgs
 from conftest import M
-from dmstree import doc, ref, space
+from dmstree import decide, doc, ref, revise_document, space
 from nova import list_actions
 from nova import pack as packmod
 from test_dms_packages_let_go import BEFORE
@@ -51,6 +51,19 @@ def test_an_organization_from_before_has_the_card_after_the_upgrade(hub, tmp_pat
     assert hub.screen_for(hub.record_type("Document"), "beside", hub.records.read(*draft.split("/"))).id == "dms-document-beside"
     got = list_actions.worked_out(hub, M(hub, "sam"), "dms.fields-to-fill", draft)
     assert [r["cells"][0] for r in got["rows"]] == ["Client (still shows the template's guidance)"]
+
+
+def test_who_is_shown_the_revision_in_force_is_not_told_of_the_draft_beside_it(dms):  # noqa: F811
+    raw = docx(para("Client: ", sdt(1, "client", "Client")))
+    mine = ref(doc(dms, "sam", "Brief", space(dms, "Work"), ("Brief.docx", raw)))
+    asked = lambda who: list_actions.worked_out(dms, M(dms, who), "dms.fields-to-fill", mine)["rows"]
+    assert asked("sam")
+    dms.update_record(M(dms, "sam"), mine, {"status": "review"})
+    decide(dms, mine, "approve", "amara", workflow="dms-document")
+    assert dms.read_record(M(dms, "liam"), mine)["status"] == "released" and asked("liam") == [] == asked("sam")
+    revise_document(dms, mine)
+    assert dms.read_record(M(dms, "liam"), mine)["status"] == "released" and dms.at_start(dms.records.read(*mine.split("/")))
+    assert asked("sam") and asked("liam") == []
 
 
 @pytest.mark.integration   # a browser
