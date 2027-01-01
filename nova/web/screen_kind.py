@@ -66,6 +66,10 @@ def _entry(block: dict, placed: bool):
             out["title"] = str(block["title"])
         elif (was or {}).get("title") != "":
             out.pop("title", None)
+        if str(block.get("when") or "").strip():
+            out["when"] = str(block["when"]).strip()
+        else:
+            out.pop("when", None)
     else:
         out = {**(was or {}), "field": str(block["field"])}
     at = block.get("grid") if placed else None
@@ -97,6 +101,8 @@ def _blocks(entries: list, tab: int, own_name, more: dict) -> list[dict]:
             b = {"field": name, "is": own_name(name), "tab": tab, **more}
         if isinstance(x, dict):
             b["entry"] = x
+            if _is_widget(x) and x.get("when") is not None:
+                b["when"] = x["when"]
             if x.get("width") is not None:
                 b["width"] = x["width"]
             if isinstance(x.get("at"), dict):
@@ -126,14 +132,15 @@ OF = re.compile(r"(?<![\w.])of\.(~?\w+)")   # a field of the page's own record, 
 ON_PAGE = re.compile(r"(?<![\w.])record\.(~?\w+)")   # and in its ``when``, which is asked of that record
 
 
-def _renamed(sc: dict, names: dict, conditions: dict | None = None) -> dict:
+def _renamed(sc: dict, names: dict, conditions: dict | None = None, when: dict | None = None) -> dict:
     """The text's data with the fields of ``names`` called as it says; ``conditions``: what a widget's condition calls the fields
-    of the page's record (else ``names``)."""
+    of the page's record (else ``names``); ``when``: what its ``when`` does, which reads a field by either word (else as ``conditions``)."""
     of = names if conditions is None else conditions
+    asked = of if when is None else when
 
     def entry(x):
         if _is_widget(x) and isinstance(x.get("when"), str):
-            x = {**x, "when": ON_PAGE.sub(lambda m: f"record.{of.get(m.group(1), m.group(1))}", x["when"])}
+            x = {**x, "when": ON_PAGE.sub(lambda m: f"record.{asked.get(m.group(1), m.group(1))}", x["when"])}
         if _is_widget(x) and isinstance(x.get("where"), str):
             x = {**x, "where": OF.sub(lambda m: f"of.{of.get(m.group(1), m.group(1))}", x["where"])}
         if _is_widget(x):
@@ -190,7 +197,10 @@ class ScreenKind(CanvasKind):
                  if (own := self.own_name(n)) in self.unseen}
         read = {p for t in sc.get("tab") or [] for x in t.get("fields") or [] if _is_widget(x) and isinstance(x.get("where"), str)
                 for p in OF.findall(x["where"])} & set(self.kept_at)
-        return remarks.dumps(_renamed(sc, names, self.kept_at)) if names or read else source
+        when = {**self.unseen, **self.kept_at}
+        read |= {p for t in sc.get("tab") or [] for x in t.get("fields") or [] if _is_widget(x) and isinstance(x.get("when"), str)
+                 for p in ON_PAGE.findall(x["when"])} & set(when)
+        return remarks.dumps(_renamed(sc, names, self.kept_at, when)) if names or read else source
 
     def unmask(self, source: str) -> str:
         if not self.seen_as or "~" not in source:
@@ -199,7 +209,7 @@ class ScreenKind(CanvasKind):
             sc = remarks.raw(source)
         except remarks.TextError:
             return source
-        return remarks.dumps(_renamed(sc, self.seen_as, self.at_seen))
+        return remarks.dumps(_renamed(sc, self.seen_as, self.at_seen, {**self.seen_as, **self.at_seen}))
 
     def scrubbed(self, words: list[str]) -> list[str]:
         """Problems, with no field the person may not read named in them."""

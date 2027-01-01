@@ -451,3 +451,39 @@ def test_a_type_s_page_says_which_screens_each_specification_shows_it_on(lending
     assert f'href="/define/screens/new?for=EquipmentLoan&use=create&in={SCREENS}%2F' in page
     assert '<a class="btn secondary" href="/define/screens/new?for=EquipmentLoan">New screen for an equipment loan</a>' in page
     assert "new-screen" not in _get(hub, "rana", "/define/types/EquipmentLoan/edit")
+
+
+# ------------------------------------------------------------------------------------------------ when a widget is there
+def widgeted(when: str | None = None) -> dict:
+    said = {"widget": "details", "title": "Soundings", "fields": ["depth"], **({"when": when} if when else {})}
+    return {**SCREEN, "shows": True, "tab": [{"label": "Main", "fields": ["name", said]}]}
+
+
+def test_when_a_widget_is_there_is_set_changed_and_taken_off_on_the_canvas(hub):
+    put(hub, "type", BERTH)
+    put(hub, "screen", widgeted())
+    held_ = opened(hub, query="?for=Berth")["doc"]
+    assert "when" not in held_["block"][1]
+    held_["block"][1]["when"] = " record.depth != null "
+    assert remarks.raw(checked(hub, held_)["source"])["tab"][0]["fields"][1]["when"] == "record.depth != null"
+    put(hub, "screen", widgeted("record.at_start"))
+    got = opened(hub, query="?for=Berth")["doc"]
+    assert got["block"][1]["when"] == "record.at_start"
+    assert saved_unchanged(hub, "berth-create") == in_force(hub, "screen", "berth-create")
+    got["block"][1]["when"] = ""
+    assert "when" not in checked(hub, got)["source"]
+
+
+def test_a_field_the_person_may_not_read_is_not_named_in_a_when_and_stays_there(hub):
+    rana = M(hub, "rana")
+    scheme = next(c["id"] for c in hub.data_classes() if not hub.allowed(rana, "view", ("scheme", c["id"])))
+    kept = {**BERTH, "field": [*BERTH["field"], {"name": "mooring_fee", "label": "Mooring fee", "type": "number", "scheme": scheme}]}
+    for doc_kind, doc in (("type", kept), ("screen", widgeted("record.mooring_fee != null"))):
+        version = hub.propose(doc_kind, M(hub, "amara"), json.dumps(doc))["version"]
+        other = next(m for m in ("liam", "amara", "rana", "noor") if m != "amara" and hub.is_policy_owner(M(hub, m)))
+        hub.approve(M(hub, other), doc_kind, doc["id"], version)
+    got = opened(hub, query="?for=Berth")
+    assert "mooring" not in json.dumps(got).lower() and got["doc"]["block"][1]["when"] == "record.~p0 != null"
+    said = checked(hub, got["doc"])
+    assert "mooring" not in json.dumps(said).lower() and said["problems"] == []
+    assert saved_unchanged(hub, "berth-create") == in_force(hub, "screen", "berth-create")

@@ -383,3 +383,22 @@ def test_the_word_that_a_tab_is_empty_stands_in_the_canvas_and_not_over_its_tabs
         tab.until('document.querySelector(".dz-palette [data-kind]") && !document.getElementById("dz-empty").hidden')
         assert tab.run("""(() => { const m = document.getElementById("dz-empty").getBoundingClientRect(),
           c = document.getElementById("dz-canvas").getBoundingClientRect(); return m.top >= c.top && m.bottom <= c.bottom; })()""")
+
+
+def test_when_a_widget_is_there_is_said_in_its_settings(hub):
+    put(hub, "type", BERTH)
+    put(hub, "screen", {"id": "berth-view", "title": "Berth", "for": "Berth", "shows": True, "tab": [
+        {"label": "Main", "fields": ["name", {"widget": "details", "title": "Soundings", "fields": ["depth"]}]}]})
+    with opened(hub) as tab:
+        tab.go("/define/screens/berth-view/edit?for=Berth")
+        tab.until('document.querySelectorAll("#dz-canvas .dz-w").length === 2 && document.querySelector("#dz-status .done")')
+        open_field(tab, "Soundings")
+        add = lambda words: tab.run(f"""(() => {{ const s = document.getElementById("dz-w-when-add");
+            s.value = [...s.options].find((o) => o.textContent === {json.dumps(words)}).value;
+            s.dispatchEvent(new Event("change", {{ bubbles: true }})); }})()""")
+        add("it is where its workflow starts")
+        add("Depth is filled in")
+        assert tab.run('document.getElementById("dz-w-when").value') == "record.at_start and record.depth"
+        done(tab)
+        propose(tab)
+    assert remarks.raw(waiting_screen(hub, "berth-view")["source"])["tab"][0]["fields"][1]["when"] == "record.at_start and record.depth"

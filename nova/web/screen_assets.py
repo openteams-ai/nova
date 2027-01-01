@@ -139,6 +139,21 @@ window.PH.canvas(root, (c) => {
       } }), " ", label)));
     panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Shown beside the name"), el("ul", {}, rows)));
   }
+  // when a widget is there: a condition as a view's is, asked of the record of the page
+  function whenPanel(panel, w) {
+    const s = input(w.when || "", (v) => { if (v) w.when = v; else delete w.when; c.changed(); }, { id: "dz-w-when", spellcheck: "false" });
+    panel.append(field("Shown when", s, "Always, when left empty. As a view says it, like record.status != 'done'; not turns a part round."));
+    const add = c.choose([["record.at_start", "it is where its workflow starts"],
+      ...Object.entries(F).filter(([, f]) => f.offered).map(([n, f]) => ["record." + n, f.label + " is filled in"])], "", (v) => {
+      if (!v) return;
+      const now = (w.when || "").trim();
+      w.when = !now ? v : (/\bor\b/.test(now) ? "(" + now + ")" : now) + " and " + v;
+      c.drawPanel(); c.changed(true);
+      document.getElementById("dz-w-when-add").focus();
+    }, "Choose what must be so");
+    add.id = "dz-w-when-add";
+    panel.append(field("Add to it", add));
+  }
   return {
     blocks: "block", drawn: "widgets", draft: boot.draft, extra: () => boot.extra, grid: null,
     tabs: "tabs", newTab: () => ({ label: "", fields: [] }),
@@ -179,9 +194,11 @@ window.PH.canvas(root, (c) => {
       if (ordered) panel.append(el("p", { class: "muted small", role: "status" }, ordered));
     },
     panelBlock: (panel, w) => {
-      if (isViewer(w)) { viewerPanel(panel, w); return; }
-      if (LISTS[w.widget]) { listPanel(panel, w); return; }
-      if (w.widget) { detailsPanel(panel, w); return; }
+      if (w.widget) {
+        if (isViewer(w)) viewerPanel(panel, w); else if (LISTS[w.widget]) listPanel(panel, w); else detailsPanel(panel, w);
+        if (!w.locked) whenPanel(panel, w);
+        return;
+      }
       const f = of(w);
       if (w.locked) panel.append(note(w.added ? w.locked + ": it is changed there." : w.locked));
       if (String(w.field).startsWith("~")) return;

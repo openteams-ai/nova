@@ -1364,6 +1364,7 @@ Any widget may say `when`: a condition in the words of a view's, asked of the re
 `"when": "record.at_start and not record.left_blank"`. The widget is there only while it holds, and a list's action is then not asked at
 all. `record.at_start` says the record is where its workflow starts, whatever that state is called (a field of that name is the field).
 A condition that names a field the type has not got is refused.
+On the canvas it is **Shown when** in a widget's settings, with a list that adds "is where its workflow starts" or that a field is filled in.
 
 #### Cards beside a page
 
