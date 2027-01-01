@@ -48,10 +48,10 @@ def _documents(h, ref):
 
 
 def _ready(h, ref):
-    h.ref, h.docs, h.screen = ref, package_docs(h, ref), h._lib.screen
+    h.ref, h.docs, h.still = ref, package_docs(h, ref), h._lib.screen
     h.engine._now = NOON
-    h.screen._READ.clear()
-    h.screen._PAGES.clear()
+    h.still._READ.clear()
+    h.still._PAGES.clear()
     return h
 
 
@@ -388,8 +388,8 @@ def test_pages_that_cannot_be_counted_are_said_never_shown_as_none(drafting, mon
     assert tags(row) == ["Not all counted"] and row["detail"] == (
         f"{budget}: 1 of 5. Not a Word document, so not counted: {cost} (at most 3). "
         f"The office editor could not count the pages (it may not be set up): {cover} (at most 2).")
-    h.screen._PAGES.clear()
-    monkeypatch.setattr(h.screen, "COUNTED", 1)                                                  # a view lays out only so many files: the next one goes on
+    h.still._PAGES.clear()
+    monkeypatch.setattr(h.still, "COUNTED", 1)                                                  # a view lays out only so many files: the next one goes on
     asked = counts(h, monkeypatch, Budget_note=6, Cover_sheet=1)
     assert f"Not counted yet: {cover} (at most 2)." in rows(page(h, **one))[PAGES]["detail"] and len(asked) == 1
     assert card(h)[PAGES][2] == (f"{budget}: 6 of 5. Not a Word document, so not counted: {cost} (at most 3). "
@@ -539,7 +539,7 @@ def test_the_documents_are_read_in_one_query_however_many_there_are(drafting, mo
     asked, real, many = [], h.records.read, h.records.read_many
     monkeypatch.setattr(h.records, "read", lambda t, i: asked.append(t) or real(t, i))
     monkeypatch.setattr(h.records, "read_many", lambda r: asked.append("many") or many(r))
-    h.screen._documents(h, h.member("ethan"), h.ref)
+    h.still._documents(h, h.member("ethan"), h.ref)
     assert asked == ["many"] and len(refs) == 4
 
 
@@ -578,7 +578,7 @@ def test_a_submission_with_no_documents_yet_says_why_and_who_has_to_act(firm):
     assert card(h) is None                                                                          # the strip says what it waits for
     assert said(h, OPEN) == ("No documents yet", "attention", "No released template is for its agency and phase: Priya Singh has to choose one.")
     assert said(h, PRICE)[0] == "Not known" and said(h, SIGNED)[0] == "2 missing" and said(h, CLOSING)[0] == "In 52 days"
-    looking = h.screen._open(h, read(h, h.ref), {"documents": [], "at": {"state": "finding"}})        # the moment before, while Nova looks
+    looking = h.still._open(h, read(h, h.ref), {"documents": [], "at": {"state": "finding"}})        # the moment before, while Nova looks
     assert tags(looking) == ["No documents yet"] and looking["detail"] == "Nova is looking for the template of its agency and phase."
     shown = page(h, of=h.key_of(h.ref))
     assert len(shown["sections"]) == 1 and shown["sections"][0]["rows"][0]["tags"][0]["text"] == "Template missing"
@@ -597,7 +597,7 @@ def test_the_page_lists_every_submission_in_work_the_nearest_closing_date_first_
         keys.append(h.key_of(f"SbirPackage/{rec['id']}"))
     first = [sec["title"].split(" ", 1)[0] for sec in page(h)["sections"] if "documents" not in sec["title"]]
     assert first == [keys[1], keys[0], keys[2]]                                                     # one with no closing date is last
-    monkeypatch.setattr(h.screen, "SHOWN", 2)
+    monkeypatch.setattr(h.still, "SHOWN", 2)
     assert "1 more says what is open on its own page" in page(h)["lines"][1] and keys[2] not in str(page(h))
     assert {sec["title"].split(" ", 1)[0] for sec in page(h, of=keys[0])["sections"]} == {keys[0]}
     now = rows(page(h, of=keys[0]))["The submission"]

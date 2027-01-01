@@ -35,7 +35,8 @@ def bring(hub) -> None:
         rt = hub.record_type(sc.of_type) if sc is not None and sc.of_type else None
         for name in said["as"] if rt is not None else ():
             key = f"{sid} {rt.id} {name}"
-            if key not in done and not screensmod.misfits(rt, name, sc):
+            # a type whose own text still says a screen for the name keeps it: what it says counts until it no longer does
+            if key not in done and name not in rt.shared_screens and rt.own_screen(name) is None and not screensmod.misfits(rt, name, sc):
                 keys.append(key)
                 rows.append({"type": rt.id, "action": name, "screen": sid})
     if keys:

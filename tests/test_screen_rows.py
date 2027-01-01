@@ -136,3 +136,11 @@ def test_what_a_module_s_type_no_longer_draws_is_on_the_same_forms_in_every_spac
     assert hub.screen_for(hub.record_type("Loan"), "create", recs[1]).id == "loans-intake"
     assert hub.screen_for(hub.record_type("Loan"), "view", recs[1]).id == "loan-view"
     assert hub.verify()["problems"] == []
+
+
+def test_a_type_that_still_says_its_own_screen_keeps_it_though_a_module_ships_one(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[DRAWN], screens=[SAID])
+    put_in(hub)
+    assert rows(hub) == []
+    assert [t["label"] for t in hub.screen_for(hub.record_type("Loan"), "create").tabs] == ["Tool", "More"]

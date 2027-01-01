@@ -94,7 +94,7 @@ def test_whoever_may_not_open_a_document_learns_neither_its_name_nor_its_figures
 # ------------------------------------------------------------------------------------------------ the page's list of documents
 def documents(h, who="ethan"):
     """The second list of the module's page, and the line said above it, each row as the own action would give it."""
-    S = h.screen
+    S = h.still
     ref, rec = S._one(h, h.member(who), h.ref)
     got = S.look(h, h.member(who), ref, rec, [S.COUNTED])
     rows = [(r["ref"], r["text"], "; ".join(t["text"] for t in r["tags"]), "attention" if any(t.get("tone") == "attention" for t in r["tags"]) else "",

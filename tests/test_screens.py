@@ -430,9 +430,11 @@ def test_only_the_hub_is_asked_which_screen_a_record_has():
     """A type answers for the screens it draws itself and for no other (``own_screen``), so a reader that asked it would show a
     record without the screen it shares. The pages of a specification also match: they say in words what a type's usual screen is, for the
     list of screens they edit, and show no record on it. ``web/screen_kind.py`` asks it to make a screen written in a type one of its own,
-    and ``origins.py`` to say which module a screen came with."""
+    ``origins.py`` to say which module a screen came with, ``screen_rows.py`` to carry what a type draws into a screen of its
+    own, and the page of a specification's change to say whether a name would be left with none."""
     top = Path(schema.__file__).parent
     asks = re.compile(r"\.own_screen\b|\.screens(\.(get|items|values)\b|\[)|\.shared_screens\.get\b")
     found = {p.relative_to(top.parent).as_posix() for d in (top, top.parent / "modules") for p in d.rglob("*.py") if asks.search(p.read_text())}
     assert found == {"nova/schema.py", "nova/catalog.py", "nova/type_changes.py", "nova/specification_effects.py", "nova/web/specification_screens.py",
-                     "nova/web/screen_kind.py", "nova/origins.py"}
+                     "nova/web/screen_kind.py", "nova/origins.py", "nova/screen_rows.py",
+                     "nova/web/specification_changes.py"}
