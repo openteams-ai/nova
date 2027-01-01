@@ -25,7 +25,7 @@ def test_the_records_of_an_upgrades_definitions_come_with_them_when_everyone_is_
     state, hub, _ = waits
     before = everything(hub)
     assert stand(hub) == {"Pump": ("in-force", 1)}
-    with pytest.raises(LockOutNeeded, match=r"\(Pumps\)"):   # what the organization has is counted and named, not what Nova keeps of the definitions
+    with pytest.raises(LockOutNeeded, match=r"\(Pumps, Workflow specifications\)"):   # what the organization has is counted and named (the kind that comes with it goes into Standard, as a plain one), not what Nova keeps of the definitions
         upgraded(hub)
     assert everything(hub) == before
     upgraded(hub, lock_out=True)
@@ -35,7 +35,7 @@ def test_the_records_of_an_upgrades_definitions_come_with_them_when_everyone_is_
 
 def test_the_records_of_an_upgrades_definitions_are_one_step_with_it(waits, monkeypatch):  # noqa: F811
     state, hub, _ = waits
-    monkeypatch.setattr(type(hub), "ONE_STEP", 4)   # the three pumps and the record of the group that comes with them, not those of the definitions
+    monkeypatch.setattr(type(hub), "ONE_STEP", 5)   # the three pumps, the record of the group that comes with them and Standard's line for the new kind, not the definitions' records
     hub = whole_or_not_at_all(state, monkeypatch, upgraded)
     assert stand(hub) == {"Pump": ("in-force", 2), "Valve": ("in-force", 1)} and not hub.definition_record_problems()
 

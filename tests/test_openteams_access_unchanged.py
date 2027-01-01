@@ -17,6 +17,7 @@ NEWER_HERE = NEWER + (
     "exit:sbir-submission/check-again:",
     "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:", "exit:sbir-submission/template-released:", "exit:sbir-submission/another-way:",
     "exit:sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
+    "exit:sbir-batch/archive:", "exit:sbir-batch/bring-back:",   # #768: a released batch is archived and brought back (checked below)
     "exit:sbir-batch/researched:",   # #464: the researcher agent's, which its group alone takes
     "exit:sbir-submission/researched:", "exit:sbir-submission/research-again:",
     "exit:sbir-submission/without-research:",   # #464: the deep research before the fill
@@ -75,6 +76,9 @@ def test_what_each_member_may_do_is_what_it_was(tmp_path, monkeypatch):
                                                                "final-to-rfi")]
     for who, may in table.items():   # whoever set the stage by editing the page moves it, and nobody else
         assert [e for e in stages if e in may] == (stages if "type:SolicitationPage:edit" in may else []), who
+    kept = ["exit:sbir-batch/archive:take", "exit:sbir-batch/bring-back:take"]
+    for who, may in table.items():   # whoever moves a batch, and nobody else
+        assert [e for e in kept if e in may] == (kept if "type:SbirBatch:move" in may else []), who
 
 
 def test_a_director_was_given_nothing_but_those(tmp_path, monkeypatch):
