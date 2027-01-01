@@ -9,6 +9,7 @@ import pytest
 
 from conftest import M, item_for
 from dmstree import decide, doc, read, ref, release, space, status
+from nova import list_actions
 from test_dms_required_fields import (dlib, dms, docs_of, edit_file, file_of, filled_by_a_member, made, sources)  # noqa: F401 - dms: a fixture
 from test_dms_pptx_fill import deck, para as slide_para, shape
 from test_dms_templates import docx, fake, para, sdt  # noqa: F401 - fake: a Collabora that reads and fills
@@ -59,14 +60,14 @@ def test_a_field_filled_in_the_file_alone_counts_as_filled_for_the_card_the_warn
     h.records.update("Document", d.split("/")[1], {**read(h, d), "to_fill": True})   # a flag an older version left: nothing reads it
 
     def said():
-        return (mod.panel_fields_to_fill(h, M(h, "sam"), d, read(h, d)),
+        return (list_actions.worked_out(h, M(h, "sam"), "dms.fields-to-fill", d)["rows"],
                 mod.provide_still_to_fill(h.engine, {"record": d}, None, M(h, "amara")),
                 mod.lib.templates.fill_start_guard({}, asked, hub=h))
     card, warned, refused = said()
     assert card and warned and refused == []
     save(h, d, para("Client: ", filled(1, "client", "Client", "Acme (invented)")), para("Theme: ", filled(2, "theme", "Theme", "Depot")))
     card, warned, refused = said()
-    assert card is None and warned == [] and "no fields still to fill" in refused[0]
+    assert card == [] and warned == [] and "no fields still to fill" in refused[0]
 
 
 def test_making_and_filling_a_document_keeps_no_copy_of_its_fields_on_the_record(dms, fake):
