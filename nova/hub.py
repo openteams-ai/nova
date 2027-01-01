@@ -11391,7 +11391,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       run_id: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
                       authors: list[str] | None = None, as_it_was: bool = False, limit: list[str] | None = None,
-                      sent_about: list[str] | None = None, copied_from: str | None = None, comment: str | None = None) -> dict:
+                      sent_about: list[str] | None = None, copied_from: str | None = None, comment: str | None = None,
+                      limited_to: list[str] | None = None) -> dict:
         """A new record, by whoever is on the type's Create list, with or without Edit; what is given with it (its files, links, rows and
         owner) is part of making it.
 
@@ -11412,7 +11413,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``limit``: a space that a person makes on its page is private from the start: who may see it, each ``member:<id>`` or ``group:<id>``
         (``_limit_as_made``). ``sent_about``: the records that somebody outside sent this about (``portal.sent_about``): it starts with their
         limits (``limit_as``). ``comment``: said on its first version, as a change's is (core 1.317). ``copied_from``: the record it is a copy of, which its page links to ("Copied from"). Whatever makes a copy says so
-        here. A copy is of the contents alone: no limit comes with it, and where it is kept says who may see or change it."""
+        here. A copy is of the contents alone: no limit comes with it, and where it is kept says who may see or change it.
+
+        ``limited_to``: the groups that a space a part ships is limited to from its first write (``nova/shipped.py``); Nova's own writing only,
+        as ``as_it_was`` is."""
         rt = self._creatable(rtype)
         if why := self.automation_refusal(rt, member, run_id):
             raise Denied(why)
@@ -11470,6 +11474,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not as_it_was and not getattr(self, "_upgrading", False):   # the start of its workflow, before anything is written
             self.require_start_gates(member, rt, {"resourceType": rtype, **data}, run_id, not start_workflow)
         private = self._limit_as_made(member, rt, limit) if limit is not None else None
+        if limited_to:
+            assert as_it_was and member.get("id") == limitsmod.NOVA["id"]   # (no request and no workflow gives it)
+            private = ([], list(limited_to))
         with self.db:  # the clash check and the write are one step: two people booking one time are never both told yes
             born = schema.first(data, lc["path"]) if lc else None
             if born is not None and born != lc.get("initial"):  # made in a state: a move as much as any other

@@ -33,6 +33,11 @@ installing something.
 said right after (``content``): a record is unchanged here while it still says that. Nova writes them, never whoever
 installed the module: nobody gains a right to these records by installing something.
 
+* A space's file may say which groups it is limited to (``"@limited_to": ["<group id>", ...]``), groups of the part's own or of the
+  organization: never people, never everyone. It is private from its first write, whoever installs reads who will open it, and no
+  later version touches that. A group that is not there refuses the install. Where a space of that name is there already, that one
+  is left alone and this one is not made. Nova gives it the organization's specifications.
+
 ``nova/view_records.py`` ships views the same way."""
 from __future__ import annotations
 
@@ -47,6 +52,7 @@ from .setup_space import RULE
 from .workflows import DefinitionError
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+NAME_TAKEN = "a space of that name is there already: it is left alone, and this one is not made"
 
 
 def canonical(x) -> str:
@@ -98,8 +104,9 @@ class ShippedRecordsMixin:
             for ref, text in {**part.record_sources, **self._view_files(part)}.items():
                 held = out.get(ref)
                 clash = held["module"] if held and pid else ""
+                limit = part.record_limits.get(ref) or (held or {}).get("limit")   # (the overlay's file in place of a module's opens nothing)
                 out[ref] = {**(held if clash else {"module": pid, "version": part.version, "text": text}), "added": {},
-                            **({"clash": pid} if clash else {})}
+                            **({"clash": pid} if clash else {}), **({"limit": limit} if limit else {})}
         for pid, part in parts:
             for ref, rows in {**part.record_additions, **self._view_additions(part, pid)}.items():
                 if ref in out:
@@ -239,7 +246,18 @@ class ShippedRecordsMixin:
             whole = self._but_groups(rt, self._with_added(text, added))
             if why := begins_at.refusal(self, rt, {"resourceType": rtype, "id": rid, **whole}):
                 raise Invalid(why)
-            self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause, as_it_was=True)   # (what is asked on the way there was looked at just now)
+            if limit := w.get("limit"):
+                if not self.limited_as_made(rt):
+                    raise Invalid(f"only a space may say who sees it: {schema.a_an(schema.mid_sentence(rt.label))} is not one that can")
+                if gone := [g for g in limit if not self._role_known(g)]:
+                    raise Invalid("; ".join(f"there is no group {g!r}" for g in gone))
+                if self._space_called(whole.get("name")):   # the organization's own: not touched, and not doubled
+                    now["waiting"] = NAME_TAKEN
+                    self._note_shipped(row, now)
+                    return "waiting"
+                whole = {**self.space_defaults(rt.id, whole), **whole}   # (the organization's specifications, which no file of a part can name)
+            self.create_record(NOVA, rtype, {**whole, "id": rid}, cause=cause, as_it_was=True,   # (what is asked on the way there was looked at just now)
+                               limited_to=limit)
             rec = self.records.read(rtype, rid)
             now.update(took=text, added=added, content=self._said_by_record(rt, rec), aside=None, limited=None)
             self._ship_limit(rt, ref, now, cause)
@@ -284,6 +302,23 @@ class ShippedRecordsMixin:
             now["content"] = self._said_by_record(rt, rec)
         self._note_shipped(row, now)
         return "updated"
+
+    def _space_called(self, name) -> bool:
+        """Whether a space of any type is called ``name``, however it is written, whoever may see it."""
+        fold = lambda v: " ".join(str(v or "").split()).casefold()   # noqa: E731
+        return bool(fold(name)) and any(fold(r.get("name")) == fold(name) and not self.is_gone(r)
+                                        for t in self.space_types() for r in self.records.search(t, limit=None))
+
+    def _private_words(self, m, groups: list[str]) -> str:
+        """Who a space that the part ``m`` ships will be open to, by the names of the groups, those it brings among them."""
+        names = {g["id"]: g["name"] for g in [*self.roles(), *m.needs_groups, *m.roles]}
+        return f"made private: only {', '.join(f'{names.get(g, g)} ({g})' for g in groups)} may open it"
+
+    def shipped_space_is(self, mid: str, ref: str) -> bool:
+        """Whether ``ref`` is a space that the part ``mid``, as in force, ships with a limit, and that was made here from its files."""
+        part = dict(self._shipping_parts()).get(mid)
+        row = self.db.shipped_records.get(ref)
+        return bool(part and ref in part.record_limits and row and row["content"] is not None and not row["aside"])
 
     def _newer(self, rt, row: dict) -> bool:
         """Whether the part's file says something else than the text that was taken of it (whom a view is for is beside its text)."""
@@ -363,7 +398,11 @@ class ShippedRecordsMixin:
             row, (_, rec) = rows.get(ref), self.resolve_record(ref)
             rt = self.record_type(ref.split("/", 1)[0])
             if rec is None or row is None:
-                out.append(f"{ref}: " + ("made" if rec is None else "there already: it stays, and is offered the module's text"))
+                made = "made"
+                if rec is None and (limit := m.record_limits.get(ref)):
+                    made = f"not made: {NAME_TAKEN.partition(': ')[0]}, and it is left alone" if self._space_called(text.get("name")) \
+                        else self._private_words(m, limit)
+                out.append(f"{ref}: " + (made if rec is None else "there already: it stays, and is offered the module's text"))
             elif self.is_gone(rec):
                 if row["aside"]:
                     out.append(f"{ref}: put back")
@@ -386,8 +425,12 @@ class ShippedRecordsMixin:
         come into force with it, ``(kind, id, source)`` each."""
         new = {ref: data for ref, data in m.record_sources.items() if self.resolve_record(ref)[1] is None}
         why = self._begin_refused(new, coming) if new else {}
+        known = self.role_ids() | {g["id"] for g in (*m.needs_groups, *m.roles)}
+        no_group = {ref: "; ".join(f"there is no group {g!r}" for g in gone) for ref, limit in m.record_limits.items()
+                    if ref in new and (gone := [g for g in limit if g not in known])}
         own = set(why) - set(self._begin_refused({ref: new[ref] for ref in why}, self._as_parts_say(m), own_choice=False)) if why and upgrade else set()
-        return [f"{ref}: {w}" for ref, w in why.items() if ref not in own], [f"{ref}: {w}" for ref, w in why.items() if ref in own]
+        return [f"{ref}: {w}" for ref, w in {**why, **no_group}.items() if ref not in own or ref in no_group], \
+            [f"{ref}: {w}" for ref, w in why.items() if ref in own and ref not in no_group]
 
     def _begin_refused(self, records: dict, texts: list, **how) -> dict[str, str]:
         """``{reference: why}`` of those of ``records`` that may not begin as they say, were these definitions in force."""

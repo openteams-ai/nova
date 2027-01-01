@@ -2443,6 +2443,18 @@ type's own lists. A module can bring records of its own types and of the types o
 another record the module brings or at one Nova makes itself, never at one of the organization's. Nova's own are there first, so a
 space a module brings can name the first specifications: `{"reference": "RecordSpecification/standard"}`.
 
+A space a module brings may say which groups it is limited to:
+
+```json
+{"name": "Tide room", "@limited_to": ["quay-lead", "quay-crew"]}
+```
+
+The groups are named by id: the module's own, or the organization's. Nobody is named one by one, and `everyone` is not taken. The
+space is private from its first write, and the module's page says before it is installed which space it is and who will open
+it. Nova gives it the organization's first specifications. A later version of the module changes what the space says, never who
+may see it: your organization changes that on the space itself. A group that is not there refuses the install. Where you already
+have a space of that name, yours is left alone and the module's is not made.
+
 A module can't bring a record of what is kept in Setup. A workflow or a record type comes as its own file, and has its record there
 once it is in force. What a space is set up by comes into force only when a second person approves it.
 

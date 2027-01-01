@@ -197,6 +197,7 @@ class Pack:
     prompts: dict = field(default_factory=dict)      # prompts/*.json: id -> the prompt as read (``nova/prompts.py``)
     gate_sources: dict = field(default_factory=dict)
     record_sources: dict = field(default_factory=dict)    # records/<Type>/<id>.json: "Type/id" -> its fields (``nova/shipped.py``)
+    record_limits: dict = field(default_factory=dict)     # "Type/id" -> the groups a shipped space is limited to (``LIMITED_TO`` in its file)
     record_additions: dict = field(default_factory=dict)  # extends/records/<Type>/<id>.json: "Type/id" -> {a list's field: rows added to it}
     events: list = field(default_factory=list)
     version: str = "0"
@@ -935,6 +936,7 @@ def _extensions(d: Path) -> dict:
 
 
 RECORD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,63}")
+LIMITED_TO = "@limited_to"   # in a record's file: the groups a space is limited to from the start (no field is called so)
 
 
 def _records(d: Path, adds: bool = False) -> dict[str, dict]:
@@ -951,8 +953,28 @@ def _records(d: Path, adds: bool = False) -> dict[str, dict]:
                                  f"and its folder the type")
             if adds and (not doc or not all(isinstance(v, list) and v for v in doc.values())):
                 raise ValueError(f"{what}: only adds rows to lists the record has ({{\"<field>\": [...]}})")
+            if LIMITED_TO in doc:
+                groups = doc[LIMITED_TO]
+                if adds:
+                    raise ValueError(f"{what}: who may see a record is said by the part that ships it, not by one that adds to it ({LIMITED_TO})")
+                if not (isinstance(groups, list) and groups and all(isinstance(g, str) and g and ":" not in g for g in groups)):
+                    raise ValueError(f"{what}: {LIMITED_TO} is a list of groups by their ids: nobody is named one by one")
+                if "everyone" in groups:
+                    raise ValueError(f"{what}: {LIMITED_TO} does not take everyone, which is no limit: leave it out")
             out[f"{folder.name}/{p.stem}"] = doc
     return out
+
+
+def _shipped_records(layers: list[Path]) -> tuple[dict[str, dict], dict[str, list[str]]]:
+    """The records the layers of a part ship, as ``_records`` reads them, and beside them the groups each that says so is limited to. A later
+    layer that says none keeps an earlier one's: one file in place of another opens nothing."""
+    out, limited = {}, {}
+    for d in layers:
+        for ref, doc in _records(d).items():
+            if LIMITED_TO in doc:
+                limited[ref] = list(dict.fromkeys(doc.pop(LIMITED_TO)))
+            out[ref] = doc
+    return out, limited
 
 
 def _merged_ext(layers: list[Path]) -> dict:
@@ -1603,6 +1625,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     check_requires(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
     if kind != "organization" and in_force and run_code:
         check_still_runs(f"the {kind} {pack_dir.name}", doc["organization"].get("requires_core"))
+    shipped = _shipped_records(layers)
     if run_code and (kind == "module" or kind == "connector" and in_force):
         check_libraries(pack_dir.name, doc["organization"].get("libraries") or [])
     if kind == "organization":  # its "now" and "today" (``clock``): a pack that does not say would date notes in UTC
@@ -1633,7 +1656,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 settings_sources={k: v for d in layers for k, v in _sources(d / "settings").items()},
                 view_sources={k: v for d in layers for k, v in _sources(d / "views").items()},
                 gate_sources={k: v for d in layers for k, v in _sources(d / "gates").items()},
-                record_sources={k: v for d in layers for k, v in _records(d).items()},
+                record_sources=shipped[0], record_limits=shipped[1],
                 record_additions={k: v for d in layers for k, v in _records(d, adds=True).items()},
                 prompts=ready, events=list(doc.get("events", [])), version=str(doc.get("version") or doc["organization"].get("version", "0")),
                 kind=kind, module_sha256=mod_sha, digest=digest(pack_dir), byte_digest=byte_digest(pack_dir), requires=[r for r, _ in needs],
