@@ -254,7 +254,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **Moving by hand along the one way out of a task's state.** The move is offered and asked as for any way: its
   gates, the Move list, the fields its window asks for, its comment and, where it is signed, the signature. Asking for it
   does the task; the record moves once the way's automations have run, as whoever asked, with their comment and the
-  fields they gave, and the page they are sent to says where the record is, or which automation it moves after. If the
+  fields they gave, and the page they are sent to (or the chat's answer) says where the record is, or which automation it moves after. If the
   record was changed meanwhile the move is not made and the task is open again, saying who changed it: where the way is
   signed, any change of what was signed counts, also one the way's own automations made; else only a change by somebody
   or something other than the way's automations. A refusal opens the task again too (below), and an automation that

@@ -1456,10 +1456,14 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         if member.get("kind") == "agent":
             raise Refused(f"a person moves {schema.a_an(schema.mid_sentence(rt.label))} on, never an agent: an agent makes one and "
                           f"changes it only at its first state ({schema.mid_sentence(rt.state_label(rt.lifecycle.get('initial')))})")
-        rec, lost = mcp_moves.move(hub, member, rt, ref, before, a, seq, batch)
+        moving: list = []
+        with eng.someone_there(member, moving):
+            rec, lost = mcp_moves.move(hub, member, rt, ref, before, a, seq, batch)
         now = _summary(hub, rt, rec)
-        return {**now, "link": mcp_moves.link(ref), **({"note": lost} if lost else {}),
-                "_text": f"{ref} is {now['state'] or 'moved'}: its page is {mcp_moves.link(ref)}" + (f". {lost}" if lost else "")}
+        said = hub.after_move(member, *moving[0]) if moving else None
+        note = ". ".join(x.rstrip(".") for x in ((said[1] if said and said[2] else ""), lost) if x)
+        return {**now, "link": mcp_moves.link(ref), **({"note": note} if note else {}),
+                "_text": f"{ref} is {now['state'] or 'moved'}: its page is {mcp_moves.link(ref)}" + (f". {note}" if note else "")}
     if what == "start":
         run = eng.start(member, target, record=a.get("record"), inputs=a.get("input") or {}, cause=seq)
         _mark_run(hub, member, run)

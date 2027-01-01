@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, _workshop, quiet, snapshot_hub, workshop_overlay
-from nova import actions, engine, mcp_moves, remarks, workflows
+from nova import actions, engine, mcp, mcp_moves, remarks, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from nova.states import changes_signed, moved_first, order_changes
@@ -524,3 +524,20 @@ def test_a_way_with_a_condition_that_only_a_task_s_moves_names_does_the_task_and
     hub.move_record(M(hub, "finn"), ref, "done", comment="seen")
     assert act.seen == ["looking"] and stored(hub, ref)["stage"] == "done"
     assert run_of(hub, ref)["steps"]["look"]["state"] == "done" and run_of(hub, ref)["status"] == "completed"
+
+
+def test_the_chat_s_answer_to_a_move_says_which_automation_it_moves_after(hub, filing, monkeypatch):
+    in_force(hub, flow())
+    act, ref = filing(hub), looking(hub)
+
+    def queued(run, wf, step, actor, cause):   # as a block or an own action does: a worker runs it later
+        run["steps"][step.id] = {"state": "queued"}
+        hub.engine._save(run)
+    monkeypatch.setattr(hub.engine, "_in_background", lambda run, step: step.id == "file")
+    monkeypatch.setattr(hub.engine, "_queue_job", queued)
+    said = mcp.call_tool(hub, "organization", M(hub, "finn"), "move_chore",
+                         {"id": ref.split("/")[1], "version": str(stored(hub, ref)["meta"]["versionId"]), "to": "done"})
+    out = said["content"][0]["text"]
+    assert not said.get("isError") and act.seen == [] and stored(hub, ref)["stage"] == "looking"
+    assert "“Sweep” moves to Done once “File it” has run" in out, out
+    assert said["structuredContent"]["note"] == "“Sweep” moves to Done once “File it” has run"

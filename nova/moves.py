@@ -22,6 +22,7 @@ from . import expr, gates, notices, permission_lines, schema, specifications, st
 from . import fields as fieldmod
 from .elsewhere import Elsewhere, why_of
 from .journey import _Journey
+from .states import ARRIVE
 from .store import ASC, DESC, RUNS_NEWEST, utcnow
 
 
@@ -736,6 +737,32 @@ class MovesMixin:
                 if v not in (None, "", [], {}):
                     answer[n] = v
         return names, answer
+
+    def after_move(self, me: dict, run_id: str, sid: str) -> tuple[str, str, bool] | None:
+        """Of the task ``sid`` that ``me`` has just done, whose record moves once the way's automations have run
+        (``Step.held``): ``(the task's title, where the record is or goes, whether it is still to go there)``, in words they may
+        read. None where there is nothing to say: the task is open again, an automation failed, or they may not read of it."""
+        run = self.engine.run(run_id)
+        ref = str(run.get("record") or "")
+        if "/" not in ref or not self.may_read(me, ref):
+            return None
+        wf, viewer = self.workflow_of(run)[0], visibility.Viewer(self, me)
+        step, state = wf.step(sid), lambda s: (run["steps"].get(s.id) or {}).get("state")
+        way = [s for s in wf.steps if s.on_edge == step.on_edge and not s.at_state]
+        if state(step) != "done" or any(state(s) == "failed" for s in way) or not viewer.step_visible(wf, sid)[0]:
+            return None
+        raw = self.records.read(*ref.split("/", 1))
+        rec = self.read_record(me, ref, stored=True)
+        rt = self.type_for(self.record_type(ref.split("/", 1)[0]), raw)
+        now = rt.state_of(rec)
+        if now is None:
+            return step.title, "", False
+        left = [s for s in way if state(s) not in ("done", "skipped")]
+        if left and now != step.state:
+            first = next((s for s in left if s.id != ARRIVE.format(edge=step.on_edge)), None)
+            after = f"“{first.title}” has run" if first and viewer.step_visible(wf, first.id)[0] else "what follows has run"
+            return step.title, f"“{self.title(rec)}” moves to {rt.state_label(step.state)} once {after}.", True
+        return step.title, f"“{self.title(rec)}” is now {rt.state_label(now)}.", False
 
     # ------------------------------------------------------------------ the transition screen
     def transition_screen(self, actor: dict, ref: str) -> dict:
