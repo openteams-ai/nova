@@ -528,6 +528,7 @@ def test_an_agent_with_internet_access_is_given_it_only_where_the_step_says(slip
     assert context_actions.gives(hub, AGENT, []) == []
 
 
+@pytest.mark.integration   # a browser
 def test_the_editor_says_such_a_step_and_keeps_its_keys_when_it_saves(slip):
     hub, refs = slip
     started(hub, refs, as_workflow(["Slip.wage", "internet access"]))
