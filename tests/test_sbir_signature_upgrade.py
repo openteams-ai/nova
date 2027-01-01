@@ -21,6 +21,7 @@ SAID = {"dms": {"DocumentPackage": ("dms-package", [{"meaning": RELEASE, **CONTR
         "sbir": {"SbirPackage": ("sbir-submission", [{"meaning": "I approve this submission for the agency", "roles": ["sbir-manager"]},
                                                      {"meaning": "I withdraw this submission",
                                                       "roles": ["sbir-manager", "document-controller"]}])}}
+COVERS = {"DocumentPackage": RELEASE, "Template": "I release this template for use"}   # the signature over what each holds
 KIND = {"id": "Handover", "extends": "DocumentPackage", "label": "Handover", "plural": "Handovers", "key": "HND",
         "signature": [{"meaning": "I take these over", "roles": ["sbir-manager"]}]}
 
@@ -33,6 +34,8 @@ def as_before(modules: Path) -> list[str]:
             kind, path = modules / module / "types" / f"{tid}.json", modules / module / "workflows" / f"{wid}.json"
             doc = remarks.loads(kind.read_text())
             assert "signature" not in doc
+            if tid in COVERS:
+                doc["package"] = {**doc["package"], "signed": COVERS[tid]}
             kind.write_text(json.dumps({**doc, "signature": signatures}))
             flow = remarks.loads(path.read_text())
             for state in flow["state"]:
@@ -51,7 +54,9 @@ def who(h, rt) -> dict:
 
 def said(h) -> dict:
     """Of every type, as its records are read: who may give which signature in each state."""
-    return {tid: who(h, rt) for tid, rt in sorted(h.record_types().items()) if not rt.abstract}
+    types = [(tid, rt) for tid, rt in sorted(h.record_types().items()) if not rt.abstract]
+    return {**{tid: who(h, rt) for tid, rt in types},
+            **{f"{tid}, what is held": (rt.package["signed"], sorted(rt.package["sign_before"])) for tid, rt in types if rt.package}}
 
 
 def approve_flow(h, owners, wid, doc):
@@ -98,6 +103,7 @@ def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, o
         approve_flow(h, owners, "dms-package", {**flow, "title": flow["title"] + " (ours)"})
     was = said(h)
     assert h.record_type("Handover").workflow["id"] == "ours" and len(was["Handover"]["review"]) == 2 and was["SbirPackage"]
+    assert was["Handover, what is held"][0] == RELEASE
     for module in SAID:
         for name in (x for x in changed if x.startswith(f"{module}/")):
             shutil.copy(now / name, tmp_path / "modules" / name)
@@ -119,7 +125,7 @@ def test_the_same_people_sign_the_same_over_the_upgrade(tmp_path, monkeypatch, o
         h.approve(h.member(next(x for x in owners if x != row["author"])), "type", row["type_id"], row["version"])
         assert {t: x for t, x in said(h).items() if x != was.get(t)} == {}, row["type_id"]
     for tid in ("DocumentPackage", "Template", "SbirPackage"):
-        assert "signature" not in h.record_type(tid).doc
+        assert "signature" not in h.record_type(tid).doc and "signed" not in h.record_type(tid).doc["package"]
     assert (h.workflow("dms-package")[0].title.endswith("(ours)")) == own
     # and with its own version of the module's workflow from now on, which says nothing of who: as the module's last said
     flow = remarks.loads(h.workflow("dms-template")[1]["source"])

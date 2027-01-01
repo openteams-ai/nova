@@ -37,7 +37,6 @@
   "summary": "A folder of documents and subfolders released as one, to make a new set of documents from.",
   "package": {
     "contents": ["DocumentFolder", "Document"],
-    "signed": "I release this template for use",
     "pattern": true
   },
   "field": [

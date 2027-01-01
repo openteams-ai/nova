@@ -123,7 +123,8 @@
         {
           "meaning": "I approve these documents for release",
           "by": ["document-controller"],
-          "not_by": ["record.editors"]
+          "not_by": ["record.editors"],
+          "covers": "contents"
         }
       ]
     },

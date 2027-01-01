@@ -28,8 +28,7 @@
   "layout": "record",
   "summary": "A folder of documents worked on together, approved once and released together.",
   "package": {
-    "contents": ["DocumentFolder", "Document"],
-    "signed": "I approve these documents for release"
+    "contents": ["DocumentFolder", "Document"]
   },
   "field": [
     {

@@ -122,7 +122,8 @@
         {
           "meaning": "I release this template for use",
           "by": ["document-controller"],
-          "not_by": ["record.editors"]
+          "not_by": ["record.editors"],
+          "covers": "contents"
         }
       ]
     },
