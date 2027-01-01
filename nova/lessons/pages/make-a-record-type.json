@@ -1105,7 +1105,11 @@
         "<button type=\"submit\" class=\"primary\" name=\"op\" value=\"propose\">Propose</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"check\" formnovalidate>Check</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"preview\" formnovalidate>Preview</button>",
-        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form></main></div></body></html>"
+        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form>",
+        "<form method=\"post\" action=\"/define/types/from-file\" enctype=\"multipart/form-data\" class=\"card from-file\">",
+        "<p><b>Is it written already?</b> Choose its file (.json). It fills the form; nothing is saved until you propose it.</p>",
+        "<label class=\"btn secondary\" style=\"cursor:pointer\">From a file <input type=\"file\" name=\"file\" accept=\".json,application/json\" required style=\"width:0;height:0;opacity:0;position:absolute\"></label><noscript>",
+        "<button class=\"secondary\">Read it in</button></noscript></form></main></div></body></html>"
       ]
     },
     {
@@ -1549,7 +1553,11 @@
         "<button type=\"submit\" class=\"primary\" name=\"op\" value=\"propose\">Propose</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"check\" formnovalidate>Check</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"preview\" formnovalidate>Preview</button>",
-        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form></main></div></body></html>"
+        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form>",
+        "<form method=\"post\" action=\"/define/types/from-file\" enctype=\"multipart/form-data\" class=\"card from-file\">",
+        "<p><b>Is it written already?</b> Choose its file (.json). It fills the form; nothing is saved until you propose it.</p>",
+        "<label class=\"btn secondary\" style=\"cursor:pointer\">From a file <input type=\"file\" name=\"file\" accept=\".json,application/json\" required style=\"width:0;height:0;opacity:0;position:absolute\"></label><noscript>",
+        "<button class=\"secondary\">Read it in</button></noscript></form></main></div></body></html>"
       ]
     },
     {
@@ -2128,7 +2136,11 @@
         "<button type=\"submit\" class=\"primary\" name=\"op\" value=\"propose\">Propose</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"check\" formnovalidate>Check</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"preview\" formnovalidate>Preview</button>",
-        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form></main></div></body></html>"
+        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form>",
+        "<form method=\"post\" action=\"/define/types/from-file\" enctype=\"multipart/form-data\" class=\"card from-file\">",
+        "<p><b>Is it written already?</b> Choose its file (.json). It fills the form; nothing is saved until you propose it.</p>",
+        "<label class=\"btn secondary\" style=\"cursor:pointer\">From a file <input type=\"file\" name=\"file\" accept=\".json,application/json\" required style=\"width:0;height:0;opacity:0;position:absolute\"></label><noscript>",
+        "<button class=\"secondary\">Read it in</button></noscript></form></main></div></body></html>"
       ]
     },
     {
@@ -2842,7 +2854,11 @@
         "<button type=\"submit\" class=\"primary\" name=\"op\" value=\"propose\">Propose</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"check\" formnovalidate>Check</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"preview\" formnovalidate>Preview</button>",
-        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form></main></div></body></html>"
+        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form>",
+        "<form method=\"post\" action=\"/define/types/from-file\" enctype=\"multipart/form-data\" class=\"card from-file\">",
+        "<p><b>Is it written already?</b> Choose its file (.json). It fills the form; nothing is saved until you propose it.</p>",
+        "<label class=\"btn secondary\" style=\"cursor:pointer\">From a file <input type=\"file\" name=\"file\" accept=\".json,application/json\" required style=\"width:0;height:0;opacity:0;position:absolute\"></label><noscript>",
+        "<button class=\"secondary\">Read it in</button></noscript></form></main></div></body></html>"
       ]
     },
     {
@@ -3700,7 +3716,11 @@
         "<button type=\"submit\" class=\"primary\" name=\"op\" value=\"propose\">Propose</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"check\" formnovalidate>Check</button>",
         "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"preview\" formnovalidate>Preview</button>",
-        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form></main></div></body></html>"
+        "<button type=\"submit\" class=\"secondary\" name=\"op\" value=\"keep\" formnovalidate>Keep as a draft</button></div></form>",
+        "<form method=\"post\" action=\"/define/types/from-file\" enctype=\"multipart/form-data\" class=\"card from-file\">",
+        "<p><b>Is it written already?</b> Choose its file (.json). It fills the form; nothing is saved until you propose it.</p>",
+        "<label class=\"btn secondary\" style=\"cursor:pointer\">From a file <input type=\"file\" name=\"file\" accept=\".json,application/json\" required style=\"width:0;height:0;opacity:0;position:absolute\"></label><noscript>",
+        "<button class=\"secondary\">Read it in</button></noscript></form></main></div></body></html>"
       ]
     },
     {

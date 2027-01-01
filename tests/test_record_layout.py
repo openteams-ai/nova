@@ -162,11 +162,12 @@ def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_in_the_p
     assert "What I can’t do here, and why" in page and "Approve" in why  # the reason is a dialog away
 
 
-def test_no_strip_for_a_type_without_a_lifecycle_and_its_text_is_still_the_content(hub, server):
+def test_the_strip_of_a_type_that_says_no_states_is_plains_and_its_text_is_still_the_content(hub, server):
     _in_force(hub, MEMO)
     ref = f"Memo/{hub.create_record(M(hub, 'jo'), 'Memo', {'title': 'Note', 'body': 'Hello **there**'})['id']}"
     page = call(server, "GET", f"/records/{ref}", token(hub, "jo"))[1]
-    assert "wf-strip" not in page and "wfs-now" not in page
+    strip = page.split('class="wf-strip"', 1)[1].split("</ol>", 1)[0]
+    assert [x for x in ("Draft", "Active", "Archived") if x in strip] == ["Draft", "Active", "Archived"] and strip.count("wfs-now") == 1
     content = page.split('id="content"', 1)[1].split('<nav class="tabs"', 1)[0]
     assert "<strong>there</strong>" in content  # its text, in the content
     assert "<th>Title</th>" not in content  # its fields are the Details tab's
