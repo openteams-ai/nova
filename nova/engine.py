@@ -5245,11 +5245,13 @@ class Engine:
         if action == "run.started":
             held["may"] = bool(hub.can(member, "starter", f"workflow:{data.get('workflow')}"))
         elif action in ANSWERS and (item := hub.db.items.get(str(ev.get("subject") or "").partition(":")[2])):
+            # (one task walks the workflow, so the item may be at another step by now: the event says which was answered)
             wf = hub.workflow_of(self.run(item["run_id"]))[0]
-            step = wf.step(item["step_id"])
+            step = wf.step(data.get("step") or item["step_id"])
+            role = data.get("role")
             outcome = (data.get("output") or {}).get("outcome")
             edge = next((e for e in (wf.shape or {}).get("edges") or [] if e.get("id") == outcome and e.get("from") == step.at_state), None)
-            held["may"] = bool(hub.takes_exit(member, step, item.get("role"), edge["id"]) if edge else hub.takes_work(member, step, item.get("role")))
+            held["may"] = bool(hub.takes_exit(member, step, role, edge["id"]) if edge else hub.takes_work(member, step, role))
         elif action == "step.retried":
             held["may"] = bool(hub.is_policy_owner(member))
         elif action.startswith("record."):
@@ -9187,7 +9189,9 @@ class Engine:
         if entry and item.get("parent_id"):  # a child closes back into the run's item: its history has the step
             hub.db.items.update({"_id": item["parent_id"]}, {"$push": {"history": entry}})
         data = {"step": step.id, "output": values, **({"filled": sorted(typed)} if typed else {}), **({"left_empty": sorted(why)} if why else {}),
-                **({"approved_by": approved_by} if approved_by else {})}
+                **({"approved_by": approved_by} if approved_by else {}),
+                # a group the task was handed to, which takes it in place of the step's own: a later go asks it again
+                **({} if hub._is_work_role(step, item.get("role")) else {"role": item["role"]})}
         seq = hub.track.append(member, action, f"item:{item['id']}", run_id=run["id"], cause=cause or item["cause"],
                                data=data, signed=signed)
         if typed:

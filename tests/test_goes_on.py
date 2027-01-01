@@ -173,6 +173,38 @@ def test_an_action_that_is_retired_does_not_go_on(world):
     not_gone_on(hub, run, "is not an approved action any more")
 
 
+def after_a_task(wid):
+    """The action runs on the way out of a person's task: whoever finishes the task sets it going."""
+    return json.dumps({"id": wid, "title": "Count after a look", "record": "Audit", "trigger": {}, "start": {"to": "open"},
+        "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": "task", "gates": [{"gate": "a-person"}],
+                                                            "fields": [{"name": "seen", "type": "string"}]}]},
+                  {"id": "counted", "label": "Counted", "work": [{"id": "named", "title": "Named", "kind": "wait", "until": "record.title != null"}]},
+                  {"id": "done", "label": "Done", "terminal": True}],
+        "edge": [{"id": "on", "label": "On", "from": "open", "to": "counted",
+                  "do": [{"id": "count", "title": "Count the audits", "action": "own.count"}]},
+                 {"id": "over", "label": "Over", "from": "counted", "to": "done"}]})
+
+
+@pytest.mark.parametrize("handed_over", [False, True])
+def test_what_a_person_set_going_by_finishing_a_task_goes_on_after_the_item_has_moved_on(world, handed_over):
+    hub, refs = world
+    in_force(hub, after_a_task("look-then-count"))
+    roles = sorted(M(hub, "liam")["roles"])
+    others = sorted(set(M(hub, "amara")["roles"]) - set(roles))
+    set_access(hub, "look-then-count", start=roles, exits={"on": others if handed_over else roles})
+    run = hub.engine.start(M(hub, "liam"), "look-then-count", record=refs["audit_cove"])
+    item = next(i for i in hub.db.items.find({"run_id": run["id"]}))
+    if handed_over:   # (as an escalation leaves it: a group that takes it in place of the step's own)
+        hub.db.items.set(item["id"], {"role": roles[0]})
+    hub.engine.claim(M(hub, "liam"), item["id"])
+    hub.engine.complete(M(hub, "liam"), item["id"], {"seen": "yes"})
+    assert step(hub, run["id"])["later"]["held"]["may"] is True   # (so a later go asks that right of them again)
+    for minutes in (6, 12):
+        tick(hub, minutes)
+    st = step(hub, run["id"])
+    assert st["state"] == "done", st
+
+
 @pytest.mark.parametrize("name, value, says", [("MAX_GOES", 2, "at most 2 times"), ("MAX_GOING_DAYS", 0, "for at most 0 days")])
 def test_a_step_stops_at_its_limits(world, monkeypatch, name, value, says):
     hub, refs = world
