@@ -7854,25 +7854,28 @@ class Engine:
 
     def warnings(self, member: dict, run: dict, step) -> list[str]:
         """What whoever does ``step`` is warned of before they do it (its ``warn``: a data provider, as a context's
-        ``provider:`` is, whose words are a line or a list of lines): shown in its dialog, never refusing it, and not part
+        ``provider:`` is, or a list of them, whose words are a line or a list of lines): shown in its dialog, never refusing it, and not part
         of what a decision signs. [] when it names none or its provider says nothing; a provider that is not running, or
         fails, is said in words, as what could not be checked."""
         unread = agent_writes.warning(self, run, step, member)
         wf = self.hub.workflow_of(run)[0]   # why it is open again (``_ask_again``, ``_open_again``)
         if again := visibility.Viewer(self.hub, member).again_words(wf, run, step.id):
             unread = [f"{again}.", *unread]
-        if not step.warn:
-            return unread
+        lines: list[str] = []
         hub = self.hub
-        fn = CORE_PROVIDERS.get(step.warn) or (hub.pack.providers.get(step.warn) if hub.pack else None)
-        if fn is None:
-            return [*unread, f"This could not be checked: {hub.provider_missing(step.warn)}."]
-        try:
-            got = fn(self, run, step, member)
-        except Exception as exc:  # noqa: BLE001 - a warning that cannot be worked out says so, and refuses nothing
-            return [*unread, f"This could not be checked: {exc}."]
-        lines = [got] if isinstance(got, str) else got if isinstance(got, list) else []
-        return unread + [str(x).strip() for x in lines if str(x or "").strip()][:self.MAX_WARNINGS]
+        for name in step.warns():
+            fn = CORE_PROVIDERS.get(name) or (hub.pack.providers.get(name) if hub.pack else None)
+            if fn is None:
+                lines.append(f"This could not be checked: {hub.provider_missing(name)}.")
+                continue
+            try:
+                got = fn(self, run, step, member)
+            except Exception as exc:  # noqa: BLE001 - a warning that cannot be worked out says so, and refuses nothing
+                lines.append(f"This could not be checked: {exc}.")
+                continue
+            said = [got] if isinstance(got, str) else got if isinstance(got, list) else []
+            lines += [str(x).strip() for x in said if str(x or "").strip()]
+        return unread + lines[:self.MAX_WARNINGS]
 
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
         if shownmod.is_shown(run):

@@ -435,6 +435,9 @@ def _requires_links(raw, where: str) -> tuple[list[dict], list[str]]:
     return out, problems
 
 
+MAX_WARN = 5  # the providers one step's ``warn`` may name
+
+
 @dataclass
 class Step:
     id: str
@@ -538,9 +541,9 @@ class Step:
     # a task whose answer is asked field by field from a list of field specs the run holds (``fields_from``:
     # ``<work>.<field>``, what an earlier step or action wrote: a document's own fill-in fields), else as written
     fields_from: str | None = None
-    # what a person is warned of before doing a task or deciding (``warn``: a data provider's name; its words are
-    # shown in the step's dialog and never refuse it)
-    warn: str | None = None
+    # what a person is warned of before doing a task or deciding (``warn``: a data provider's name, or a list of them; their
+    # words are shown in the step's dialog, in that order, and never refuse it)
+    warn: str | list | None = None
     # the screen of its record that whoever ends the work fills in, whichever way it ends (its name on the record: ``Hub.screen_for``);
     # a way out may give one of its own (``screen`` on the edge)
     screen: str | list | None = None   # (or a list of {"when", "screen"}: ``states.screen_name``)
@@ -556,6 +559,10 @@ class Step:
     # the scheme the type its workflow is about was given for its own, and the schemes that one was copied from
     # (``Hub.own_scheme``): a step read by a hub that names one of those goes on reading that type's records
     _own: object = field(default=None, repr=False, compare=False)
+
+    def warns(self) -> list[str]:
+        """The data providers ``warn`` names, in the order their words are said."""
+        return [self.warn] if isinstance(self.warn, str) else list(self.warn or [])
 
     def gives(self, scheme: str) -> set[str]:
         """The schemes whose records ``record:<scheme>`` in this step's context gives: that one, and the own one of the type
@@ -893,12 +900,14 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
             else:
                 step.fields_from = ff.strip()
         if "warn" in raw:
-            if not (isinstance(raw["warn"], str) and re.fullmatch(r"[a-z][a-z0-9_.\-]*", raw["warn"].strip())):
-                problems.append(f"{where}: warn names a data provider whose words warn whoever does the step")
+            names = raw["warn"] if isinstance(raw["warn"], list) else [raw["warn"]]
+            if not (1 <= len(names) <= MAX_WARN and all(isinstance(n, str) and re.fullmatch(r"[a-z][a-z0-9_.\-]*", n.strip()) for n in names)):
+                problems.append(f"{where}: warn names a data provider whose words warn whoever does the step, or a list of at most {MAX_WARN} of them")
             elif kind not in ("task", "gate"):
                 problems.append(f"{where}: warn is for a person's step (a task or a decision)")
             else:
-                step.warn = raw["warn"].strip()
+                names = list(dict.fromkeys(n.strip() for n in names))
+                step.warn = names if isinstance(raw["warn"], list) else names[0]
         if (screen := screen_name(raw, where, problems)) is not None:
             if kind == "gate":
                 problems.append(f"{where}: screen: a decision signs the record as it was read: ask the screen on the work before it, or on a "

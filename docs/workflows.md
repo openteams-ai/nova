@@ -2969,7 +2969,8 @@ now. A chat that opens a person's work over MCP is given the same list.
   the track says which fields only, and a reader who may not read one of them isn't shown it.
 
 **A warning before the work (`warn`).** A task or a decision may name a data provider (`"warn": "dms-still-to-fill"`, a
-module's `PROVIDERS` entry, called as a `provider:` context entry is). What it returns, a line or a list of lines, is shown
+module's `PROVIDERS` entry, called as a `provider:` context entry is), or a list of at most five of them, asked in that
+order (`["dms-left-blank", "dms-package-score"]`). What they return, a line or a list of lines each, is shown
 above the step's form in its dialog and on the record's page: its first line says what it is, any more are what it is
 about, one each (a package's documents still to fill). It refuses nothing and is not part of what a decision signs; a
 provider that is not running, or fails, is said as what could not be checked. A step whose provider returns nothing shows
