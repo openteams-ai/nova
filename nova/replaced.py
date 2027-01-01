@@ -13,6 +13,7 @@ import re
 import types
 
 from . import actions as actionsmod, decimals, schema
+from .fields import TYPES
 from .db import utcnow
 from .store import DESC
 
@@ -52,6 +53,9 @@ def cannot(hub, aid: str) -> str | None:
         return UNSAID.format(name=name, what="parameters", does="takes")
     if output is None:
         return UNSAID.format(name=name, what="outputs", does="gives")
+    if odd := [o["name"] for o in output if o.get("type", "string") not in TYPES | {"table"}]:
+        return (f"It gives back {', '.join(odd)} as a nest of values, which an action of your own cannot give, so no version of yours "
+                f"can stand in for it yet")
     return None
 
 

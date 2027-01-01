@@ -584,7 +584,11 @@ def check_action_params(table: dict, own: set | None, where: str, name: str = "A
         raise ValueError(f"{where}: {name} names {', '.join(map(str, bad))}, which this part does not give: it may "
                          f"declare what its own actions (ACTIONS) take and give, never Nova's, another part's "
                          f"or an own. action")
-    check = check_param_spec if name == "ACTION_PARAMS" else lambda spec: check_spec(spec) if isinstance(spec, dict) else ["a table with a name"]
+    def gives(spec):   # (``json``: a nest of values, which only a package's own action gives)
+        if not isinstance(spec, dict):
+            return ["a table with a name"]
+        return check_spec({**spec, "type": "string"} if spec.get("type") == "json" else spec)
+    check = check_param_spec if name == "ACTION_PARAMS" else gives
     for action, specs in table.items():
         problems = [f"{action}: a list of parameters"] if not isinstance(specs, list) else \
             [f"{action}: {p}" for spec in specs for p in check(spec)]

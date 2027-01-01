@@ -55,6 +55,38 @@ ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-expo
            "sbir.write-profile": lib.solicitation.act_write_profile,
            "sbir.supersede-profile": lib.solicitation.act_supersede}
 
+# What a step, a gate or an automation after each action reads of it, with the rest of what that action gives then; ``[]`` where none
+# reads anything. An organization's own version gives back each of these (nova/replaced.py). A literal table, read with ast.
+ACTION_OUTPUT = {
+    "sbir.open-batch": [{"name": "reference", "type": "string"}, {"name": "made", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "sbir.load-export": [],
+    "sbir.write-draft": [],
+    "sbir.keep-review": [],
+    "sbir.pick-research": [{"name": "topics", "type": "number"}, {"name": "summary", "type": "text"}],
+    "sbir.write-research": [],
+    "sbir.fill-document": [],
+    "sbir.close-fill": [],
+    "sbir.accept-batch": [],
+    "sbir.use-template": [{"name": "found", "type": "boolean"}, {"name": "package", "type": "string"},
+        {"name": "template", "type": "string"}, {"name": "summary", "type": "text"}],
+    "sbir.new-template": [],
+    "sbir.tell": [],
+    "sbir.write-summary": [],
+    "sbir.write-table": [],
+    "sbir.read-assignees": [],
+    "sbir.pick-changes": [{"name": "improve", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "sbir.save-changes": [],
+    "sbir.check-dossier": [{"name": "research", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "sbir.write-dossier": [],
+    "sbir.without-dossier": [],
+    "sbir.start-scoring": [{"name": "next", "type": "string"}, {"name": "summary", "type": "text"}],
+    "sbir.save-score": [],
+    "sbir.scoring-next": [],
+    "sbir.leave-suggestions": [],
+    "sbir.write-profile": [],
+    "sbir.supersede-profile": [],
+}
+
 # What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/web_access.py
 # ``read_action_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
 # checked against. Read from what the action reads of its params. An action that takes none is ``[]``, so a step may not give it any.

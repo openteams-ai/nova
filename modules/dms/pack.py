@@ -1403,8 +1403,7 @@ UNREAD = {"dms.save-changes": {
     "into": {"DocumentPackage": ["assessment", "score", "score_about", "score_by_criterion", "score_passages", "score_not_read",
                                  "suggestions"]}}}
 
-# What each action gives back, as a literal too: an organization's own version of one gives back each of these (nova/replaced.py). An
-# action not listed here cannot be replaced yet, and its page says so.
+# What each action gives back, as a literal too: an organization's own version of one gives back each of these (nova/replaced.py).
 ACTION_OUTPUT = {
     "dms.ask-trainees": [{"name": "asked", "type": "list"}, {"name": "withdrawn", "type": "number"}, {"name": "summary", "type": "text"}],
     "dms.withdraw-training": [{"name": "withdrawn", "type": "number"}, {"name": "summary", "type": "text"}],
@@ -1421,6 +1420,42 @@ ACTION_OUTPUT = {
     "dms.template-definitions": [{"name": "reference", "type": "string"}, {"name": "summary", "type": "text"}, {"name": "fields", "type": "number"},
                                  {"name": "added", "type": "number"}, {"name": "undefined", "type": "number"}, {"name": "unused", "type": "number"},
                                  {"name": "conflicts", "type": "number"}, {"name": "changed", "type": "boolean"}],
+    "dms.publish": [{"name": "reference", "type": "string"}, {"name": "unchanged", "type": "boolean"}],
+    "dms.start-score": [{"name": "next", "type": "string"}, {"name": "summary", "type": "text"}],
+    "dms.save-score": [{"name": "next", "type": "string"}, {"name": "summary", "type": "text"}],
+    "dms.save-changes": [{"name": "changed", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.leave-suggestions": [{"name": "placed", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.fill-template": [{"name": "reference", "type": "string"}, {"name": "id", "type": "string"}, {"name": "blob", "type": "string"},
+        {"name": "left", "type": "list"}, {"name": "summary", "type": "text"}],
+    "dms.fill-document": [{"name": "document", "type": "string"}, {"name": "reference", "type": "string"},
+        {"name": "blob", "type": "string"}, {"name": "documents", "type": "list"}, {"name": "filled", "type": "list"},
+        {"name": "marked", "type": "list"}, {"name": "left", "type": "json"}, {"name": "left_blank", "type": "boolean"},
+        {"name": "rows", "type": "number"}, {"name": "noted", "type": "number"}, {"name": "unplaced", "type": "text"},
+        {"name": "rows_left", "type": "text"}, {"name": "more", "type": "boolean"}, {"name": "person", "type": "list"},
+        {"name": "for_a_person", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.fill-package": [{"name": "package", "type": "string"}, {"name": "documents", "type": "json"},
+        {"name": "filled", "type": "number"}, {"name": "marked", "type": "number"}, {"name": "noted", "type": "number"},
+        {"name": "unplaced", "type": "json"}, {"name": "summary", "type": "text"}],
+    "dms.package-fields": [{"name": "package", "type": "string"}, {"name": "documents", "type": "json"},
+        {"name": "next", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "dms.template-fields": [{"name": "fields", "type": "json"}, {"name": "form", "type": "json"}, {"name": "skipped", "type": "list"},
+        {"name": "text", "type": "text"}, {"name": "summary", "type": "text"}],
+    "dms.document-fields": [{"name": "fields", "type": "json"}, {"name": "form", "type": "json"}, {"name": "skipped", "type": "list"},
+        {"name": "text", "type": "text"}, {"name": "figures", "type": "json"}, {"name": "summary", "type": "text"}],
+    "dms.write-words": [{"name": "document", "type": "string"}, {"name": "reference", "type": "string"},
+        {"name": "already", "type": "boolean"}, {"name": "addresses_removed", "type": "number"},
+        {"name": "links_removed", "type": "number"}, {"name": "summary", "type": "text"}],
+    "dms.write-table": [{"name": "written", "type": "boolean"}, {"name": "summary", "type": "text"}],
+    "dms.make-package": [{"name": "package", "type": "string"}, {"name": "reference", "type": "string"},
+        {"name": "made", "type": "boolean"}, {"name": "gaps", "type": "list"}, {"name": "summary", "type": "text"}],
+    "dms.use-template": [{"name": "reference", "type": "string"}, {"name": "package", "type": "string"}, {"name": "made", "type": "list"},
+        {"name": "to_fill", "type": "list"}, {"name": "gaps", "type": "list"}, {"name": "folders", "type": "number"},
+        {"name": "documents", "type": "number"}, {"name": "found", "type": "number"}, {"name": "revision", "type": "number"},
+        {"name": "filled", "type": "number"}, {"name": "facts", "type": "number"}, {"name": "headings", "type": "list"},
+        {"name": "problem", "type": "text"}, {"name": "summary", "type": "text"}],
+    "dms.template-from-folder": [{"name": "reference", "type": "string"}, {"name": "template", "type": "string"},
+        {"name": "made", "type": "list"}, {"name": "gaps", "type": "list"}, {"name": "folders", "type": "number"},
+        {"name": "documents", "type": "number"}, {"name": "found", "type": "number"}, {"name": "summary", "type": "text"}],
 }
 
 ACTION_PARAMS = {

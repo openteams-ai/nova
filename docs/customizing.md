@@ -1787,6 +1787,7 @@ to read (and what the step of a workflow names), reaches nothing outside and cha
   Settings under Where data goes until that work is done, so they can still be stopped.
 
 Some can't be replaced yet, and the action's page says why: one whose module doesn't declare what it takes and gives back; one that
+gives back a nest of values (a form, a list of documents with their fields), which an own action has no kind for; one that
 writes an agent's words before anybody has read them; and one a workflow runs when work is cancelled, once for each item of a list, to
 keep each answer as it is handed in, or with a refusal of the answer. An action in two files (`actions/`) says in its definition what it
 takes and gives, so the same rule holds for a new version of it, and **Back to the default** puts the module's text back. The module's
@@ -1807,7 +1808,8 @@ own page lists what was changed here.
   to be compared.
 
 A module declares, in `pack.py` beside `ACTION_PARAMS`, a literal table of what each action gives back, field specs as an own action's
-`output` (`[]`: nothing):
+`output` (`[]`: nothing). The modules that come with Nova declare it for every action; a nest of values is `"type": "json"`, and one
+that no step reads anything of may be declared `[]`:
 
 ```python
 ACTION_OUTPUT = {"visitors.sign-out": [{"name": "summary", "type": "text"}]}
