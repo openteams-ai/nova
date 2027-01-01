@@ -39,6 +39,8 @@ def test_standard_holds_where_no_other_specification_is_said(yard):  # noqa: F81
     assert shown_on(yard, {"resourceType": "EquipmentLoan"}) == "loan-seen"   # a record in no space
     assert shown_on(yard, here) == "loan-seen"
     assert shown_on(yard, there) is None                     # its specification names none: the type's fields in their order
+    loft = space(yard, "Loft", record_specification=records)   # names no screen specification at all
+    assert shown_on(yard, yard.records.read(*lend(yard, loft).split("/"))) == "loan-seen"
 
 
 def test_a_type_lets_go_of_a_screen_that_standard_names(two_ways):

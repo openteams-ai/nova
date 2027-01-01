@@ -1357,7 +1357,26 @@ An entry of `fields` is a name, or a name with how it is laid out (core 1.287), 
 - `shows` says what it is: `true` a page that is shown, `false` a form that is filled in. Only a page can be picked for `view`, and
   only a page places its fields. One written before counts as a page where somebody uses it as `view`.
 
-A type may also name one, under a name of its own, beside the screens it draws itself:
+**A module, a connector or an overlay says in the screen what it is shown for** (`"as"`), and its types name no screen:
+
+```json
+{"id": "cases-page", "for": "Case", "as": ["view"], "shows": true, "title": "Case: its page", "tab": [{"fields": ["title", "client"]}]}
+```
+
+- `as` is a list of names (`create`, `edit`, `view`, or one a move asks, such as `submit`), and needs `for`. A module is not
+  installed when its screen cannot be shown as it says.
+- When the screen arrives, Nova puts that line into its **Standard screen specification**, once, where Standard says nothing for that
+  type and name. A line that is there is never changed, and one a person takes out does not come back. Removing the module takes
+  those lines out.
+- **Standard holds wherever no other is said:** for a record in no space, for a space that names no screen specification, and, for a
+  name other than `create`, `edit` and `view`, where a space's specification names none. It may name a type no space holds.
+- **A space's specification that names nothing** for a type's new one, change or page shows the type's fields in their order.
+- **An upgrade that takes a screen off a type** (the type drew it, its new text does not) names a screen that shows the same in
+  every screen specification that says nothing for that type and name, so each form and page stays as it was in each space.
+- **A way out that asks a screen nothing names** still asks the fields it names itself and what its gates need. It is not refused;
+  whoever approves the workflow, or the Standard that leaves the line out, reads that the screen is missing.
+
+A type's text written the old way still works: it may name one, under a name of its own, beside the screens it draws itself:
 
 ```json
 "screens": {"create": "case-intake", "edit": "case-intake", "sign-off": "case-sign-off"}
