@@ -687,7 +687,7 @@ class ScreenPages:
         words = specifications.ACTIONS.get(use, use)
         fields = schema.left_off_create(rt.fields, rt.lifecycle, set()) if use == "create" else []
         return {"id": sid, "title": f"{rt.label}: {words}" if use else f"{rt.label} screen", "for": rt.id,
-                **({"shows": use == "view"}), "tab": [{"label": "Main", "fields": fields}]}
+                **({"shows": use in ("view", schema.BESIDE)}), "tab": [{"label": "Main", "fields": fields}]}
 
     # ------------------------------------------------------------------------------------------ saving
     def post_screen(self, req):
