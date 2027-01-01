@@ -3414,6 +3414,12 @@ def tab_of(tab: dict, names: list, was: dict | None = None, inside=None) -> dict
     return out
 
 
+def written_entries(tab: dict) -> list:
+    """The entries of a tab that has been read (:func:`screen_tabs`), as they are written."""
+    widths, at = tab.get("widths") or {}, tab.get("at") or {}
+    return [{"field": n, "at": at[n]} if n in at else {"field": n, "width": widths[n]} if n in widths else n for n in tab.get("fields") or []]
+
+
 def _span(v, least: int, most: int) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and least <= v <= most
 

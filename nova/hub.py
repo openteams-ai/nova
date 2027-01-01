@@ -4418,6 +4418,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         brought = self._ready_with(actor, new, alone)
         new = self._load_reviewed(new, self.pack.left_out)
         with self._definitions_change():
+            drew = screen_rows.drawn(self)   # what types draw, so that what this version takes off them stays on their pages
             self._check_settings_seen(new, settings_seen, [c for _, c, _ in brought])
             if old is not None:
                 packmod.remove_module(self.pack, old)
@@ -4500,6 +4501,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             reach = self.reach_sweep(actor, f"the {new.id} module was upgraded")
             self._modules_noted(new.id)
             self.keep_groups()
+            screen_rows.carry(self, drew)
             self._say_lines(actor, lines, had, root)
             self.keep_shipped(cause=root)   # one that needs what is only proposed waits for its approval
             specification_link.name_unnamed(self)   # a space this version gives the field to stays as it was

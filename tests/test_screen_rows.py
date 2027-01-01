@@ -8,7 +8,7 @@ import pytest
 import specs
 from conftest import M, remove_module
 from nova.hub import Invalid
-from specs import SCREENS, approve, change
+from specs import RECORDS, SCREENS, approve, change, draft, space
 from test_module_kept import shipped_modules
 from test_screens_shipped import INTAKE, LOAN, ship
 
@@ -104,3 +104,35 @@ def test_a_module_whose_screen_cannot_be_shown_as_it_says_is_not_installed(hub, 
         put_in(hub)
     assert any("owned_by is required on Loan" in p for p in no.value.problems), no.value.problems
     assert "loans" not in hub.installed_modules()
+
+
+DRAWN = {**PLACED, "screen": [
+    {"id": "register", "on": ["create", "edit"], "tab": [{"label": "Tool", "fields": ["item", "borrower", "owned_by"]},
+                                                        {"label": "More", "fields": ["note"]}]},
+    {"id": "view", "tab": [{"label": "Where", "fields": ["owned_by", "item"]}]}]}
+
+
+def pages(hub, *recs) -> dict:
+    rt = hub.record_type("Loan")
+    return {(i, name): (sc := hub.screen_for(rt, name, rec)) and sc.tabs for i, rec in enumerate(recs) for name in ("create", "edit", "view")}
+
+
+def test_what_a_module_s_type_no_longer_draws_is_on_the_same_forms_in_every_space(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[DRAWN], screens=[])
+    put_in(hub)
+    records = approve(hub, draft(hub, RECORDS, name="Shed's own"))
+    own = approve(hub, draft(hub, SCREENS, name="Own", record_specification={"reference": records}))
+    spaces = [space(hub, "Yard"), space(hub, "Shed", record_specification=records, screen_specification=own)]
+    recs = [{"resourceType": "Loan", "owned_by": {"reference": s}} for s in spaces] + [None]
+    before = pages(hub, *recs)
+    assert [t["label"] for t in before[0, "create"]] == ["Tool", "More"] and before[1, "view"]
+    # the next version ships one of the two as a screen of its own; the other is made one by the upgrade
+    form = {"id": "loans-intake", "title": "Register", "for": "Loan", "as": ["create", "edit"], "shows": False, "tab": DRAWN["screen"][0]["tab"]}
+    ship(mods, "2", types=[PLACED], screens=[form])
+    put_in(hub)
+    assert hub.record_type("Loan").screens == {}
+    assert pages(hub, *recs) == before
+    assert hub.screen_for(hub.record_type("Loan"), "create", recs[1]).id == "loans-intake"
+    assert hub.screen_for(hub.record_type("Loan"), "view", recs[1]).id == "loan-view"
+    assert hub.verify()["problems"] == []

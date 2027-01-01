@@ -45,12 +45,6 @@ def _entries(v) -> bool:
     return isinstance(v, list) and all(named(x) for x in v)
 
 
-def written(tab: dict) -> list:
-    """The entries of a tab that has been read (``schema.screen_tabs``), as they are written."""
-    widths, at = tab.get("widths") or {}, tab.get("at") or {}
-    return [{"field": n, "at": at[n]} if n in at else {"field": n, "width": widths[n]} if n in widths else n for n in tab.get("fields") or []]
-
-
 def _entry(block: dict, placed: bool):
     """A block as an entry of its tab's ``fields``: a plain name where it has nothing else to say, else what it was written as,
     with the width or, on a placed tab, the place it has now."""
@@ -231,7 +225,7 @@ class ScreenKind(CanvasKind):
             if same is None:   # (two tabs of one label are one, as the form draws them)
                 same = len(tabs)
                 tabs.append({"label": label, "locked": who})
-            entries = written(t) if "widths" in t or "at" in t else list(t.get("fields") or [])
+            entries = schema.written_entries(t) if "widths" in t or "at" in t else list(t.get("fields") or [])
             entries = [self.unseen.get(self.own_name(schema.entry_name(x)), x) for x in entries]
             blocks.extend(_blocks(entries, same, self.own_name, {"locked": who, "added": 1}))
         _place(tabs, blocks)
@@ -695,7 +689,7 @@ class ScreenPages:
             n += 1
             new = f"{base}-{n}"
         on = set(rt.screens[sid].get("on") or [])
-        tabs = [{**({"label": t["label"]} if t.get("label") else {}), "fields": written(t)} for t in sc.tabs if t["fields"]]
+        tabs = [{**({"label": t["label"]} if t.get("label") else {}), "fields": schema.written_entries(t)} for t in sc.tabs if t["fields"]]
         doc = {"id": new, "title": f"{rt.label}: {sid}", "for": did,
                **({"shows": True} if "view" in on or sid == "view" or schema.placed(sc.tabs) else {}), "tab": tabs}
         try:
