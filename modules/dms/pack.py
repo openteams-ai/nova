@@ -375,16 +375,41 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     return {"reference": ref, "released": True, "asked": asked}
 
 
+def _unread_documents(hub, docs: list) -> list[str]:
+    """Of the documents ``(ref, record)`` a package holds, those its release would put in force that hold what an agent wrote and
+    nobody has read."""
+    finished = hub.finished([d for _, d in docs])
+    return [r for r, d in docs if r not in finished and not hub.marked(d, "in_force") and agent_writes.mark_of(d)]
+
+
+def unread_lines(hub, pkg: str, member: dict) -> list[str]:
+    """What whoever decides on a package is told of the documents in it nobody has read, before they sign: a release is refused for
+    them. One line: how many, naming by key those they may open (``package_fields.told_to``). [] when there is none."""
+    unread = _unread_documents(hub, lib.package_fields.package_documents(hub, pkg))   # noqa: F821
+    if not unread:
+        return []
+    told = lib.package_fields.told_to(hub, member)   # noqa: F821
+    it = "it" if len(unread) == 1 else "them"
+    return [f"{len(unread)} document{'' if len(unread) == 1 else 's'} {'holds' if len(unread) == 1 else 'hold'} what an agent wrote "
+            f"and nobody has read: {_keys_and_others(hub, unread, lambda r: told(r))}. Releasing is refused until somebody who may "
+            f"edit {it} has said “I have read it”, which they can do now, before the package is approved."]
+
+
+def _keys_and_others(hub, refs: list[str], may_name) -> str:
+    """``DOC-1, DOC-2 and 1 other document``: by key those ``may_name`` answers for, and how many the others are."""
+    named = [hub.key_of(r) for r in refs if may_name(r) and hub.key_of(r)]
+    if others := len(refs) - len(named):
+        named.append(f"{others} {'other ' if named else ''}document{'' if others == 1 else 's'}")
+    return ", ".join(named[:-1]) + (" and " if len(named) > 1 else "") + named[-1]
+
+
 def _refuse_unread(hub, docs: list, closer: set) -> None:
     """Nothing is released while a document holds what an agent wrote and nobody has read. The words are the package's history, so
     they name by key the documents everybody who opens it may open, and only count the others (``closer``)."""
-    unread = [r for r, d in docs if agent_writes.mark_of(d) and not hub.marked(d, "in_force")]
+    unread = _unread_documents(hub, docs)
     if not unread:
         return
-    named = [hub.key_of(r) for r in unread if r not in closer and hub.key_of(r)]
-    if others := len(unread) - len(named):
-        named.append(f"{others} {'other ' if named else ''}document{'' if others == 1 else 's'}")
-    said = ", ".join(named[:-1]) + (" and " if len(named) > 1 else "") + named[-1]
+    said = _keys_and_others(hub, unread, lambda r: r not in closer)
     raise ValueError(f"Nothing was released: an agent wrote into {said} and nobody has read that yet. A person opens "
                      f"{'it' if len(unread) == 1 else 'each'} and says “I have read it”, and then a policy owner retries the release")
 
@@ -405,7 +430,7 @@ def act_release_package(engine, run, step, params, actor):
     docs = lib.package_fields.package_documents(hub, pkg)   # noqa: F821
     finished = hub.finished([d for _, d in docs])
     closer = hub.kept_closer([r for r, _ in docs], pkg)   # the package's history says nothing of what fewer may see than it (dms 112)
-    _refuse_unread(hub, [(r, d) for r, d in docs if r not in finished], closer)
+    _refuse_unread(hub, docs, closer)
     for ref, _ in docs:
         if ref not in finished:
             got = publish(hub, engine, run, actor, ref, days)
@@ -476,6 +501,9 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     A package whose every field is required (dms 26) is not approved as it is: the approval says, before anyone decides, why
     approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are.
 
+    For a package, before all of that, the documents in it that hold what an agent wrote and nobody has read
+    (:func:`unread_lines`): for one document, Nova itself says it.
+
     Then, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84). Last,
     the figures Nova drew for the revision that is decided (:func:`figures_drawn`)."""
     hub = engine.hub
@@ -483,6 +511,12 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
+    first = [] if one else unread_lines(hub, ref, member)
+    return [*first, *_still_to_fill(hub, ref, member, one)]
+
+
+def _still_to_fill(hub, ref: str, member: dict, one: bool) -> list[str]:
+    """:func:`provide_still_to_fill`, but for what nobody has read."""
     more = [*([] if one else lib.left_blank.lines(hub, ref, member)), *figures_drawn(hub, ref, member)]   # noqa: F821
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):

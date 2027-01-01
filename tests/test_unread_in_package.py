@@ -111,3 +111,26 @@ def test_a_release_only_counts_an_unread_document_fewer_may_open_than_the_packag
     monkeypatch.setattr(h, "kept_closer", lambda refs, than: {p["two"]} & set(refs))
     said = approve(h, p)["steps"]["release"]["error"]
     assert f"{h.key_of(p['one'])} and 1 other document " in said and h.key_of(p["two"]) not in said, said
+
+
+def warned(h, p, who: str = "amara") -> list:
+    run = open_run(h, "dms-package", p["package"])
+    return h.engine.warnings(M(h, who), run, h.workflow_of(run)[0].step("approve"))
+
+
+def test_the_approval_says_before_it_is_signed_which_documents_nobody_has_read(dms, monkeypatch):
+    h = dms
+    p = in_review(h)
+    one, two = h.key_of(p["one"]), h.key_of(p["two"])
+    said = [x for x in warned(h, p) if "nobody has read" in x]
+    assert len(said) == 1 and "2 documents hold" in said[0] and one in said[0] and two in said[0] and "Releasing is refused" in said[0], said
+    may = h.may_know_of
+    monkeypatch.setattr(h, "may_know_of", lambda member, r, reach=None: r != p["two"] and may(member, r, reach))
+    said = warned(h, p)[0]
+    assert "2 documents hold" in said and f"{one} and 1 other document." in said and two not in said, said
+    h.mark_read(M(h, "sam"), p["one"])
+    said = warned(h, p)[0]
+    assert "1 document holds" in said and ": 1 document." in said and one not in said and two not in said, said
+    h.mark_read(M(h, "sam"), p["two"])
+    assert not [x for x in warned(h, p) if "nobody has read" in x]
+    assert approve(h, p)["steps"]["release"]["state"] == "done"
