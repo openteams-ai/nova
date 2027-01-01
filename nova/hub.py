@@ -104,7 +104,7 @@ from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
 from .why import WhyMixin
 from .setup_flow import AGENTS, MODULES, OUTSIDE, PEOPLE, RULES, SetupFlowMixin, another, second, strictest
-from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type
+from .setup_space import SETUP_REF, SETUP_SEEN, SETUP_TYPE, SetupSpaceMixin, is_setup_type, kept_in
 from .definition_drafts import DefinitionDraftsMixin
 from . import definition_records
 from .definition_records import DefinitionRecordsMixin, is_definition_type
@@ -14289,6 +14289,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self.gate_problems(wf) if p not in problems]
         if not (approving or legacy):   # (of a text proposed now: one in force runs on as it is read)
             problems += [p for p in self._state_rule_problems(wf) if p not in problems]
+            problems += [p for p in self._unfilled_problems(wf) if p not in problems]
         problems += [f"trigger.{key}: {p}" for key, use, named in (("start_check", "start", wf.start_check),
                                                                     ("start_note_check", "note", wf.start_note_check))
                      if named for p in self.check_problems(named, use, wf.record)]
@@ -14390,6 +14391,104 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"input {name}: a start by this schedule ({wf.schedule}) cannot give {name!r}: nobody is asked. "
                                 f"Do not require it, or give it a default")
         return problems
+
+    def _unfilled_problems(self, wf: wfmod.Workflow, record_type=None) -> list[str]:
+        """A record a run makes, by ``record.create`` or of ``new_record``, with a required field that nothing gives: the
+        write refuses it every time (``_check_record``), and a later step comes too late. Only what is certain is said: a
+        type named by a placeholder, data that is one, or a field Nova fills itself is left to the write.
+        ``record_type``: the types as they are to be read (a version of one that is not in force yet)."""
+        record_type = record_type or self.record_type
+        out = []
+        for s in [*wf.steps, *wf.on_cancel]:
+            if s.action != "record.create" or s.block:
+                continue
+            tid, data = str(s.params.get("type") or ""), s.params.get("data") or {}
+            rt = record_type(tid) if tid and "{{" not in tid else None
+            if rt is None or rt.abstract or not isinstance(data, dict) or any("{{" in str(k) for k in data):
+                continue
+            if left := self._left_out(wf, rt, data):
+                them = "it" if len(left) == 1 else "them"
+                out.append(f"step {s.id}: {schema.a_an(rt.label)} requires {_and(left)}, and this step does not give "
+                           f"{them}: give {them} here, or do not require {them} on the type")
+        rt = record_type(wf.record) if wf.record and wf.new_record and not wf.makes else None
+        about = [f for f in rt.fields if f["type"] == "reference" and f.get("rel") == "subject" and "*" not in f["path"]] if rt else []
+        if about and not rt.abstract:   # (with no field for what it is about, ``new_record`` makes nothing)
+            data = {}
+            for name, value in wf.new_record.items():   # by field name; an empty one is left out (``Engine._by_field_names``)
+                if (f := rt.field(name)) is not None and value not in (None, "", [], {}):
+                    data = schema.place(data, f, value)
+            if left := self._left_out(wf, rt, data, {f["path"] for f in about}):   # (the run says what it is about)
+                them = "it" if len(left) == 1 else "them"
+                out.append(f"new_record: {schema.a_an(rt.label)} requires {_and(left)}, and new_record does not give "
+                           f"{them}: give {them} there, or do not require {them} on the type")
+        return out
+
+    def _left_out(self, wf: wfmod.Workflow, rt: schema.RecordType, data: dict, filled: set = frozenset()) -> list[str]:
+        """The labels of the fields the write would call required (``schema.is_required``) that ``data`` does not give and
+        ``Hub.create_record`` does not fill. ``filled``: paths the caller knows are filled."""
+        def given(value, parts: list[str]) -> bool:   # whether something is, or may be, at this path
+            if isinstance(value, str) and "{{" in value:
+                return True
+            if not parts:
+                return (value.strip() if isinstance(value, str) else value) not in (None, "", [], {})
+            if parts[0] == "*":
+                return isinstance(value, list) and any(given(v, parts[1:]) for v in value)
+            if isinstance(value, list) and parts[0].isdigit():
+                return int(parts[0]) < len(value) and given(value[int(parts[0])], parts[1:])
+            return isinstance(value, dict) and parts[0] in value and given(value[parts[0]], parts[1:])
+
+        def has(path: str) -> bool:
+            return given(data, path.split("."))
+
+        filled, probe = set(filled), data
+        lc = rt.lifecycle
+        if not lc and rt.workflow and (own := self._active_workflow(rt.workflow["id"])) is not None:
+            lc = self.type_following(rt, own).lifecycle   # its states are its workflow's
+        if lc and lc.get("initial"):
+            filled.add(lc["path"])
+            if has(lc["path"]):   # made in a state: the move that leads there stamps its fields
+                filled |= {rt.field(n)["path"] for n in schema.stamped(rt)}
+            else:
+                probe = schema.put(data, lc["path"], lc["initial"])
+        if rt.owner:
+            # the space a workflow that starts in each space is set in, Setup for what is kept there, or the parent
+            if wf.in_spaces and wf.record and self.is_a(rt.id, wf.record) or kept_in(rt, SETUP_TYPE) \
+                    or rt.parent and has(rt.field(rt.parent)["path"]):
+                filled.add(rt.owner["path"])
+            if rt.parent and has(rt.owner["path"]):   # (``owner_follows_parent``)
+                filled.add(rt.field(rt.parent)["path"])
+        filled |= {f["path"] for f in specifications.fields_of(rt).values()}   # a new space's (``specifications.filled``)
+        filled |= {f["path"] for f in rt.fields if f.get("from_file") and has(rt.field(f["from_file"])["path"])}
+        out = []
+        for f in rt.fields:
+            if not f["required"] or f["path"] in filled or has(f["path"]):
+                continue
+            if unless := f.get("required_unless"):   # only where what the condition reads is known here
+                read = [p.removeprefix("record.") for p in expr.paths(unless)]
+                if any(p in filled - {lc["path"] if lc else None} or self._unsaid(data, p.split(".")) for p in read):
+                    continue
+            if schema.is_required(f, probe):
+                out.append(f["label"])
+        return out
+
+    @staticmethod
+    def _unsaid(value, parts: list[str]) -> bool:
+        """Whether what is at this path of a step's data is a placeholder's, or holds one: not known until it runs."""
+        for i, part in enumerate(parts):
+            if isinstance(value, str) or not isinstance(value, dict):
+                break
+            value = value.get(part)
+        return "{{" in str(value)
+
+    def _newly_unfilled(self, old: schema.RecordType, new: schema.RecordType) -> list[str]:
+        """The workflows in force that would fail where they make a record, once ``new`` stands in place of ``old``."""
+        out = []
+        for w in self.workflows():
+            wf = w["workflow"]
+            had, then = (set(self._unfilled_problems(wf, lambda t, x=x: x if t == new.id else self.record_type(t)))
+                         for x in (old, new))
+            out += [f"The {wf.title} workflow would fail when it runs: {p}" for p in sorted(then - had)]
+        return out
 
     def _same_input_problems(self, wf: wfmod.Workflow) -> list[str]:
         """An input with ``same`` (a reference limited to the record's own scope) names a field that the workflow's

@@ -3533,6 +3533,7 @@ class CatalogMixin:
                 elif (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
                 notes += self._workflow_impact(old, new)
+                notes += self._newly_unfilled(old, new)
             before = old.instead_of if old is not None else {}
             notes += [f"The {wid} workflow does not start for its records: {mine} runs in its place. Work already under way goes on."
                       for wid, mine in new.instead_of.items() if before.get(wid) != mine]
