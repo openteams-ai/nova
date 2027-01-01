@@ -135,6 +135,8 @@ FUNCTIONS = {
                                      "cell's words for one are asked of may_open (``views.ref_words``)",
     ("nova/state_moves.py", "said"): "a workflow specification never in force, named by a change of a space specification, is read for its lines alone: "
                                      "what is shown of it is records the reader may open and the states they are in",
+    ("nova/web/specification_changes.py", "_as_written"): "a specification never in force, named by a change of a space specification, is read for "
+                                                          "what it says, once the reader was asked whether they may open it",
     ("nova/state_moves.py", "_rows"): "which records a change of a workflow finds, to move them and to count them: a page is told only how many of those "
                                       "its reader may open (``counts``) and that there are others",
     ("nova/state_moves.py", "_write"): "writes each record that the change coming into force moves; nothing read of one is told to anybody",

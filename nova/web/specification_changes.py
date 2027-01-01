@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import html
 
-from .. import approved, listing, permission_lines, schema, space_panel, specifications
+from .. import approved, listing, permission_lines, schema, space_panel, specifications, written_for
 from .. import specification_effects as effects
 from .specification_screens import SLOTS
 
@@ -22,17 +22,63 @@ class SpecificationChanges:
 
     def what_a_change_does(self, me: dict, rt, ref: str, rec: dict) -> str:
         """On the page of one that is not in force as it stands: the section that says what it would do."""
-        if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id in (specifications.PERMISSIONS, specifications.SPACE):
+        if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id == specifications.PERMISSIONS \
+                or rt.id == specifications.SPACE and not self._revised(ref, rec):
             return ""
         return (f'<section class="children spec-does" aria-labelledby="does-h"><h2 id="does-h">What this change does</h2>{self.spaces_coming(me, ref, rec)}{self.changes_said(me, rt, ref, rec)}'
                 '<p class="muted">It counts once it is approved.</p></section>'
                 + (self.line_records(me, ref, rec) if rt.id in (specifications.RECORDS, specifications.WORKFLOWS) else ""))
 
+    def _revised(self, ref: str, rec: dict) -> bool:
+        """Whether the space specification ``rec`` says otherwise than its version in force. A new one has none: its page says what it names."""
+        was = specifications.says(self.hub, ref)
+        said = lambda x: (x.get("name"), x.get("about") or "", *(schema.ref_of(x.get(n)) for n in specifications.NAMES.values()))   # noqa: E731
+        return was is not None and said(was) != said(rec)
+
     def changes_said(self, me: dict, rt, ref: str, rec: dict) -> str:
         """Each thing that holds otherwise by ``rec`` than now, as a sentence; and of a space specification, the copies that the permission
         specification it names would refuse at the write."""
-        said = self._holds_otherwise(me, rt, ref, rec)
-        return said + self._copies_by(me, rec) if rt.id == specifications.SPACE else said
+        if rt.id != specifications.SPACE:
+            return self._holds_otherwise(me, rt, ref, rec)
+        was = specifications.says(self.hub, ref)
+        said = self._holds_otherwise(me, rt, ref, rec) if was is None else self._named_anew(me, ref, was, rec)
+        return said + self._copies_by(me, rec)
+
+    def _named_anew(self, me: dict, ref: str, was: dict, rec: dict) -> str:
+        """Of a change of a space specification in force: for each specification it names anew, what differs between the two, in the words
+        the page of that kind says its own change in. How many spaces name it is said above it, on its page and where it is approved."""
+        hub = self.hub
+        seen, hidden = self.spaces_told(me, specifications.spaces_using(hub, ref))
+        out = ""
+        for kind, name in specifications.NAMES.items():
+            old, new = (schema.ref_of(x.get(name)) or specifications.closed(kind) for x in (was, rec))
+            if old == new:
+                continue
+            head = (f"<b>{e(specifications.KINDS[kind].label)}:</b> {self._named_for(me, new)} instead of "
+                    f"{self._named_for(me, old)}.")
+            if any(x and self._record_closed(me, x) for x in (old, new)):
+                out += f"<li>{head} <span class=muted>What differs is not said: you may not open both.</span></li>"
+                continue
+            rows = self._differs(me, kind, self._as_written(old), self._as_written(new), seen, bool(seen or hidden))
+            out += f'<li>{head}<ul class="plain">{"".join(f"<li>{x}</li>" for x in rows) or f"<li>{AS_BEFORE}</li>"}</ul></li>'
+        return f'<ul class="plain spec-steps">{out}</ul>' if out else f"<p>{SAME}</p>"
+
+    def _as_written(self, ref: str) -> dict:
+        """What the specification ``ref`` says: the version in force, or, of one never in force, which is approved with what names it, as it
+        is written. Nothing for none."""
+        if not ref:
+            return {}
+        unborn = written_for.unborn(self.hub, ref)
+        return specifications.says(self.hub, ref) or (self.hub.records.read(*ref.split("/", 1)) if unborn else None) or {}
+
+    def _differs(self, me: dict, kind: str, was: dict, now: dict, seen: list[str], used: bool) -> list[str]:
+        """What holds otherwise by ``now`` than by ``was``, two specifications of ``kind``, each as a sentence."""
+        if kind != specifications.PERMISSIONS:
+            return [self._step_said(me, step, seen, used) for step in effects.steps(self.hub, kind, was, now)]
+        before, after = (x.get("lines") or [] for x in (was, now))
+        if not self._may_review_access(me):   # (who gains and who loses names people)
+            return ["It says otherwise who may do what."] if before != after else []
+        return self._compared(before, after)
 
     def _copies_by(self, me: dict, rec: dict) -> str:
         named = schema.ref_of(rec.get(specifications.NAMES[specifications.PERMISSIONS]))
