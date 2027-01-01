@@ -87,10 +87,116 @@ def _former(hub, tid: str, key: str) -> dict | None:
             except (DefinitionError, remarks.TextError, Invalid):
                 return None
             if said:
-                return said if after is not None and after.get("module") and isinstance(said, (dict, bool)) else None
+                return said if after is not None and after.get("module") and isinstance(said, (dict, bool, str) if key == "workflow" else (dict, bool)) else None
             after = row
         return None
     return hub._worked_out(("former", key, tid), work)
+
+
+def _doc(row: dict) -> dict:
+    try:
+        doc = remarks.loads(row.get("source") or "")
+    except remarks.TextError:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _usual_by(rows) -> tuple[dict, frozenset]:
+    """``({type id: the workflow whose version in force says it is the usual one}, {(workflow id, type id) ever said})``. One that
+    the organization wrote wins over one a module brought."""
+    now, ever = {}, set()
+    for row in sorted(rows, key=lambda r: (bool(r.get("module")), r["workflow_id"])):
+        doc = _doc(row)
+        if doc.get("usual") is True and isinstance(tid := doc.get("record"), str):
+            ever.add((row["workflow_id"], tid))
+            if row["status"] == "active":
+                now.setdefault(tid, row["workflow_id"])
+    return now, frozenset(ever)
+
+
+def _usual(hub) -> tuple[dict, frozenset]:
+    return hub._worked_out(("usual",), lambda: _usual_by(rows(hub)))
+
+
+def usual_line(hub, wid: str, tid) -> str:
+    """For a page that shows the workflow ``wid``, which says it is the usual one of ``tid``: that in words, or "" where another is."""
+    rt = hub.record_type(tid) if isinstance(tid, str) else None
+    if rt is None or _usual(hub)[0].get(tid, wid) != wid:
+        return ""
+    return f"The usual workflow for new {schema.mid_sentence(rt.plural)}: a space's workflow specification may give another."
+
+
+def ever_usual(hub, rt, wid: str) -> bool:
+    """Whether the workflow ``wid`` was ever the usual one of the type, or of one above it."""
+    return any((wid, t) in _usual(hub)[1] for t in _chain(rt))
+
+
+def _says_workflow(hub, rt, tid: str) -> bool:
+    """Whether the text of ``tid`` itself (of ``rt``'s own as it is read, else of the version in force) names a workflow."""
+    row = {"source": rt.source} if tid == rt.id and rt.source else next(iter(hub._type_history().get(tid, [])), {})
+    return _doc(row).get("workflow") is not None
+
+
+def begins_of(hub, wid: str) -> dict | None:
+    """The ``when`` and ``again`` that the workflow ``wid`` says of its start, by the version in force, or None where no version of
+    it ever said any: then a type's say of it goes on."""
+    def work():
+        said, now = False, {}
+        for row in rows(hub):
+            if row["workflow_id"] == wid:
+                start = _doc(row).get("start") or {}
+                got = {k: start[k] for k in ("when", "again") if isinstance(start.get(k), str)}
+                said = said or bool(got)
+                if row["status"] == "active":
+                    now = got
+        return now if said else None
+    return hub._worked_out(("begins", wid), work)
+
+
+def _which(hub, rt: schema.RecordType, now: dict, ever: frozenset) -> tuple[bool, str | None]:
+    """``(the text says, the workflow)`` of ``rt`` by the usual ones ``now``: what its own text names, and that of each type nearer
+    than the one that says; else the usual one of the nearest type; else what a module's version of a type let go, while no version
+    of that workflow says it is the usual one."""
+    for tid in _chain(rt):
+        if rt.workflow is not None and _says_workflow(hub, rt, tid):
+            return True, rt.workflow.get("id")
+        if tid in now:
+            return False, now[tid]
+        if (was := _former(hub, tid, "workflow")) and (was := was if isinstance(was, dict) else {"id": was}).get("id") \
+                and (was["id"], tid) not in ever:
+            return False, was["id"]
+    return False, None
+
+
+def _ever_began(hub, rt) -> bool:
+    return any(isinstance(w := _doc(row).get("workflow"), dict) and ("when" in w or "again" in w)
+               for tid in _chain(rt) for row in hub._type_history().get(tid, []))
+
+
+def applied(hub, rt: schema.RecordType) -> schema.RecordType:
+    """``rt`` with the usual workflow of it (:func:`_which`), and which records start a run of it: as the workflow says, else as a
+    type said of it."""
+    said_in_text, wid = _which(hub, rt, *_usual(hub))
+    if said_in_text:
+        return rt
+    if wid is None:
+        return rt
+    said = begins_of(hub, wid)
+    if said is None:   # (the history is read, and checked to be as approved, only where a version of it says any such thing)
+        said = hub._said_of_workflow(_without(rt), wid) if _ever_began(hub, rt) else {}
+    said = {"when": None, **said, "id": wid}
+
+    def work():
+        out = copy.copy(rt)
+        out.workflow = said
+        return rt, out
+    return hub._worked_out(("usual applied", id(rt), repr(said)), work)[1]
+
+
+def _without(rt):
+    out = copy.copy(rt)
+    out.workflow = None
+    return out
 
 
 def _chain(rt) -> list[str]:
@@ -229,7 +335,7 @@ def problems(hub, wf, before=None) -> list[str]:
     approval: only what this one newly says is asked, so nothing in force is refused."""
     old_makes, old_stands, old_kinds = (before.only_makes, before.stands_in, before.change_kind_by) if before is not None \
         else ({}, {}, {})
-    return (_only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
+    return (_usual_problems(hub, wf, before) + _only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
             + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o})
             + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v})
             + (_draft_problems(hub, wf) if before is None or before.agent_drafts != wf.agent_drafts else []))
@@ -251,11 +357,95 @@ def _draft_problems(hub, wf) -> list[str]:
     return out
 
 
-def told(hub, old, new, module: bool = False) -> list[str]:
+def _usual_problems(hub, wf, before) -> list[str]:
+    """One usual workflow for a type, and none taken from a type that would be left without."""
+    others = [r for r in rows(hub) if r["workflow_id"] != wf.id]
+    now = _usual_by(others)[0]
+    before = before or hub._active_workflow(wf.id)   # (said when it is proposed, not only when it is approved)
+    was = before.record if before is not None and before.usual else None
+    if wf.usual:
+        if (other := now.get(wf.record)) and was != wf.record:
+            mine = any(r["workflow_id"] == other and r["status"] == "active" and not r.get("module") for r in others)
+            # (a module's that arrives after the organization's own is no fault: the organization's stays)
+            if not (mine and _of_module(hub, wf)):
+                return [f"usual: the {other} workflow is already the usual one of {wf.record}"]
+        return []
+    if was and was not in now:
+        return [f"usual: the {rt.label} record type names it: change the type first" for rt in left_by(hub, wf.id)]
+    return []
+
+
+def _of_module(hub, wf) -> bool:
+    return bool(hub.db.workflow_versions.count({"workflow_id": wf.id, "status": "proposed", "module": {"$ne": None}}))
+
+
+def left_by(hub, wid: str) -> list:
+    """The types that follow ``wid`` because it says it is their usual one, not because their text names it."""
+    return [rt for rt in hub.record_types().values() if not rt.abstract and (rt.workflow or {}).get("id") == wid
+            and not _which(hub, rt, *_usual(hub))[0]]
+
+
+def usual_elsewhere(hub, rt, wid: str) -> bool:
+    """Whether another workflow would be the usual one of ``rt`` if ``wid`` went."""
+    said, other = _which(hub, rt, *_usual_by([r for r in rows(hub) if r["workflow_id"] != wid]))
+    return not said and other not in (None, wid)
+
+
+def _told_usual(hub, old, new, module: bool, member: dict | None) -> list[str]:
+    """What approving ``new`` does to which workflow new records follow."""
+    if not (new.usual or (old is not None and old.usual)):
+        return []
+    now = rows(hub)
+    was = getattr(hub.__dict__.get("_trial"), "said", None) or now
+    says = [r for r in now if r["workflow_id"] != new.id or r["status"] == "retired"]
+    says.append({"workflow_id": new.id, "version": 0, "status": "active", "module": "module" if module else None,
+                 "source": new.source})
+    before, after = _usual_by(was), _usual_by(says)
+    out = []
+    for rt in sorted(hub.record_types().values(), key=lambda r: (r.id != new.record, r.id)):
+        if rt.abstract or new.record not in _chain(rt) and (old is None or old.record not in _chain(rt)):
+            continue
+        said, x = _which(hub, rt, *before)
+        if said:
+            continue
+        y = _which(hub, rt, *after)[1]
+        name = schema.mid_sentence(rt.plural)
+        if x != y and y:
+            from_ = f" instead of {_title(hub, x)}" if x else ""
+            to = "this one" if y == new.id else _title(hub, y)
+            out.append(f"From then on new {name}, in every space whose workflow specification says nothing of them and in no "
+                       f"space, follow {to}{from_}; records that are there keep theirs.{_reached(hub, rt, member)}")
+        elif module and new.usual and x == y != new.id and new.record in _chain(rt):
+            out.append(f"{_title(hub, y)}, your organization's own, stays the usual workflow of {name}: this one does not take "
+                       f"its place.")
+    return list(dict.fromkeys(out))
+
+
+def _title(hub, wid: str) -> str:
+    wf = hub._active_workflow(wid)
+    return wf.title if wf is not None else wid
+
+
+def _reached(hub, rt, member: dict | None) -> str:
+    """How many of the spaces ``member`` may open say nothing of ``rt``, in words, and that there are others where there are."""
+    from . import specifications
+    if member is None or rt.id not in hub.kept_in_spaces():
+        return ""
+    refs = [r["_id"] for r in hub.db.records.find({"type": {"$in": sorted(hub.space_types())}}, fields=["_id"])]
+    gone = hub.gone_among(refs) if refs else set()
+    refs = [r for r in refs if r not in gone and specifications.workflow_of(
+        hub, rt, {"resourceType": rt.id, rt.owner["field"]: {"reference": r}}) is None]
+    told_ = specifications._told(hub, member)
+    seen = sum(1 for r in refs if told_(r))
+    return f" {schema.sentence(schema.counted(seen, 'space'))} you may open {'is' if seen == 1 else 'are'} among them" \
+        f"{', and there are others' if len(refs) > seen else ''}."
+
+
+def told(hub, old, new, module: bool = False, member: dict | None = None) -> list[str]:
     """What approving ``new`` in place of ``old`` (the version in force, or None) does to what people may do, for the
     approver to read: who makes records by hand, who changes their kind, and whether an agent is asked for drafts. ``module``:
     the version is a module's."""
-    return _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new, module)
+    return _told_usual(hub, old, new, module, member) + _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new, module)
 
 
 def _told_drafts(hub, old, new, module: bool) -> list[str]:

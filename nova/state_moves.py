@@ -54,7 +54,7 @@ def excluded(rt) -> bool:
 
 
 def _type_with(hub, tid: str, wf):
-    written = hub._def_get("type", tid)
+    written = hub._written_type(tid)
     return hub.type_following(written, wf) if written is not None and wf is not None else hub.record_type(tid)
 
 

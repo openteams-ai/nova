@@ -208,7 +208,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   automations, whose answer holds the `reference` of the record it made, and the run is about that record from then on. When the answer
   has no `reference`, or says `"made": false`, nothing is to be done and the run ends there. A run that is started on a record passes it over. The record that
   step makes is that run's: where the type's usual workflow, or the one the space's specification gives it, is this one, no second run starts
-  about it. The workflow can say that only it makes them (`only_makes`), and the type names it as its own (`workflow`).
+  about it. The workflow can say that only it makes them (`only_makes`), and that it is their usual one (`usual`).
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
   `done`...), `phase`, `help`, `work` and `terminal` (the work on its record is finished there, below). Its id is what the
   record says while it is there (its `status`); its label and tone are what the record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
@@ -916,9 +916,19 @@ workflow is about to say itself comes off the type first.
 ### Which workflow walks a record
 
 A record type is its fields. Which workflow its records follow is said by the workflow specification of the space they are
-in (see [spaces.md](spaces.md)). A type may still name one (`"workflow": "<id>"`): its records follow that where no
-specification names another. The workflow may be about the type or one above it: one whose `record` is an abstract type
-walks the records of every type under it, and starts on each as it is made.
+in (see [spaces.md](spaces.md)). Where a specification says nothing of the type, and for a record in no space, it is the
+type's **usual** one: the workflow that says `"usual": true`, about that type (`record`). A type takes the usual one of
+itself, else of the nearest type above it. A type has one usual workflow: a second is refused, naming the first, and the
+one a type follows is neither retired nor made unusual while no other takes its place. An organization's own wins over a
+module's that arrives later. Whoever approves a change of which is usual reads which types follow what from then on;
+records that are there keep theirs.
+
+Which records start a run is the workflow's to say, on its start: `"start": {"to": "asked", "when": "<condition over
+record>", "again": "<condition>"}`. A workflow that has never said either goes on with what the type said.
+
+A type may still name its workflow (`"workflow": "<id>"`, or `{"id": ..., "when": ..., "from": ...}`): its own text is
+read first. The workflow may be about the type or one above it: one whose `record` is an abstract type walks the records
+of every type under it, and starts on each as it is made.
 
 **A record carries its workflow from when it is made** (`records.workflow`, also in its `meta.workflow`). When its type
 names another workflow later, or none, only the records made from then on follow that; those there are keep theirs, with

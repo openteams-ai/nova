@@ -5092,7 +5092,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         body = (
             '<p class="muted">Lay out the states a record moves through, the work done in each, and the ways out. '
             f'Your change is a proposal: {self.hub.who_approves_words()} approves it before any new run uses it.</p>'
-            f'{self._draft_said(req["me"], "workflow", wid, begun)}{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
+            f'{self._usual_said(data)}{self._draft_said(req["me"], "workflow", wid, begun)}{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
@@ -5316,6 +5316,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             dl = [("Active", f"v{active['version']}"), ("About", e(getattr(self.hub.record_types().get(wf.record), "label", None) or wf.record or "nothing in particular")),
                   ("Started by", e(self._role_words(self.hub.start_groups(wf.id)) or "—")), ("On event", e(wf.event or "—")),
                   ("Steps", str(len(wf.steps))), ("Agents may do", e(", ".join(agents) or "nothing"))]
+            if wf.usual and (line := workflow_says.usual_line(hub, wf.id, wf.record)):
+                dl.insert(2, ("Usual", e(line)))
             if wf.in_spaces:
                 dl.insert(4, ("On schedule", e(self.clock_words(me, wf))))
             elif wf.schedule:
@@ -5334,7 +5336,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
                 people = self._hand_words(v)   # said above, not among what changes for agents
-                impact = specifications.told(hub, [n for n in hub.agent_impact(wid, v["version"]) if n not in people], me) \
+                impact = specifications.told(hub, [n for n in hub.agent_impact(wid, v["version"], me) if n not in people], me) \
                     + hub.action_check_notes(wid, v["version"], me)
                 if (then := hub.workflow(wid, v["version"])[0]).in_spaces:
                     impact = [self.clock_words(me, then), *impact]
@@ -5388,6 +5390,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return ("<ul>" + "".join(f"<li>{e(n)}{link if workflow_naming.UNNAMED in n else ''}</li>" for n in impact) + "</ul>") if impact else \
             "<p class='muted'>No change to what agents may do.</p>"
 
+    def _usual_said(self, data) -> str:
+        """The editor's line on a text that says it is the usual workflow of its type, which it keeps as written."""
+        if not isinstance(data, dict) or data.get("usual") is not True:
+            return ""
+        line = workflow_says.usual_line(self.hub, str(data.get("id")), data.get("record"))
+        return f'<p class="muted">{e(line)}</p>' if line else ""
+
     def _proposed_flow(self, v: dict, versions: list[dict], impact: str, uid: str) -> str:
         """A proposed workflow version as its approver reads it: what it changes in words, the text's diff folded under
         them, what changes for agents (``impact``, as HTML), and its graph, marked. ``versions``: every version of it, with the
@@ -5413,7 +5422,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             old = self.hub._active_workflow(new.id)
         except (NotFound, Invalid):
             return []
-        return workflow_says.told(self.hub, old, new, module=bool(v.get("module")))
+        return workflow_says.told(self.hub, old, new, bool(v.get("module")), getattr(self._local, "me", None))
 
     def _people_impact(self, v: dict) -> str:
         said = self._hand_words(v)

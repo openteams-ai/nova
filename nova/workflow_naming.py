@@ -6,7 +6,7 @@ from __future__ import annotations
 import contextlib
 from contextvars import ContextVar
 
-from . import approved, schema, specifications, state_moves, written_for
+from . import approved, schema, specifications, state_moves, workflow_says, written_for
 
 UNNAMED = "No workflow specification names it yet."
 WHERE = "Records follow it in the spaces whose workflow specification names it."
@@ -34,13 +34,16 @@ def of(hub, wf) -> dict | None:
     naming = list(dict.fromkeys(g["by"] for g in rows if g["workflow"] == wf.id))
     instead = list(dict.fromkeys(g["by"] for g in rows if g["workflow"] != wf.id))
     records = schema.mid_sentence(rt.plural)
+    usual = other is not None and any(t.id == rt.id for t in workflow_says.left_by(hub, other))   # (no text of a type names it)
+    named = f"which is the usual one for {records}" if usual else f"which the {rt.label} record type still names"
     if other == wf.id:
         if not instead:
             return None
-        return _said([f"{rt.plural} follow it where no workflow specification names another for them: the {rt.label} record type "
-                      f"still names it. Another is named for them by ", *_each(instead), "."])
+        return _said([f"{rt.plural} follow it where no workflow specification names another for them: "
+                      + ("it is their usual one" if usual else f"the {rt.label} record type still names it")
+                      + ". Another is named for them by ", *_each(instead), "."])
     if scope := schema.scope_of(rt):
-        written = hub._def_get("type", rt.id)
+        written = hub._written_type(rt.id)
         if written is not None and wf.id in hub._scope_choices(written, {})[0]:
             return None
         return _said([f"Which workflow {records} follow is chosen by their {schema.mid_sentence(rt.field(scope[0])['label'])}: "
@@ -51,16 +54,16 @@ def of(hub, wf) -> dict | None:
         title = now.title if now else other
     if naming:
         return _said([f"It is named for {records} by ", *_each(naming), "."]
-                     + ([f" Where none names one, they follow {title}, which the {rt.label} record type still names."] if other else []))
+                     + ([f" Where none names one, they follow {title}, {named}."] if other else []))
     if n := hub.db.records.count({"type": {"$in": family}, "workflow": wf.id}):   # the type named it once: they go on with it
         return _said([f"{n} {schema.mid_sentence(rt.plural if n != 1 else rt.label)} made with it follow{'s' if n == 1 else ''} it; "
                       f"new ones follow " + (f"the {other} workflow." if other else "no workflow.")])
     if specifications.WORKFLOWS in specifications.KINDS and hub.record_type(specifications.WORKFLOWS) is not None \
             and set(family) & set(hub.kept_in_spaces()):
         return _said([f"{UNNAMED} {WHERE}"]
-                     + ([f" Elsewhere {records} follow {title}, which the {rt.label} record type still names."] if other else []), nameable=True)
+                     + ([f" Elsewhere {records} follow {title}, {named}."] if other else []), nameable=True)
     return _said([f"{rt.plural} are kept in no space, so no workflow specification can name it."]
-                 + ([f" They follow {title}, which their record type names."] if other else []), listed=False)
+                 + ([f" They follow {title}, " + (f"{named}." if usual else "which their record type names.")] if other else []), listed=False)
 
 
 def _each(refs: list[str]) -> list:
@@ -101,7 +104,7 @@ def offer(hub, member: dict, wf) -> tuple[list[dict], list[str], list[str]]:
     if not said or not said["nameable"] or tid not in hub.kept_in_spaces():
         return [], [], []
     from .catalog import lifecycle_fit   # (which imports this)
-    written = hub._def_get("type", tid)
+    written = hub._written_type(tid)
     if unfit := hub._unlike(written, wf) or lifecycle_fit(written, wf):
         return [], [], unfit
     out, asked = [], []

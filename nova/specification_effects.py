@@ -49,7 +49,7 @@ def lost(hub, tid: str, was: str | None, now: str | None) -> list[str]:
     """What records of the type ``tid`` that follow the workflow ``now`` no longer have of what those that follow ``was`` have, each as a
     sentence. A workflow alone says what is in force, locked, put aside, approved and who edits where (``catalog.takes_states``), so whoever
     approves the choice of one is told what goes with it."""
-    written = hub._def_get("type", tid)
+    written = hub._written_type(tid)
     if written is None:
         return []
 

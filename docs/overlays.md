@@ -1925,7 +1925,8 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   points only at the core's types (`Record` for any record), its own module's and those of the modules it requires;
   `"to": ["*"]` is for an organization's own types. A module's `extends/types/<Type>.json` may add `links` or `link`
   to a type another module owns, reaching as far as the adding module does.
-- **Its workflow is its own when it names one** (`"workflow": {"id": "..."}`), else its parent's: a kind of record that walks
+- **Its workflow is its own when it names one** (`"workflow": {"id": "..."}`) or a workflow about it says it is its usual
+  one (`"usual": true`, [workflows.md](workflows.md#which-workflow-walks-a-record)), else its parent's: a kind of record that walks
   a workflow of its own (a recall among jobs) names it, over the same lifecycle states, and neither its parent's workflow
   nor the scope record's choice of one (`workflow.from`) applies to it. The workflow must be about it (`record`), and its
   states are states of the lifecycle it shares.

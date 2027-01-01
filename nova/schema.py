@@ -1998,7 +1998,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         p = doc.get(key)
         if p and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.([A-Za-z0-9_]+))*", str(p)):
             problems.append(f"{key}: {p!r} is a dotted path into the record")
-        elif p and not _resolves(p, fields) and not (p == STATE_KEY and key == "flag" and doc.get("workflow") and not doc.get("lifecycle")):
+        elif p and not _resolves(p, fields) and not (p == STATE_KEY and key == "flag" and not doc.get("lifecycle")):   # (a workflow's states)
             problems.append(f"{key}: {p!r} is not the path of any of its fields")
     vf = next((f for f in fields if f["path"] == doc.get("version")), None) if doc.get("version") else None
     if doc.get("version") and _resolves(doc["version"], fields) and (
@@ -2053,7 +2053,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if parent is not None:  # its parent's, which a move it drops asked for (``_lifecycle_narrowed``): a field stays
         asked |= {n for t in (parent.lifecycle or {}).get("transition", []) for n in t.get("asks") or []}
     # a screen it shares, or one its workflow asks, may show it: which fields those show is not known here (``CatalogMixin._screen_problems``)
-    elsewhere = bool(doc.get("workflow")) or any(t["screen"] in shared for t in (lc or {}).get("transition", []))
+    # (a type with no lifecycle of its own has the moves of a workflow: the one it names, or the one that says it is its usual one)
+    elsewhere = bool(doc.get("workflow")) or not doc.get("lifecycle") or any(t["screen"] in shared for t in (lc or {}).get("transition", []))
     problems += [UNASKED.format(n) for n in sorted(moved - asked) if not elsewhere]
     for sc in screens.values():
         forms = [o for o in sc["on"] if o in ("create", "edit")]

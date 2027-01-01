@@ -43,6 +43,7 @@ WORDS = {
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",
             "cancel_by": "who may cancel it",
+            "usual": "whether it is the usual workflow of its type",
             "only_makes": "which records only it makes",
             "stands_in": "which workflow it runs in place of",
             "change_kind_by": "who changes a record's kind",

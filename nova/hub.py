@@ -14809,7 +14809,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         states = rt.states()
         made_here = [] if not (rt.abstract and wf.new_record) else [
             f"new_record: {rt.label} is abstract: a run makes a record of a type under it, named as the workflow's record"]
-        written = self._def_get("type", wf.record)  # the type as written, without its workflow's moves
+        written = self._written_type(wf.record)  # the type as written, without its workflow's moves
         fit = lifecycle_fit(written, wf) if written and (written.workflow or {}).get("id") == wf.id else []
         if written is not None and not fit and (written.workflow or {}).get("id") != wf.id:   # what no type could ever take of it
             from .catalog import _says_of_type
@@ -14817,7 +14817,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]:
             fit = lifecycle_fit(written, wf)  # one its scope lists: it fits the type as its own does
         for g in specifications.workflows_given(self):   # and each type a specification gives it to
-            if g["workflow"] == wf.id and (t := self._def_get("type", g["type"])) is not None:
+            if g["workflow"] == wf.id and (t := self._written_type(g["type"])) is not None:
                 fit += [specifications.reason(specifications.Of(g["by"]), f" gives it to {t.label}: {p}") for p in self._unlike(t, wf) or lifecycle_fit(t, wf)]
         if not states:
             # written as states and edges, the run keeps where it is (``run["at"]``, Engine._move_record)
@@ -15582,7 +15582,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         own = self.access_local_start(wf.id)   # a list changed on the workflow's Access tab is the list
         self.authz.write([(obj, "starter", _group_set(r)) for r in (own if own is not None else self._access_start(wf.id))])
 
-    def agent_impact(self, wid: str, version: int) -> list[str]:
+    def agent_impact(self, wid: str, version: int, member: dict | None = None) -> list[str]:
         """What a proposed version changes about what agents may do, for the approver to read."""
         new, _ = self.workflow(wid, version)
         try:
@@ -15590,12 +15590,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except NotFound:
             old = None
         row = self.db.workflow_versions.find_one({"workflow_id": wid, "version": version}, fields=["module"]) or {}
-        return self.agent_impact_of(old, new, module=bool(row.get("module")))
+        return self.agent_impact_of(old, new, module=bool(row.get("module")), member=member)
 
-    def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow, module: bool = False) -> list[str]:
+    def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow, module: bool = False,
+                        member: dict | None = None) -> list[str]:
         """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
         force, or None): ``agent_impact`` is this over stored versions."""
-        notes = [*changes_signed(new), *workflow_says.told(self, old, new, module), *self.after_gate_notes(new), *self.agent_read_notes(new)]
+        notes = [*changes_signed(new), *workflow_says.told(self, old, new, module, member), *self.after_gate_notes(new), *self.agent_read_notes(new)]
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:
             o = old_steps.get(s.id)
@@ -15682,7 +15683,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type(wf.record) if wf.record else None
         if rt is None or not rt.states() or (rt.workflow or {}).get("id") == wf.id:
             return None
-        written = self._def_get("type", wf.record)
+        written = self._written_type(wf.record)
         chosen = written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]
         return None if chosen else rt
 

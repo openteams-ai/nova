@@ -771,6 +771,11 @@ class CatalogMixin:
             return setup_flow.parse(source, catalog)
         return parse_skill(source)
 
+    def _written_type(self, tid: str) -> schema.RecordType | None:
+        """The type ``tid`` as written, without any workflow's moves, with the workflow it follows (``workflow_says.applied``)."""
+        rt = self._def_get("type", tid)
+        return workflow_says.applied(self, rt) if rt is not None else None
+
     def _def_get(self, kind: str, did: str, version: int | None = None):
         return self._def_of_row(kind, self._def_row(kind, did, version))
 
@@ -912,7 +917,7 @@ class CatalogMixin:
         if rt is not None:  # read now: whatever was said of it before is no longer so
             getattr(self, "broken_types", {}).pop(tid, None)
         if rt is not None:   # (what a workflow says of a type holds for every walk: who makes its records, as in ``kept_in_spaces``)
-            rt = self._as_used(rt, row) if used else workflow_says.with_it(self, rt)
+            rt = self._as_used(rt, row) if used else workflow_says.with_it(self, workflow_says.applied(self, rt))
         if rt is not None or version is not None:
             return rt
         if ever_defined():
@@ -926,6 +931,7 @@ class CatalogMixin:
     def _as_used(self, rt, row: dict | None):
         """A type as read from its text, with what the organization has beside it: its workflow's moves and words, and the
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
+        rt = workflow_says.applied(self, rt)
         if rt.workflow:
             rt = self._with_workflow_moves(rt, row)
         rt = workflow_says.with_it(self, rt)
@@ -1059,7 +1065,7 @@ class CatalogMixin:
     def _named_before(self, rt, wid: str) -> bool:
         """Whether a version of the type, or of one above it, that was in force named the workflow ``wid`` as its own. One whose text
         can't be read may have: the stricter answer."""
-        return bool({wid, None} & self._workflows_named((rt.id, *rt.ancestors)))
+        return bool({wid, None} & self._workflows_named((rt.id, *rt.ancestors))) or workflow_says.ever_usual(self, rt, wid)
 
     def _workflows_named(self, tids) -> set:
         """The workflows that any version in force so far of these types named (None: one that can't be read), kept with the definitions
@@ -1119,8 +1125,7 @@ class CatalogMixin:
         record specification gave the record this one): a record that goes on with it starts it as it did then."""
         scoped = None
         for tid in (rt.id, *rt.ancestors):
-            for row in self.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}},
-                                                  sort=[("version", DESC)]):
+            for row in self._type_history().get(tid, []):
                 try:
                     self._require_sealed("type", row)
                     w = remarks.loads(row["source"]).get("workflow")
@@ -1132,6 +1137,8 @@ class CatalogMixin:
                     return said
                 if scoped is None and w.get("from"):
                     scoped = said
+        if scoped is None and (said := workflow_says.begins_of(self, wid)) is not None:
+            return said
         return scoped or {k: w[k] for k in ("when", "again") if isinstance((w := rt.workflow or {}).get(k), str)}
 
     def _on_run_version(self, rt, rec: dict | None):
@@ -2465,7 +2472,7 @@ class CatalogMixin:
         """What is wrong with giving records of the type ``tid`` the workflow ``wid`` in place of the one the type names, in words: it is
         in force and about the type, and either has states of its own, which its records then have (``takes_states``), or uses only the
         type's, starts where the type starts and fits it as the type's own does (``lifecycle_fit``)."""
-        rt = self._def_get("type", tid)   # as written, without its own workflow's moves
+        rt = self._written_type(tid)   # as written, without its own workflow's moves
         if rt is None:
             return [f"there is no type {tid!r}"]
         wf = self._active_workflow(wid) if wid else None
@@ -3648,7 +3655,7 @@ class CatalogMixin:
                                  + (" (required: existing records without it can no longer be saved until it is filled)"
                                     if after[n]["required"] else "") + ".")
                 # a type that stops saying states hands them to its workflow: the field that held one stays on every record, and is shown
-                given = bool(old.lifecycle) and not new.lifecycle and bool(new.workflow)
+                given = bool(old.lifecycle) and not new.lifecycle and bool(workflow_says.applied(self, new).workflow)
                 for f in sorted(changes.removed, key=lambda f: f["name"]):
                     if given and f["path"] == old.lifecycle["path"]:
                         continue
@@ -3746,7 +3753,7 @@ class CatalogMixin:
     def _workflow_impact(self, old, new) -> list[str]:
         """What a type that names another workflow changes, for the approver: only the records made from then on, unless the
         one it named is not in force any more (``type_for``)."""
-        was, now = ((x.workflow or {}).get("id") for x in (old, new))
+        was, now = ((workflow_says.applied(self, x).workflow or {}).get("id") for x in (old, new))
         if was == now:
             return []
         clock = ([f"The {now} workflow starts by the clock in each space that uses it: it will start in every space that uses it."]
@@ -4447,7 +4454,7 @@ class CatalogMixin:
         out: list[tuple[str, str | None]] = []
         if own:
             for rt in self.record_types().values():
-                if (rt.workflow or {}).get("id") == wid and not rt.workflow.get("from"):
+                if (rt.workflow or {}).get("id") == wid and not rt.workflow.get("from") and not workflow_says.usual_elsewhere(self, rt, wid):
                     out.append((f"the {rt.label} record type names it: change the type first", f"/define/types/{rt.id}"))
             out += [(f"it runs in place of {old} for the {rt.label} record type: change the type first", f"/define/types/{rt.id}")
                     for rt, old in self.stands_in_for(wid)]

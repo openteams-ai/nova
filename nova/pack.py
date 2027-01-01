@@ -1770,6 +1770,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 raise ValueError(f"the organization {pack_dir.name}: " + "; ".join(missing))
         pack.hand_over = _hand_over(doc.get("hand_over"), f"the organization {pack_dir.name}", pack)
         _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}", leave_out_change)
+    _one_usual(pack)
     if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
         for sub in pack.subjects:
@@ -2129,9 +2130,38 @@ def left_out_uses(items, left_out: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _usual_said(parts: list) -> dict[str, list[tuple[str, str]]]:
+    """``{record type: [(workflow, the part that brings it)]}`` of the workflows of ``parts`` that say they are its usual one."""
+    said: dict[str, list[tuple[str, str]]] = {}
+    for part in parts:
+        for wid, src in part.workflow_sources.items():
+            try:
+                doc = remarks.loads(src)
+            except remarks.TextError:
+                continue   # (refused where it is read)
+            if doc.get("usual") is True:
+                said.setdefault(doc.get("record"), []).append((wid, part.id))
+    return said
+
+
+def _one_usual(pack: Pack) -> None:
+    """A type has one usual workflow among those the modules bring, and one among the organization's own, which wins."""
+    for parts in ([p for p in pack.all_parts() if p is not pack], [pack]):
+        for tid, said in sorted(_usual_said(parts).items()):
+            if len(said) > 1:
+                raise ValueError(f"two workflows say they are the usual one of {tid}: "
+                                 + " and ".join(f"{wid} ({part})" for wid, part in said) + "; one of them may")
+
+
 def _left_out_uses(pack: Pack, left_out: dict) -> list[str]:
-    """``left_out_uses`` over the definitions of the overlay and its modules, as they are read."""
-    return left_out_uses(((kind, did, src, part.id if part is not pack else "the overlay")
+    """``left_out_uses`` over the definitions of the overlay and its modules, as they are read, and each type that would be left
+    with no usual workflow."""
+    usual = {tid: [wid for wid, _ in said] for tid, said in _usual_said(pack.all_parts()).items()}
+    gone, types = set(left_out.get("workflows", ())), set(left_out.get("types", ()))
+    stay = {tid for part in pack.all_parts() for tid in part.type_sources} - types
+    unled = [f"the type {tid} follows the workflow {wids[0]} as its usual one: leave the type out too, or keep the workflow"
+             for tid, wids in sorted(usual.items()) if tid in stay and set(wids) <= gone]
+    return unled + left_out_uses(((kind, did, src, part.id if part is not pack else "the overlay")
                           for part in pack.all_parts()
                           for kind, attr in (("type", "type_sources"), ("workflow", "workflow_sources"),
                                              ("view", "view_sources"), ("gate", "gate_sources"))
