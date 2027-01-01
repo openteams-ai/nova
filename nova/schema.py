@@ -4156,7 +4156,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             out[k] = {**(pdoc.get(k) or {}), **v}  # what a kind of member has nothing of (a person: no owner): ``nova/people.py``
         elif k in FIXED_KEYS:
             if v != pdoc.get(k) \
-                    and not (k in ("subject", "strict") and v == getattr(parent, k)):
+                    and not (k in ("subject", "strict") and v == getattr(parent, k)) \
+                    and not (k == "flag" and v == STATE_KEY and k not in pdoc):   # (the state, which a parent need not name)
                 problems.append(f"{k} is {parent.id}'s: a type under it adds to it, never changes it")
         elif k == "one_file":  # a kind may ask for it, never drop it
             if pdoc.get(k) is True and v is not True:

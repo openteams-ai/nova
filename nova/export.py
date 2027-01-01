@@ -606,7 +606,8 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
         for f in group["fields"]:
             if f.get("table") and f["rel"] == rel and holder:
                 words += schema.row_words(rt, f, holder, target)
-        flag = (hub.record_type(r.split("/", 1)[0]) or rt).flag
+        of = hub.record_type(r.split("/", 1)[0]) or rt
+        flag = of.flag or (of.lifecycle or {}).get("path")   # (its state, where it names no other flag)
         rows.append([depth, r, hub.title(x), x.get(flag, "") if flag else "", came, label.get(rel, rel),
                      " · ".join(words)])
         refs.append(r)
