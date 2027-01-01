@@ -1,0 +1,98 @@
+{
+  "title": "Make groups and people",
+  "summary": "Make a group, add a person and put them in it.",
+  "minutes": 3,
+  "order": 10,
+  "as": "david",
+  "for": {
+    "power": "policy_owner"
+  },
+  "part": {
+    "of": "setup",
+    "step": "config"
+  },
+  "real": "/settings/groups/new",
+  "offer": ["/settings/groups/new"],
+  "step": [
+    {
+      "say": "On a small window the rest of Nova is behind the menu button. Press it.",
+      "do": "press",
+      "at": {"button": "Menu"},
+      "if_shown": true
+    },
+    {
+      "say": "A group says who does what: here, who repairs what is broken. Open Setup, on the left.",
+      "do": "press",
+      "at": {"link": "Setup", "in": "#side"}
+    },
+    {
+      "say": "Press New group.",
+      "do": "press",
+      "at": {"link": "New group", "in": "main"}
+    },
+    {
+      "say": "Call it \"Caretakers\".",
+      "do": "type",
+      "at": {"field": "Name"},
+      "text": "Caretakers"
+    },
+    {
+      "say": "Say what it is for.",
+      "do": "type",
+      "at": {"field": "What it is for"},
+      "text": "Repairs what is broken."
+    },
+    {
+      "say": "Press Propose this group.",
+      "do": "press",
+      "at": {"button": "Propose this group"}
+    },
+    {
+      "say": "Nova uses the group once somebody has approved it, and two people are better than one: whoever wrote a change is no check on it. Sarah could approve it. Where you are the only one who can, you say why and approve alone. Say why.",
+      "do": "type",
+      "at": {"field": "Reason for approving alone *"},
+      "text": "Nobody else is in today."
+    },
+    {
+      "say": "Press \"Approve alone\". Nova marks that one person did both.",
+      "do": "press",
+      "at": {"button": "Approve alone, as the organization's owner"}
+    },
+    {
+      "say": "On a small window, press the menu button again.",
+      "do": "press",
+      "at": {"button": "Menu"},
+      "if_shown": true
+    },
+    {
+      "say": "Now the person. Where your organization signs people in with its own accounts, nobody is added by hand: they appear the first time they sign in, and you only put them in groups. Here you add them yourself. Open Setup.",
+      "do": "press",
+      "at": {"link": "Setup", "in": "#side"}
+    },
+    {
+      "say": "Press New person.",
+      "do": "press",
+      "at": {"link": "New person", "in": "main"}
+    },
+    {
+      "say": "Type their name.",
+      "do": "type",
+      "at": {"field": "Name *"},
+      "text": "Michael Roy"
+    },
+    {
+      "say": "Put them in the group. Tick Caretakers. Later you change this on their own page, under Groups.",
+      "do": "press",
+      "at": {"choice": "Caretakers"}
+    },
+    {
+      "say": "Press Add.",
+      "do": "press",
+      "at": {"button": "Add"}
+    },
+    {
+      "say": "A group by itself may do nothing. A permission specification names it on a line, saying who may see, report and change repairs: the lesson \"Say who may do what\" does that. Make a group for the coordinators the same way. Where somebody else may approve what you wrote, leave it to them: they see what you missed.",
+      "do": "read"
+    }
+  ]
+}

@@ -53,7 +53,9 @@ def test_each_place_a_lesson_names_offers_it_to_whoever_it_is_theirs(lid, place)
     hub = at(lid)
     path = AN_ADDRESS.get(place, place)
     assert offered(hub, path) == [lid]
-    assert offered(hub, path, "emily") == [] and offered(hub, path, "michael") == []
+    assert offered(hub, path, "emily") == []
+    if hub.db.members.get("michael"):   # (the caretaker is there once the lesson that adds them has been taken)
+        assert offered(hub, path, "michael") == []
 
 
 def test_every_setting_up_lesson_but_the_picture_is_offered_somewhere():

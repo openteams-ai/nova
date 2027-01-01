@@ -1,7 +1,7 @@
 {
   "remark": [
-    "The invented community centre of the lessons that show how Nova is set up (scripts/lessons/setup.py): its people and groups, and",
-    "nothing in Setup yet. What each lesson needs from the ones before it is made by that script. Every name in it is invented."
+    "The invented community centre of the lessons that show how Nova is set up (scripts/lessons/setup.py): its people and their groups, and",
+    "nothing in Setup yet. The caretakers and their group are made by a lesson. What each lesson needs from the ones before it is made by that script. Every name in it is invented."
   ],
   "version": "1",
   "base": "base",
@@ -25,11 +25,6 @@
       "id": "staff",
       "name": "Staff",
       "description": "Looks after the hall, the desk and the programs."
-    },
-    {
-      "id": "caretakers",
-      "name": "Caretakers",
-      "description": "Repairs what is broken."
     }
   ],
   "access": {

@@ -225,10 +225,10 @@ def walked(it: learn.Lesson) -> list[dict]:
 
 def without_redirects(asked: list[dict]) -> list[dict]:
     """``asked`` without the page a browser asks for when a form it sent is answered with a redirect: Nova's own answer is followed when the
-    pages are drawn (``ask``). A form sent again from the page the last one drew is kept."""
+    pages are drawn (``ask``). A form sent again from the page the last one drew is kept, and so is a page a later step opens."""
     out = []
     for a in asked:
-        if out and out[-1]["method"] == "POST" and out[-1]["page"] and a["page"] and a["method"] == "GET":
+        if out and out[-1]["method"] == "POST" and out[-1]["page"] and a["page"] and a["method"] == "GET" and a.get("step") == out[-1].get("step"):
             continue
         out.append(a)
     return out

@@ -2,7 +2,7 @@
   "title": "Make a record type",
   "summary": "Say what you write down about a repair.",
   "minutes": 4,
-  "order": 10,
+  "order": 15,
   "as": "david",
   "for": {
     "power": "policy_owner"

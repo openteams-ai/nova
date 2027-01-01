@@ -1,5 +1,5 @@
-"""The invented organization of the lessons that show how Nova is set up (#789): the community centre, with a group of caretakers and
-nothing in Setup yet. Each of those lessons starts where the one before it ended, so ``build`` makes what the lessons before have made
+"""The invented organization of the lessons that show how Nova is set up (#789): the community centre, with its coordinators and
+staff and nothing in Setup yet. Each of those lessons starts where the one before it ended, so ``build`` makes what the lessons before have made
 (``STAGES``, in the order of the lessons). Everyone and everything in it is invented."""
 import json
 from pathlib import Path
@@ -7,8 +7,8 @@ from pathlib import Path
 from nova import approved, specification_set, specifications, state_moves
 
 PACK = Path(__file__).with_name("setup")
-PEOPLE = (("david", "David Wilson", "coordinator"), ("sarah", "Sarah Martin", "coordinator"), ("emily", "Emily Clark", "staff"),
-          ("michael", "Michael Roy", "caretakers"))
+PEOPLE = (("david", "David Wilson", "coordinator"), ("sarah", "Sarah Martin", "coordinator"), ("emily", "Emily Clark", "staff"))
+CARETAKER = ("michael", "Michael Roy", "Caretakers")   # who a lesson adds, and the group it makes for them
 FILES = {}
 WRITER, APPROVER = "david", "sarah"   # who writes a definition, and who approves it: never the same person
 
@@ -78,6 +78,14 @@ class Centre:
         return f"{kind}/{self.made[key]}"
 
     # -------------------------------------------------------------------------------------------- what each lesson makes
+    def group_and_person(self) -> None:
+        """The caretakers' group, and the first person in it."""
+        mid, name, group = CARETAKER
+        row = self.hub.propose_group(self.who(WRITER), group, "Repairs what is broken.", people_only=True)
+        self.hub.approve_policy(self.who(APPROVER), "group", row["key"], row["version"])
+        self.hub._create_member({"id": "pack:maple-street", "kind": "installer"},
+                                {"id": mid, "name": name, "kind": "person", "roles": [row["key"]]})
+
     def record_type(self) -> None:
         """The type: its fields. Nobody but the owner opens its records until a permission specification says who may."""
         self.approve("type", TYPE)
@@ -139,7 +147,8 @@ class Centre:
 
 
 # the lessons in their order, each with what it makes: a lesson starts with all that those before it made
-STAGES = (("how-nova-fits", ()), ("make-a-record-type", ("record_type",)), ("make-a-workflow", ("workflow",)),
+STAGES = (("how-nova-fits", ()), ("make-groups-and-people", ("group_and_person",)),
+          ("make-a-record-type", ("record_type",)), ("make-a-workflow", ("workflow",)),
           ("make-a-screen", ("screen",)), ("approve-a-change", ("approval",)), ("say-what-a-space-holds", ("holds",)),
           ("say-how-it-works", ("how_it_works",)),
           ("say-what-people-fill-in", ("what_is_filled_in",)), ("say-who-may", ("who_may",)), ("put-them-together", ("together",)),

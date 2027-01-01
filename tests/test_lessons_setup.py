@@ -94,6 +94,8 @@ def test_a_walk_keeps_a_form_sent_again_and_drops_the_page_a_redirect_leads_to()
         return {"method": method, "path": path, "page": page}
     sent = [asked("GET", "/new"), asked("POST", "/build"), asked("POST", "/build"), asked("GET", "/made"), asked("GET", "/x", page=False)]
     assert test_lessons.record.without_redirects(sent) == [sent[0], sent[1], sent[2], sent[4]]
+    later = [{**asked("POST", "/approve"), "step": 7}, {**asked("GET", "/setup"), "step": 9}]   # the next page a person opens is no redirect
+    assert test_lessons.record.without_redirects(later) == later
 
 
 # ------------------------------------------------------------------------------------------------ a draft
@@ -232,7 +234,7 @@ SHOWN = {**FOLLOWING, "shows": ["Repairs"]}
 TOGETHER = {**SHOWN, "may": ["Repairs"], "together": ["Repairs"]}
 SPACED = {**TOGETHER, "space": ["Repairs"], "repairs": ["The back door does not close"]}
 CLOCKED = {**SPACED, "workflow": ["retired", "active"]}
-STARTS = {"how-nova-fits": NOTHING, "make-a-record-type": NOTHING, "make-a-workflow": TYPED, "make-a-screen": FLOWED,
+STARTS = {"how-nova-fits": NOTHING, "make-groups-and-people": NOTHING, "make-a-record-type": NOTHING, "make-a-workflow": TYPED, "make-a-screen": FLOWED,
           "approve-a-change": {**FLOWED, "screen": ["proposed"]}, "say-what-a-space-holds": SCREENED, "say-how-it-works": HELD,
           "say-what-people-fill-in": FOLLOWING, "say-who-may": SHOWN, "put-them-together": {**SHOWN, "may": ["Repairs"]}, "make-a-space": TOGETHER,
           "start-the-work": SPACED,
@@ -247,7 +249,10 @@ def test_there_is_a_start_for_each_lesson():
 def test_each_lesson_starts_with_what_the_ones_before_it_made(lid):
     hub = Hub(None, pack=str(world.PACK))
     world.build(hub, lid)
-    assert [m["id"] for m in hub.members("person", ) if "caretakers" in m["roles"]] == ["michael"]
+    # the caretakers and their group are there once the lesson that makes them has been taken
+    there = lid not in ("how-nova-fits", "make-groups-and-people")
+    assert [m["id"] for m in hub.members("person") if "caretakers" in m["roles"]] == (["michael"] if there else [])
+    assert any(r["id"] == "caretakers" for r in hub.roles()) is there
     assert holds(hub) == STARTS[lid]
 
 
@@ -275,7 +280,7 @@ def setting_up() -> list[learn.Lesson]:
 
 def test_there_is_a_lesson_for_each_start_in_the_steps_of_the_part():
     assert [x.id for x in setting_up()] == [name for name, _ in world.STAGES]
-    assert [x.part[1] for x in setting_up()] == ["overview", "config", "config", "config", "config", "specification", "specification",
+    assert [x.part[1] for x in setting_up()] == ["overview", "config", "config", "config", "config", "config", "specification", "specification",
                                                   "specification", "specification", "specification", "spaces", "execution", "result"]
     assert all(x.minutes <= 4 for x in setting_up())
 
@@ -311,7 +316,7 @@ def test_each_lesson_of_the_part_ends_with_the_next_one_and_its_real_page(centre
     """The shipped lessons, as a coordinator takes them: the next one after each but the last, and "Do it for real" after each
     but the overview, which has no one page."""
     those = learn.of_part(learn.lessons(centre), "setup")
-    assert those[0].id == "how-nova-fits" and len(those) == 13   # the overview, then twelve
+    assert [x.id for x in those[:2]] == ["how-nova-fits", "make-groups-and-people"] and len(those) == 14   # the overview, then thirteen
     for i, lesson in enumerate(those):
         want = [(f"/learn/{those[i + 1].id}", f"Next: {html.escape(those[i + 1].title)}")] if i + 1 < len(those) else []
         want += [(lesson.real, "Do it for real")] if lesson.id != "how-nova-fits" else []

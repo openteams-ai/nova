@@ -2,12 +2,14 @@
 
 The organization is one ``nova init`` makes with nothing in it but its first owner. Each lesson of "Set up Nova" is then done in it in
 headless Chrome, its own steps on Nova's own pages, by the names and words the lessons say (``scripts/lessons/record.py``,
-``do_steps``). Between the lessons the owner does what the lessons say in words: they add the groups and people, and they approve each
-change on its page, alone, as nobody else here can. The lesson "Approve a change" is not walked: it is a second approver's, and an
-empty Nova has none."""
+``do_steps``); "Make groups and people" twice, as it says to, for the caretakers and then the coordinators. Between the lessons the owner
+does what the lessons say in words: they approve each change on its page, alone, as nobody else here can. The lesson "Approve a change"
+is not walked: it is a second approver's, and an empty Nova has none."""
 import html
+import json
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -22,9 +24,9 @@ from test_lessons import record
 
 pytestmark = pytest.mark.integration
 OWNER = "david-wilson"
-GROUPS = ("Caretakers", "Coordinator")
-PEOPLE = {"michael-roy": ("Michael Roy", "caretakers"), "sarah-martin": ("Sarah Martin", "coordinator")}
-
+GROUPS_LESSON = "make-groups-and-people"
+# "Make a group for the coordinators the same way": the lesson's own steps, with their names in place of the caretakers'
+COORDINATORS = (("Caretakers", "Coordinator"), ("Michael Roy", "Sarah Martin"), ("Repairs what is broken.", "Runs the centre."))
 
 class Nova:
     """The organization as a person has it: its pages in Chrome for the lessons' steps, and the same pages' forms."""
@@ -54,9 +56,13 @@ class Nova:
         hidden = {k: html.unescape(v) for k, v in re.findall(r'type="hidden" name="([^"]*)" value="([^"]*)"', found[2])}
         self.send(found[1], {**hidden, "alone": "I am the only one here who may approve."})
 
-    def take(self, lid: str) -> None:
+    def take(self, lid: str, instead: tuple = ()) -> None:
+        """The lesson done; ``instead``: ``(as written, as done)`` of what its steps type and press."""
+        it = self.lessons[lid]
+        for old, new in instead:
+            it = replace(it, steps=tuple(json.loads(json.dumps(x).replace(old, new)) for x in it.steps))
         with chrome_tab(self.url + "/", cookie=("nova_as", OWNER), window=record.WIDE) as (_chrome, _tab, run):
-            record.do_steps(self.lessons[lid], run, [0], self.last)
+            record.do_steps(it, run, [0], self.last)
             run("new Promise((go) => setTimeout(go, 700))")   # what the last step sent has arrived
 
     def named(self, rtype: str, name: str) -> str:
@@ -89,16 +95,19 @@ def test_the_lessons_set_up_their_example_in_an_empty_nova(nova):
     hub = nova.hub
     assert [m["id"] for m in hub.members()] == [OWNER] and not hub.record_type("Repair")
     nova.take("how-nova-fits")
-    for name in GROUPS:   # "add the groups Coordinator and Caretakers in Setup (Add, then Group)"
-        nova.approve_alone(nova.send("/settings/groups/new", {"name": name}))
-    for mid, (name, group) in PEOPLE.items():   # "add your people (Add, then Person), and put each in a group on their own page"
-        nova.send("/team", {"kind": "person", "only": "person", "name": name})
-        nova.send(f"/team/{mid}/roles", {"roles": group})
+    nova.take(GROUPS_LESSON)
+    nova.take(GROUPS_LESSON, instead=COORDINATORS)
+    groups = {m["id"]: m["roles"] for m in hub.members("person")}
+    assert groups["michael-roy"] == ["caretakers"] and groups["sarah-martin"] == ["coordinator"]
 
     nova.take("make-a-record-type")
     nova.approve_alone("/define/types/Repair")
+    kept = lambda: {r["workflow_id"] for r in hub.db.workflow_versions.find({}, fields=["workflow_id"])}  # noqa: E731
+    before = kept()
     nova.take("make-a-workflow")
-    nova.approve_alone("/workflows/my-workflow")
+    (flow,) = kept() - before
+    assert flow == "repair"   # made from the title the lesson gives it
+    nova.approve_alone(f"/workflows/{flow}")
     nova.take("make-a-screen")
     nova.approve_alone("/define/screens/repair-screen")
     for lid in ("say-what-a-space-holds", "say-how-it-works", "say-what-people-fill-in", "say-who-may", "put-them-together"):
@@ -107,8 +116,8 @@ def test_the_lessons_set_up_their_example_in_an_empty_nova(nova):
     nova.take("make-a-space")
     nova.take("start-the-work")
     # "Whoever approves it first says what happens to the repairs that are there already"
-    nova.send("/workflows/my-workflow/2/records", {"records": "leave"})
-    nova.approve_alone("/workflows/my-workflow")
+    nova.send(f"/workflows/{flow}/2/records", {"records": "leave"})
+    nova.approve_alone(f"/workflows/{flow}")
     nova.take("make-a-dashboard")
 
     def repairs() -> dict:
