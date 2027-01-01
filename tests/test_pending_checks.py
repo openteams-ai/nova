@@ -105,10 +105,11 @@ def test_a_workflow_the_type_does_not_name_is_warned_of_when_it_is_proposed(yard
     other.update(id="yard-job-again", title="Yard job again")
     done = hub.propose_workflow(una, remarks.dumps(other), "a second way")
     notes = hub.agent_impact("yard-job-again", done["version"])
-    assert any(n.startswith("Warning:") and "names the yard-job workflow for that, not this one" in n
-               for n in notes), notes
+    why = ("Yard jobs are kept in no space, so no workflow specification can name it. They follow Yard job, which their record "
+           "type names.")   # why nothing would follow this one
+    assert why in notes, notes
     again = hub.propose_workflow(una, _yard_job(lambda d: d.update(summary="In new words.")), "words")
-    assert not any(n.startswith("Warning:") for n in hub.agent_impact("yard-job", again["version"]))   # the type names it
+    assert not any("follow" in n for n in hub.agent_impact("yard-job", again["version"]))   # the type names it
 
 
 # ---------------------------------------------------------------------------------------------- pending changes

@@ -116,17 +116,18 @@ def test_the_form_names_types_by_their_labels_and_a_type_page_is_headed_by_its_l
 
 
 def test_a_type_under_another_sends_back_only_its_own_part(hub, server):
-    """Memo is a kind of Document: it adds a field and narrows a move. The form shows Document's fields read only, adds a field
-    to Memo, and what is saved is Memo's own text with the one new field: no inherited field, no copied move."""
+    """Memo is a kind of Work order: it adds a field and narrows a move (a type that says moves of its own, as Nova's controlled
+    document no longer does). The form shows Work order's fields read only, adds a field to Memo, and what is saved is Memo's own text with the one new field: no inherited field, no copied move."""
     rana = _modules(hub, server)
-    memo = {"id": "Memo", "extends": "Document", "label": "Memo", "plural": "Memos", "key": "MEMO",
+    _in_force(hub, JOB)
+    memo = {"id": "Memo", "extends": "Job", "label": "Memo", "plural": "Memos", "key": "MEMO",
             "field": [{"name": "topic", "required": True}],
-            "lifecycle": {"transition": [{"label": "Revise", "drop": True}]}}
+            "lifecycle": {"transition": [{"label": "Finish it", "by": "workflow"}], "abandoned": {"doing": "open"}}}
     _in_force(hub, memo)
     page = call(server, "GET", "/define/types/Memo/edit", rana)[1]
-    assert "Fields from Controlled document" in page and "from Controlled document" in page
-    assert not re.search(r'name="f\.\d+\.name" value="keeper"', page), "an inherited field is not a control"
-    assert "The moves it narrows" in page and "Controlled document</a>&#39;s. Said from now on" in page
+    assert "Fields from Work order" in page and "from Work order" in page
+    assert not re.search(r'name="f\.\d+\.name" value="opened"', page), "an inherited field is not a control"
+    assert "The moves it narrows" in page and "Work order</a>&#39;s. Said from now on" in page
     assert 'name="lc.' not in page
     form = _BuilderForm(page).pairs
     assert _own(call(server, "POST", "/define/types/build", rana, form=form + [("op", "json")])[1])["lifecycle"] == memo["lifecycle"]
@@ -139,7 +140,7 @@ def test_a_type_under_another_sends_back_only_its_own_part(hub, server):
     assert code == 303
     saved = remarks.loads(schema.own_text(hub.definition_versions("type", "Memo")[0]["source"]))
     assert [f["name"] for f in saved["field"]] == ["topic", "due"]
-    assert saved["lifecycle"] == memo["lifecycle"] and saved["extends"] == "Document"
+    assert saved["lifecycle"] == memo["lifecycle"] and saved["extends"] == "Job"
     assert set(saved) <= {"id", "extends", "label", "plural", "key", "field", "lifecycle"}
 
 
