@@ -1,0 +1,19 @@
+{
+  "remark": [
+    "The provider sbir-research-areas as an action of an organization's own (#770): the dossier step's context names it, action:own.research-areas, and works",
+    "through its parts (in_parts over action:own.research-areas.parts, keyed by ref). The areas are an SBIR setting of the organization. It reads as whoever",
+    "does the step: what they may not read (a solicitation's profile, the batch) is not in an area. The module does not run it yet."
+  ],
+  "id": "sbir.research-areas",
+  "title": "The areas to research for a submission",
+  "summary": "One part for each research area: its questions, the topic, the first brief, what the solicitation asks and what the documents ask.",
+  "record": "SbirPackage",
+  "reads": ["title", "batch", "topic_number", "solicitation_number", "phase"],
+  "organization": ["sbir.research_areas"],
+  "asks": {
+    "SbirBatch": ["title", "topics", "snapshot", "file"],
+    "Document": ["title", "left_blank", "file", "owned_by"],
+    "SbirSolicitation": ["solicitation_number", "sections"]
+  },
+  "outside": "the topic, its solicitation's requirements and the first web research on it, for each area to research, written by the agency and by an agent that read the web"
+}
