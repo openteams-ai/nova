@@ -5742,7 +5742,7 @@ class RecordPages:
                 raise self.refused_move(req, hub.title(rec), exc, back or self.record_href(ref)) from None
             page = self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)
             raise Rendered(code, page) from None
-        if rt.only_aside and to in rt.lifecycle["gone"]:   # it is not where it was any more: on to what held it
+        if rt.unstaged and to in rt.lifecycle["gone"]:   # it is not where it was any more: on to what held it
             up = hub.direct_owner(rec, rt)
             back = back or (self.record_href(up) if up else "")
         raise self._redirect(back or f"{self.record_href(ref)}")

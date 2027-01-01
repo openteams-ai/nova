@@ -280,7 +280,7 @@ def test_a_folder_made_before_it_had_a_status_is_removed_and_the_release_that_ho
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"}, comment="A new edition")
     screen = h.transition_screen(M(h, "sam"), t["final"])
-    assert [m["label"] for m in screen["may"]] == ["Remove folder"]
+    assert [m["label"] for m in screen["may"]] == ["Back to draft", "Archive", "Remove folder"]
     before = h._own_digest(read(h, t["outer"]))
     h.update_record(M(h, "sam"), t["outer"], {"title": "Proposal"})   # any write gives it its first state
     assert h._own_digest({**read(h, t["outer"]), "status": "active"}) == before
@@ -299,7 +299,7 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
         h.panel_fold(M(h, who), [t["final"], t["working"]])
     html = page(t["final"])
     assert "Remove folder…</a>" in html and row(html, t["final"])
-    assert 'class="wf-strip"' not in html and "Active" not in re.sub(r"<script.*?</script>", "", html, flags=re.S)
+    assert 'class="wf-strip"' in html and "Archive" in html and "Back to draft" in html   # where it is, and its ways from there
     html = page(t["working"])                     # it holds a document: no button, and why is said
     assert "Remove folder…</a>" not in html and not row(html, t["working"]) and f'href="/records/{t["working"]}/not-allowed"' in html
     assert "It still holds 1 controlled document" in page(f"{t['working']}/not-allowed")
@@ -333,7 +333,7 @@ def test_the_tools_move_it_as_any_other_record_and_a_refusal_is_in_the_same_word
     t = layout(h)
     who = M(h, "sam")
     tool = next(x for x in mcp.tools(h, "dms", who) if x["name"] == "move_documentfolder")
-    assert tool["inputSchema"]["properties"]["to"]["enum"] == ["removed"] and "Remove folder" in tool["description"]
+    assert sorted(tool["inputSchema"]["properties"]["to"]["enum"]) == ["active", "archived", "draft", "removed"] and "Remove folder" in tool["description"]
     go = lambda r, **more: mcp.call_tool(h, "dms", who, "move_documentfolder",
                                  {"id": r.split("/", 1)[1], "version": read(h, r)["meta"]["versionId"], "to": "removed", **more})
     assert "Say why it is deleted" in json.dumps(go(t["final"]))

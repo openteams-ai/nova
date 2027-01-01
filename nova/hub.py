@@ -12641,7 +12641,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
         if rt:
             rec = schema.exact(rt, rec)  # 12.3 and 12.30 are the same value of a field kept at two places
-        if rt and rt.only_aside:   # it goes through no stages: what it says is the same with its first state as with none
+        if rt and rt.unstaged:   # its states are no piece of work: what it says is the same with its first state as with none
             path = rt.lifecycle["path"].split(".")
             rec = schema.set_in(rec, path, None) if not state or rt.state_of(rec) == rt.lifecycle["initial"] else rec
         elif rt and rt.lifecycle and not state:

@@ -71,6 +71,10 @@ def test_each_folder_keeps_where_it_is_and_the_same_ways_for_the_same_people(hub
     upgrade(hub, tmp_path, now)
     assert not hub.record_type("DocumentFolder").written is None
     after = said()
+    # what is new: an active folder may go back to draft or be archived, and no folder counts as a piece of work
+    for k, (state, ways) in after[0].items():
+        assert {w[0] for w in ways} >= ({"draft", "archived"} if state[0] == "active" else set()), k
+        after[0][k] = (state[:4] + (was[0][k][0][4],) + state[5:], [w for w in ways if w[0] not in ("draft", "archived")])
     for part in range(4):
         different = {k: (was[part][k], after[part][k]) for k in was[part] if was[part][k] != after[part][k]}
         for k, (a, b) in list(different.items())[:3]:

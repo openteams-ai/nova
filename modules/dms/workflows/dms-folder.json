@@ -1,14 +1,15 @@
 {
   "remark": [
-    "A document folder goes through no stages: it is there (active) until it is removed, by hand. Only an empty folder is",
-    "removed, and one in a template or a document package only while that is a draft (the gate dms-folder-removable), by",
-    "whoever may put it aside, who says why. Removed, it is put aside and never erased: it leaves the tree, the lists, the",
+    "A document folder is a draft, active or archived, moved by hand, and may be removed. Archived is finished: the folder",
+    "stays in the tree, marked so, and nothing happens to what it holds. None of its states counts in how far the work above",
+    "it is. Only an empty folder is removed, and one in a template or a document package only while that is a draft (the",
+    "gate dms-folder-removable), by whoever may put it aside, who says why. Removed, it is put aside and never erased: it leaves the tree, the lists, the",
     "places offered, and what the next release signature covers, and its versions stay, so an earlier released revision still",
     "reads back as it was signed. No work stands on a folder."
   ],
   "id": "dms-folder",
   "title": "A folder of documents",
-  "summary": "A folder is there until someone removes it: an empty one, out of the tree and the lists, its history kept.",
+  "summary": "A folder is a draft, active or archived. An empty one may be removed: out of the tree and the lists, its history kept.",
   "record": "DocumentFolder",
   "usual": true,
   "start": {
@@ -17,8 +18,20 @@
   },
   "state": [
     {
+      "id": "draft",
+      "label": "Draft",
+      "uncounted": true
+    },
+    {
       "id": "active",
-      "label": "Active"
+      "label": "Active",
+      "uncounted": true
+    },
+    {
+      "id": "archived",
+      "label": "Archived",
+      "terminal": true,
+      "uncounted": true
     },
     {
       "id": "removed",
@@ -29,10 +42,75 @@
   ],
   "edge": [
     {
+      "id": "to-draft",
+      "label": "Back to draft",
+      "from": "active",
+      "to": "draft",
+      "main": false
+    },
+    {
+      "id": "activate",
+      "label": "Make active",
+      "from": "draft",
+      "to": "active",
+      "main": false
+    },
+    {
+      "id": "archive",
+      "label": "Archive",
+      "from": "active",
+      "to": "archived",
+      "main": false
+    },
+    {
+      "id": "archive-draft",
+      "label": "Archive",
+      "from": "draft",
+      "to": "archived",
+      "main": false
+    },
+    {
+      "id": "bring-back",
+      "label": "Bring back",
+      "from": "archived",
+      "to": "active",
+      "main": false
+    },
+    {
       "id": "remove",
       "label": "Remove folder",
       "from": "active",
       "to": "removed",
+      "main": false,
+      "comment": true,
+      "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
+      "gates": [
+        {
+          "gate": "dms-folder-removable"
+        }
+      ]
+    },
+    {
+      "id": "remove-draft",
+      "label": "Remove folder",
+      "from": "draft",
+      "to": "removed",
+      "main": false,
+      "comment": true,
+      "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
+      "gates": [
+        {
+          "gate": "dms-folder-removable"
+        }
+      ]
+    },
+    {
+      "id": "remove-archived",
+      "label": "Remove folder",
+      "from": "archived",
+      "to": "removed",
+      "by_hand": true,
+      "main": false,
       "comment": true,
       "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
       "gates": [

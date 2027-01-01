@@ -1297,8 +1297,23 @@ def upgrade_fields_from_file(hub, actor):
     return {"documents_cleared": cleared, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
+def upgrade_folder_ways(hub, actor):
+    """dms-87-folder-ways: a folder is a draft, active or archived now, and the new moves ask its Move list, as Remove folder does. No list
+    is changed; where a list in force gives Move and Edit to different groups, the specification is named."""
+    from nova import approved, permission_lines, plain
+    if hub.record_type("DocumentFolder") is None or hub.record_type(permission_lines.TYPE) is None:
+        return {"specifications_where_move_is_not_edit": ""}
+    differ = []
+    for row in hub.db.records.find({"type": permission_lines.TYPE}, fields=["_id"]):
+        got = approved.in_force(hub, row["_id"])
+        if got and plain.with_move_as_edit(hub, got[0]["data"].get("lines") or [], ["DocumentFolder"])[1]:
+            differ.append(row["_id"])
+    return {"specifications_where_move_is_not_edit": ", ".join(differ)}
+
+
 UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces,
             "dms-57-body-to-comment": upgrade_body_to_comment, "dms-71-fields-from-file": upgrade_fields_from_file,
+            "dms-87-folder-ways": upgrade_folder_ways,
             **lib.scores.UPGRADES}   # noqa: F821 - a package's score, in fields (lib/scores.py)
 
 ACTIONS = {"dms.fill-document": lib.templates.act_fill_document,   # noqa: F821 - named here too, so that UNREAD can be read without running

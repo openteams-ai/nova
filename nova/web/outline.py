@@ -51,7 +51,8 @@ def _dot(pages, rec: dict, rt, stop: str | None = None, always: bool = False) ->
     gives it). Only where it helps: a record that is not yet what its readers may rely on. A type that says which state is
     in use (``in_use``) shows every other state; any other type shows those in which the work is not finished. ``stop``: the lozenge of
     a stop only the record's own run keeps (``RecordPages.stop_loz``), shown as its page shows it. ``always``: a package
-    shows its own status whatever it is, the word its page shows."""
+    shows its own status whatever it is, the word its page shows. A state there is no work in is shown where it is not the one a
+    record begins in (a folder that is a draft or archived)."""
     if stop:
         m = re.search(r'class="loz ([a-z]+)[^"]*">(.*?)</span>', stop, re.S)
         return _dot_html(m.group(1), html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))) if m else ""
@@ -64,6 +65,9 @@ def _dot(pages, rec: dict, rt, stop: str | None = None, always: bool = False) ->
     live = lc.get("in_use")
     if always:
         pass
+    elif not rt.counts(st):
+        if st == lc.get("initial"):
+            return ""
     elif live:
         if st in ([live] if isinstance(live, str) else live):
             return ""
@@ -298,12 +302,12 @@ class Tree:
                 f'<path d="M4 12h13M13 6l6 6-6 6"/></svg></button>{put}</span>')
 
     def aside(self, node: dict) -> str:
-        """For a row with nothing under it whose type's lifecycle only puts a record aside (``RecordType.only_aside``: a folder),
+        """For a row with nothing under it whose type's states are no piece of work (``RecordType.unstaged``: a folder),
         the button that opens its Delete dialog, when the member may do it now (``Hub.move_options``, the record page's own answer); "" for any
         other. The dialog asks why, and comes back to what held the record."""
         hub, rec = self.hub, node["rec"]
         rt = hub.record_type(rec["resourceType"])
-        if self.me is None or node["kids"] or rt is None or not rt.only_aside:
+        if self.me is None or node["kids"] or rt is None or not rt.unstaged:
             return ""
         raw = hub.records.read(*node["ref"].split("/", 1))   # what the moves are judged on; what is said is the row's own record
         if raw is None:

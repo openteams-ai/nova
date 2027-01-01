@@ -870,6 +870,14 @@ class RecordType:
         return bool(lc.get("gone")) and set(lc.get("states") or []) == {lc.get("initial"), *lc["gone"]}
 
     @property
+    def unstaged(self) -> bool:
+        """Whether none of its states is a piece of work: ``only_aside``, or a lifecycle that puts a record aside and counts none of
+        its states as progress (a folder: a draft, active or archived). Such a record is removed from its row in a tree, and a
+        signature covers the same with its first state as with none."""
+        lc = self.lifecycle or {}
+        return self.only_aside or bool(lc.get("gone")) and set(lc.get("states") or []) - set(lc["gone"]) <= set(lc.get("uncounted") or [])
+
+    @property
     def stages(self) -> dict | None:
         """Its lifecycle, when a record goes through its states as stages (what a workflow strip draws); None for a type with
         none, or with one that only puts a record aside (``only_aside``)."""

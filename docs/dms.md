@@ -100,6 +100,11 @@ that is not open to them, and nothing else of it (`Hub.package_told`).
 its number stays. Nothing is made from it until it is released again, as its next revision: the one that was withdrawn is in use for nobody.
 **Revise** on a released template asks why too. A superseded document never comes back, and a discarded draft is restored by its owner.
 
+**A folder is a draft, active or archived.** A folder begins active; its page shows where it is, and who may move it moves it there by hand. Moving
+from the archive asks why. Archived is finished: the folder stays in the tree, marked Archived, and nothing happens to what it holds. No
+state of a folder counts in how far the work above it is. An upgrade changes no list of who may move; where a permission specification
+gives Move and Edit to different groups, the upgrade names it.
+
 **Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
 is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
 list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the
