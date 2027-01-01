@@ -6842,7 +6842,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What an approval carries when the organization's owner makes it alone: ``_owner_alone``'s data, or ``{}`` for a plain
         approval. A reason given is always checked (someone who is not the owner is ``Denied``); it marks the approval only
         where the two-person rule would have refused it (``refused``): where someone else asked, the owner approves as a
-        second person and nothing is marked alone."""
+        second person and nothing is marked alone. Every approval asks this, so a model is refused here: an approval is a
+        person's, whatever groups their chat acts with."""
+        if acting.is_model(actor):
+            raise Denied(acting.A_PERSONS)
         if not str(reason or "").strip():
             return {}
         data = self._owner_alone(actor, reason)
@@ -14097,8 +14100,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The data an approval of ``row`` carries: ``{}`` for a plain one; the owner's alone data where the two-person rule
         (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
         rule's words where it refuses and there is no alone."""
-        if acting.is_model(actor):   # an approval is a person's, whatever groups their chat acts with
-            raise Denied(acting.A_PERSONS)
         why = self.approval_refusal(actor, row)
         extra = self._alone_data(actor, alone, bool(why) and self.second_person_asked(row)[1])
         if why and not extra:

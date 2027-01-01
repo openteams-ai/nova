@@ -151,6 +151,25 @@ def test_a_chat_approves_nothing_whatever_it_is_opened_to(harbour):
     assert hub.db.roles.get(HM)["chat_may_act"] == 1
 
 
+def test_every_kind_of_approval_refuses_a_chat(harbour):
+    """Not only those of policies: a person's groups, switching somebody off, an agent's profile, who connects, and a retirement too."""
+    hub, _ = harbour
+    opened(hub)
+    first, second = hub.policy_owners()[:2]
+    other = next(m for m in hub.members("person") if m["id"] not in (first["id"], second["id"]))
+    agent = hub.members("agent")[0]
+    hub.db.set_setting(f"role_request:{other['id']}", {"by": first["id"], "roles": [*other["roles"]], "reason": "", "at": "2026-01-01T00:00:00Z"})
+    hub.request_switch_off(first, other["id"], "leaves")
+    mcp.ask_access(hub, first, "core", roles=[HM], reason="to try", acknowledged=True)
+    hub.db.set_setting(f"retire_request:workflow:{WORKFLOWS[0]['id']}", {"version": 1, "by": first["id"], "reason": "old", "at": "2026-01-01T00:00:00Z"})
+    v = hub.propose_agent_profile(first, agent["id"], {"max_risk": "medium", "thinking": "high"})["version"]
+    with acting.acting_for(hub, second, CLIENT) as me:
+        for approve in (lambda: hub.approve_roles(me, other["id"]), lambda: hub.approve_switch_off(me, other["id"]), lambda: mcp.approve_access(hub, me, "core"),
+                        lambda: hub.approve_retirement(me, "workflow", WORKFLOWS[0]["id"]), lambda: hub.approve_agent_profile(me, agent["id"], v)):
+            with pytest.raises(Denied, match="only a person does this"):
+                approve()
+
+
 def test_who_proposes_and_approves_it(harbour):
     hub, _ = harbour
     first, second = hub.policy_owners()[:2]
