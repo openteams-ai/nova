@@ -26,7 +26,8 @@ GROUP_TYPE = "UserGroup"          # the type the records are of, under it
 GROUP_SCHEME = "access-groups"    # who may view them: everyone; nobody writes one by hand
 GROUPS_SEEN = (f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
-CHAT_OPENS = ("What the people in it may see and change, their own chats may then too. Signing, deciding and approving "
+CHAT_OPENS = ("What the people in it may see and change, their own chats may then too, and what a chat reads goes to the model it runs on. "
+              "Which model that is, is set where the chat runs: Nova is not told. Signing, deciding and approving "
               "stay theirs.")   # what "a person's own chat may act with this group" opens, as the page and the approval say it
 SPONSORS = "agent-sponsor"        # the group Nova makes itself in every organization: who may answer for an agent or a service
 SPONSORS_ARE = {"name": "Agent sponsors", "description": "The people who may answer for an agent or a service, and give it its credentials.",

@@ -122,7 +122,8 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
 - **A group opened to chats.** On the page of a group for people only a policy owner may propose "A person's own chat may
   act with this group" (a chat may propose it too, `group.chat`); another policy owner approves it, or the organization's owner
-  alone with a reason. It is off by default. What the people in it may see and change, their own chats may then too. Signing,
+  alone with a reason. It is off by default. What the people in it may see and change, their own chats may then too, and what a
+  chat reads goes to the model it runs on; the group's page and the approval say so. Signing,
   deciding and approving stay theirs: no chat is offered them, and no model approves anything or takes a record out of
   force. It shows nobody else's chat anything more. A newer definition that changes whether the group is for people only
   closes it again. Nova's own group of agent sponsors cannot be opened.

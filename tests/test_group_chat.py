@@ -205,6 +205,7 @@ def test_the_groups_page_says_what_it_opens_and_takes_the_proposal(harbour, at_a
         return view_page(app, f"/records/UserGroup/{gid}", first["id"])
     assert "own chat may act with this group" not in page("shipwright") and "own chat may act with this group" in page(HM)
     assert "Signing, deciding and approving stay theirs." in page(HM)
+    assert "what a chat reads goes to the model it runs on" in page(HM)
     with acting.acting_for(hub, first, CLIENT) as me:
         ok(mcp.call_tool(hub, "core", me, "do_it", {"action": "group.chat", "with": {"group": HM, "chats": "may"}}))
     assert [r["key"] for r in hub.policy_waiting("group_chat")] == [HM] and "Let chats act" in page(HM)
