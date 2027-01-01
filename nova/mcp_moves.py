@@ -64,13 +64,16 @@ def properties(rt, hand: list[dict], edges: list[dict]) -> dict:
     to = {"type": "string", "maxLength": 200, "description": "the state to move it to, or the move's own name where two lead there"}
     if not (rt.workflow or {}).get("from"):  # else each record moves as the workflow of its scope says: its states are its own
         to["enum"] = sorted({t["to"] for t in [*hand, *edges]})
-    return {"to": to,
-            "assign": {"type": ["string", "object"],
-                       "description": "who does the work the move sets going: a person's name, or {\"the work's title\": \"a "
-                                      "person's name\"} when there are several. Left out, the answer says whether it is needed "
-                                      "and who may be chosen"},
-            "answer": {"type": "object", "description": "what the record's open task asks, by field, when the move finishes that "
-                                                        "task. Left out, the answer says what is needed"}}
+    return {"to": to, **WORK}
+
+
+# what the work around a move takes, the same for every type
+WORK = {"assign": {"type": ["string", "object"],
+                   "description": "who does the work the move sets going: a person's name, or {\"the work's title\": \"a "
+                                  "person's name\"} when there are several. Left out, the answer says whether it is needed "
+                                  "and who may be chosen"},
+        "answer": {"type": "object", "description": "what the record's open task asks, by field, when the move finishes that "
+                                                    "task. Left out, the answer says what is needed"}}
 
 
 # ------------------------------------------------------------------------------------------------ the move
@@ -94,22 +97,27 @@ def move(hub, member: dict, rt, ref: str, before: dict, a: dict, seq: int, batch
         raise
 
 
+def ways(hub, member, rt, ref, raw, opened, cur) -> list[dict]:
+    """The ways on from where the record stands that its page has for the member, as ``{"t", "why", "step"}``."""
+    by_hand = [{"t": o["t"], "why": o["why"], "step": None} for o in hub.move_options(member, rt, ref, raw, opened)]
+    return by_hand + _edges(hub, member, rt, opened, cur)
+
+
 def _way(hub, member, rt, ref, raw, to: str) -> dict:
     """The one way on that ``to`` names, open to the caller, as ``{"t", "step", "run", "item"}`` (``step``: the open task that
     makes it, None for a move by hand); refused, in words, where there is none, it is not theirs, or a person makes it."""
     from .mcp import puts_in_force
     opened = hub.open_step(rt, ref) or False
     cur = rt.state_of(raw)
-    ways = [{"t": o["t"], "why": o["why"], "step": None} for o in hub.move_options(member, rt, ref, raw, opened)]
-    ways += _edges(hub, member, rt, opened, cur)
+    on = ways(hub, member, rt, ref, raw, opened, cur)
     here = f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(cur))}"
 
     def said(t):
         return {naming.fold(x).strip() for x in (t["label"], rt.state_label(t["to"]), t.get("edge") or "")}
-    fits = [w for w in ways if w["t"]["to"] == to] or [w for w in ways if naming.fold(to).strip() in said(w["t"])]
+    fits = [w for w in on if w["t"]["to"] == to] or [w for w in on if naming.fold(to).strip() in said(w["t"])]
     if not fits:
-        on = sorted({f"“{w['t']['label']}” ({w['t']['to']})" for w in ways if not w["why"] and not puts_in_force(rt, w["t"])})
-        raise Invalid(f"{here} does not move to {to!r}: " + (f"from there you may choose {' or '.join(on)}" if on else
+        open_ = sorted({f"“{w['t']['label']}” ({w['t']['to']})" for w in on if not w["why"] and not puts_in_force(rt, w["t"])})
+        raise Invalid(f"{here} does not move to {to!r}: " + (f"from there you may choose {' or '.join(open_)}" if open_ else
                                                                "there is no way on from there that you may make"))
     at_gate = bool(opened) and opened[2].kind == "gate" and opened[2].at_state == cur
     fits, persons = [w for w in fits if not (w["t"].get("sign") or puts_in_force(rt, w["t"]) or at_gate and w["t"]["by"] == "workflow")], fits
@@ -166,7 +174,7 @@ def _by_hand(hub, member, rt, ref, before, t, a, seq, batch) -> None:
     given = _given(rt, label, a, asks)
     after = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=[f["name"] for f in asks])
     values = {f["name"]: schema.first(after, f["path"]) for f in asks if f["name"] in given}
-    rows = [_field_row(f, f["name"]) for f in asks if (f.get("required") is True or f["name"] in t["requires"])
+    rows = [field_row(f, f["name"]) for f in asks if (f.get("required") is True or f["name"] in t["requires"])
             and fieldmod.blank(schema.first(after, f["path"]))]
     tasks = hub.move_answers(member, ref, t["to"])
     names = mcp_names.Names(hub, member, batch)
@@ -195,7 +203,7 @@ def _by_task(hub, member, ref, before, way, a, seq, batch) -> None:
     asks = [f for tab in (eng.screen_view(member, run, step, outcome) or {"tabs": []})["tabs"] for f in tab["fields"]]
     given = _given(rt, t["label"], a, asks)   # what the record's own screen asks, by its fields
     after = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=given)
-    rows += [_field_row(f, f["name"]) for f in asks if f.get("required") is True and fieldmod.blank(schema.first(after, f["path"]))]
+    rows += [field_row(f, f["name"]) for f in asks if f.get("required") is True and fieldmod.blank(schema.first(after, f["path"]))]
     needed = eng.assignments_needed(run, step, outcome, member)
     picks = _picks(names, needed, a.get("assign"), t["label"], rows, required=member.get("kind") == "person")
     names.done()
@@ -216,12 +224,12 @@ def _answer(names, fs: list[dict], a: dict, label: str, rows: list[dict]) -> dic
     answer = names.answers(fs, a.get("answer") or {})
     for k in set(answer) - {f["name"] for f in fs}:
         names.refuse("answer", k, f"is nothing “{label}” asks for" + (f": it asks for {', '.join(f['name'] for f in fs)}" if fs else ""))
-    rows += [_field_row(f, "answer") for f in fs if f.get("required") and fieldmod.blank(answer.get(f["name"]))
+    rows += [field_row(f, "answer") for f in fs if f.get("required") and fieldmod.blank(answer.get(f["name"]))
              and fieldmod.blank(f.get("default"))]
     return answer
 
 
-def _field_row(f: dict, argument: str) -> dict:
+def field_row(f: dict, argument: str) -> dict:
     """A field to fill in, and the argument it goes in."""
     choices = [str(c) for c in f.get("choices") or []]
     return {"needs": f"{f['label']} ({argument if argument == f['name'] else f'{argument}.{f['name']}'})"
