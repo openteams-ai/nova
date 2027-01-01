@@ -788,7 +788,7 @@ ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0
 .learn-this{float:right;display:inline-flex;align-items:center;gap:12px;margin:0 0 0 12px;font-size:14px;line-height:20px}
 .learn-this form{margin:0}.learn-this a{display:inline-block;padding:2px 0;margin:-2px 0}
 .learn-this.learn-this form button{display:inline-block;background:none;border:0;border-radius:var(--radius-sm);color:var(--subtle);font:inherit;font-weight:400;height:auto;min-height:24px;min-width:0;box-shadow:none;padding:2px 4px;margin:-2px -4px;text-decoration:underline;cursor:pointer}
-.crumbs:has(.learn-this){display:flow-root}
+.crumbs:has(.learn-this){display:flow-root}.crumbs .learn-this{height:20px}
 .learn-under{margin:12px 0 0;display:flow-root}
 /* the parts of Learn Nova: the steps of setting Nova up, one beside another where there is room and else one under another */
 .learn-part,.flow{container-type:inline-size}.flow-lessons{list-style:none;padding:0;margin:8px 0}.flow-lessons li{padding:4px 0;overflow-wrap:anywhere}
