@@ -630,6 +630,8 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
             continue
         flows = state_keys.of(hub, member, rt)   # a state of a workflow's own is asked for by its key, ``<workflow>/<state>``
         states = list(dict.fromkeys([*rt.states(), *(k for k, *_ in flows.options() if "/" in k or k in flows.dropped())]))
+        states += [f"{w}/{s}" for w, by in state_keys.told_by_id(hub, member, list(flows.types))[0].items()
+                   for s in by if s in states]   # one known by its id is its workflow's too, and may be asked for so
         sprops = {"text": {"type": "string", "description": f"words in the {lab.lower()}"},
                   "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 25}}
         if states:
@@ -1361,7 +1363,8 @@ def _run(hub, sid, member, what, target, a, seq, how, batch=None) -> dict:
         if a.get("state"):
             flows = state_keys.of(hub, member, rt)
             path = flows.path(rt)
-            recs = [r for r in recs if flows.key(r, schema.first(r, path), rt.id) == a["state"]][:limit]
+            keys = flows.resolve(a["state"]) or [a["state"]]   # (as a query reads it: <workflow>/<state> names a state known by its id)
+            recs = [r for r in recs if flows.key(r, schema.first(r, path), rt.id) in keys][:limit]
         found = [_summary(hub, rt, r) for r in recs]
         # each client record listed is on its access report (opening one is a record.viewed of its own)
         hub.note_list(member, recs, how="mcp", what=f"records:{target}", text=a.get("text") or None)

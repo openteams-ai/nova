@@ -6,7 +6,7 @@ import re
 import pytest
 
 from conftest import M, tree_org
-from nova import expr, listing, mcp_shapes, query, state_keys, views
+from nova import expr, listing, mcp, mcp_shapes, query, state_keys, views
 from nova.hub import Invalid
 from nova.workflows import DefinitionError
 from specs import WORKFLOWS, approve, draft, follows, space
@@ -177,3 +177,14 @@ def test_the_states_by_id_are_worked_out_once_in_a_request(shop, monkeypatch):
     with hub.definitions_read_once(request=True):
         drawn(hub, "rana", *({"kind": "count", "where": f"record.status == 'sold-{i}'"} for i in range(6)))
     assert len([m for m in asked if m]) == 1
+
+
+def test_the_chat_s_search_takes_the_state_by_its_id_and_in_full(shop):
+    hub, _ = shop
+    enable(hub, "core")
+    sid = next(s for s in ("core", "organization") if any(t["name"] == "search_deal" for t in mcp.tools(hub, s, M(hub, "rana"))))
+    tool = next(t for t in mcp.tools(hub, sid, M(hub, "rana")) if t["name"] == "search_deal")
+    assert {"won", "deal-way/won"} <= set(tool["inputSchema"]["properties"]["state"]["enum"])
+    for word in ("won", "deal-way/won"):
+        got = call(hub, sid, "rana", "search_deal", {"state": word})
+        assert [r["title"] for r in text_of(got)["records"]] == ["Roy"], (word, got)
