@@ -228,7 +228,13 @@ from . import decimals
 #   (``offer``, #789). ``RecordType.unstaged``: none of its states is a piece of work (#768). A workflow that is checked is taken by the
 #   Move list of its record type under every permission specification a record of it may stand under (#770), and what a module's upgrade
 #   brings is checked as a module's (#783)
-CORE_CONTRACT = "1.385"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.386: a view's condition may ask ``record is in force``, a search ``in_force``, and a board's column may say a ``mark`` (``open``, ``finished``,
+#   ``in force``) in place of ``states``: each is asked of whatever workflow a record follows, by its marks; a record of a type with no states of
+#   its own takes up its new space's workflow when it is moved there (#768). A step's ``warn``, ``fields_from`` and ``lines_for`` may name an
+#   action that only answers (``action:<id>``, ``action:<id>.form``, ``action:<id>.lines``), asked as whoever does the step, and
+#   ``record.advance`` does not answer a task whose form one works out; an agent that may not read what such an action names gives the work to
+#   people at once, with what is missing, and whoever approves a workflow is told of a step no agent in force will take (#770)
+CORE_CONTRACT = "1.386"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
