@@ -70,7 +70,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | write-draft | 22/464 | `own/write-draft` through `dms.write-words` (built) | differs: the template has to sit in the batch's own space, or the draft is a plain document; with `known_in: snapshot` the agency's addresses stay, in past work too, where the module keeps only the agency's; without it those the agent didn't open are taken out; a document it was not shown stays as its key in words; a shorter note; no note for a person's own words; the history doesn't say why a template failed; the pages it opened are not kept, so keeping the review may take addresses out of the topics' rows |
 | keep-review | 22/370 | action | G1, G3 |
 | pick-research | 19/62 | action + condition | G3, whether web reading is set up (G15), G10 |
-| write-research | 39/300 | `own/write-research` through `dms.write-words` (built) | differs: the batch's `research` file keeps the words as Markdown (`keep_as`), which nothing reads yet, where the module keeps them by topic, so a submission's fill is given nothing of the research; the batch says nobody has read it until a person signs or says so; a shorter note; an address the agent put behind words stays behind them, not written out beside them; no count of addresses taken out under each topic; where a person goes on and the agent had noted nothing, their own overview is written too, and the note names them beside the agent whose words the batch already holds; with nothing to write the step says it failed |
+| write-research | 39/300 | `own/write-research` through `dms.write-words` (built) | differs: the batch's `research` file keeps the words as Markdown (`keep_as`), where the module keeps them by topic: a submission's fill finds its topic's part under the topic's own heading, and is given the same; the batch says nobody has read it until a person signs or says so; a shorter note; no count of addresses taken out under each topic; where a person goes on and the agent had noted nothing, their own overview is written too, and the note names them beside the agent whose words the batch already holds; with nothing to write the step says it failed |
 | write-table | 79/285 | action (or a document step of dms) | G1, G15 |
 | read-assignees | 14/183 | action | G2, G15 |
 | write-summary | 44/201 | action | G1 |
@@ -230,8 +230,8 @@ finished without them.
 4. **Research and review.** `own/pick-research` stands for `sbir.pick-research` (`tests/test_sbir_research_own.py`): it asks
    `nova.agent_for` what the module asks of the server, but where no agent can take the research at all it waits for the lead
    instead of saying that no search is set up. `own/write-draft`, `own/write-research` and `own/check-research` stand for the
-   two writes and the research guard (`tests/test_sbir_write_own.py`). Still waiting: a reader of the batch's `research` file as `keep_as` writes it,
-   and the researcher's provider (G4: the agent may not read the batch).
+   two writes and the research guard (`tests/test_sbir_write_own.py`). A submission's fill reads the batch's `research` file in either form
+   (`research.py`). Still waiting: the researcher's provider (G4: the agent may not read the batch).
 5. **Review** (`pages.py`, `tables.py`, `summary.py`, `templates.py`, `providers.py`, `research.py`, `guards.py`):
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 6. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.

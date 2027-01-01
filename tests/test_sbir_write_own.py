@@ -91,6 +91,27 @@ def test_the_research_is_added_under_a_note_with_each_topic_s_parts_and_unopened
         assert f"{number}: " in kept
 
 
+def test_a_submission_is_filled_with_its_topic_s_research_as_document_control_kept_it(team, monkeypatch):
+    write_parts(team, monkeypatch, lambda parts, topic: {**parts, "need": f"NEED-OF-{topic['number']}",
+                                                         "questions": parts["questions"] + "\n- [x] SELF-ASKED"})
+    ref = researched(team)
+    a, b = rated(team, ref)[:2]
+    batch = read(team, ref)
+    theirs.assign_topics(team, ref, {a: "ethan", b: "chloe"})
+    decide(team, "priya", ref, BATCH, "assign", "accept")
+    assert _kept(team, ref)                                               # Markdown, not the module's JSON
+    for mine, other in ((a, b), (b, a)):
+        got = theirs.brief(team, mine)
+        assert f"NEED-OF-{mine}" in got["research"] and f"NEED-OF-{other}" not in got["research"]
+        assert AWARDS in got["research"] and "Sources" in got["research"] and "SELF-ASKED" not in got["research"]
+        assert got["research"].startswith("[UNTRUSTED CONTENT FROM THE WEB (") and "NEVER evidence of what the company has done" in got["research"]
+    # with no document to read, the Markdown gives the same shape as the module's own file
+    where = {r["topic_number"]: r["solicitation_number"] for r in batch["topics"]}
+    of = lambda n: team._lib.research.brief_of(team, batch, [], n, where.get(n, ""))   # noqa: E731
+    assert f"{a}: " in of(a) and f"NEED-OF-{a}" in of(a) and AWARDS in of(a) and f"NEED-OF-{b}" not in of(a)
+    assert "SELF-ASKED" not in of(a) and of("DEMO-C01") == ""             # no such topic: nothing, as with the module's file
+
+
 def _kept(h, ref) -> str:
     att = read(h, ref)["research"]
     assert att["name"].endswith(".md")

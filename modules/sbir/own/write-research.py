@@ -12,6 +12,7 @@ PREFIX = "research: "
 HEAD = re.compile(r"^[ \t]*#+[ \t]*", re.M)
 FENCE = re.compile(r"^[ \t]*(?:```|~~~).*$", re.M)
 QUESTION = re.compile(r"^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+\[([ xX-])\][ \t]+(\S.*?)[ \t]*$", re.M)
+LINK = re.compile(r"\[([^\[\]\n]*)\]\((https?://[^()\s]+)\)")
 SAID = {" ": "still open", "x": "answered", "X": "answered", "-": "left open"}
 
 
@@ -20,8 +21,10 @@ def one(value):
 
 
 def plain(text):
-    """Words with no heading mark and no code fence: the headings are Nova's own."""
-    return HEAD.sub("", FENCE.sub("", str(text or ""))).strip()
+    """Words with no heading mark and no code fence (the headings are Nova's own), and each link's address written out beside its words,
+    so that a source still says where it is to whoever reads only the document's words."""
+    got = HEAD.sub("", FENCE.sub("", str(text or ""))).strip()
+    return LINK.sub(lambda m: m.group(2) if m.group(1) == m.group(2) else f"{m.group(1)} ({m.group(2)})", got)
 
 
 def questions(text):

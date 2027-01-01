@@ -26,6 +26,7 @@ MAX_TOPICS = 20                    # the step's in_parts.max
 BRIEF_CAP = 12000                  # characters of a topic's research shown to a submission's fill, at every chunk
 MAX_WORDS = 4000                   # characters of the agent's overview, and of its gaps
 HEADING = "Research from the web"
+NOT_WRITTEN = "The agent did not write this part."
 NOTES = {"need": "The need", "prior_awards": "Related awards and who holds them", "state_of_art": "The state of the art",
          "customer": "Who would use it and who would buy it", "risks": "Evidence against pursuing it", "open": "What could not be found",
          "sources": "Sources", "questions": "The questions it set itself"}   # the step's in_parts.notes, in the order the document has them
@@ -225,7 +226,7 @@ def _section_text(sec: dict) -> str:
         out += (f"\n\nNova took {n} address{'' if n == 1 else 'es'} out of this section, which the agent named and had not opened: where one stood, "
                 f"it says that a source could not be confirmed.")
     for name, head in NOTES.items():
-        words = sec["parts"].get(name) or "The agent did not write this part."
+        words = sec["parts"].get(name) or NOT_WRITTEN
         out += f"\n\n**{head}**\n\n{for_word(_questions(words) if name == 'questions' else words)}"
     return out
 
@@ -306,13 +307,53 @@ def without(blocks: list[dict]) -> list[dict]:
 
 
 def _kept_briefs(hub, batch: dict) -> list[dict]:
+    """What the batch kept of its research, by topic, in one shape whichever file its ``research`` is: the JSON
+    :func:`act_write_research` writes, or the Markdown that document control keeps of the same write (:func:`_briefs_of_words`)."""
     att = batch.get("research") if isinstance(batch.get("research"), dict) else None
     got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
-    try:
-        data = json.loads(got[0].decode("utf-8")) if got else []
-    except ValueError:
+    if not got:
         return []
+    text = got[0].decode("utf-8", "replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return _briefs_of_words(text, batch.get("topics") or [])
     return [b for b in data if isinstance(b, dict)] if isinstance(data, list) else []
+
+
+def _briefs_of_words(text: str, rows: list[dict]) -> list[dict]:
+    """The same of Markdown: each topic of the batch's table has the part under its own heading, ``## <topic>: <title>`` or
+    ``## <topic>``, where ``<topic>`` is its number, or ``<solicitation>/<number>`` when two have one number. Its named parts are those
+    under their own bold lines (:data:`NOTES`). A topic with no such part has none."""
+    sections = []   # (heading, its lines)
+    for line in text.splitlines():
+        head = re.match(r"^(#{1,2})[ \t]+(.*)$", line)
+        if head:
+            sections.append((_one(head.group(2)) if len(head.group(1)) == 2 else "", []))
+        elif sections:
+            sections[-1][1].append(line)
+    named = {f"**{words}**": name for name, words in NOTES.items()}
+    out = []
+    for row in rows:
+        number, solicitation = (str(row.get(k) or "") for k in ("topic_number", "solicitation_number"))
+        for topic in (f"{solicitation}/{number}", number):
+            mine = next(((h, ls) for h, ls in sections if number and (h.casefold() == _one(topic).casefold()
+                                                                   or h.casefold().startswith(_one(topic).casefold() + ":"))), None)
+            if mine:
+                break
+        if not mine:
+            continue
+        parts, at = {}, None
+        for line in mine[1]:
+            if line.strip() in named:
+                at = named[line.strip()]
+                parts[at] = []
+            elif at:
+                parts[at].append(line)
+        parts = {n: "\n".join(ls).strip() for n, ls in parts.items()}
+        out.append({"topic_number": number, "solicitation_number": solicitation, "topic": topic, "heading": mine[0],
+                    "parts": {n: w for n, w in parts.items() if w and w != NOT_WRITTEN}})
+    return out
 
 
 def brief_of(hub, batch: dict, blocks: list[dict], number: str, solicitation: str) -> str:

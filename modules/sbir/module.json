@@ -14,7 +14,7 @@
     "requires_core": "1.372",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "54",
+    "version": "55",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -134,6 +134,7 @@
     },
     "changes": [
       "54: the research kept on a batch may also be Markdown, which document control's write keeps beside the Word file (keep_as, dms 151). No stored data changes. Needs core 1.372.",
+      "55: a submission is given its topic's research also where the batch keeps it as Markdown, and the own write of the research writes a link's address out beside its words. No stored data changes.",
       "52: writing words into a Word file, and holding an agent's words to the pages it opened, are document control's and Nova's own (dms 146). No stored data changes. Needs core 1.367.",
       "51: the rooms and cuts of what a scoring agent is shown are document control's own (dms 144), and start-scoring is there as an action of an organization's own (own/). No stored data changes. Needs core 1.365.",
       "50: an SBIR batch's states are said by its workflow sbir-batch, and the ways cancelled work takes have words (#768). Records keep their state. Upgrade document control first: its Controlled document type waits, and goes in with this one. Needs core 1.363.",
