@@ -123,6 +123,7 @@ def _place(tabs: list[dict], blocks: list[dict]) -> None:
 
 
 OF = re.compile(r"(?<![\w.])of\.(~?\w+)")   # a field of the page's own record, in a widget's condition
+ON_PAGE = re.compile(r"(?<![\w.])record\.(~?\w+)")   # and in its ``when``, which is asked of that record
 
 
 def _renamed(sc: dict, names: dict, conditions: dict | None = None) -> dict:
@@ -131,6 +132,8 @@ def _renamed(sc: dict, names: dict, conditions: dict | None = None) -> dict:
     of = names if conditions is None else conditions
 
     def entry(x):
+        if _is_widget(x) and isinstance(x.get("when"), str):
+            x = {**x, "when": ON_PAGE.sub(lambda m: f"record.{of.get(m.group(1), m.group(1))}", x["when"])}
         if _is_widget(x) and isinstance(x.get("where"), str):
             x = {**x, "where": OF.sub(lambda m: f"of.{of.get(m.group(1), m.group(1))}", x["where"])}
         if _is_widget(x):

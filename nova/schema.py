@@ -3412,7 +3412,7 @@ ENTRY = 'a name, or {"field": "client", "width": 6}'
 # what a page may hold beside single fields: {"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}
 # and a list, a board or a number of other records, said as a view's widget says it (``nova/screen_widgets.py``)
 SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number"}   # name -> what it is called
-WIDGET_KEYS = {"widget", "title", "width", "at", "remark"}   # of every widget; ``details`` has ``fields``, the others what they say
+WIDGET_KEYS = {"widget", "title", "width", "at", "remark", "when"}   # of every widget; ``details`` has ``fields``, the others what they say
 # and a file of the record in a part's own viewer (#771): {"widget": "<connector>.viewer", "of": "file"}. The name is that of the connector
 # whose viewer it is, installed here or not, so that a screen outlives the connector it names
 VIEWER_WIDGET = re.compile(r"([a-z][a-z0-9-]*)\.viewer")
@@ -3535,10 +3535,18 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
         problems.append(f"{what}: title is text")
         title = ""
     laid = {k: x[k] for k in ("width", "at") if k in x}
+    when = x.get("when")
+    if when is not None:
+        try:
+            expr.check(when if isinstance(when, str) and when.strip() else "(", reader=True)
+        except expr.ExprError as exc:
+            problems.append(f"{what}: when is a condition over the record, like \"record.done != true\": {exc}")
+            when = None
+    laid_when = {"when": when} if when else {}
     if name in screen_widgets.KINDS:
         _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
         out = screen_widgets.read(x, what, problems)
-        return {**out, **({"width": width} if width else {}), **({"at": at} if at else {})}
+        return {**out, **laid_when, **({"width": width} if width else {}), **({"at": at} if at else {})}
     if viewer:
         of = x.get("of")
         if not isinstance(of, str) or not of:
@@ -3548,7 +3556,7 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
             problems.append(f"{where}: there is no field {of!r}")
             return None
         _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
-        return {"widget": name, "title": title.strip(), "of": r, **({"width": width} if width else {}), **({"at": at} if at else {})}
+        return {"widget": name, "title": title.strip(), "of": r, **laid_when, **({"width": width} if width else {}), **({"at": at} if at else {})}
     if not said or not isinstance(said, list) or not all(isinstance(n, str) and n for n in said):
         problems.append(f'{what} shows at least one field: "fields" is a list of field names')
         return None
@@ -3560,7 +3568,7 @@ def _widget(x: dict, where: str, problems: list, resolve) -> dict | None:
         elif r not in names:
             names.append(r)
     _, width, at = _entry({"field": f"the {name} widget", **laid}, where, problems)
-    return {"widget": name, "title": title.strip(), "fields": names, **({"width": width} if width else {}), **({"at": at} if at else {})}
+    return {"widget": name, "title": title.strip(), "fields": names, **laid_when, **({"width": width} if width else {}), **({"at": at} if at else {})}
 
 
 def screen_tabs(said: list[dict], where: str, problems: list, resolve, into: list[dict] | None = None,

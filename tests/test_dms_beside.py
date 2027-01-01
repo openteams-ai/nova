@@ -13,6 +13,7 @@ from test_dms_packages_let_go import BEFORE
 from test_dms_required_fields import dms  # noqa: F401 - a fixture
 from test_dms_states_let_go import module_files
 from test_dms_templates import docx, para, sdt
+from test_module_added_pages import _get
 
 LINE = ("Document", "beside", "dms-document-beside")
 
@@ -64,6 +65,18 @@ def test_who_is_shown_the_revision_in_force_is_not_told_of_the_draft_beside_it(d
     revise_document(dms, mine)
     assert dms.read_record(M(dms, "liam"), mine)["status"] == "released" and dms.at_start(dms.records.read(*mine.split("/")))
     assert asked("sam") and asked("liam") == []
+
+
+def test_the_card_s_action_is_asked_for_on_a_draft_alone(dms):  # noqa: F811
+    mine = ref(doc(dms, "sam", "Brief", space(dms, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    asked = lambda who: "dms.fields-to-fill" in _get(dms, who, f"/records/{mine}")
+    assert asked("sam")
+    dms.update_record(M(dms, "sam"), mine, {"status": "review"})
+    assert not asked("sam")
+    decide(dms, mine, "approve", "amara", workflow="dms-document")
+    assert not asked("sam") and not asked("liam")
+    revise_document(dms, mine)
+    assert asked("sam") and not asked("liam")   # the draft of the next revision is nothing to who is shown the one in force
 
 
 @pytest.mark.integration   # a browser

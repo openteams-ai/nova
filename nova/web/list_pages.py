@@ -12,7 +12,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import list_actions, schema, visibility
+from .. import list_actions, schema, screen_widgets, visibility
 from ..hub import NotFound
 
 FIRST = 20   # the rows a card shows
@@ -108,7 +108,7 @@ class ListPages:
         widget = next((w for sc in (hub.screen_for(rt, "view", hub.records.read(rtype, rid)), hub.screen(sid))
                        if sc is not None and sc.id == sid and (not sc.of_type or rt.is_a(sc.of_type))
                        for t in sc.tabs for w in t.get("widgets", {}).values() if w.get("said", {}).get("action") == key), None)
-        if widget is None:
+        if widget is None or not screen_widgets.stands(hub, me, widget, rt, rec):
             raise NotFound("there is no such list")
         got = list_actions.in_force(hub, key)
         title = widget["title"] or (got[0].title if got else "List")

@@ -43,7 +43,7 @@ import itertools
 import re
 from dataclasses import replace
 
-from . import remarks, schema
+from . import expr, remarks, schema
 from .schema import Screen
 from .workflows import DefinitionError
 
@@ -170,6 +170,12 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
                    f"(\"shows\": true)")
     if name and name != "view" and schema.placed(sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it places fields (\"at\"), which {schema.FILLED_IN}")
+    for w in (w for t in sc.tabs for w in t.get("widgets", {}).values() if w.get("when")):
+        for path in expr.paths(w["when"]):
+            head, _, field = path.partition(".")
+            field = field.split(".")[0]
+            if head == "record" and field != "at_start" and rt.field(field) is None:
+                out.append(f"{rt.label} has no field {field!r}, which {whose} asks in a widget's when")
     if name == schema.BESIDE and any(t["fields"] for t in sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} beside its page, which holds widgets only: put its fields in a Details widget")
     if name and name not in ("view", schema.BESIDE) and any("widgets" in t for t in sc.tabs):

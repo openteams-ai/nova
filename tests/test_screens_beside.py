@@ -101,3 +101,22 @@ def test_a_list_with_no_row_draws_nothing_and_one_with_a_row_does(hub, mods):  #
     hub.create_record(M(hub, "noor"), "Chit", {"words": "Handed back", "loan": {"reference": ref}})
     got = page(hub, ref)
     assert "Its chits" in got and "Handed back" in got
+
+
+def test_a_widget_with_when_is_there_while_it_holds_of_the_record(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    widget = {"widget": "details", "title": "Who has it", "fields": ["borrower"], "when": "record.note == 'out'"}
+    ship(mods, types=[LENT], screens=[beside("loans-beside", "Loan", widget)])
+    put_in(hub)
+    assert "Who has it" not in page(hub, a_record(hub, borrower="Marc Roy", note="back"))
+    assert "Who has it" in page(hub, a_record(hub, borrower="Marc Roy", note="out"))
+
+
+@pytest.mark.parametrize("when, words", [("record.nothing == 1", "has no field 'nothing'"), ("record.note ==", "when is a condition")])
+def test_a_when_that_cannot_be_asked_is_refused(hub, mods, when, words):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[LENT], screens=[beside("loans-beside", "Loan", {"widget": "details", "title": "Who", "fields": ["borrower"], "when": when})])
+    hub.approve_module_code(M(hub, "amara"), "loans")
+    with pytest.raises(Invalid) as no:
+        hub.install_module(M(hub, "rana"), "loans")
+    assert words in str(getattr(no.value, "problems", no.value)) + str(no.value)

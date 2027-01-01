@@ -1360,6 +1360,11 @@ while it runs:
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
+Any widget may say `when`: a condition in the words of a view's, asked of the record of the page as the person is shown it, as in
+`"when": "record.at_start and not record.left_blank"`. The widget is there only while it holds, and a list's action is then not asked at
+all. `record.at_start` says the record is where its workflow starts, whatever that state is called (a field of that name is the field).
+A condition that names a field the type has not got is refused.
+
 #### Cards beside a page
 
 A screen given under the name **Beside its page** (`beside`) in a screen specification holds widgets only, and they are drawn as cards

@@ -10,6 +10,7 @@ A list may name an action of the organization's that gives one instead (``{"widg
 
 from __future__ import annotations
 
+from . import expr, schema
 from . import views as viewmod
 
 KINDS = {"list": "list", "board": "board", "number": "count"}   # a screen's name for it -> the view's
@@ -42,6 +43,21 @@ def read(x: dict, what: str, problems: list[str]) -> dict:
     else:
         problems += _named(viewmod.widget(raw(out), 0)[1], what)
     return out
+
+
+def stands(hub, member: dict, w: dict, rt, rec: dict | None) -> bool:
+    """Whether the widget ``w`` is there on the page of ``rec``, a record of ``rt`` as ``member`` is shown it: its ``when``, in the
+    words of a view's condition. ``record.at_start``: whether the record is where its workflow starts, which the name of its state
+    does not say (a field of that name is the field). One that cannot be worked out is not there."""
+    if not (when := w.get("when")):
+        return True
+    if rec is None:
+        return False
+    record = {"at_start": hub.at_start(rec), **schema._named_values(rt, rec), **rec}
+    try:
+        return expr.holds(when, {"record": record, "me": member.get("id"), "today": hub.engine.now().date().isoformat()})
+    except expr.ExprError:
+        return False
 
 
 def view_of(rtype: str, sid: str, one: dict) -> viewmod.View:

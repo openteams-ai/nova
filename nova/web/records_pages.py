@@ -984,7 +984,7 @@ class RecordPages:
         """Said under a page's lists, boards and numbers, as under a view's: always, so it tells nothing."""
         return f"<tr class='kv-wide'><td colspan=2><p class='muted small'>{KEPT_SAID}</p></td></tr>" if listed else ""
 
-    def _beside_cards(self, req, me, ref: str, rt, rec: dict, face: dict, view, unseen) -> list[str]:
+    def _beside_cards(self, req, me, ref: str, rt, rec: dict, view, unseen) -> list[str]:
         """The cards beside a record's page (#770): the widgets of the screen its space gives the type under ``schema.BESIDE``, each a
         section. One with nothing to say draws nothing, its title included, and one the page itself places (its view screen) is not
         drawn twice."""
@@ -993,16 +993,17 @@ class RecordPages:
             return []
         same = lambda w: (w["widget"], w.get("of"), str(w.get("fields")), str(sorted((w.get("said") or {}).items())))
         placed = {same(w) for t in (view.tabs if view is not None else ()) for w in t.get("widgets", {}).values()}
+        shown = visibility.told(self.hub, me, rec, self.reach_of(me))   # what this person is shown, as the panels were given it
         out = []
         for tab in sc.tabs:
             widgets = tab.get("widgets") or {}
             for w in (widgets[k] for k in tab.get("order") or widgets if k in widgets):
-                if same(w) in placed:
+                if same(w) in placed or not screen_widgets.stands(self.hub, me, w, rt, shown):
                     continue
                 if w["widget"] == "details":
-                    html = self._details_block(rt, w, face, lambda f: f in unseen or not schema.shows(rt, f, face), [])
+                    html = self._details_block(rt, w, shown, lambda f: f in unseen or not schema.shows(rt, f, shown), [])
                 elif "of" in w:
-                    html = self._viewer_widget(me, rt, w, face, unseen, attach_below="")
+                    html = self._viewer_widget(me, rt, w, shown, unseen, attach_below="")
                 else:
                     html = self._listing_block(req, me, rt, w, ref, sc.id, quiet=(w.get("said") or {}).get("empty") in (None, "hide"))
                 if html:
@@ -4650,6 +4651,8 @@ class RecordPages:
         placed = set() if view is None or gone_whole or req["query"].get("edit") else schema.viewed(view.tabs)
 
         def block(widget, on_first=False):   # a Details widget: its fields, those the header says too; else other records
+            if not screen_widgets.stands(hub, me, widget, rt, face):
+                return ""
             if widget["widget"] == "details":
                 return self._details_block(rt, widget, face, lambda f: f in specs or f in unseen or not schema.shows(rt, f, face)
                                            or (f["type"] == "attachment" and not self._linked_file(rt, f)), empty)
@@ -4925,7 +4928,7 @@ class RecordPages:
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
         made_for = self.family_panel(me, ref, skip=listed_here)
-        beside = [] if gone_whole or someone else self._beside_cards(req, me, ref, rt, rec, face, view, unseen)
+        beside = [] if gone_whole or someone else self._beside_cards(req, me, ref, rt, told, view, unseen)
         cards = self._side_panels(req, me, ref, rt, told) + beside + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
         waiting_now = self.waiting_now(me, ref, shown_here)

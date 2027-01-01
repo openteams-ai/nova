@@ -129,7 +129,7 @@ def _entry(widgets: bool = False) -> dict:
     n = {"type": "integer"}
     at = {"type": "object", "properties": {k: n for k in ("x", "y", "w", "h")}, "required": ["x", "y", "w", "h"], "additionalProperties": False}
     width = {"type": "integer", "minimum": 1, "maximum": schema.SCREEN_COLUMNS}
-    said = {"title": {"type": "string"}, "width": width, "at": at, "remark": TEXT}
+    said = {"title": {"type": "string"}, "width": width, "at": at, "remark": TEXT, "when": {"type": "string"}}
     widget = {"type": "object", "required": ["widget", "fields"], "additionalProperties": False, "properties": {
         "widget": {"enum": ["details"]}, "fields": _list({"type": "string"}), **said}}
     listed = [{"type": "object", "required": ["widget", "type"], "additionalProperties": False, "properties": {
