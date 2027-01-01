@@ -458,9 +458,9 @@ class PolicyPages:
     def _asked_rows(self, owner: bool) -> str:
         """What the modules ask to reach and what was added here, with who asks, where it is and whether the organization approved it (``Hub.internet_asked``)."""
         out, rows = [], self.hub.internet_asked()
-        added = any(x["name"] == web_access.ADDED_SEARCH for x in rows)
+        searches = any(x["name"] == web_access.ADDED_SEARCH for x in rows)
         for x in rows:
-            other = added and x["name"] == "search" and x["state"] == "asked"   # a module's search while one added here is in use
+            other = searches and x["name"] == "search" and x["state"] == "asked"   # a module's search while one added here is in use
             act = "" if not owner or x["state"] == "overlay" or other else (
                 f'<details><summary>{"End it" if x["state"] == "approved" else "Approve it"}</summary><form method="post" '
                 f'action="/settings/data-location/internet-asked" class="stack"><input type="hidden" name="name" value="{e(x["name"])}">'

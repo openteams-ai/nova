@@ -301,6 +301,10 @@ def test_a_module_that_asks_for_the_same_takes_nothing_over_nor_is_taken_over(hu
     with pytest.raises(Invalid, match="added on this page"):
         hub.propose_internet_asked(M(hub, "sam"), "search")
     assert [t["name"] for t in hub.internet_tools_asked()] == ["mcp:tide-desk"]
+    monkeypatch.setattr(web_access, "asked", lambda pack: dict(reversed(module.items())))   # (a tool server's row before the search's)
+    from nova.web.server import App
+    row = App(hub)._asked_rows(True).split("<tr>")[3]
+    assert "the search added here is the one in use" in row and "Approve it" not in row
     hub.keep_asked(M(hub, "sam"), None)   # (as after a module is upgraded or removed)
     assert {"search:added", "mcp:added-tide-desk"} <= {x["name"] for x in hub.internet_asked()}
 
