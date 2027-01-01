@@ -20,10 +20,10 @@ def test_the_submission_has_the_page_and_the_questions_its_type_drew(firm):  # n
 
 
 def test_a_space_s_own_screen_specification_may_name_the_submission_which_only_a_workflow_makes(firm):  # noqa: F811
-    assert firm.record_type("SbirPackage").made_by and "SbirPackage" not in firm.kept_in_spaces()
-    rows = [r for r in firm.records.read("ScreenSpecification", "standard")["screens"] if r["type"] == "SbirPackage"]
-    owner = next(m for m in firm.members("person") if firm.is_policy_owner(m))
-    own = firm.create_record(owner, SCREENS, {"name": "Proposal screens", "screens": rows,
-                                              "record_specification": {"reference": "RecordSpecification/standard"}})
-    own = f"{SCREENS}/{own['id']}"
-    assert [r["screen"] for r in firm.records.read(*own.split("/"))["screens"]] == [r["screen"] for r in rows]
+    with firm.definitions_read_once():   # as a page reads: with what workflows say of a type, who makes it among it
+        assert firm.record_type("SbirPackage").made_by and "SbirPackage" not in firm.kept_in_spaces()
+        rows = [r for r in firm.records.read("ScreenSpecification", "standard")["screens"] if r["type"] == "SbirPackage"]
+        owner = next(m for m in firm.members("person") if firm.is_policy_owner(m))
+        own = firm.create_record(owner, SCREENS, {"name": "Proposal screens", "screens": rows,
+                                                  "record_specification": {"reference": "RecordSpecification/standard"}})
+    assert [r["screen"] for r in firm.records.read(SCREENS, own["id"])["screens"]] == [r["screen"] for r in rows]
