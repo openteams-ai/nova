@@ -124,6 +124,7 @@ class Action:
     refuses: bool = False   # it may answer ``{"refuse": words}``: it writes nothing, and it is no fault (:class:`Refusal`)
     output: list[dict] = field(default_factory=list)
     gives: str = ""   # "list": it only gives rows, which a screen or a view shows (``nova/list_actions.py``); ``output`` says their columns
+    agent_reads: str = ""   # the file field of its record it stands for where agents are concerned (``nova/agent_reads.py``)
     settings: list[dict] = field(default_factory=list)   # what it is set to, given to the code in ``input["settings"]``: field specs, each with its ``default``
     organization: list[str] = field(default_factory=list)   # the organization's settings it is given, each ``group.field``, in ``input["organization"]``
     groups: list[str] = field(default_factory=list)   # the groups whose people it may ask the names of (``nova.group``)
@@ -164,6 +165,13 @@ class Action:
     def groups_in_words(self, hub) -> str:
         """The groups whose people it may name, for its approver."""
         return ", ".join(hub._role_name(g) for g in self.groups)
+
+    def agent_reads_in_words(self, hub) -> str:
+        """Which file agents no longer get whole, for its approver; "" for an action that stands for none."""
+        rt = hub.record_type(self.record)
+        f = rt.field(self.agent_reads) if rt is not None and self.agent_reads else None
+        return "" if f is None else (f"agents no longer get the whole of {f['label']} of {schema.mid_sentence(rt.plural)}: they get what this "
+                                     f"action answers for each file, and none of it where the action fails; people get the file as before")
 
     def active_fields(self) -> set[str]:
         """The fields it may ask ``nova.active`` of: those of ``reads`` named in a call written ``nova.active(...)``, every one of ``reads`` where
@@ -402,7 +410,17 @@ def parse(source: str) -> Action:
                goes_on=doc.get("goes_on") is True, within=OWN_SPACE if doc.get("within") == OWN_SPACE else "",
                refuses=doc.get("refuses") is True,
                outside=str(outside).strip(), code=code, source=source,
-               gives=LIST if doc.get("gives") == LIST else "")
+               gives=LIST if doc.get("gives") == LIST else "",
+               agent_reads=str(doc.get("agent_reads") or ""))
+    if "agent_reads" in doc and not (isinstance(doc["agent_reads"], str) and doc["agent_reads"]):
+        problems.append("agent_reads: the name of one file field of its record")
+    elif a.agent_reads:
+        problems += [f"agent_reads: it stands for a file where agents are concerned, so it only answers: take out {what}" for what, on in
+                     (("writes", a.writes_any()), ("asks", a.asks), ("fetches", a.fetches), ("goes_on", a.goes_on), ("limits_from", a.limits_from),
+                      ("groups", a.groups), ("asks_agents", a.asks_agents), ("asks_shown", a.asks_shown), ("gives", a.gives), ("outside", a.outside),
+                      ("params", any(p.get("required") and p.get("default") is None for p in a.params))) if on]
+        if takes_nova(a.code):
+            problems.append("agent_reads: it asks Nova nothing: write `def run(input):`")
     if doc.get("gives") not in (None, "", LIST):
         problems.append(f'gives: "{LIST}", or leave it out')
     elif a.gives:
@@ -757,6 +775,8 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
         names = [p["name"] for p in specs]
         problems += [f"{key}: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
     problems += [f"organization: {why}" for name in a.organization if (why := unnameable(hub, name))]
+    if a.agent_reads:
+        problems += _agent_reads_problems(hub, a, rt)
     there = {r["id"] for r in hub.roles()} if a.groups else set()
     problems += [f"groups: there is no group {g!r}" for g in a.groups if g not in there]
     flows = class_flows(hub, a, rt)
@@ -766,6 +786,19 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     if problems:
         raise DefinitionError(problems)
     return a
+
+
+def _agent_reads_problems(hub, a: Action, rt) -> list[str]:
+    """Why ``a`` cannot stand for the file field it names where agents are concerned."""
+    from . import agent_reads
+    f = rt.field(a.agent_reads)
+    if f is None or f["type"] != "attachment":
+        return [f"agent_reads: {rt.label} has no file field {a.agent_reads!r}"]
+    out = [f"agent_reads: the words of {f['label']} are written into {g['label']} (from_file), where an agent reads them whole"
+           for g in rt.fields if g.get("from_file") == f["name"]]
+    return out + [f"agent_reads: “{other.title if other else aid}” already stands for {f['label']} of {rt.label}: one action for a type and a field"
+                  for aid, record, field, other, _ in agent_reads.own_rules(hub)
+                  if aid != a.id and field == f["name"] and (hub.is_a(a.record, record) or hub.is_a(record, a.record))]
 
 
 def unnameable(hub, name: str) -> str | None:

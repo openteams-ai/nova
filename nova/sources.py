@@ -444,7 +444,7 @@ def as_read(hub, d: dict, member: dict, also: dict | None = None, memo: dict | N
     """The document as ``member`` (and ``also``, an agent working for them) reads it: the same, but a file an agent is given only
     in part (``part``), whose words are then indexed apart (``index``) from the whole file's."""
     agent = also if (also or {}).get("kind") == "agent" else member
-    if d["kind"] != "file" or (agent or {}).get("kind") != "agent" or not getattr(hub.pack, "agent_reads", None):
+    if d["kind"] != "file" or (agent or {}).get("kind") != "agent" or not agent_reads.any_rules(hub):
         return d
     part = agent_reads.of(hub, agent, d["ref"], d, rec=_record(hub, d["ref"], memo))
     return d if part is None else {**d, "part": part, "index": d["key"] + FOR_AGENTS}

@@ -19,6 +19,15 @@ step's ``file:<field>`` (``nova/engine.py``). The bytes themselves hold everythi
 (``Hub.read_file``), and it edits no such file, which it cannot see whole (``Mentions.edit_refusal``). A person, and a model
 acting for one, reads the whole file as ever.
 
+**An organization's own rule** is an action whose definition says ``"agent_reads": "<file field>"`` of its ``record``
+(:func:`own_rules`), one for a type and a field. It only answers: ``run(input)`` is given ``file`` (``name``,
+``content_type``), ``record`` (the fields its ``reads`` names), ``organization`` (the settings it names), and
+``sheets``, a visible sheet of an Excel file each ``{"name", "rows": [[row number, [cells]]]}`` (None for any other file
+and for one that cannot be read), and answers ``{"sheets": None}``, not its business, or ``{"sheets": {sheet: {"row":
+{"column": words}}}}`` as above. It asks Nova nothing. Where it fails, answers anything else, or names a field the agent
+may not read, none of the file is given. A module's rule for the same file holds too, and its words for a cell win.
+A version in force counts until another is approved.
+
 A sheet given in part says so in the same words whatever is in it (:data:`NOTE`), and its rows carry no numbers: a gap in them
 would count the rows left out, and new numbers would send a person to the wrong ones."""
 
@@ -28,6 +37,9 @@ import functools
 import hashlib
 import json
 import logging
+
+from . import actions, filetext, remarks, schema, visibility
+from .fields import coerce
 
 log = logging.getLogger(__name__)
 
@@ -55,21 +67,102 @@ class Part:
         return rows, NOTE if self.partly(sheet) else ""
 
 
+CACHED = 256   # answers of own rules kept, each by all that it was made from
+
+
+def own_rules(hub) -> list[tuple]:
+    """``(action id, record type, field, action or None, version)`` of each own action in force that stands for a file where agents are
+    concerned; ``action`` None: it cannot be read as it was approved, and agents are given none of such a file."""
+    out = []
+    for row in hub.db.action_versions.find({"status": "active"}):
+        if '"agent_reads"' not in str(row.get("source")):
+            continue
+        try:
+            a, sealed = hub.action(row["action_id"])
+            out.append((a.id, a.record, a.agent_reads, a, sealed["version"]))
+        except Exception:  # noqa: BLE001 - changed behind Nova, or no longer read: what it kept back stays kept back
+            try:
+                said = remarks.loads(row["source"])
+                out.append((row["action_id"], str(said["record"]), str(said["agent_reads"]), None, row.get("version")))
+            except Exception:  # noqa: BLE001
+                log.warning("the action %s cannot be read, and what it kept from agents cannot be told", row["action_id"])
+    return sorted((r for r in out if r[2]), key=lambda r: r[0])
+
+
+def any_rules(hub) -> bool:
+    """Whether any module or own action has a say in what agents are given of a file."""
+    return bool(getattr(hub.pack, "agent_reads", None)) or bool(own_rules(hub))
+
+
+def _holds(hub, rtype: str, rid: str, rec: dict, path: str, blob: str) -> bool:
+    """Whether the field has the file, now or in an earlier version of the record."""
+    def has(data):
+        return any(isinstance(a, dict) and a.get("blob") == blob for v in schema.get(data, path) for a in (v if isinstance(v, list) else [v]))
+    return has(rec) or any(has(v["data"]) for v in hub.db.record_versions.find({"type": rtype, "id": rid}, fields=["data"]))
+
+
+def _own(hub, member: dict, ref: str, file: dict, data, rec: dict | None, rule: tuple) -> dict | None:
+    """What one own rule says of ``file``: the sheets as a module's rule gives them, or None where it is not its business. Raises where
+    that cannot be told."""
+    aid, _, field, a, version = rule
+    rtype, _, rid = ref.partition("/")
+    rt = hub.record_type(rtype)
+    f = rt.field(field) if rt is not None else None
+    if a is None or rec is None or f is None:
+        raise ValueError("the rule or its record cannot be read")
+    if not _holds(hub, rtype, rid, rec, f["path"], file.get("blob")):
+        return None
+    face = hub.face_of(member, rec)
+    read = {g["path"] for name in a.reads if (g := rt.field(name)) is not None}
+    if visibility.withheld(face) or any(h["path"] in read for h in visibility.hidden_fields(hub, member, rt, where=rec)):
+        raise ValueError("the agent may not read what the rule goes by")
+    given = {"record": actions.given_as(hub, rt, ref, rec, a.reads), "params": coerce(a.params, {}), "settings": coerce(a.settings, {}),
+             "organization": actions.organization_values(hub, a) if a.organization else {},
+             "file": {"name": file.get("name") or "", "content_type": file.get("contentType") or ""}}
+    key = hashlib.sha256(json.dumps([aid, version, file.get("blob"), given], sort_keys=True, default=str).encode()).hexdigest()
+    kept = hub.__dict__.setdefault("_agent_reads", {})
+    if key not in kept:
+        sheets = None
+        if filetext.extension(given["file"]["name"]) in filetext.XLSX:
+            try:
+                sheets = [{"name": name, "rows": [[n, cells] for n, cells in rows]}
+                          for name, rows in filetext.numbered_sheets(data() if data else hub.db.get_file(file["blob"])[0])]
+            except ValueError:
+                pass
+        got = actions.run_sandboxed(a.code, {**given, "sheets": sheets})["output"]
+        if not isinstance(got, dict) or set(got) != {"sheets"}:
+            raise TypeError("an answer that is not {\"sheets\": ...}")
+        out = got["sheets"]
+        if out is not None:   # (the numbers are texts as they leave the sandbox)
+            out = _checked({sheet: {int(n): {int(c): w for c, w in cells.items()} for n, cells in rows.items()} for sheet, rows in out.items()})
+        if len(kept) >= CACHED:
+            kept.clear()
+        kept[key] = out
+    return kept[key]
+
+
 def of(hub, member: dict | None, ref: str, file: dict, data=None, rec: dict | None = None) -> Part | None:
     """The part of ``file``, held by the record ``ref``, that ``member`` is given: None, all of it, for anyone but an agent
     and for a file no module has a say in. ``data``: gives the bytes that are to be read, when they are not the kept file's; ``rec``: the
     record as it is stored, when the caller has it."""
-    asked = getattr(hub.pack, "agent_reads", None)
-    if not asked or (member or {}).get("kind") != "agent":
+    if (member or {}).get("kind") != "agent":
+        return None
+    asked = getattr(hub.pack, "agent_reads", None) or {}
+    rtype = ref.partition("/")[0]
+    own = [r for r in own_rules(hub) if hub.is_a(rtype, r[1])]
+    if not asked and not own:
         return None
     rec = rec if rec is not None else hub.records.read(*ref.split("/", 1))
+    # own rules first: where a module's has words for the same cell, its words are the ones given
+    rules = [(f"own.{r[0]}", functools.partial(_own, hub, member, ref, file, data, rec, r)) for r in own]
+    rules += [(key, functools.partial(fn, hub, rec, file, data or (lambda: hub.db.get_file(file["blob"])[0]))) for key, fn in sorted(asked.items())]
     said = []
-    for key, fn in sorted(asked.items()):
+    for key, ask in rules:
         try:
-            got = fn(hub, rec, file, data or (lambda: hub.db.get_file(file["blob"])[0]))
+            got = ask()
             if got is not None:
                 said.append(_checked(got))
-        except Exception as exc:  # noqa: BLE001 - a module's code: what it could not tell apart is not given
+        except Exception as exc:  # noqa: BLE001 - code of a module or of the organization: what it could not tell apart is not given
             log.warning("%s could not say what agents are given of a file of %s, so they are given none of it: %s", key, ref, type(exc).__name__)
             return Part([], nothing=True)
     return Part(said) if said else None

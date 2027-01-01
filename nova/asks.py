@@ -52,7 +52,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from . import acting, agent_writes, clock, decimals, fetches, filecomments, filetext, flows, hooks, internet, limits, listing, models, outside, permission_lines, schema, space_starts, visibility, web_access
+from . import agent_reads, acting, agent_writes, clock, decimals, fetches, filecomments, filetext, flows, hooks, internet, limits, listing, models, outside, permission_lines, schema, space_starts, visibility, web_access
 from .actions import MAX_FILE_BYTES, MAX_FILES_BYTES, MAX_LATER, bytes_of, file_of, given_as, has_bytes, held_value, too_much_written, unchangeable
 from .fields import coerce
 from .records import TooCostly
@@ -310,6 +310,7 @@ class Asks:
         face = self._read(member, rt, rid)
         if self._give(face, [f["name"]]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
+        self._whole_for_doer(f"{face['resourceType']}/{face['id']}", held)
         if member.get("kind") == "automation":
             got = self.hub.db.get_file(held["blob"])   # (the record names it: ``face`` is what it says now)
         else:
@@ -412,6 +413,7 @@ class Asks:
         face = self._read(member, rt, rid)
         if self._give(face, [name]) is None or not isinstance(held := schema.first(face, f["path"]), dict) or not held.get("blob"):
             return None
+        self._whole_for_doer(f"{face['resourceType']}/{face['id']}", held)
         if any(blob == held["blob"] for blob, _ in had):
             return held, None
         size = (hub.db.file_meta(held["blob"]) or {}).get("size") or 0
@@ -427,6 +429,11 @@ class Asks:
             return None
         self.read += len(got[0])
         return held, got[0]
+
+    def _whole_for_doer(self, ref: str, held: dict) -> None:
+        """Refused where it is worked out for an agent (``Shows.doer``, read as the workflow) that is given the file only in part."""
+        if (doer := getattr(self, "doer", None)) is not None and agent_reads.of(self.hub, doer, ref, held) is not None:
+            raise Refused(agent_reads.NOT_WHOLE)
 
     def _reads(self, member: dict, rt) -> None:
         if not self.hub.may_read(member, rt.id):

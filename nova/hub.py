@@ -14240,6 +14240,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     + (f"; and that a space it makes may take the limits of: {self.spaces_in_words(spaces, actor)}" if spaces else "")
                     + (f"; and that it may ask the names of who is in: {d.groups_in_words(self)}" if d.groups else "")
                     + (f"; and that it asks {said}" if (said := d.active_in_words(self)) else "")
+                    + (f"; and that {said}" if (said := d.agent_reads_in_words(self)) else "")
                     + (f"; and that it may ask {d.agents_in_words()}" if d.asks_agents else "")
                     + (f"; and that it may ask {d.shown_in_words()}" if d.asks_shown else "")
                     + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else "") + whole
@@ -14248,7 +14249,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                      **({"fetches": d.fetches} if d.fetches else {}), **({"organization": d.organization} if d.organization else {}),
                      **({"goes_on": True} if d.goes_on else {}), **({"groups": d.groups} if d.groups else {}),
                      **({"asks_agents": d.asks_agents} if d.asks_agents else {}), **({"asks_shown": d.asks_shown} if d.asks_shown else {}), **({"leaves_out": d.leaves_out} if d.leaves_out else {}),
-                     **({"outside": d.outside} if d.outside else {}),
+                     **({"outside": d.outside} if d.outside else {}), **({"agent_reads": d.agent_reads} if d.agent_reads else {}),
                   **({"limits_from": spaces} if spaces else {})})
         unread = agent_writes.told(self, d) if kind == "workflow" else []
         checked = self.checked_by_words(kind, d)
@@ -15509,6 +15510,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose limits a space it makes may take changes. Until now: {', '.join(old.limits_from) or 'none named'}.")
         if old is not None and set(old.groups) != set(new.groups):
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
+        if said := new.agent_reads_in_words(self):
+            notes.append(said[:1].upper() + said[1:] + ".")
+        if old is not None and old.agent_reads and (old.record, old.agent_reads) != (new.record, new.agent_reads):   # (no longer the same file)
+            notes.append(f"What agents are given of a file changes. Until now {old.agent_reads_in_words(self)}.")
         if old is not None and old.active_in_words(self) != new.active_in_words(self):
             notes.append(f"Of whom it asks whether they can still take work changes. Until now it asked {old.active_in_words(self) or 'of nobody'}.")
         if old is not None and set(old.asks_agents) != set(new.asks_agents):

@@ -430,7 +430,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
         f = rt.field(row["field"]) if rt and row.get("field") else None
         a = self.attachment_named(rec, f["path"], row["file"]) if f and f["type"] == "attachment" else None
-        if not a:
+        if not a or agent_reads.of(self.hub, member, ref, a) is not None:   # (a thread quotes the file, which this agent has only in part)
             return None
         data = self._open_copy(member, ref, row["field"], a) or (self.hub.db.get_file(a["blob"]) or (b"",))[0]
         try:
@@ -614,7 +614,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         """Why the agent does not edit the file this mention is about: it is given only a part of it (``nova/agent_reads.py``), so it
         would change, and be told of, what it cannot see. ``""`` for any other file."""
         rtype, _, rid = row["ref"].partition("/")
-        rec = self.hub.records.read(rtype, rid) if getattr(self.hub.pack, "agent_reads", None) else None
+        rec = self.hub.records.read(rtype, rid) if agent_reads.any_rules(self.hub) else None
         if rec is None:
             return ""
         try:
