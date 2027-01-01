@@ -17,6 +17,7 @@ from html import escape as e
 
 from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines, screen_rows
 from .. import schema
+from .. import screens as screensmod
 from .. import decimals
 from .. import gates
 from .. import setup_flow
@@ -392,9 +393,32 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         then, now = as_written(kind, active["source"] if active else "", v["source"])
         diff = "\n".join(difflib.unified_diff(then.splitlines(), now.splitlines(), "in force", f"v{v['version']}", lineterm=""))
         impact = self.checked_note(kind, v["source"]) + impact
-        preview = self._proposed_type(v["source"], active, was) if kind == "type" else self.flow_text_said(v["source"]) if kind == setup_flow.KIND else ""
+        preview = self._proposed_type(v["source"], active, was) if kind == "type" else self.flow_text_said(v["source"]) if kind == setup_flow.KIND \
+            else self._proposed_screen(v) if kind == "screen" else ""
         return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
                 f'<pre class="diff">{self._diff(diff)}</pre></details>')
+
+    def _proposed_screen(self, v: dict) -> str:
+        """A proposed screen in words, for whoever approves it: its tabs in order, and on each the fields by the names people
+        read them by, with their widths. "" for a text that is no screen, whose difference is then what there is to read."""
+        try:
+            sc = screensmod.parse(v["source"])
+        except DefinitionError:
+            return ""
+        rt = self.hub.record_type(sc.of_type) if sc.of_type else None
+
+        def entry(t, n):
+            if w := t.get("widgets", {}).get(n):
+                words = w["title"] or schema.default_label(w["widget"].rpartition(".")[2])
+            else:
+                f = (rt.field(rt.own_field_name(n) or n) if rt is not None else None) or {}
+                words = f.get("label") or schema.default_label(n)
+            wide = "placed" if n in t.get("at", {}) else f'{t["widths"][n]} of 12 columns' if n in t.get("widths", {}) else ""
+            return f"<li>{e(str(words))}" + (f' <span class="muted">{wide}</span>' if wide else "") + "</li>"
+
+        tabs = "".join(f'<h4>{e(t["label"] or "Details")}</h4><ul>' + "".join(entry(t, n) for n in t.get("order", t["fields"])) + "</ul>"
+                       for t in sc.tabs)
+        return f'<div class="screen-proposed"><p>As version {e(str(v["version"]))} shows it:</p>{tabs}</div>'
 
     def _proposed_type(self, source: str, active: dict | None, was) -> str:
         """The record type a text would be (a proposed version, or an unsaved change in the editor) as people will meet it

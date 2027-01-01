@@ -1090,6 +1090,8 @@ its `email` field is narrowed here: write only what changes):
   that name are said. Both open in a new tab, so nothing unsaved is lost, and back in the editor the new name is in the list once
   the screen is proposed. A specification may give a screen under the name it was made for, once the screen is approved, before
   any workflow asks that name.
+- Whoever approves a screen reads it in words, tab by tab, with each field's name and width; the difference in its text is folded
+  under **Changes to the text**.
 - The fields not on the screen yet are listed beside it (above it where there is less room): click one, or drag it to its place.
   Drag a field between two others or onto a tab, or choose it and pick its **Tab**; on a field the arrow keys move it and Enter goes
   to its settings. Tabs are added, renamed, put in order and removed above the canvas. Each field is drawn as the form (on a page,
