@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.372",
+    "requires_core": "1.374",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "152",
+    "version": "153",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "153: its actions say what they give back (all but dms.publish, dms.start-score and those that write unread words), so an organization can put its own version in its place. Needs core 1.374.",
       "152: dms.write-words takes known_in, the name of a file field of the record that only a workflow writes: an address standing in that file stays in an agent's words as one it opened does.",
       "151: a workflow may write the Word file into a named file field of the record it works on instead of into a document, and keep the same words beside it as Markdown (dms.write-words, into and keep_as). No stored data changes. Needs core 1.372.",
       "150: words an agent kept go into a document as the agent's whoever finished its work, and where only people's words are written into a record that holds an agent's words nobody has read, the note names them.",

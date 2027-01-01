@@ -153,7 +153,10 @@ from . import decimals
 # 1.373: a line taken out of a workflow specification asks what becomes of the records that are there, as one that is changed does (#768);
 #   the structure page says that a type's records are part of another with ``owner`` and ``hidden``, and writes the older ``part_of`` only
 #   over a field the type already has for it (#783)
-CORE_CONTRACT = "1.373"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.374: an organization may write its own version of a module's action, which stands in for it wherever a step names it once it is approved
+#   (``nova/replaced.py``). A part says in the literal table ``ACTION_OUTPUT`` of its pack.py what each action gives back, as
+#   ``ACTION_PARAMS`` says what it is given (``Pack.action_outputs``); one that does not say it cannot be replaced (#769)
+CORE_CONTRACT = "1.374"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
