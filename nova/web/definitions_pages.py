@@ -1135,16 +1135,20 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         kind = KINDS[kinds][0]
         form = multipart(req)
         f, did = form.get("file"), str(form.get("did") or "") or None
+        # what may not be opened or changed is answered first, as its editor answers it: nothing of the file is read for it
+        if kind == "view":
+            space = self.view_space_asked({**req, "method": "GET", "query": {"space": str(form.get("space") or "")}}, did)
+            self._view_to_change(req["me"], did, space)
+        else:
+            if kind == "screen":
+                self._screen_refusal(req["me"], did or "")
+            if did and not (self.hub.versions(did) if kind == "workflow" else self.hub.definition_versions(kind, did)):
+                raise NotFound(f"there is no {from_file.WORDS[kind].split(' ', 1)[1]} {did!r}")
         if not isinstance(f, tuple) or not f[2]:
             raise Invalid(f"Choose {from_file.WORDS[kind]}'s file, {'a .md or a .json' if kind == 'skill' else 'a .json'}.")
         name = str(f[0] or "the file")[:200]
         text = from_file.text_of(name, f[2], what=from_file.WORDS[kind])
         from_file.right_kind(name, text, kind)
-        if kind == "view":
-            if did and self.hub.view(did) is None:
-                raise NotFound(f"there is no view {did!r}")
-        elif did and not (self.hub.versions(did) if kind == "workflow" else self.hub.definition_versions(kind, did)):
-            raise NotFound(f"there is no {from_file.WORDS[kind].split(' ', 1)[1]} {did!r}")
         [text] = [text] if kind == "view" else as_written(kind, text)
         named = _doc(text).get("id")
         named = named if isinstance(named, str) and re.fullmatch(r"[\w.-]+", named) else None
@@ -1153,17 +1157,14 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                           f"{named or 'one without an id'}: it keeps its id")
         seen = {**req, "method": "GET", "query": {"as": "json"} if kind != "view" else {}}   # drawn as the page that opens it draws it
         if kind == "view":
-            space = str(form.get("space") or "") or None
-            if not did and (why := self.hub.view_change_refusal(req["me"], space, "create")):
-                raise Invalid(why)
             seen["query"] = {"space": space} if space else {}
             return self.page_dashboard_edit(seen, did, source=self.hub.view_from_file(text, did), note=f"Read from the file {name}")
         if not did and named and (self.hub.versions(named) if kind == "workflow" else self.hub.definition_versions(kind, named)):
             did = named   # there is one of that id: its editor, where the change is seen against what is in force
+            if kind == "screen":
+                self._screen_refusal(req["me"], did)
         if kind == "workflow":
             return self.page_workflow_edit(seen, did, source=text)
-        if kind == "screen":
-            self._screen_refusal(req["me"], did or "")
         return self.page_definition_edit(seen, kinds, did, source=text)
 
     @staticmethod

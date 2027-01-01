@@ -2,6 +2,7 @@
 checks every view has, and a file that names a record or a person is refused with the place said."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -73,6 +74,19 @@ def test_a_views_file_chosen_on_a_page_is_opened_in_the_editor_and_saves_nothing
     code, _, out = App(hub, dev=True).handle("POST", "/define/views/from-file", {
         "cookie": "nova_as=kai", "sec-fetch-site": "same-origin", "content-type": "multipart/form-data; boundary=xx"}, body)
     assert code == 200 and "Read from the file for-leads.json" in out.decode() and hub.db.records.count({"type": "View"}) == n
+
+
+def test_a_view_that_may_not_be_opened_is_answered_as_one_that_is_not_there_whatever_the_file_says(hub):  # noqa: F811
+    def sent(did: str, data: bytes):
+        body = (f'--xx\r\nContent-Disposition: form-data; name="did"\r\n\r\n{did}\r\n--xx\r\nContent-Disposition: form-data; name="file"; '
+                f'filename="a.json"\r\nContent-Type: application/json\r\n\r\n').encode() + data + b"\r\n--xx--\r\n"
+        code, _, out = App(hub, dev=True).handle("POST", "/define/views/from-file", {
+            "cookie": "nova_as=ada", "sec-fetch-site": "same-origin", "content-type": "multipart/form-data; boundary=xx"}, body)
+        return code, re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out.decode().split('id="main"', 1)[-1].replace(did, "X")))
+    assert get(App(hub, dev=True), "/define/views/for-leads/file", "ada")[0] == 404   # not on its limit
+    for data in (json.dumps(LEADS).encode(), json.dumps({**LEADS, "id": "another"}).encode(), b"\x00", b'{"state": []}', b""):
+        closed, missing = sent("for-leads", data), sent("not-here", data)
+        assert closed[0] == 404 and closed == missing, data
 
 
 def test_a_file_that_names_a_record_or_is_no_view_is_refused(hub):  # noqa: F811
