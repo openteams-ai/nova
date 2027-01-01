@@ -365,6 +365,16 @@
       "help": "what the researcher agent found on the web about each topic, as it was written into the Word document, by topic"
     },
     {
+      "remark": "an organization's own workflow writes it as its draft review goes into the Word document (dms.write-words, keep_as), for keeping the review to read each topic's fit and reason from; nobody edits it",
+      "name": "draft_review",
+      "label": "The analyst's draft review, as written",
+      "type": "attachment",
+      "accept": ["md"],
+      "by": "workflow",
+      "show": false,
+      "help": "the words of the draft review as they went into the Word document"
+    },
+    {
       "name": "outcome",
       "label": "What the batch ended with",
       "type": "text",
