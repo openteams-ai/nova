@@ -12,7 +12,7 @@ from test_limits import may_limit
 from test_sbir import firm, package_docs, run_of  # noqa: F401
 from test_sbir_dossier_own import WF
 from test_sbir_rw_fill import answering, closing_of, comments_on, filled_with_notes
-from test_sbir_submission import accepted
+from test_sbir_submission import DEF_HEAD, DEFINITIONS, accepted, accepted_defined, states_of
 from test_sbir_setup_own import ALONE, OWN, own_action
 
 
@@ -92,3 +92,17 @@ def test_the_count_says_nothing_of_a_document_fewer_may_see_than_the_submission_
     assert not [w for w in said if key in w], (said, steps)
     assert [steps[s]["state"] for s in ("persons", "say")] == ["done", "done"], steps
     assert said == [h._lib.fill._closing(h, ref)] and key not in said[0] and h.key_of(docs["Cover sheet"]) in said[0], said
+
+
+def test_a_template_only_a_person_answers_has_its_fields_marked(team):
+    """No part is filled, so nothing but these actions marks them. A document is a draft by the name document control gives that state."""
+    def certifications(h, ref):
+        from dmstree import doc
+        from test_dms_templates import dotx, para, sdt
+        doc(h, "priya", "Certifications", ref, ("Certifications.dotx", dotx(para("Signed: ", sdt(11, "signer", "Signer")))))
+        lib = next(m for m in h.pack.modules if m.id == "dms").module.lib
+        sheet = lib.xlsx_write.workbook([{"header": c} for c in DEF_HEAD], [r for r in DEFINITIONS if r[0] == "signer"])
+        h.update_record(M(h, "priya"), ref, {"field_definitions": h.add_file(
+            M(h, "priya"), "Template", sheet, "definitions.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    ref = accepted_defined(team, build=certifications)["DEMO-C01-01"]
+    assert states_of(team, ref) == {("Certifications", "signer"): "marked"}

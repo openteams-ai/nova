@@ -11,7 +11,7 @@ def documents(ref, nova):
 
 def run(input, nova):
     ref = input["record"]["ref"]
-    drafts = [d for d in documents(ref, nova) if not d["fields"].get("left_blank") and d["state"] == "drafting"]
+    drafts = [d for d in documents(ref, nova) if not d["fields"].get("left_blank") and d["state"] == "draft"]
     every = [(d, nova.fields(d["ref"], "file") or []) for d in drafts]
     analyst = any(f["state"] in ("empty", "guidance") and f["by"] != "person" for _, fields in every for f in fields)
     theirs = [(d, f) for d, fields in every for f in fields if f["by"] == "person" and f["state"] != "filled"]
