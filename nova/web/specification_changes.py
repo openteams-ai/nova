@@ -21,10 +21,12 @@ class SpecificationChanges:
     """Mixed into the web App, with ``SpecificationLines``."""
 
     def what_a_change_does(self, me: dict, rt, ref: str, rec: dict) -> str:
-        """On the page of one that is not in force as it stands: the section that says what it would do."""
-        if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id == specifications.PERMISSIONS \
-                or rt.id == specifications.SPACE and not self._revised(ref, rec):
+        """On the page of one that is not in force as it stands: the section that says what it would do. Of a space specification never in
+        force, only the copies that would be refused: its page says what it names."""
+        if rec.get(approved.STATUS) not in (approved.DRAFT, approved.REVIEW) or rt.id == specifications.PERMISSIONS:
             return ""
+        if rt.id == specifications.SPACE and not self._revised(ref, rec):
+            return self._copies_by(me, rec) if specifications.says(self.hub, ref) is None else ""
         return (f'<section class="children spec-does" aria-labelledby="does-h"><h2 id="does-h">What this change does</h2>{self.spaces_coming(me, ref, rec)}{self.changes_said(me, rt, ref, rec)}'
                 '<p class="muted">It counts once it is approved.</p></section>'
                 + (self.line_records(me, ref, rec) if rt.id in (specifications.RECORDS, specifications.WORKFLOWS) else ""))

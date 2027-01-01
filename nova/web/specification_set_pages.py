@@ -58,7 +58,8 @@ class SpecificationSetPages:
         named = specification_set.named(hub, ref)
         err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>' if error else ""
         body = (err + self._set_list(me, ref, all_, named) + self._set_who(me, named) + self._set_flows(me, named)
-                + (self.specification_over(me, hub.record_type(specifications.SPACE), ref, rec) if specifications.says(hub, ref) else "")
+                + (self.specification_over(me, hub.record_type(specifications.SPACE), ref, rec) if specifications.says(hub, ref)
+                   else self._copies_by(me, rec))
                 + self._set_acts(me, ref, all_))
         title = f"{rec.get('name') or specifications.KINDS[specifications.SPACE].label}: approve all together"
         crumbs = self.setup_crumbs([("/records", "Records"), (f"/records/{specifications.SPACE}", self.hub.record_type(specifications.SPACE).plural),

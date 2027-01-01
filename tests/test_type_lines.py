@@ -145,8 +145,9 @@ def test_a_specification_that_leaves_out_readers_of_the_source_is_told_and_the_w
     got = set_up(org, sorted(olivia(org)["roles"])[0])
     specification_set.send(org, olivia(org), got[SPEC])
     said = "Total the deals would be refused when it writes what deals say into orders"
-    for ref in (got[PERMS], got[SPEC]):
-        assert said in text(_get(org, "omar", f"/records/{ref}")), ref
+    together = f"/specification-sets/{got[SPEC].split('/')[1]}"   # where the two are approved as one
+    for path in (f"/records/{got[PERMS]}", f"/records/{got[SPEC]}", together):
+        assert said in text(_get(org, "omar", path)), path
     assert "Run by the workflow Add up." in text(_get(org, "omar", f"/records/{got[PERMS]}"))
     specification_set.approve(org, omar(org), got[SPEC], {p: org._record_digest(org.records.read(*p.split("/")))
                                                           for p in specification_set.waiting(org, got[SPEC])})
