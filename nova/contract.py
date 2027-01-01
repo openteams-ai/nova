@@ -197,7 +197,14 @@ from . import decimals
 #   such an action can't be replaced yet (#769). A screen that a type of an organization draws is also a screen of its own, named in the screen
 #   specifications (``drawn`` on a screen); a ``screen.show`` of a screen that is missing is said to the approver and refuses nothing; a module's
 #   screens go only into specifications that whoever installs it may open and change (#766)
-CORE_CONTRACT = "1.381"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.382: a screen given under the name ``beside`` is drawn as cards after a record's content, for a type and the kinds under it; a list an action
+#   gives may add sentences (``notes``), is told whether its record is where its workflow begins (``record.at_start``), and may be a module's
+#   action (#770). A record type's page and the workflow editor lead to the canvas for a screen, and a screen specification takes a name that a
+#   screen in force was made for (#766). A proposed record type takes no new ``check``: what has to hold is asked by a gate; what is in force is
+#   asked as before, and the upgrade's report names it; ``Hub.moves_on`` says where a record can go from here; a record with no state written is
+#   found where its workflow begins; a workflow that holds only states and ways by hand may be about every type (``"record": "Record"``) (#768). A
+#   ``record.create`` takes a field by its dotted path, as the editor names it (#770)
+CORE_CONTRACT = "1.382"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

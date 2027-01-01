@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.381",
+    "requires_core": "1.382",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "157",
+    "version": "158",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "158: Fields still to fill is a card beside a document's page, from an action and a screen of its own (dms.fields-to-fill, dms-document-beside), so an organization can change it, move it or take it out per space. The card comes a moment after the page. Where a reading or a package is withdrawn to, and whether a document is about to come into force, is asked of the workflow and no longer of the names of its states. The data providers of scoring say what they show. No stored data changes. Needs core 1.382.",
       "157: document control says what each of its actions gives back and what each of its data providers gives, so that more of its actions can be replaced by your own version and whoever approves a workflow reads what a provider gives. The way Release with its package says when Nova takes it. No stored data changes. Needs core 1.381.",
       "156: the workflow Control a document says who changes a document's kind, and a training record's reader and a watched page's watcher are marked on the field as who has it; who that is stays the same. No stored data changes. Needs core 1.379.",
       "155: the field Template of a document says itself that it marks a pattern. New for an organization's own workflow after a score: dms-changes shows what is suggested for fields nobody edited since an agent wrote them, dms.save-changes writes the agent's new words into them, marked unread, and dms.leave-suggestions leaves the open suggestions as comments. A suggestion becomes a comment only in a document whose readers may all read the package's suggestions. Needs core 1.377.",
