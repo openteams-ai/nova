@@ -3,6 +3,8 @@ view's numbers read): the customers whose records of the type are withheld whole
 each field the directive withholds by its class. Nothing for the one it allows, for the hub's own automation, or
 for a type that is not the directive's own; and nothing at all while no directive is in force."""
 
+import pytest
+
 from conftest import M
 from nova.hub import Invalid
 from test_rules import _file_of_ellen, _lockbox as _lock
@@ -74,3 +76,17 @@ def test_what_a_directive_withholds_of_a_type_is_said_once_for_everyone_it_does_
     hub.restrictions.reset()
     assert masks(liam, "Consent") == NOTHING                                              # a directive is no one's secret
     assert masks(liam, "Reading")["subjects"] == {ref}
+
+
+def test_a_directive_lifted_in_a_change_that_is_undone_goes_on_withholding(hub):
+    """What a thread reads in a transaction that lifts a directive is so only there: once it is undone they are read anew, at once."""
+    _no_directive_in_force(hub)
+    amara, rana, ref = M(hub, "amara"), M(hub, "rana"), _file_of_ellen(hub)
+    consent = f"Consent/{_lockbox(hub, ref, withhold_types=['Reading'])['id']}"
+    withheld = lambda: hub.restrictions.masks_for(amara, hub.record_type("Reading"))["subjects"]  # noqa: E731
+    assert withheld() == {ref}
+    with pytest.raises(LookupError), hub.db:
+        hub.move_record(rana, consent, "withdrawn")
+        assert withheld() == set()
+        raise LookupError
+    assert withheld() == {ref}

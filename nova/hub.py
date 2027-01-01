@@ -11430,7 +11430,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt.assignee and self.named_assignee(rec, rt) and not imported and not getattr(self, "_upgrading", False):
                 self.given.changed(member, f"{rtype}/{rec['id']}", None, ev)   # (who has it otherwise was not given it by anyone)
         if rt.is_a("Restriction"):
-            self._directives_reset()  # in force at once, in this process
+            self._directives_changed()
             self.credentials_within_reach(member, "a directive changed")
         if rt.members:  # a scope record its maker may not be listed in yet is still what they wrote: shown to them whole
             return visibility.redact(self, member, rec, reach=self.reach({"id": member["id"], "kind": "automation"}))
@@ -12106,7 +12106,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if tell:
                 self.following.changed(member, ref, rec, cause=ev, besides=given)
         if rt.is_a("Restriction"):
-            self._directives_reset()
+            self._directives_changed()
             self.credentials_within_reach(member, "a directive changed")
         return self.redact(member, rec)
 

@@ -375,7 +375,7 @@ class DeletionMixin:
 
     def _restrictions_changed(self, rt) -> None:
         if rt.is_a("Restriction"):
-            self._directives_reset()
+            self._directives_changed()
 
     # ------------------------------------------------------------------ restoring
     def may_restore(self, member: dict) -> bool:

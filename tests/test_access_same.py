@@ -3,7 +3,8 @@ function answered for all of it (#682). ``tests/access_records_before.json`` is 
 could do with its records, found out by trying, with the code as it was before; the same table made now is the same.
 
 A change that means to change who may do what says so by changing the table, and is read there. (The groups each person counts are one more
-since Nova makes one itself, #773.)"""
+since Nova makes one itself, #773. Whoever may edit a record of a type with no states of its own moves it through the states of Nova's "plain"
+workflow, #768.)"""
 import json
 from pathlib import Path
 
@@ -81,3 +82,12 @@ def test_the_table_says_something_of_each_act_and_of_the_private_space():
     opens = lambda name: {who for who, acts in before.items() if name in (acts.get("view") or {}).get("yes", [])}  # noqa: E731
     assert opens("private document") < opens("open document")
     assert {"sam", "rana"} <= opens("private document")
+
+
+def test_a_chat_does_no_more_than_the_person_it_acts_for():
+    table = json.loads(BEFORE.read_text())
+    for who in [w for w in table if w.endswith(" by a chat")]:
+        for act, may in table[who].items():
+            if act in (*access_records.ACTS, "create"):
+                person = table[who.removesuffix(" by a chat")].get(act) or {}
+                assert set(may.get("yes", [])) <= set(person.get("yes", [])), (who, act)

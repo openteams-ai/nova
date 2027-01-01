@@ -516,6 +516,11 @@ class CatalogMixin:
         if hasattr(self, "restrictions"):
             self.restrictions = Restrictions(self)
 
+    def _directives_changed(self) -> None:
+        """A directive was written: in force at once in this process. Where the transaction it was written in is undone, they are read
+        anew once more, for what was read in it is not so."""
+        self.db.surviving(self._directives_reset)
+
     def _worked_out(self, key: tuple, work):
         """``work()``, kept with the definitions in force until one changes. It goes with those that were in force when it was
         begun: a change meanwhile puts others in their place, and what comes of the ones before is not kept with them."""
