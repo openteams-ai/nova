@@ -143,6 +143,8 @@ FUNCTIONS = {
     ("nova/state_moves.py", "_write"): "writes each record that the change coming into force moves; nothing read of one is told to anybody",
     ("nova/state_moves.py", "move"): "each record moved is read only to set going what follows from its new state (who may act on it, its work); "
                                      "nothing of it is told to who approved",
+    ("nova/workflow_says.py", "signers_now"): "which workflows records of a type are on, never which records: whoever approves reads whose signers change",
+    ("nova/workflow_says.py", "_told_changes"): "whether any record of a type is on the workflow that is being approved: what is said of it is about the type",
     ("nova/workflow_says.py", "_reached"): "which spaces there are, by id alone: whoever approves is told how many of those they may open follow another workflow "
                                             "now, and only that there are others",
     ("nova/asks.py", "change"): "the record is read as whoever set the action going first (``_read``), and it is refused as not there where they may not open "
