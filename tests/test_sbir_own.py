@@ -11,14 +11,12 @@ from builders import sbir_own
 from sbir_people import add_people
 
 # what a door refuses today
-REFUSED = ["view sbir-batches", "workflow sbir-batch", "workflow sbir-submission"]
+REFUSED = ["workflow sbir-submission"]
 # what goes in with a part left out, and the part
 PARTIAL = {
-    "type SbirBatch": ["workflow"],
+    "type SbirBatch": [],   # named in a second change, once its workflow is in
     "type SbirPackage": ["workflow"],
-        "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],
-    "view sbir-month": ["who it is for: saved on its page, not from a chat"],
-    "view sbir-solicitations": ["who it is for: saved on its page, not from a chat"],
+    **{f"view sbir-{v}": ["who it is for: saved on its page, not from a chat"] for v in ("batches", "month", "solicitations", "submissions")},
 }
 
 
@@ -35,3 +33,4 @@ def test_what_the_doors_take_of_the_module_and_what_they_refuse(tmp_path):
     assert sorted(sbir_own.REFUSED) == REFUSED
     assert sbir_own.PARTIAL == PARTIAL
     assert hub.action_versions("stop-collecting")
+    assert {a for a in sbir_own.BATCH if not hub.action(a)} == set() and hub.workflow("sbir-batch")

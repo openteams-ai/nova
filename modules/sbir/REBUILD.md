@@ -48,9 +48,9 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | Space field `holds_templates` | 10 | yes | |
 | workflows sbir-page-changed, sbir-solicitation-page | 200 | yes | |
 | workflow sbir-solicitation | 156 | yes, with own/write-profile, supersede-profile, solicitation-text, check-profile | |
-| workflow sbir-batch | 1101 | no | G1 to G8, G11 |
+| workflow sbir-batch | 1101 | yes, as `own/sbir-batch.json` | |
 | workflow sbir-submission | 1530 | no | G1 to G10, G15 |
-| view sbir-batches | 50 | no | workflow sbir-batch |
+| view sbir-batches | 50 | yes | |
 | view sbir-month | 180 | yes, saved on its page | |
 | view sbir-submissions | 83 | yes, saved on its page | a chat cannot set whom a view is for |
 | view sbir-solicitations | 21 | yes, saved on its page | a chat cannot set whom a view is for |
@@ -148,11 +148,11 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | guards sbir-review, -fill, -dossier | 440 to 733 | answer-check actions; simple rules as conditions | G6 |
 | guards sbir-research, -improve, -reviewer, -solicitation | 29 to 180 | answer-check actions (`own/check-research` and `own/check-profile` built) | G6; `check-research` differs: it says a problem every time, not once; of addresses it reads only those with `https://` in the overview and gaps, and the write takes the rest out |
 | guard sbir-template | 13/17 | `own/use-template` refuses the answer (written) | a gate cannot do it: it is given no answer and asks for no record |
-| guards sbir.start, sbir.start-note | 14, 76 | condition or action at the start | G7 |
+| guards sbir.start, sbir.start-note | 14, 76 | `own/start-check` (the settings' most topics only); the note is not there | a check that reads records |
 | gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | final states, the workflow's own moves, and a required field (the reason, or `say_why` where it is signed) on the way out that withdraws (tests/test_released_stays_released.py) | exists |
 | panel sbir.still-open, page sbir.still-open | screen.py 559 | card: `own/still-open`; the page's list of documents: `own/open-documents` (written; the module still uses screen.py, and the six facts of the page are not) | where the workflow has a record |
 | page sbir.month | views/sbir-month.json | **view (done)** | works |
-| clock sbir.collect | collect.py `collect` | a workflow on a schedule | G11, G3, G1 |
+| clock sbir.collect | collect.py `collect` | `own/collect`, work of the batch's waiting state (written) | exists |
 | upgrades (6) | 68 | not needed by an organization's own | nothing |
 | stand-ins (16) | about 500 | stay in the module or move to tests | the harness must give them to the own organization |
 
@@ -185,8 +185,20 @@ finished without them.
        is refused;
      - unassigned and private-use characters are dropped with the control characters;
      - past 200 batches or agencies it refuses.
-   - the tick: a form's answer is 2 MB at most (the module takes 10); `send` is fixed, so it cannot tick one box for each agency followed; `nova.keep`
-     holds 64 KiB, fewer than the topics read page by page.
+   - the collection is `own/collect` (`goes_on`, `nova.later`, `fetches`), work of the state the batch waits in. It differs in this:
+     - the website's file is asked with every open topic, not the followed agencies' (a form's field names are fixed words); past
+       10 MB (`megabytes`) it falls back to the API;
+     - the API is asked an agency at a time for the 11 agency codes it lists, else for every agency at once; 25 solicitations a page,
+       at most 19 pages in one go (20 fetches), where the module reads 40 pages an agency over several ticks: `nova.keep` holds 64 KiB,
+       too little to carry topics from one go to the next. A go that fails starts over;
+     - the API address is the one named in the definition, not the `api` setting;
+     - an export attached while it collects stops it: the lead chooses Load the export, where the module reads it by itself;
+     - the first ask is a minute after the month is opened;
+     - the parsing of a file and the cleaning of its words are `own/load-export`'s written again (an action imports no other), which
+       is why it is some 430 lines.
+   - the start guard is `own/start-check` (`trigger.start_check`). A check may ask for no record, so it says only what is wrong with
+     the settings' most topics: agencies that are all retired or without a code are said by `own/collect` on the batch, which has then
+     been opened. **The start's note that no agency is chosen is not there** (it would take a check that reads Agency records).
 2. **Views** (`screen.py`): the panel and page of what is still open. The card (`own/still-open`) and the page's list of documents (`own/open-documents`) are written; the page's six facts are not. (The month's page is a view.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.
@@ -251,6 +263,32 @@ finished without them.
    write-draft, keep-review, pick/write-research, write/read table, write-summary. Waits G1, G4, G5, G6, G7, G8.
 6. **Fill** (`fill.py`, `facts.py`, `dossier.py`, `changes.py`). Waits 3 and 4's mends, G15.
 7. **Scoring** (`scores.py`). Waits G4, G5, G6, G15.
+
+## The month's workflow as an organization's own (`own/sbir-batch.json`, 2027-01-01)
+
+`modules/sbir/own/sbir-batch.json` names own actions, document control's and Nova's, and no code of the module. The module does not
+run it. Beside the module's workflow: the start names `own.open-batch` and `trigger.start_check`; the waiting state has the work
+`own.collect`; the review's steps name `action:own.batch-topics`; a state `picking` (a wait that is over at once) comes before the
+research, and `own.research-topics` on its way out says which topics; each write of the module's is an own action that works out the
+words and document control's `dms.write-words` or `dms.write-table`; `own.accept-batch` stands for reading the assignees and accepting.
+
+### Who may read the agencies and solicitation profiles: the organization's owner chooses
+
+`own/collect`, `own/load-export` and `own/accept-batch` read Agency records (accept-batch the solicitation profiles too) and write
+the batch, its submissions and their folders. Nova takes such an action only where everybody who may open what is written may open
+what was read. The module has no such bar: it lets the lead, manager and SME open those three types. Two ways, both in the
+organization's own permission specification:
+
+1. **Narrow what is written to who may open what is read**: batches and submissions viewed by the SBIR groups, and Agency,
+   SbirSolicitation and SolicitationPage by exactly the same groups, the agents' that read a batch among them. Tried in Standard's own
+   lines, and **it does not pass today**: `own/collect` and `own/load-export` are taken, but `own/open-batch` is refused ("it asks for
+   SBIR batches (scheme documents) and would create Space"), because everybody who may see spaces may not open the batches it reads,
+   and `own/accept-batch` is refused ("it asks for agencies (scheme sbir) and would create Document folder"), because Standard gives
+   folders and documents to everyone. What is made from a profile stands in the SBIR space, whose limit keeps it to the SBIR groups,
+   but the approval looks at the specifications alone. Narrowing a batch in the SBIR space's own specification is refused too: a batch
+   may also stand under Standard, where anyone opens it (for the owner, as a question of its own; each write is asked anyway).
+2. **Open the three types to everyone.** They hold what agencies publish, and it shows everybody which agencies and solicitations the
+   company follows; agents do not gain the group. This is what the tests' organization does (`builders/sbir_own.py`).
 
 ## What the review and the research are shown, and the review's check (2027-01-01)
 
