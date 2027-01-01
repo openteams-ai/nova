@@ -6,7 +6,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import actions, asks, hooks, sandbox, sources
+from nova import actions, agent_reads, asks, filetext, hooks, sandbox, sources
 from nova.agent_reads import NONE_GIVEN, NOT_WHOLE, NOTE
 from nova.hub import Denied, Invalid
 from nova.mentions import mentions_of
@@ -44,6 +44,33 @@ def typed(hub):
 def read_by(hub, ref, att, who):
     """The words of the file as ``who`` is given them when asked about it."""
     return mentions_of(hub).file_text(M(hub, who), ref, "file", att["name"])
+
+
+# ------------------------------------------------------------------------------------------ who may open it, and what the approver reads
+@pytest.mark.usefixtures("field_lists_of_old")
+def test_an_agent_that_may_not_open_the_file_is_given_nothing_of_what_the_action_answers(typed):
+    closed = DOSSIER.replace('type = "attachment"', 'type = "attachment"\nscheme = "workshop-privacy"')
+    ref, att = dossier(typed)
+    typed.approve(M(typed, "amara"), "type", "Dossier", typed.propose("type", M(typed, "rana"), closed, "the file is the director's")["version"])
+    approved(typed, rule())
+    agent = M(typed, AGENT)
+    assert not typed.may_read_file(agent, ref, att["blob"])
+    part = agent_reads.of(typed, agent, ref, att)
+    assert part.nothing and agent_reads.words(typed, part, att["blob"], small_xlsx(), att["name"], XLSX, filetext.text_of) is None
+    assert read_by(typed, ref, att, AGENT)["available"] is False
+
+
+def test_the_approver_reads_which_file_and_by_whom(typed):
+    version = typed.propose_action(M(typed, "jo"), rule())["version"]
+    a, row = typed.action("no-paint", version)
+    words = ("every agent that may open File of a dossier gets it no longer whole but as this action answers, and none of it where the action "
+             "fails; the action is given every sheet of each such file and, of its dossier, Title; people who may open the file open it as before, "
+             "and an agent that may not is given none of it")
+    assert words in typed._signs("action", row, a, "")[0]
+    assert any(words[1:] in n for n in typed.action_impact_of(None, a))
+    typed.approve_action(M(typed, "rana"), "no-paint", version)
+    moved = typed.action("no-paint")[0]
+    assert any("Until now every agent" in n for n in typed.action_impact_of(moved, dataclasses.replace(moved, agent_reads="")))
 
 
 # ------------------------------------------------------------------------------------------ every road
@@ -171,17 +198,6 @@ def test_a_retired_rule_counts_until_it_is_approved_as_retired(typed):
 
 
 # ------------------------------------------------------------------------------------------ approving, and what is in force
-def test_the_approver_reads_which_file_agents_no_longer_get_whole(typed):
-    version = typed.propose_action(M(typed, "jo"), rule())["version"]
-    a, row = typed.action("no-paint", version)
-    words = "agents no longer get the whole of File of dossiers"
-    assert words in typed._signs("action", row, a, "")[0]
-    assert any("gents no longer get the whole of File of dossiers" in n for n in typed.action_impact_of(None, a))
-    typed.approve_action(M(typed, "rana"), "no-paint", version)
-    moved = typed.action("no-paint")[0]
-    assert any("Until now agents no longer" in n for n in typed.action_impact_of(moved, dataclasses.replace(moved, agent_reads="")))
-
-
 def test_what_is_in_force_counts_while_a_change_or_a_retirement_waits(typed):
     ref, att = dossier(typed)
     approved(typed, rule())

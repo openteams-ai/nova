@@ -1444,6 +1444,21 @@ return {"comments": [{"ref": order, "body": "Counted."}],
 
 At most 20 of each. The approver of the action reads each in words, and everything is kept or nothing.
 
+#### An action that stands for a file where agents are concerned
+
+An action with `"agent_reads": "file"` names one file field of its `record`. From its approval no agent gets that file whole. Every road to it (its bytes, its words,
+its cells and pages, the comments in it, the file of a step, and a search of it, words indexed before included) gives an agent what the action answers, or nothing.
+People open the file as before, and an agent that may not open the file is given none of it.
+
+`run(input)` takes no `nova`. `input` has `file` (`name`, `content_type`), `record` (the fields in `reads`), `organization` (the settings it names) and `sheets`: each
+visible sheet of an Excel file as `{"name", "rows": [[row number, [cells]]]}`, or `None` for any other file and one that cannot be read. It returns `{"sheets": None}` when
+the file is not its business, else `{"sheets": {sheet: {"row number": {"column number": words}}}}`: only the sheets and rows named are given, a row's columns named
+have the words given in their place, and the others their own. The agent is told it was given a part.
+
+Where it fails, answers anything else, or goes by a field the agent may not read, the agent gets none of the file. The action changes nothing and asks nothing: no `writes`,
+`asks`, `fetches`, `goes_on`, `groups` or required parameter. There is one such action for a type and a field, none for a file whose words are written into another field
+(`from_file`), and the version in force counts while a change or a retirement of it waits. Where a module keeps back a part of the same file too, an agent gets what both give.
+
 ### Where what an action reads may go
 
 An action may carry what one record says into another, in another access scheme, under another permission specification or past a

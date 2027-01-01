@@ -167,11 +167,16 @@ class Action:
         return ", ".join(hub._role_name(g) for g in self.groups)
 
     def agent_reads_in_words(self, hub) -> str:
-        """Which file agents no longer get whole, for its approver; "" for an action that stands for none."""
+        """Which file agents no longer get whole, and by whom it is still opened, for its approver; "" for an action that stands for none."""
         rt = hub.record_type(self.record)
         f = rt.field(self.agent_reads) if rt is not None and self.agent_reads else None
-        return "" if f is None else (f"agents no longer get the whole of {f['label']} of {schema.mid_sentence(rt.plural)}: they get what this "
-                                     f"action answers for each file, and none of it where the action fails; people get the file as before")
+        if f is None:
+            return ""
+        of = ", ".join(g["label"] for name in self.reads if (g := rt.field(name)) is not None) or "nothing"
+        one = schema.mid_sentence(rt.label)
+        return (f"every agent that may open {f['label']} of {schema.a_an(one)} gets it no longer whole but as this action answers, and none of it "
+                f"where the action fails; the action is given every sheet of each such file and, of its {one}, {of}; people who may open the file "
+                f"open it as before, and an agent that may not is given none of it")
 
     def active_fields(self) -> set[str]:
         """The fields it may ask ``nova.active`` of: those of ``reads`` named in a call written ``nova.active(...)``, every one of ``reads`` where

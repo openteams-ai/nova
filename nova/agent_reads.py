@@ -26,7 +26,8 @@ acting for one, reads the whole file as ever.
 and for one that cannot be read), and answers ``{"sheets": None}``, not its business, or ``{"sheets": {sheet: {"row":
 {"column": words}}}}`` as above. It asks Nova nothing. Where it fails, answers anything else, or names a field the agent
 may not read, none of the file is given. A module's rule for the same file holds too, and its words for a cell win.
-A version in force counts until another is approved.
+An agent that may not open the file itself
+(``Hub.may_read_file``) is given nothing of the answer. A version in force counts until another is approved.
 
 A sheet given in part says so in the same words whatever is in it (:data:`NOTE`), and its rows carry no numbers: a gap in them
 would count the rows left out, and new numbers would send a person to the wrong ones."""
@@ -112,6 +113,8 @@ def _own(hub, member: dict, ref: str, file: dict, data, rec: dict | None, rule: 
         raise ValueError("the rule or its record cannot be read")
     if not _holds(hub, rtype, rid, rec, f["path"], file.get("blob")):
         return None
+    if not hub.may_read_file(member, ref, file.get("blob")):   # asked as for the file itself: what is answered of it is the file's words
+        raise ValueError("the agent may not open the file")
     face = hub.face_of(member, rec)
     read = {g["path"] for name in a.reads if (g := rt.field(name)) is not None}
     if visibility.withheld(face) or any(h["path"] in read for h in visibility.hidden_fields(hub, member, rt, where=rec)):
