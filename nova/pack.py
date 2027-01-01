@@ -107,6 +107,26 @@ def taken(fn, **offered) -> dict:
     return {k: v for k, v in offered.items() if v is not None and k in params}
 
 
+def _every_type_problems(wf) -> list[str]:
+    """What keeps a workflow from being about every record type (``"record": "Record"``): it holds states and ways taken by hand, and
+    nothing that needs to know a record's fields."""
+    from . import schema
+    if wf.record != schema.ROOT:
+        return []
+    shape = wf.shape or {}
+    ways = [*(shape.get("edges") or []), *([shape["start"]] if shape.get("start") else [])]
+    # (a way taken by hand is steps of Nova's own: automations with no action)
+    more = {"work or automations": any(s.kind != "automation" or s.action or s.block or s.skill for s in wf.steps) or wf.on_cancel,
+            "a trigger": wf.event or wf.schedule or wf.when or wf.where or wf.start_guard or wf.start_check or wf.start_note
+            or wf.start_note_check,
+            "a way with a condition or that writes a field": any(e.get(k) for e in ways for k in ("when", "writes", "stamp", "today")),
+            "a gate that names a field": any(set(x) & {"field", "fields", "must"} for e in ways for x in e.get("gates") or []),
+            "a record it makes or stands in for": wf.new_record or wf.only_makes or wf.stands_in}
+    return [f"record: a workflow about every type holds only states and ways taken by hand, for what reads a field, does work or starts "
+            f"by itself cannot be said of records whose fields it does not know: this one has {name}" for name, has in more.items() if has]
+
+
+
 @dataclass
 class Pack:
     id: str
@@ -458,7 +478,8 @@ class Pack:
         classes = {dc["id"] for dc in self.all_data_classes()}
         skills = self.skills_fn() if self.skills_fn else self.all_skills()
         types = self.types_fn() if self.types_fn else set(self.record_types())
-        if wf.record and wf.record not in types:
+        problems += _every_type_problems(wf)
+        if wf.record and wf.record != "Record" and wf.record not in types:
             problems.append(f"record: {wf.record!r} is not a record type of this organization")
         if getattr(wf, "deadline_escalate_to", None) and wf.deadline_escalate_to not in roles:
             problems.append(f"deadline: there is no group {wf.deadline_escalate_to!r} (groups: {', '.join(sorted(roles))})")

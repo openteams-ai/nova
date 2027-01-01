@@ -796,6 +796,10 @@ what the Team pages say to every member. Nothing on the page writes.
 
 A workflow is about a record (`"record": "<Type>"`). A record type is its fields, and its states are the workflow's; a type
 written before that may still list states and moves in a `lifecycle`, and what follows says how the two are read together.
+
+**About every type.** `"record": "Record"` makes a workflow that any type can be given, by a line of a workflow
+specification. It holds states and ways taken by hand, and nothing that needs to know a record's fields: no work, no
+automation, no trigger, no condition on a way, no gate that names a field. One with more is refused.
 The states form moves that record:
 
 - **A type with a lifecycle**: each state id is a value of its state field. The type lists the values the field
