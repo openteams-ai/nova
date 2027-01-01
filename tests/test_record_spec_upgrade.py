@@ -210,7 +210,8 @@ def test_an_export_from_before_is_upgraded_where_it_is_loaded(old, monkeypatch, 
 def test_standard_from_before_the_left_panel_was_said_says_it_first_and_the_one_record_specification_has_it(old, monkeypatch):
     ref = f"{SCREENS}/standard"
     rec = old.records.read(*ref.split("/"))
-    old.records.update(*ref.split("/"), {k: v for k, v in rec.items() if k != "panel"})
+    # (it had no lines either: Nova puts the shipped screens' lines into it only since after it said the panel)
+    old.records.update(*ref.split("/"), {k: v for k, v in rec.items() if k not in ("panel", "screens")})
     approved.put_again(old, ref, {}, "as it was")
     assert not space_panel.rows_of(said(old, ref))
     old.keep_own_types()
