@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in, replaced, through
+from . import acting, agent_writes, brought_in, limited_values, replaced, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -15009,9 +15009,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for s in (*wf.steps, *wf.on_cancel):
             if s.action in agent_writes.KEEPS_WORDS and wf.record:
                 why = agent_writes.kept_apart(self, s.params, {"record": f"{wf.record}/-"},
-                                              agent_writes.written_type(s, f"{wf.record}/-", s.params or {}))
+                                              agent_writes.written_type(s, f"{wf.record}/-", s.params or {}),
+                                              lambda words, s=s: limited_values.of(self.engine, {"record": f"{wf.record}/", "ctx": {}},
+                                                                                   wf, words, for_each=s.for_each))
                 out += [f"step {s.id}: {why}"] if why else []
         return out
+
+    def _refuse_plain_copy(self, wf: wfmod.Workflow) -> None:
+        """Refuse a workflow whose step copies a limited field itself where more people read: it could only ever stop there.
+        One the version in force does already is not refused, only said to its approver (``agent_writes.apart_lines``)."""
+        def copies(of) -> set[tuple]:
+            return {(s.id, rt.id, f["name"], place) for s, rt, f, place, how, _ in agent_writes.apart_ahead(self, of) if how == "copied"}
+        try:
+            running = self.workflow(wf.id)[0]
+        except NotFound:
+            running = None
+        if new := copies(wf) - (copies(running) if running else set()):
+            said = []
+            for sid, tid, name, place in sorted(new):
+                rt = self.record_type_for_reading(tid)
+                label = next(g["label"] for g in field_lines.held(self, rt) if g["name"] == name)
+                said.append(f"step {sid}: it copies the {schema.mid_sentence(label)} of {schema.mid_sentence(rt.plural)} into {place}, which "
+                            "more people read, and would be stopped there every time. Leave the field out, or put it where only those who "
+                            "may read it do")
+            raise Invalid("the workflow has problems", said)
 
     def _block_to_check(self, bid: str, approving: bool) -> blockmod.Block | None:
         """The block a workflow being checked names: its version in force, else (not when ``approving``) the newest one
@@ -15138,6 +15159,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             wf = self.check_workflow(source, member=actor)
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow has problems", exc.problems) from None
+        self._refuse_plain_copy(wf)
         unread = agent_writes.told(self, wf)  # sends an agent's words unread: told to those who approve it
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
@@ -15153,6 +15175,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         meaning = meaning or "; ".join([f"I approve version {version} of the {wf.title} workflow", *self.checked_by_words("workflow", wf)])
         self._check_hand_over(wf, self._workflow_in_force(wid))
         self._check_final_kept(wf, self._workflow_in_force(wid))
+        self._refuse_plain_copy(wf)
         with self._definitions_change():
             unread = agent_writes.told(self, wf)
             going, said = state_moves.before_version(self, actor, wid, row, wf, records_seen)

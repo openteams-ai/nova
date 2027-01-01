@@ -2813,6 +2813,8 @@ What a run shows of its steps (parameters, what they gave back, inputs, why one 
 shown to you" in place of such a value for who may not read the field; the run keeps the value as it was.
 A message or a notice that quotes one is sent whole to who may read it; anyone else, somebody outside included, gets the
 field's name in its place, and whoever approves the workflow reads which step quotes which field. It never fails for it.
+Whoever approves a workflow also reads each place it puts such a field where more people read. A step that quotes the
+field itself into such a place is refused, unless the version in force does so already.
 
 On run pages and in the track, a member who cannot read a piece of work's classes sees who did it, when and why, but
 not the content. An automation given such an input is still shown, without what it was given, gave or said went wrong; the

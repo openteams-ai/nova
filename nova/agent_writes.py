@@ -383,23 +383,115 @@ def kept_apart(hub, params: dict, refs: dict, writes: str | None, carried=None) 
     quoted, by how a parameter names them. ``writes``: the type whose fields ``set``, ``append`` or ``data`` say, None where the words go to
     no field. ``carried``: the limited fields (``Type.field``) behind words that quote them at second hand (``limited_values``). The words name the field and never what it holds."""
     into = hub.record_type(writes) if writes else None
-    said = {k: v for k, v in (params or {}).items() if k not in ("ref", "by", "type")}
-    places = [(None, {k: v for k, v in said.items() if k not in ("set", "append", "data")})]
-    places += [(into.field(n) if into else None, {n: v}) for k in ("set", "append", "data") if isinstance(said.get(k), dict)
-               for n, v in said[k].items()]
-    places += [(None, {k: said[k]}) for k in ("set", "append", "data") if k in said and not isinstance(said[k], dict)]
-    for target, words in places:
-        goes = field_lines.guards(hub, into, target) if target is not None else set()
+    for target, _, words in _places(into, params):
         named = [(str(refs[head]).partition("/")[0], name) for head, paths in quoted(words).items() if refs.get(head)
                  for name in names_of(hub, refs[head], paths)]
         named += [tuple(found.split(".", 1)) for found in sorted(carried(words) if carried else ())]
         for tid, name in named:
-            rt = hub.record_type_for_reading(tid)
-            f = next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)
-            if f is not None and field_lines.guards(hub, rt, f) - {rt.scheme} - goes:
+            if found := _stopped(hub, tid, name, into, target):
+                rt, f = found
                 return (f"only some may see the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}, and what is "
                         "written here is read by more people: nothing was written")
     return None
+
+
+def _places(into, params: dict) -> list[tuple]:
+    """The places a core automation's parameters write to, as ``(the field written or None, its name in the parameters, the
+    words that go there)``."""
+    said = {k: v for k, v in (params or {}).items() if k not in ("ref", "by", "type")}
+    places = [(None, "", {k: v for k, v in said.items() if k not in ("set", "append", "data")})]
+    places += [(into.field(n) if into else None, n, {n: v}) for k in ("set", "append", "data") if isinstance(said.get(k), dict)
+               for n, v in said[k].items()]
+    return places + [(None, k, {k: said[k]}) for k in ("set", "append", "data") if k in said and not isinstance(said[k], dict)]
+
+
+def _stopped(hub, tid: str, name: str, into, target) -> tuple | None:
+    """``(type, field)`` where a value of the field may not go into ``target`` (None: a place everyone who reads the record
+    reads)."""
+    rt = hub.record_type_for_reading(tid)
+    f = next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)
+    if f is None:
+        return None
+    goes = field_lines.guards(hub, into, target) if target is not None else set()
+    return (rt, f) if field_lines.guards(hub, rt, f) - {rt.scheme} - goes else None
+
+
+def apart_ahead(hub, wf) -> list[tuple]:
+    """Each place a workflow as written would put a limited field where more people read, as ``(step, type, field, place,
+    how, the agent's step)``; ``how``: "copied" (the parameters quote the field itself, so it is stopped at every write),
+    "carried" (it comes by way of something kept or answered), "shown" (the answer of a step an agent may do that is given
+    the field; what an agent writes of it is its own unless a specification limits the field)."""
+    out = []
+    if not wf.record:
+        return out
+    ahead = {"record": f"{wf.record}/", "ctx": {}}
+    works = {s.id: s for s in wf.steps if s.kind in ("task", "gate")}
+    for s in (*wf.steps, *wf.on_cancel):
+        if s.action not in KEEPS_WORDS:
+            continue
+        writes = written_type(s, f"{wf.record}/-", s.params or {})
+        into = hub.record_type(writes) if writes else None
+        for target, key, words in _places(into, s.params):
+            if not (heads := [m.group(1).split(".") for m in TEMPLATE.finditer(json.dumps(words, default=str))]):
+                continue
+            if target is not None:
+                place = target["label"]
+            elif s.action == "record.comment":
+                place = "a comment"
+            elif s.action == "booking.book":
+                place = "a booking"
+            else:
+                place = f"a new {schema.mid_sentence(into.label)}" if into else key or "the record"
+            seen = set()
+            for how, names in (("copied", [(wf.record, n) for head, paths in quoted(words).items() if head == "record"
+                                            for n in names_of(hub, f"{wf.record}/-", paths)]),
+                               ("carried", [tuple(x.split(".", 1)) for x in
+                                            sorted(limited_values.of(hub.engine, ahead, wf, words, for_each=s.for_each))])):
+                for tid, name in names:
+                    if (tid, name) not in seen and (found := _stopped(hub, tid, name, into, target)):
+                        seen.add((tid, name))
+                        out.append((s, *found, place, how, None))
+            for head, *rest in heads:
+                work = works.get(head)
+                if work is None or (rest and rest[0] in visibility.ANSWERED) or not _for_an_agent(work):
+                    continue
+                for tid, rt in sorted(hub.record_types_for_reading().items()):
+                    if hub.context_class(tid) not in work.schemes:
+                        continue
+                    for f in field_lines.held(hub, rt):
+                        if (tid, f["name"]) not in seen and _stopped(hub, tid, f["name"], into, target):
+                            seen.add((tid, f["name"]))
+                            out.append((s, rt, f, place, "shown", work))
+    return out
+
+
+def _for_an_agent(work) -> bool:
+    """Whether the step is written as one an agent may do: it has what an agent works from, and isn't kept to people."""
+    return not work.persons_only and work.signer != "person" and bool(work.skill or work.block or work.agent_criteria)
+
+
+def _who_reads(hub, rt, f: dict) -> str:
+    """Who may read a limited field, in words."""
+    groups = {g for lines in field_lines.lines(hub).values() for line in lines for t, name, entry in field_lines.said_fields(line)
+              if name == f["name"] and t in (rt.id, *rt.ancestors) for g in entry.get("view") or []}
+    if groups:
+        return f"only {hub.role_name(sorted(groups))} may read"
+    return f"only those who may read {hub._class_label(rt.field_class(f))} may read"
+
+
+def apart_lines(hub, wf) -> list[str]:
+    """:func:`apart_ahead` in words, for who approves the workflow."""
+    out = []
+    for s, rt, f, place, how, work in apart_ahead(hub, wf):
+        what = f"the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}"
+        if how == "shown":
+            stops = " The run stops there when an agent answered." if any(x["name"] == f["name"] for x in field_lines.of_type(hub, rt)) else ""
+            out.append(f"An agent doing “{work.title}” is shown {what}, which {_who_reads(hub, rt, f)}, and “{s.title}” writes what is "
+                       f"answered there into {place}, which more people read.{stops}")
+        else:
+            verb = "copies" if how == "copied" else "writes what came from"
+            out.append(f"“{s.title}” {verb} {what} into {place}, which more people read: the run stops there, and nothing is written.")
+    return out
 
 
 def written_type(step, record: str | None, params: dict) -> str | None:
@@ -690,6 +782,7 @@ def told(hub, wf) -> list[str]:
     """What the workflow lets happen to an agent's words, a line each, for who approves it: a module's (``web_access.unread_in``), and the
     steps of the organization's own actions."""
     out = web_access.unread_in(wf, hub.pack)
+    out += apart_lines(hub, wf)
     for s in wf.steps:
         for found in sorted(limited_values.says_quoted(hub.engine, wf, s)):
             tid, _, name = found.partition(".")
