@@ -210,8 +210,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   step makes is that run's: where the type's usual workflow, or the one the space's specification gives it, is this one, no second run starts
   about it. The workflow can say that only it makes them (`only_makes`), and the type names it as its own (`workflow`).
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
-  `done`...), `phase`, `help`, `work` and `terminal` (the work on its record is finished there, below). Its id is a value of the
-  record type's state field; its label and tone are what the record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
+  `done`...), `phase`, `help`, `work` and `terminal` (the work on its record is finished there, below). Its id is what the
+  record says while it is there (its `status`); its label and tone are what the record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
   on each state of it. The record's page then draws the phases in place of the states, so a workflow with many small
   steps reads as a few stages. A phase made only of Nova's own automations is not drawn.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
@@ -319,8 +319,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 - **Marks** say what a state means, whatever it is called (core contract 1.281). They are Nova's, few and fixed: **finished**
   (`terminal`, below), **in force** (`"in_force": true`: the one people work from, so a revision keeps the last one in force
   shown; one state of a workflow), **locked** (`"locked": true`: people change nothing there but the state) and **put aside**
-  (`"put_aside": true`: locked, left out of trees and lists of the work, and no way leads out of it). A state with a mark is
-  one of the values of the type's state field. A type's lifecycle still says the same of its states (`in_use`, `locked`, `gone`):
+  (`"put_aside": true`: locked, left out of trees and lists of the work, and no way leads out of it). In the workflow editor
+  each is a switch on the state: **It is finished**, **It is locked**, **It is in force**, **It is put aside**, **It is
+  final**. A type written before that still lists states says the same of them (`in_use`, `locked`, `gone`):
   where a workflow marks nothing the type's counts, a lock or a putting aside the type says is never taken away, and a
   workflow's `in_force` must agree with the type's `in_use`. Code asks `Hub.marked(record, mark)` or
   `RecordType.is_marked(state, mark)`, never a state's name.
@@ -363,8 +364,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   person or an agent who asks for it is refused, and its `gates` and `when` are asked.
 - **A workflow with no work and no automation** starts no run: its records are moved by hand, or by others' automations.
 - **`"terminal": true`** on a state says that the work on its record is finished there (core contract 1.127). It is said, never
-  worked out from the state's colour or its ways out. It does not say that nothing may change (that is `lifecycle.final` on the
-  type), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new
+  worked out from the state's colour or its ways out. It does not say that nothing may change (that is **final**, above), nor that no edge leaves it: a released document is finished, and one that is revised is a draft, open again. A new
   version of a workflow is refused, in words that name the state, until
   - at least one of its states is marked (a workflow that only acts has none);
   - every state with no edge out is marked, or given a way out. The one its records are made in is not asked of, where their type has a
@@ -839,14 +839,10 @@ The states form moves that record:
 - **A field that an upgrade renamed** (a solicitation page's `stage`, its state now) is renamed in the organization's own
   views and saved filters by the upgrade step, each view with a line on its history. Its own workflows and gates that still
   name it need an approval to change, so its policy owners get a notice saying what to write (`nova/field_renames.py`).
-- **Where the state field is a fixed standard vocabulary** (a standard's status) that cannot say every stop, the type
-  gets a separate stage field as its lifecycle field (Observation's `review`, Task's `stage`), and edge automations
-  set the standard status with `record.update`.
-- **A type with no lifecycle** (no `lifecycle`, a client, say) that names a workflow has that workflow's states:
-  the record is in them, kept under `status`. A state the record's field has no value for (a stop only the
-  run knows, such as a final sign-off that moves nothing): the field stays where it was. Prefer a value: then the
-  record itself says where it is. Every module Nova ships lists each of its workflows' states on the
-  type.
+- **A type that lists a standard's status** (a fixed vocabulary that cannot say every stop) names a separate stage
+  field as its lifecycle field, and edge automations set the standard status with `record.update`.
+- **A type that lists no states** (a type made now, and every one Nova's modules ship) has those of the workflow
+  applied to its record, kept under `status`. The bullets about a type's lifecycle don't concern it.
 - **The status lozenge on a record's page is the record's own**: its state field's value, or a stop only its own
   workflow keeps (the workflow its type names, or one its scope record chooses). Work about the record that is
   not that workflow (a companion that checks it, a draft of its notes) never takes the lozenge: its stop shows
@@ -3033,7 +3029,9 @@ passed up, and only while an active agent is in the groups that may take the exi
    `type`), or `null` when there is no one place. In the editor's diagram such a problem is a button that selects the part
    and puts you in the field, and its card or wire name is marked with "!". Its `source_words` says each source a step names in
    words, as the person who asks may be told it.
-   A new workflow about a type that has states of its own, and follows no workflow yet, starts from them: choose the type
+   Where records follow the workflow and the change touches their states, say what happens to them before it is
+   approved (**Records that are there**: [above](#the-record)).
+   A new workflow about a type written before that still lists states, and follows no workflow yet, starts from them: choose the type
    under **About** and, as long as nothing in the diagram was changed, it becomes one stage for each state, with the type's
    moves as the ways out and a task, given to no one in particular, in each stage that has one. A diagram you have changed
    is kept, and **Start from this type's states** offers the same. Once records follow the workflow, a
