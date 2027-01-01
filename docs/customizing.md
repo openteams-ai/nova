@@ -1085,6 +1085,11 @@ its `email` field is narrowed here: write only what changes):
   page leads to without script.
 - From a screen specification, **Edit** opens the screen picked for a type, and **New screen for this** makes another. It is put into
   that specification once the screen is approved, and that change then waits for the specification's own approval.
+- In the workflow editor, beside the screen a way out or a piece of work asks, **Edit** opens it and **New screen** makes one,
+  which goes into Standard under the name shown and waits there for Standard's approval; the spaces that show their own under
+  that name are said. Both open in a new tab, so nothing unsaved is lost, and back in the editor the new name is in the list once
+  the screen is proposed. A specification may give a screen under the name it was made for, once the screen is approved, before
+  any workflow asks that name.
 - The fields not on the screen yet are listed beside it (above it where there is less room): click one, or drag it to its place.
   Drag a field between two others or onto a tab, or choose it and pick its **Tab**; on a field the arrow keys move it and Enter goes
   to its settings. Tabs are added, renamed, put in order and removed above the canvas. Each field is drawn as the form (on a page,

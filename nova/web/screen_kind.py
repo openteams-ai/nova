@@ -22,6 +22,7 @@ from html import escape as e
 
 from .. import hooks, remarks, schema, screen_widgets, specifications, views_query, visibility
 from .. import screens as screensmod
+from .. import specification_effects as effects
 from ..workflows import DefinitionError
 from .picker import option
 from .. import list_actions
@@ -553,6 +554,7 @@ class ScreenPages:
     def screen_routes(self, R):
         R("POST", r"/define/screens/canvas", self.post_screen)
         R("POST", r"/api/define/screen-draft", self.api_screen_draft)
+        R("GET", r"/api/define/workflow-screens", self.api_workflow_screens)
         R("POST", r"/define/types/(?P<did>[\w-]+)/make-screen", self.post_make_screen)
         # a record type's screens had pages of their own under it
         for method, at in (("GET", r"screens/(?P<vid>[\w-]+)"), ("GET", "new-screen"), ("POST", "screens")):
@@ -724,6 +726,50 @@ class ScreenPages:
         if isinstance(body.get("source"), str):
             body = {**body, "source": body["source"]}
         return canvas_draft(kind, req, body)
+
+    # ------------------------------------------------------------------------------------------ beside a screen's name in a workflow
+    def api_workflow_screens(self, req):
+        """What the workflow editor asks again when its window is come back to: a screen may have been proposed meanwhile."""
+        tid, me = str(req["query"].get("for") or ""), req["me"]
+        return self.workflow_screens(me, [t for t in self._workflow_types(me) if t["id"] == tid])
+
+    def workflow_screens(self, me: dict, types: list[dict]) -> dict:
+        """For each of the record types ``types`` (of ``_workflow_types``): the names its screens go by, with those a screen has
+        been proposed under for Standard; and, for a person who may propose screens, where each is changed and where one is made."""
+        hub, out = self.hub, {}
+        known = hub.record_types()
+        kind = specifications.kind_of(hub, specifications.SCREENS)
+        standard = f"{kind}/{specifications.STANDARD}"
+        for rt in (known[t["id"]] for t in types if t["id"] in known):
+            names = list(dict.fromkeys([*hub.screen_names(rt), *hub.screen_names_proposed(rt.id)]))
+            said = {"names": names, "from": {n: hub.type_screen_origin(rt, n) for n in names}}
+            if me.get("kind") == "person" and not rt.abstract and hub.record_type(kind) and self._may_screen(me):
+                said["new"] = "/define/screens/new?" + urllib.parse.urlencode({"for": rt.id, "in": standard})
+                said["edit"] = {n: f"/define/screens/{sid}/edit?{urllib.parse.urlencode({'for': rt.id})}"
+                                for n in names if (sid := hub.shared_screen_of(rt, n)[0]) and hub.screen(sid) is not None
+                                and not self._shut_definition(me, "screen", sid) and self._may_screen(me, sid)}
+                said.update(self._screens_of_their_own(me, rt, standard))
+            out[rt.id] = said
+        return out
+
+    def _screens_of_their_own(self, me: dict, rt, standard: str) -> dict:
+        """Which spaces ``me`` can read show a screen of their own under a name instead of Standard's (``own``: by name), and
+        whether some space or specification is not theirs to read (``hidden``), so that nothing is said of it."""
+        hub, own, hidden = self.hub, {}, False
+        kind = standard.partition("/")[0]
+        for row in hub.records.search(kind, limit=None, aside=True):
+            ref = f"{kind}/{row['id']}"
+            spaces = [] if ref == standard else specifications.spaces_using(hub, ref)
+            given = [r for r in effects.rows(specifications.says(hub, ref) or {}, "screens") if r["type"] == rt.id] if spaces else []
+            if not given:
+                continue
+            seen = [hub.face_of(me, hub.records.read(*s.split("/", 1))) for s in spaces if not self._record_closed(me, s)]
+            if self._record_closed(me, ref) or len(seen) < len(spaces):
+                hidden = True
+                continue
+            for r in given:
+                own.setdefault(r.get("action"), []).extend(x.get("name") or x["id"] for x in seen if x)
+        return {"own": {n: sorted(set(v), key=str.casefold) for n, v in own.items()}, "hidden": hidden}
 
     # ------------------------------------------------------------------------------------------ a screen written in a type
     def post_make_screen(self, req, did):

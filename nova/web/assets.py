@@ -3427,9 +3427,15 @@ function editor(root, boot) {
   // of which the first whose condition holds is asked, are set under More (``open``: the definition holds one of those).
   function screenAsked(o) {
     const c = o.screen, now = (v) => { o.screen = v; changed(true); }, many = Array.isArray(c);
-    const names = (cat.screens || {})[wf.record] || [], shown = names.map((n) => [n, human(n), ((cat.screen_from || {})[wf.record] || {})[n]]);
+    const may = !!screensAt().new, names = screenNames(), shown = names.map(screenChoice);
     const button = (words, f, more) => el("button", Object.assign({ type: "button", class: "secondary", onclick: f }, more || {}), words);
-    const main = !many ? (names.length || c ? select("What they fill in", o, "screen", kept(shown, c), { blank: "nothing", rebuild: true }) : null)
+    const picked = (label, obj, opts) => {
+      const box = select(label, obj, "screen", kept(shown, obj.screen), opts), pick = box.querySelector("select");
+      if (pick) { pick.dataset.screens = "1"; pick.addEventListener("change", () => drawScreenActs()); }
+      return box;
+    };
+    const main = !many ? (names.length || c || may ? el("div", {},
+      picked("What they fill in", o, { blank: "nothing", rebuild: true }), screenActs(o, o)) : null)
       : hint("What they fill in depends on a condition, set under More.");
     if (!many) {
       const written = text("Screen, by name", o, "screen", { placeholder: "e.g. sign-off" });
@@ -3441,10 +3447,56 @@ function editor(root, boot) {
       el("small", {}, "The first whose condition holds is asked; the last may go without one."),
       c.map((x, i) => el("div", {},
         text("When", x, "when", { placeholder: "e.g. record.amount > 10000", says: true }),
-        select("Screen", x, "screen", kept(shown, x.screen), { blank: "choose a screen" }),
+        picked("Screen", x, { blank: "choose a screen" }), screenActs(x, o),
         button("Remove", () => now(c.length > 2 ? c.filter((y) => y !== x) : (c[1 - i] || {}).screen || undefined), { "aria-label": "Remove choice " + (i + 1) }))),
       el("p", {}, button("+ Condition", () => { c.splice(Math.max(0, c.length - 1), 0, { when: "", screen: "" }); changed(true); }))) };
   }
+  // The screens of the type the workflow is about, and beside a name, Edit and New screen (``screen_kind.workflow_screens``). Both
+  // open in a new tab, so nothing unsaved here is lost; coming back, the names are asked again and put into the selects that are
+  // there, which changes nothing of the workflow until one is chosen.
+  function screensAt() { return (cat.screen_acts || {})[wf.record] || {}; }
+  function screenNames() { return screensAt().names || (cat.screens || {})[wf.record] || []; }
+  function screenChoice(n) { return [n, human(n), (screensAt().from || (cat.screen_from || {})[wf.record] || {})[n]]; }
+  function screenNameFor(way) {  // a name for a new one, after the way or the work, that no screen has yet
+    const taken = [...screenNames(), "create", "view", "edit"];
+    const stem = String(way.label || way.title || way.id || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "screen";
+    let name = stem;
+    for (let i = 2; taken.includes(name); i++) name = stem + "-" + i;
+    return name;
+  }
+  function screenActs(obj, way) {
+    const box = el("p", { class: "wf-screen-acts small" });
+    box.draw = () => {
+      const at = screensAt(), name = typeof obj.screen === "string" ? obj.screen : "";
+      box.textContent = "";
+      box.hidden = !at.new;
+      if (!at.new) return;
+      const use = name || screenNameFor(way), own = (at.own || {})[use] || [];
+      const edit = name && (at.edit || {})[name];
+      if (edit) box.append(el("a", { href: edit, target: "_blank", "aria-label": "Edit the screen " + human(name) }, "Edit"), " ");
+      box.append(el("a", { href: at.new + "&use=" + encodeURIComponent(use), target: "_blank" }, "New screen"),
+        el("span", { class: "muted" }, ` opens in a new tab and, once approved, goes into Standard as \u201c${use}\u201d, where it waits for Standard's own approval.`
+          + (at.hidden ? " Other spaces may show another." : own.length ? ` ${own.join(", ")} ${own.length === 1 ? "shows its" : "show their"} own there.` : "")));
+    };
+    box.draw();
+    return box;
+  }
+  function drawScreenActs() { document.querySelectorAll(".wf-screen-acts").forEach((n) => n.draw()); }
+  window.addEventListener("focus", () => {
+    const rec = wf && wf.record;
+    if (!rec || !screensAt().new) return;
+    fetch("/api/define/workflow-screens?for=" + encodeURIComponent(rec), { headers: { Accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null)).then((got) => {
+        if (!got || !got[rec]) return;
+        cat.screen_acts[rec] = got[rec];
+        if (!wf || wf.record !== rec) return;
+        document.querySelectorAll("select[data-screens]").forEach((pick) => {
+          const there = [...pick.options].map((o) => o.value);
+          screenNames().filter((n) => !there.includes(n)).forEach((n) => pick.append(el("option", { value: n }, human(n))));
+        });
+        drawScreenActs();
+      }).catch(() => {});
+  });
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
     const n = el("small", { class: "wf-says" }, get());

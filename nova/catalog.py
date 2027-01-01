@@ -2816,7 +2816,18 @@ class CatalogMixin:
         and those a workflow it can be on asks for."""
         given = [g["action"] for g in specifications.screens_given(self) if g["type"] == rt.id and g["action"] != schema.BESIDE]   # (no form)
         return list(dict.fromkeys([*(n for n in schema.OPS if n in rt.screen_names or n in given), *rt.screen_names, *given,
-                                   *self._asked_screen_names().get(rt.id, ())]))
+                                   *self._asked_screen_names().get(rt.id, ()), *self._made_screen_names().get(rt.id, ())]))
+
+    def _made_screen_names(self) -> dict[str, list[str]]:
+        """The names the screens in force were made to be picked under, of each type (``screen_to_pick``): a specification may
+        give one before any workflow that asks the name is in force."""
+        def work():
+            made: dict[str, list[str]] = {}
+            for row in self.db[self.KINDS["screen"][0]].find({"status": "active"}, fields=["pick"]):
+                if (p := row.get("pick")) and p["name"] not in schema.OPS:
+                    made.setdefault(p["type"], []).append(p["name"])
+            return made
+        return self._worked_out(("made screen names",), work)
 
     def _asked_screen_names(self) -> dict[str, list[str]]:
         """The names the workflows ask screens by, of each type they walk."""
@@ -2849,7 +2860,8 @@ class CatalogMixin:
             # (of a type no space holds, only what specifications give and workflows ask: no type is read for it)
             more = {n for t in self.kept_in_spaces() for n in self.screen_names(self.record_type(t))}
             more = {n for n in {*more, *(g["action"] for g in specifications.screens_given(self)),
-                                *(x for names in self._asked_screen_names().values() for x in names)} if n not in said}
+                                *(x for names in [*self._asked_screen_names().values(), *self._made_screen_names().values()] for x in names)}
+                    if n not in said}
             return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
         return self._worked_out(("kept screen names",), work)   # (asked with every reading of the types, as the types a space may hold are)
 
@@ -2869,7 +2881,9 @@ class CatalogMixin:
     def screen_to_pick(self, sid: str, version: int, spec: str, tid: str, name: str) -> None:
         """A screen made for a space: the version remembers where it is to be picked, which is done once it is in force."""
         table = self.KINDS["screen"][0]
-        self.db[table].update({"_id": f"{sid}@{version}"}, {"$set": {"pick": {"spec": spec, "type": tid, "name": name}}})
+        with self._definitions_change():   # the names a type has screens under change with it (``_made_screen_names``)
+            self.db[table].update({"_id": f"{sid}@{version}"}, {"$set": {"pick": {"spec": spec, "type": tid, "name": name}}})
+            self._defs_reset()
         self._screen_picked(sid, version)   # (one that came into force as it was proposed)
 
     def _screen_picked(self, sid: str, version: int) -> None:
@@ -2898,6 +2912,12 @@ class CatalogMixin:
                     self.move_record(who, spec, approved.REVIEW)
         except (HubError, DefinitionError) as exc:
             logging.getLogger(__name__).warning("screen %s was not picked in %s: %s", sid, spec, type(exc).__name__)
+
+    def screen_names_proposed(self, tid: str) -> list[str]:
+        """The names screens that are proposed or in force were made for, of the type ``tid`` (``screen_to_pick``)."""
+        table = self.KINDS["screen"][0]
+        rows = self.db[table].find({"pick.type": tid, "status": {"$in": ["proposed", "active"]}}, fields=["pick"])
+        return sorted({r["pick"]["name"] for r in rows})
 
     def check_screen(self, sc: schema.Screen) -> list[str]:
         """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a specification,
