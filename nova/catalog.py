@@ -4164,6 +4164,7 @@ class CatalogMixin:
                 if self._extends_of(out["type", did]["source"]) not in unread:
                     out["type", did]["problems"] = ps
             read = not any(got["problems"] for got in out.values())
+            unasked = []   # (door checks that could not be made, for a definition they read does not parse)
             for (kind, did), got in out.items() if read else ():
                 new = []
                 if kind == "workflow":
@@ -4180,11 +4181,17 @@ class CatalogMixin:
                     if kind == "block" and new:
                         got["problems"] = blocks.types(new[0]).said
                 if new:
-                    got["problems"] = [*got["problems"], *self._door_problems(kind, new[0], before[kind, did])]
+                    try:
+                        got["problems"] = [*got["problems"], *self._door_problems(kind, new[0], before[kind, did])]
+                    except DefinitionError as exc:
+                        unasked.append((got, exc.problems))
                 if got["problems"]:
                     continue
                 got["impact"] = impact(kind, did, new[0])
                 got["broken"] = [p for p in self._workflows_broken_by(kind, did, flows) if p not in held[kind, did]]
+            if unasked and not any(got["problems"] for got in out.values()):   # where another is refused for it, that says it
+                for got, said in unasked:
+                    got["problems"] = [f"it could not be checked: {p}" for p in said]
             if during:
                 during(list(out.values()))
         return list(out.values())

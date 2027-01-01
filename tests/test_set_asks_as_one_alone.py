@@ -86,3 +86,10 @@ def test_the_page_of_the_change_says_what_a_step_would_fail_on(server, hub, monk
     monkeypatch.setattr(hub, "action_check_notes", lambda wid, version, member: ["As things stand it would fail when it runs: no such place"])
     page = call(server, "GET", f"/define/together/{tid}", token(hub, "amara"))[1]
     assert "As things stand it would fail when it runs: no such place" in str(page)
+
+
+def test_a_definition_that_does_not_read_is_said_and_the_rest_of_the_set_is_still_answered(hub):
+    loans(hub)
+    broken = {**SKILL, "no_such_key": True}
+    said = problems(lambda: proposed(hub, [item("action", ACTION), item("skill", broken)]))
+    assert "no_such_key" in said
