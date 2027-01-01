@@ -6646,6 +6646,15 @@ class Engine:
         ref = run.get("record") or ""
         return bool(edge.get("gates")) or "/" in ref and bool(self.hub.former_checks(self.hub.record_type(ref.split("/", 1)[0])))
 
+    @staticmethod
+    def _ways_of(wf, step) -> list[dict]:
+        """The ways out that the work of ``step`` takes, as the workflow lists them: those out of its state that it names as its
+        own (``exits``). A way somebody takes by hand is none of them, wherever the workflow lists it."""
+        if not step.at_state:
+            return []
+        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and not e.get("hand")]
+        return [e for e in outs if e["id"] in (step.exits or [])] or outs
+
     def _there(self, ref: str, rec: dict, edge: dict, step=None, values: dict | None = None) -> dict:
         """The record as the way out leaves it: in the state it leads to (a stop only the run keeps changes nothing of it), with
         what the answer ``values`` to ``step`` gives the fields its move asks for and those of the record's screens."""
@@ -6677,7 +6686,7 @@ class Engine:
         before anything of the answer is kept or signed: refused, it raises in words. Returns the way out when the answer
         takes it now (``_finish`` marks it asked). Work whose answer a script keeps first (``save``) is asked once it is kept
         (``_ask_edge``), and a refusal then undoes all of it."""
-        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state] if step.at_state else []
+        outs = self._ways_of(wf, step)
         edge = next((e for e in outs if e["id"] == values.get("outcome")), None) if step.outcomes else outs[0] if outs else None
         if edge is None or not self._asked_on(run, edge) or (run["steps"].get(step.id) or {}).get("moved") is True \
                 or any(s.answers == step.id for s in wf.steps):
@@ -6720,7 +6729,7 @@ class Engine:
         if run is None or not step.at_state:
             return {}
         wf = self.hub.workflow_of(run)[0]
-        outs = [e for e in (wf.shape or {}).get("edges") or [] if e["from"] == step.at_state and self._asked_on(run, e)]
+        outs = [e for e in self._ways_of(wf, step) if self._asked_on(run, e)]
         if not outs:
             return {}
         ref, out = run["record"], {}
@@ -6742,8 +6751,8 @@ class Engine:
         if run is None or not step.at_state:
             return {}
         out = {}
-        for e in (self.hub.workflow_of(run)[0].shape or {}).get("edges") or []:
-            if e["from"] == step.at_state and (titles := [g.title for x in gates.each(e.get("gates"))
+        for e in self._ways_of(self.hub.workflow_of(run)[0], step):
+            if (titles := [g.title for x in gates.each(e.get("gates"))
                                                           if (g := self.hub.gate(x["gate"])) is not None and g.action]):
                 out[e["id"] if step.outcomes else ""] = titles
         return out

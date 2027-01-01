@@ -9,7 +9,7 @@ import pytest
 from builders.sbir_own import APPROVER
 from conftest import M, private
 from nova.hub import Invalid
-from nova import limits, remarks
+from nova import limits, remarks, state_moves
 from test_sbir import NOON, SETTINGS, firm_of
 
 pytestmark = pytest.mark.usefixtures("at_a_page")
@@ -50,6 +50,9 @@ def own_in_force(h, code=None):
                                                                        "params": {"started_by": "{{run.started_by}}", "started_by_kind": "{{run.started_by_kind}}"}}]},
                      "state": [{"id": "done", "label": "Done", "terminal": True}]})
     got = h.propose_workflow(boss, wf)
+    row = h.db.workflow_versions.get(f"sbir-batch@{got['version']}")
+    if state_moves.of_version(h, "sbir-batch", h.workflow_of(row)[0]):   # batches follow it: they are left as they are
+        state_moves.say_for_version(h, boss, "sbir-batch", got["version"], False, {})
     h.approve_workflow(boss, "sbir-batch", got["version"], alone="the only policy owner of this organization")
     row = h.propose_access(boss, ("workflow", "sbir-batch"), {"start": list(M(h, "priya")["roles"])})
     h.approve_policy(boss, "access", "workflow:sbir-batch", row["version"], alone="the only policy owner of this organization")

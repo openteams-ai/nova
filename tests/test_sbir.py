@@ -528,7 +528,7 @@ def test_the_types_are_the_module_s_own_kinds_of_controlled_document_with_their_
     assert [(firm.record_type(t).key, firm.record_type(t).label) for t in ("SbirBatch", "SbirPackage")] == [
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR submission")]
     rt = firm.record_type("SbirBatch")
-    assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == firm.record_type("Document").states()
+    assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == ["draft", "released"]
     assert firm.is_a("SbirBatch", "Document") and firm.is_a("SbirBatch", "Page")
     pkg = firm.record_type("SbirPackage")      # a submission is a package of documents, in the tree of the space
     assert pkg.extends == "DocumentPackage" and pkg.scheme == "documents" and pkg.states() == ["drafting", "review", "approved", "released", "withdrawn"]
@@ -3739,7 +3739,7 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
     dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
                         r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
-    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
+    assert dialog == [("past", w) for w in ("Draft", "Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
 
 
 def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):

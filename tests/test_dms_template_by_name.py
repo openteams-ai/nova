@@ -10,7 +10,7 @@ from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
 from test_in_spaces_report import MONDAY, SUNDAY, flow, org, propose, release, reports  # noqa: F401
 from test_web import token
 
-from nova import limits, workflows
+from nova import limits, state_moves, workflows
 from nova.web.server import App
 
 NAME = "Weekly sales report"
@@ -46,9 +46,18 @@ def template_in(hub, where: str, name: str = NAME, kind: str = "Report", held: s
     return ref
 
 
+def put(hub, source: str) -> None:
+    """A version of the report's workflow in force. Reports that follow it already are left as they are, as its approver must say."""
+    version = propose(hub, source)
+    row = hub.db.workflow_versions.get(f"report-monday@{version}")
+    if state_moves.of_version(hub, "report-monday", hub.workflow_of(row)[0]):
+        state_moves.say_for_version(hub, M(hub, "rana"), "report-monday", version, False, {})
+    hub.approve_workflow(M(hub, "amara"), "report-monday", version)
+
+
 def start(hub, source: str, north: str) -> dict:
     """The workflow in force, and Monday's run in the space ``north``."""
-    hub.approve_workflow(M(hub, "amara"), "report-monday", propose(hub, source))
+    put(hub, source)
     hub.engine.tick(SUNDAY)
     hub.engine.tick(MONDAY)
     (run,) = [r for r in (hub.engine.run(x["id"]) for x in hub.engine.runs(limit=100)) if r.get("space") == north]
@@ -124,7 +133,7 @@ def test_another_kind_beside_a_fixed_template_is_made_only_where_its_readers_may
     doc = json.loads(flow(template))
     del doc["trigger"]["in_spaces"]
     doc["start"]["do"][0]["params"]["makes"] = "Report"
-    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, json.dumps(doc)))
+    put(org, json.dumps(doc))
     org.engine.tick(SUNDAY)
     org.engine.tick(MONDAY)
     said = [r["title"] for r in org.records.search("Report", limit=None)]
@@ -155,7 +164,7 @@ def test_a_name_is_taken_for_the_report(org):
 
 
 def test_the_workflows_page_says_which_template_is_filled_and_what_is_made(org):
-    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow(makes="Report")))
+    put(org, named_flow(makes="Report"))
     panel = App(org, dev=False).flow_details(org.workflow("report-monday")[0])
     assert f"Fills the template named “{NAME}” in the space, and makes a report." in json.dumps(panel, ensure_ascii=False)
 
@@ -171,7 +180,7 @@ def fields_offered(hub, who: str) -> list[str]:
 def test_the_editor_offers_the_fields_of_the_template_of_that_name_in_a_space_that_uses_the_workflow(org):
     north = north_of(org)
     template = template_in(org, north)
-    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    put(org, named_flow())
     assert fields_offered(org, "rana") == ["week"]
     org.write_limit(limits.NOVA, template, limits.SEE, ["amara"], [])
     assert fields_offered(org, "rana") == []
@@ -179,7 +188,7 @@ def test_the_editor_offers_the_fields_of_the_template_of_that_name_in_a_space_th
 
 def test_a_value_no_template_of_that_name_is_given_is_said_where_it_is_proposed(org):
     template_in(org, north_of(org))
-    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    put(org, named_flow())
     with pytest.raises(workflows.DefinitionError) as refused:
         org.check_workflow(named_flow(values={}), member=M(org, "rana"))
     assert any("No value for: Week" in p for p in refused.value.problems), refused.value.problems
@@ -189,7 +198,7 @@ def test_a_value_no_template_of_that_name_is_given_is_said_where_it_is_proposed(
 def test_the_popup_editors_rows_offer_the_fields_of_the_template_named_in_words(org, monkeypatch):
     from test_workflow_editor_in_browser import READY, editing, pick
     template_in(org, north_of(org))
-    org.approve_workflow(M(org, "amara"), "report-monday", propose(org, named_flow()))
+    put(org, named_flow())
     draft = {"id": "report-monday", "title": "Report", "record": "Report",
              "start": {"to": "doing", "do": [{"id": "fill", "title": "Fill it", "action": "dms.fill-template", "params": {"title": "Report"}}]},
              "state": [{"id": "doing", "label": "Being done", "terminal": True}]}

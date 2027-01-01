@@ -229,3 +229,20 @@ def test_a_state_whose_steps_have_the_ways_out_needs_none_of_its_own(yard):
     doc["start"] = {"to": "checking"}
     doc["edge"] = [e for e in doc["edge"] if e["from"] != "open"]
     put_in(hub, doc)
+
+
+def test_a_task_s_way_out_asks_its_own_gates_wherever_a_way_by_hand_is_listed(yard):
+    """The gates of a way somebody takes by hand are that way's alone: listed before the task's own way out, or after it,
+    they are not asked as the task is done, and the page does not shut the task's button with them.
+    Undo: have ``Engine._ways_of`` keep the ways marked ``hand``."""
+    hub, sales = yard
+    aside = {"id": "aside", "label": "Set it aside", "from": "open", "to": "done", "by_hand": True,
+             "gates": [{"gate": "field-value", "field": "due", "is": "filled"}]}
+    for n, edges in enumerate(([aside, *FLOW["edge"]], [*FLOW["edge"], aside])):
+        put_in(hub, {**FLOW, "edge": edges})
+        ref = task(hub, sales, f"A dinghy {n}")
+        page = _get(hub, "bo", f"/records/{ref}")
+        assert 'aria-disabled="true"' not in page.split('id="strip"', 1)[1].split('class="rec-page"', 1)[0]
+        go(hub, "bo", ref, "did")
+        (run,) = hub.db.runs.find({"record": ref, "status": "running"})
+        assert run["at"] == "checking"
