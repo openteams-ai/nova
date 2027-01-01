@@ -253,7 +253,7 @@ What an overlay may say:
 ## Connectors
 
 A connector comes from outside Nova: it talks to another service. It may add fields to the types of the modules it `needs`,
-and views, record types, side panels and pages of its own. It is one of two ways in an organization.
+and views, record types and screens of its own. It is one of two ways in an organization.
 
 **Installed in the browser,** from a signed file (`nova module build <folder> --key <file> --publisher <id>`: a package
 holds a connector when its folder has `connector.json` in place of `module.json`). In Setup, under Connectors, a policy
@@ -286,8 +286,6 @@ addresses it says it reaches, what it adds and the groups it brings. `connector.
   the same review and approval, on an install, an upgrade or in a new organization. A name that does not come with Nova is
   refused. One that is here already, that the organization removed, that the version in force named already, or that edits
   files another part already edits is left out. Removing the module leaves it installed.
-- A panel (`PANELS`) may return `"frame": {"src", "title"}` and `"image": {"src", "alt"}` at an address it declares. The
-  record page's content security policy then lets in exactly those addresses; other pages are unchanged.
 
 **Attached by an overlay,** by name, from `connectors/<id>/` or a directory `NOVA_CONNECTORS` names (those that come with Nova are where `NOVA_SHIPPED_CONNECTORS` says, in its image). Setup shows it as
 attached; it is upgraded and removed with the overlay, not in the browser.

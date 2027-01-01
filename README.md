@@ -848,7 +848,7 @@ of work, what the person may do now and what each needs: restore a deleted recor
 following, copy a view to another space, try a failed step again, cancel work, dismiss notices; reply to, resolve and delete
 comments and take or turn down a suggested edit; link and unlink records, change who asked, move a pin on, read a file's words
 again; take work over, note a message as delivered or drop a held one; keep one's own filters, settings and pins. Where a
-person presses it themselves (asking an agent, taking work back, discarding a revision, a module's own page), the answer is
+person presses it themselves (asking an agent, taking work back, discarding a revision), the answer is
 the page's address. Each calls what the page calls, and asks first where the page does. A notice is told as its kind and the record it is about, never its words; a chat that may not open what a notice
 is about is told only that some are on the page.
 

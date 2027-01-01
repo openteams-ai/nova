@@ -428,7 +428,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.mcp_routes(R)
         self.analytics_routes(R)
         self.bpmn_routes(R)
-        self.pack_page_routes(R)
+        self.module_page_routes(R)
         self.list_routes(R)
         self.action_page_routes(R)
         self.block_editor_routes(R)

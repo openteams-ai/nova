@@ -382,7 +382,7 @@ def test_the_record_page_links_the_view_and_the_old_address_leads_to_it(drafting
         with pytest.raises(urllib.error.HTTPError) as moved:
             urllib.request.build_opener(Stay).open(urllib.request.Request(web + address, headers={"Authorization": f"Bearer {token(h, 'ethan')}"}))
         assert (moved.value.code, moved.value.headers["Location"]) == (303, f"/views/{VIEW}")
-    assert f"/views/{VIEW}" in call(web, "GET", "/records/SbirPackage?as=list", token(h, "ethan"))[1]
+    assert f'href="/views/{VIEW}"' in call(web, "GET", "/views/sbir-submissions", token(h, "ethan"))[1]
 
 
 def test_a_submission_the_agency_has_or_that_was_withdrawn_shows_no_card(drafting):

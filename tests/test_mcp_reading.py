@@ -219,7 +219,7 @@ def addresses(hub, ids):
     return ["/team", "/team/bo", "/team/yard-agent", "/schedule", "/schedule?view=day", "/outbox", "/modules", "/connectors", "/me/filters",
             "/me/settings", "/settings/access", "/settings/access?by=person&id=bo", "/settings/analytics", "/settings/connections",
             "/settings/data-location", "/settings/deleted", "/settings/frames", "/settings/limits", "/settings/setup", "/settings/sign-in-groups",
-            f"/track?before={event}", f"/track/{event}", "/pages/none/none"]
+            f"/track?before={event}", f"/track/{event}"]
 
 
 def test_every_person_reads_a_page_as_they_open_it_and_no_more(yard):
@@ -287,17 +287,6 @@ def test_what_an_address_gives_and_what_it_leaves_out(yard, monkeypatch):
     monkeypatch.setattr(mcp, "access", lambda hub: {mcp.CORE: on})
     said_of = said(rows(hub, "una", "address", of="/settings/connections"))
     assert "/mcp/core" in said_of and "nova_YOUR_TOKEN" not in said_of
-
-
-def test_a_modules_page_is_read_by_whoever_may_use_it(yard, monkeypatch):
-    hub, _ = yard
-    spec = {"title": "Tides", "show": lambda hub, me, q: {"lines": ["High water at noon"]}, "may": lambda hub, me: me["id"] == "bo",
-            "exists": lambda hub: True, "moved": None, "act": None}
-    monkeypatch.setattr(hub.pack, "pages", {"yard.tide": spec}, raising=False)
-    assert "High water at noon" in said(rows(hub, "bo", "address", of="/pages/yard/tide"))
-    assert "/pages/yard/tide" in [r["address"] for r in rows(hub, "bo", "address")]
-    assert "may not use this page" in refused(read(hub, "olive", "address", of="/pages/yard/tide"), "denied")
-    assert "/pages/yard/tide" not in [r["address"] for r in rows(hub, "olive", "address")]
 
 
 def test_a_message_about_a_record_that_is_not_the_chats_is_not_told(yard):
@@ -401,6 +390,7 @@ BY_READING = {
         r"/items/(?P<iid>[\w-]+)/ask-again", r"/specification-sets/(?P<rid>[\w.-]+)",   # (a set is approved there; each part is a record, read_*)
         r"/asks/(?P<aid>[\w-]+)",   # (where the person answers what their own chat asked)
         r"/records/R/why",   # (Hub.why_refusal: only a person asks it)
+        r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)",   # (the old address of a page that is a view now: it only sends on)
         r"/listed/screen/(?P<sid>[a-z][a-z0-9-]*)/(?P<key>[\w.-]+)"],   # (list_actions.worked_out: its rows are given to no model)
     "building": [r"/actions", r"/actions/(?P<aid>[A-Za-z0-9_.\-]+)", r"/actions/(?P<aid>[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?)", r"/blocks",
         r"/blocks/(?P<bid>[\w-]+)", r"/workflows", r"/workflows/(?P<wid>[\w-]+)", r"/workflows/(?P<wid>[\w-]+)/bpmn",
@@ -432,7 +422,7 @@ BY_READING = {
     "workflow": [r"/records/R/workflow"], "trace": [r"/records/R/trace"], "spaces_of": [r"/records/R/spaces"],
     "limits": [r"/records/R/limits"], "pieces": [r"/records/R/pieces"],
     "bytes": [r"/records/R/files/(?P<blob>[0-9a-f]{64})"],   # the file itself; its words are read with sources_search and sources_read
-    "address": [r"/connectors", r"/modules", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", r"/outbox", r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)",
+    "address": [r"/connectors", r"/modules", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", r"/outbox",
         r"/me/filters", r"/me/settings", r"/schedule", r"/settings/access",
         r"/settings/analytics", r"/settings/connections", r"/settings/data-location", r"/settings/deleted", r"/settings/frames", r"/settings/limits",
         r"/settings/setup", r"/settings/sign-in-groups", r"/team", r"/team/(?P<mid>[\w-]+)", r"/track", r"/track/(?P<seq>\d+)"],

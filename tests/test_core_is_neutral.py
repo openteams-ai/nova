@@ -235,7 +235,7 @@ def yard(monkeypatch, tmp_path):
 SKIP = {  # GET routes the walk does not ask for, and why
     r"/logout": "signs the member out",
     r"/modules/(?P<mid>[a-z][a-z0-9-]*)": "the neutral organization installs no module",
-    r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the neutral organization installs no module, so brings no page",
+    r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the old address of a page that is a view now, and the neutral organization has none",
     r"/api/mentions/(?P<mid>mn-[0-9a-f]+)": "nobody was mentioned",
     r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)": "the neutral organization's overlay declares no settings of its own",
     r"/settings/frames": "the neutral organization has no Frames registry (tests/test_agent_frames.py walks the page)",

@@ -2666,8 +2666,6 @@ class RecordPages:
             return self.layout(req, title, back + table, crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural),
                                                                  (self.record_href(linked), owner), (None, "Linked")],
                                subnav=self.navigator(me, rtype))
-        export += "".join(f'<a class="btn secondary" href="{e(l["href"])}">{e(l["text"])}</a>'
-                          for l in self.pack_page_links(me, list_of=rtype))   # a module's own page for this kind
         named = MEMBER_KINDS.get(kind_of_type(rt), rt.plural)
         first = (self.record_href(f"{place['resourceType']}/{place['id']}"), hub.title(place)) if place else ("/team", "Team") if people else ("/records", "Records")
         if beside:   # (what is searched or filtered for is the list alone)
@@ -4938,7 +4936,7 @@ class RecordPages:
         content += belongs
         made_for = self.family_panel(me, ref, skip=listed_here)
         beside = [] if gone_whole or someone else self._beside_cards(req, me, ref, rt, told, view, unseen)
-        cards = self._side_panels(req, me, ref, rt, told) + beside + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
+        cards = beside + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
         waiting_now = self.waiting_now(me, ref, shown_here)
         # a page framing an office file redraws its cards, tabs and file heads when a save changes the file
@@ -5021,18 +5019,6 @@ class RecordPages:
         page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn), scripts=says.scripts if says else ())
         return page if again else self.pictured(req, page)
 
-    @staticmethod
-    def _outward(link) -> str:
-        """A link to a page outside Nova a module's panel gives (``{"href", "text"}``), opened in a new tab; only an
-        http or https address with a host is drawn, as a link and never as a bare string."""
-        href = str((link or {}).get("href") or "") if isinstance(link, dict) else ""
-        parts = urllib.parse.urlsplit(href)
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
-            return ""
-        return (f'<a class="sp-out" href="{e(href)}" target="_blank" rel="noopener noreferrer">'
-                f'{e(str(link.get("text") or href))}<span aria-hidden="true"> ↗</span>'
-                f'<span class="visually-hidden"> (opens in a new tab)</span></a>')
-
     def _tags(self, tags) -> str:
         return "".join(f'<span class="loz {self.TONE_CLASS.get(str(t.get("tone") or ""), "default")}">'
                        f'{e(str(t.get("text") or ""))}</span> ' for t in tags or [] if isinstance(t, dict) and t.get("text"))
@@ -5046,88 +5032,6 @@ class RecordPages:
                 return (f'<div class="flash {"info" if got[0] else "warning"}" role="status" id="found"><p><b>'
                         f'{"Server found." if got[0] else "No server found."}</b> {e(got[1])}</p></div>')
         return ""
-
-    def _connector_shows(self, req, pid: str, got: dict) -> str:
-        """What an installed connector's panel shows from the service it reaches: ``frame`` (``{"src", "title"}``) and ``image``
-        (``{"src", "alt"}``), each only at an address the connector declares (``connectors.sources``, of what is in force).
-        The page's policy is widened by those, and only where one is drawn (``pictured``). Nothing for any other panel, and
-        nothing on a page shown again after a refusal, which has no policy."""
-        c = next((m for m in self.hub.pack.modules if m.id == pid.partition(".")[0] and m.kind == "connector"), None)
-        if c is None or req.get("_again"):
-            return ""
-        allowed = connectors.sources(c, connectors.settings(self.hub.pack, c.id))
-        out = []
-        for key, tag in (("frame", "iframe"), ("image", "img")):
-            x = got.get(key)
-            src = str(x.get("src") or "") if isinstance(x, dict) else ""
-            if connectors.origin_of(src) not in allowed:
-                continue
-            req.setdefault("_reaches", set()).update(allowed)
-            out.append(f'<iframe class="sp-frame" src="{e(src)}" title="{e(str(x.get("title") or got["title"]))}" loading="lazy" '
-                       f'sandbox="allow-scripts allow-same-origin allow-forms allow-popups" '
-                       f'style="width:100%;height:16rem;border:0"></iframe>' if tag == "iframe" else
-                       f'<img class="sp-image" src="{e(src)}" alt="{e(str(x.get("alt") or ""))}" style="max-width:100%">')
-        return "".join(out)
-
-    def _side_panels(self, req, me, ref: str, rt, rec) -> list[str]:
-        """The side panels the organization's modules give a record's page (``PANELS``, nova/pack.py), each a side-block
-        section, for a record whose type is the panel's ``of`` or under it. ``show(hub, member, ref, record)`` reads as
-        the member may and returns None (no panel) or what it says, all of it plain text that is escaped here::
-
-            {"title", "tags": [{"text", "tone"}], "lines": [text], "link": {"href", "text"}, "links": [{"href", "text"}],
-             "page": "<module>.<name>",
-             "rows": [{"ref", "text", "tags", "detail", "link"}], "copy": [{"label", "text"}], "note": text | [text]}
-
-        ``page`` names a page of the module's own (``PAGES``): a link to it is drawn for a person who may use it;
-        ``frame`` and ``image`` are a connector's only (``_connector_shows``);
-        ``tags`` are lozenges (``tone`` as a state's: waiting, active, attention, done, ended); a row's ``ref`` makes
-        its text a link to that record's page, and it is left out for a reader who may not open the record; ``link`` (and each of ``links``) is a page outside Nova, opened in a new tab; ``copy`` is a
-        button that puts its text on the clipboard, with the text shown beside it. A panel whose code fails is left
-        out, and the page still opens."""
-        out, panels = [], sorted((getattr(self.hub.pack, "panels", None) or {}).items())
-        rec = visibility.told(self.hub, me, rec, self.reach_of(me)) if any(rt.is_a(spec["of"]) for _, spec in panels) else rec
-        for pid, spec in panels:
-            if not rt.is_a(spec["of"]):
-                continue
-            try:
-                got = spec["show"](self.hub, me, ref, rec)
-            except Exception:  # noqa: BLE001 - a module's panel never stops the page opening
-                log.exception("the side panel %s failed on %s", pid, ref)
-                continue
-            if not isinstance(got, dict) or not got.get("title"):
-                continue
-            html_ = [f'<h2>{e(str(got["title"]))}</h2>']
-            if got.get("tags"):
-                html_.append(f'<p class="sp-tags">{self._tags(got["tags"])}</p>')
-            if got.get("link"):
-                html_.append(f'<p>{self._outward(got["link"])}</p>')
-            html_ += [f'<p>{out_}</p>' for out_ in (self._outward(x) for x in got.get("links") or []) if out_]
-            html_ += [f'<p class="sp-line">{e(str(t))}</p>' for t in got.get("lines") or [] if t]
-            if got.get("page"):   # a page of a module's own (PAGES) the person may use, named by its id
-                html_ += [f'<p><a href="{e(l["href"])}">{e(l["text"])}</a></p>'
-                          for l in self.pack_page_links(me, page=str(got["page"]))]
-            rows = []
-            for r in got.get("rows") or []:
-                if not isinstance(r, dict) or "/" in str(r.get("ref") or "") and not self._told_of(me, str(r["ref"])):
-                    continue
-                text = e(str(r.get("text") or ""))
-                if r.get("ref") and "/" in str(r["ref"]):
-                    text = f'<a href="{e(self.record_href(str(r["ref"])))}">{text}</a>'
-                detail = f'<br><span class="muted small">{e(str(r["detail"]))}</span>' if r.get("detail") else ""
-                link = self._outward(r.get("link")) if r.get("link") else ""
-                rows.append(f'<li>{text} {self._tags(r.get("tags"))}{detail}'
-                            + (f'<br><span class="small">{link}</span>' if link else "") + "</li>")
-            if rows:
-                html_.append(f'<ul class="plain sp-rows">{"".join(rows)}</ul>')
-            for c in got.get("copy") or []:
-                if isinstance(c, dict) and c.get("text"):
-                    html_.append(f'<p class="sp-copy"><button type="button" class="btn" data-copy="{e(str(c["text"]))}">'
-                                 f'{e(str(c.get("label") or "Copy"))}</button> <code>{e(str(c["text"]))}</code></p>')
-            notes = got.get("note") if isinstance(got.get("note"), list) else [got.get("note")]
-            html_ += [f'<p class="muted small sp-note">{e(str(n))}</p>' for n in notes if n]
-            html_.append(self._connector_shows(req, pid, got))
-            out.append(f'<section class="side-block side-panel">{"".join(html_)}</section>')
-        return out
 
     def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn, cancel: str | None = None) -> str:
         """A type with ``layout = "page"``: the bar above its text holds what can be done: the page's sections, and

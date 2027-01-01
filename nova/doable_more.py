@@ -438,31 +438,6 @@ def put_off(hub, member, thing, given):
     return {"said": "no lesson is offered on your work"}
 
 
-def _pages(hub, member) -> dict:
-    """The module pages the member may use: ``{id: (title, address)}``."""
-    out = {}
-    for pid, spec in (getattr(hub.pack, "pages", None) or {}).items():
-        try:
-            if spec["exists"](hub) and spec["may"](hub, member):
-                out[pid] = (spec["title"], spec.get("moved") or "/pages/" + pid.replace(".", "/", 1))
-        except Exception:  # noqa: BLE001 - a module's check that fails is a page that is not there
-            continue
-    return out
-
-
-def may_page(hub, member, thing):
-    got = {pid: title for pid, (title, _) in _pages(hub, member).items()}
-    return {"page": got} if got else None
-
-
-def page(hub, member, thing, given):
-    said = str(given["page"])
-    got = next((at for pid, (title, at) in _pages(hub, member).items() if said in (pid, title)), None)
-    if got is None:
-        raise NotFound("there is no such page")
-    return on_the_page(got, "what that page does is done on it:")
-
-
 def may_module(hub, member, thing):
     """Who manages modules is offered those here, by id."""
     return {"module": {m: m for m in hub.modules_here()}} if member.get("kind") == "person" and hub.is_policy_owner(member) else None

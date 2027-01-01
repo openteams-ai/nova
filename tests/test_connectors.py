@@ -71,8 +71,8 @@ def test_a_connector_loads_as_a_connector_not_a_module():
     assert set(c.type_sources) == {"BeaconSignal"} and set(c.workflow_sources) == {"beacon-follow"}
     assert set(c.skills) == {"beacon-note"} and set(c.view_sources) == {"beacon-signals"}
     assert set(c.extensions) == {("type", "Widget"), ("view", "kit-board")}
-    assert set(c.actions) == {"beacon.ping"} and set(c.ticks) == {"beacon.sync"} and set(c.panels) == {"beacon.state"}
-    assert set(c.pages) == {"beacon.stand-in"} and set(c.outside) == {"beacon-signals"}
+    assert set(c.actions) == {"beacon.ping"} and set(c.ticks) == {"beacon.sync"}
+    assert set(c.outside) == {"beacon-signals"}
     assert c.actions["beacon.ping"](None, None, None, None, None) == {"said": "PING!"}  # its lib/ ran
     assert {r["id"] for r in c.roles} == {"beacon-reader"} and c.event_label("beacon.synced") == "Beacons synced"
     # read without running its code: definitions only
@@ -183,8 +183,8 @@ def test_an_overlay_attaches_a_connector_by_name(tmp_path):
     assert [c.id for c in p.connectors] == ["beacon"] and [m.id for m in p.modules] == ["spaces", "kit"]
     assert p.all_parts()[-1].id == "beacon" and p.connector_settings == {}
     assert {"beacon-reader", "kit-lead"} <= p.role_ids() and "beacon-note" in p.all_skills()
-    assert p.actions["beacon.ping"] and "beacon.sync" in p.ticks and "beacon.state" in p.panels
-    assert "beacon.stand-in" in p.pages and p.outside["beacon-signals"]
+    assert p.actions["beacon.ping"] and "beacon.sync" in p.ticks
+    assert p.outside["beacon-signals"]
     assert p.event_label("beacon.synced") == "Beacons synced"
     # a connector is not in the stack: nothing requires it, and it is not among the modules
     assert "beacon" not in p.requires and all(m.kind == "module" for m in p.modules)
@@ -552,7 +552,7 @@ def test_a_connector_is_read_as_a_connector_with_its_settings_without_running_an
     _attach(root, '[connectors.beacon]\nsite = "north"\nstand_in = true\n')
     p = packmod.load(str(root), run_code=False, run_modules=False)
     assert [c.id for c in p.connectors] == ["beacon"] and "beacon" in p.connector_settings
-    assert "beacon" not in {m.id for m in p.modules} and p.panels == {} and p.pages == {}  # nothing of its code
+    assert "beacon" not in {m.id for m in p.modules} and p.ticks == {}  # nothing of its code
     assert conn.settings(p, "beacon")["stand_in"] is True and conn.settings(p, "beacon")["site"] == "north"
 
 

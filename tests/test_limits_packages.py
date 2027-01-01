@@ -102,12 +102,8 @@ def pkg_run(b: Bid) -> dict:
 
 
 def words(b: Bid, who: str) -> dict[str, tuple[int, str]]:
-    """What ``who`` is told of the package beside its page: each panel of the module by itself, each warning of a dialog, and the refusal of a move."""
+    """What ``who`` is told of the package beside its page: each card, each warning of a dialog, and the refusal of a move."""
     h, me, out = b.hub, M(b.hub, who), {}
-    rec = h.read_record(me, b.pkg)
-    for name, p in h.pack.panels.items():
-        if h.is_a("DocumentPackage", p["of"]):
-            out[f"panel {name}"] = (200, json.dumps(p["show"](h, me, b.pkg, rec), default=str))
     for name in ("dms-still-to-fill", "dms-package-left", "dms-left-blank", "dms-figures-drawn", "dms-package-score"):
         out[f"warning {name}"] = (200, "\n".join(h.pack.providers[name](h.engine, pkg_run(b), None, me)))
     out["panel beside the page"] = (200, cards(h, who, b.pkg))   # the cards its screen places

@@ -8,7 +8,7 @@ and a ``[connector]`` table in place of ``module.json`` and ``[module]``:
     connector.json     ``[connector]``: id (its directory's name), name, version, requires_core, summary, and ``needs``
                        (the modules of the overlay it works on: ``["dms>=18"]``); roles, data classes,
                        grants and events as a module has them
-    pack.py, lib/*.py  its hook tables (ACTIONS, PROVIDERS, GUARDS, STANDINS, OUTSIDE, UNREAD, PANELS, PAGES, TICKS, ...)
+    pack.py, lib/*.py  its hook tables (ACTIONS, PROVIDERS, GUARDS, STANDINS, OUTSIDE, UNREAD, TICKS, ...)
                        and code, reviewed by digest as a module's is
     types/ screens/ workflows/ skills/ blocks/ views/
                        its own definitions, ids that start with the connector's (``<id>-`` for a workflow, skill,
@@ -299,17 +299,6 @@ def missing_settings(c: packmod.Pack, values: dict) -> list[str]:
 def address_settings(c: packmod.Pack) -> list[str]:
     """The names of the settings that hold an address ``c`` reaches."""
     return [r["setting"] for r in c.reaches if isinstance(r, dict)]
-
-
-def sources(c: packmod.Pack, values: dict) -> list[str]:
-    """What the pages that show ``c`` may load from, connect to and frame: exactly the addresses it declares."""
-    out, values = [], {**values, **set_on_server(c)}
-    for r in c.reaches:
-        if isinstance(r, str):
-            out.append(f"https://{r}")
-        elif (at := origin_of(str(values.get(r["setting"]) or ""))) is not None:
-            out.append(at)
-    return list(dict.fromkeys(out))
 
 
 def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:

@@ -9512,44 +9512,6 @@ STRUCTURE_JS = r"""
 """
 JS = JS + STRUCTURE_JS
 
-PANEL_CSS = """
-.side-panel .sp-tags{margin:0 0 6px}.side-panel .sp-line{margin:0 0 4px}
-.side-panel .sp-rows li{padding:6px 0;border-top:1px solid var(--border)}.side-panel .sp-rows li:first-child{border-top:0}
-.side-panel .sp-copy{margin:10px 0 0}.side-panel .sp-copy code{display:block;margin-top:4px;overflow-wrap:anywhere;white-space:pre-wrap}
-.side-panel .sp-note{margin:8px 0 0}
-"""
-CSS = CSS + PANEL_CSS
-
-MODULE_PAGE_CSS = """
-.mp-intro{max-width:720px}.mp-section{margin:20px 0 0}.mp-section h2{margin:0 0 8px}
-.mp-rows{list-style:none;margin:0;padding:0}.mp-rows>li{padding:10px 0;border-top:1px solid var(--border)}
-.mp-rows>li:first-child{border-top:0}.mp-rows .mp-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:flex-start}
-.mp-acts form.inline{margin:0}.mp-acts details>form{margin-top:6px;padding:10px;border:1px solid var(--border);border-radius:var(--radius);
-background:var(--surface);min-width:260px}
-.mp-open{padding:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);max-width:560px}
-"""
-CSS = CSS + MODULE_PAGE_CSS
-
-PANEL_JS = r"""
-// A side panel's copy button (data-copy, nova/web/records_pages.py _side_panels): its text goes on the clipboard, and
-// the button says so for a moment. Where the browser will not, the text beside it is selected to copy by hand.
-document.addEventListener("click", (ev) => {
-  const b = ev.target.closest && ev.target.closest("button[data-copy]");
-  if (!b) return;
-  const text = b.dataset.copy, label = b.dataset.label || b.textContent;
-  b.dataset.label = label;
-  const said = (words) => { b.textContent = words; setTimeout(() => { b.textContent = label; }, 1500); };
-  const byHand = () => {
-    const code = b.parentNode.querySelector("code");
-    if (code) { const r = document.createRange(); r.selectNodeContents(code); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-    said("Selected: press Ctrl+C");
-  };
-  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => said("Copied"), byHand);
-  else byHand();
-});
-"""
-JS = JS + PANEL_JS
-
 # ---- the sign-in pages (no one signed in): a card on a quiet page, the dev sign-in's people as cards (``App.layout``,
 # ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
 AUTH_CSS = r"""
@@ -9734,7 +9696,6 @@ html.side-icons .side .count.also{margin:0;right:22px}
   .board>.col{scroll-snap-align:start}
   .filters>*{max-width:100%}.filters select{width:100%!important}.filters input:not([type=checkbox]):not([type=radio]){flex:1 1 100%!important;min-width:0!important}
   details.menu-pop>ul{max-width:calc(100vw - 32px)}
-  .mp-acts details>form{min-width:0}
   main img,main video,main iframe{max-width:100%}main pre{max-width:100%;overflow-x:auto}
 }
 @media (max-width:480px){

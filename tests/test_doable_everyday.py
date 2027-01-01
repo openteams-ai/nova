@@ -207,13 +207,8 @@ def test_ones_own_settings_and_pins(yard):
     assert hub.panel_kept(M(hub, "mel"))["pins"] == []
 
 
-def test_a_modules_page_is_linked_and_a_lesson_put_off(yard, monkeypatch):
+def test_a_lesson_is_put_off(yard):
     hub, _, _ = yard
-    pages = {"yard.tides": {"title": "Tides", "exists": lambda h: True, "may": lambda h, m: m["id"] == "mel"}}
-    monkeypatch.setattr(hub.pack, "pages", pages, raising=False)
-    out = ok(do(hub, "mel", "pack.page", page="Tides"))
-    assert out["done"] is False and out["link"] == "/pages/yard/tides"
-    assert "pack.page" not in offered(hub, "bo") and refused(do(hub, "bo", "pack.page", page="yard.tides"), "not_found")
     if "lesson.later" in offered(hub, "mel"):
         ok(do(hub, "mel", "lesson.later"))
     assert "lesson.later" not in offered(hub, "mel") and "no lesson" in refused(do(hub, "mel", "lesson.later"), "invalid")

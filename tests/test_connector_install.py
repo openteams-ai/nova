@@ -1,12 +1,11 @@
 """A connector installed in the browser from a signed file (``nova/connectors.py``, #771): added, reviewed, installed, upgraded
-and removed as a module is, with its settings, its addresses in the policy of the pages that show it, and nowhere else. The
+and removed as a module is, with its settings, and the addresses it says it reaches told before it is installed. The
 connector here (``relay``) is invented, packed and signed in the test; the organization is the thin root's."""
 
 import json
 import logging
 import re
 import shutil
-from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -23,18 +22,12 @@ from test_module_added_pages import _at, _get, _post, _send
 from test_module_kept import _events, _organization, mods  # noqa: F401 - mods is a fixture
 
 SERVER, SECRET = "https://moncton.example.org", "kept-in-the-environment-only"
-HOSTS = ("relay.example.com", "moncton.example.org")
 CODE = '''
-from nova import connectors
+def _guard(values, ctx, hub=None):
+    return []
 
 
-def _show(hub, member, ref, record):
-    server = connectors.settings(hub.pack, "relay").get("server")
-    return {"title": "Relay", "frame": {"src": f"{server}/widgets/{record.get('id')}", "title": "Relay map"},
-            "image": {"src": "https://elsewhere.example.net/mark.png", "alt": "undeclared"}}
-
-
-PANELS = {"relay.state": {"of": "Widget", "show": _show}}
+GUARDS = {"relay-note": _guard}
 '''
 
 
@@ -87,22 +80,17 @@ def _page(hub, path, who="lee") -> tuple[dict, str]:
     return head, body.decode()
 
 
-def _policy(hub, path) -> str:
-    return _page(hub, path)[0].get("Content-Security-Policy", "")
-
-
-def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_field_and_viewport(tmp_path, mods, relay, caplog):
+def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_field(tmp_path, mods, relay, caplog):
     caplog.set_level(logging.DEBUG)
     state, hub = _organization(tmp_path, mods)
     ref = _widget(hub)
-    before = _policy(hub, f"/records/{ref}")
     _add(hub, relay())
     assert hub.part_kind("relay") == "connector" and hub.module_ref("relay") == "NovaConnector/relay"
     told = _get(hub, "lee", "/records/NovaConnector/relay")
     assert "Its code runs with Nova's own rights" in told and "<code>relay.example.com</code>" in told
     assert "the address in its setting <b>Relay server</b>" in told
     assert "field Relay note to" in told, re.findall(r'<div class="section" id="adds">.*?</div>', told, re.S)
-    assert "a panel on the pages of <b>Widget</b>" in told and "Relay reader" in told and "Asked once it has been reviewed" in told
+    assert "Relay reader" in told and "Asked once it has been reviewed" in told
     with pytest.raises(Invalid, match="once a policy owner has reviewed it"):
         hub.set_connector_settings(M(hub, "lee"), "relay", {"server": SERVER})
     hub.approve_module_code(M(hub, "lee"), "relay")
@@ -120,19 +108,10 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
     assert event["data"]["kind"] == "connector" and event["data"]["settings"] == {"server": SERVER}
 
     hub.update_record(M(hub, "lee"), ref, {"relay_note": "Seen at the wharf"})   # an empty field is no row
-    head, page = _page(hub, f"/records/{ref}")
-    assert f'<iframe class="sp-frame" src="{SERVER}/widgets/' in page, re.findall(r'<section class="side-block side-panel">.*?</section>', page, re.S)
+    page = _page(hub, f"/records/{ref}")[1]
     assert "Relay note" in page
-    policy = head["Content-Security-Policy"]
-    assert "elsewhere.example.net" not in page + policy
-    for part in ("frame-src", "connect-src", "img-src"):
-        said = re.search(rf"{part} ([^;]*)", policy).group(1).split()
-        assert {f"https://{h}" for h in HOSTS} <= set(said) and "*" not in said and "https:" not in said
-    assert "Content-Security-Policy" not in before
     setup = _get(hub, "lee", f"/records/{SETUP_REF}")   # Connectors is beside Modules under Installed, each with its list
     assert 'href="/records/NovaConnector"' in setup and 'href="/records/NovaModule"' in setup
-    for other in ("/records/Widget", f"/records/{SETUP_REF}", "/records/NovaConnector/relay"):
-        assert not any(h in _policy(hub, other) for h in HOSTS), other
 
     everything = page + _get(hub, "lee", "/records/NovaConnector/relay") + json.dumps(list(hub.db.events.find({})), default=str) \
         + json.dumps(list(hub.db.settings.find({})), default=str) + json.dumps(list(hub.db.records.find({})), default=str) + caplog.text
@@ -141,8 +120,7 @@ def test_a_connector_is_reviewed_given_its_settings_and_installed_and_shows_its_
     listed = _get(hub, "lee", f"/records/{SETUP_REF}")
     assert 'id="connectors"' in listed and "/records/NovaConnector/relay" in listed
     assert hub.track.verify()["ok"] and not hub.module_record_problems()
-    again = Hub(state)
-    assert f"https://{HOSTS[1]}" in _policy(again, f"/records/{ref}")
+    assert conn.settings(Hub(state).pack, "relay")["server"] == SERVER
 
 
 @pytest.mark.parametrize("says, words", [
@@ -206,14 +184,12 @@ def test_only_a_policy_owner_adds_reviews_sets_approves_or_removes_one(tmp_path,
 def test_a_new_address_is_used_once_a_second_policy_owner_approves_it(tmp_path, mods, relay):
     _, hub = _organization(tmp_path, mods)
     _installed(hub, relay())
-    ref = _widget(hub)
     assert hub.set_connector_settings(M(hub, "lee"), "relay", {"server": "https://halifax.example.org"}) == {"waits": True}
-    assert "halifax" not in _policy(hub, f"/records/{ref}")
+    assert conn.settings(hub.pack, "relay")["server"] == SERVER
     with pytest.raises(Denied):
         hub.approve_connector_settings(M(hub, "lee"), "relay")
     hub.approve_connector_settings(M(hub, "kai"), "relay")
-    policy = _policy(hub, f"/records/{ref}")
-    assert "https://halifax.example.org" in policy and "moncton" not in policy
+    assert conn.settings(hub.pack, "relay")["server"] == "https://halifax.example.org"
 
 
 def test_a_connector_is_upgraded_and_removed_and_its_values_come_back(tmp_path, mods, relay):
@@ -224,14 +200,14 @@ def test_a_connector_is_upgraded_and_removed_and_its_values_come_back(tmp_path, 
     _add(hub, relay("2", says={"reaches": ["relay2.example.com", {"setting": "server"}]}))
     hub.approve_module_code(M(hub, "lee"), "relay")
     hub.upgrade_module(M(hub, "kai"), "relay")
-    assert hub.module_version("relay") == "2" and "https://relay2.example.com" in _policy(hub, f"/records/{ref}")
-    assert "relay.example.com " not in _policy(hub, f"/records/{ref}")
+    assert hub.module_version("relay") == "2"
+    assert "relay2.example.com" in _get(hub, "lee", "/records/NovaConnector/relay")
 
     with pytest.raises(Invalid, match="relay builds on kit: remove it first"):
         hub.uninstall_module(M(hub, "lee"), "kit", "tidying")
     remove_module(hub, M(hub, "lee"), "relay")
-    head, page = _page(hub, f"/records/{ref}")
-    assert "Content-Security-Policy" not in head and "sp-frame" not in page and "Relay note" not in page
+    page = _page(hub, f"/records/{ref}")[1]
+    assert "Relay note" not in page
     assert hub.records.read(*ref.split("/"))["relay_note"] == "Seen at the wharf"
     assert "Not installed" in _get(hub, "lee", "/records/NovaConnector/relay")
     hub.update_record(M(hub, "lee"), ref, {"name": "Red kite"})   # saved without the field: what it held stays
@@ -269,7 +245,6 @@ def test_a_connector_the_overlay_attaches_goes_on_and_is_not_changed_in_the_brow
     assert "attached by the overlay" in _get(hub, "lee", f"/records/{SETUP_REF}")
     with pytest.raises(Invalid, match="not installed"):
         hub.uninstall_module(M(hub, "lee"), "beacon", "no")
-    assert "Content-Security-Policy" not in _page(hub, f"/records/{_widget(hub)}")[0]
     with pytest.raises(Invalid, match="connector here"):
         hub.add_module_package(M(hub, "lee"), _named_beacon(tmp_path))
 
@@ -347,10 +322,3 @@ def test_installing_and_upgrading_sign_the_settings_that_were_shown(tmp_path, mo
     assert hub.module_version("relay") == ("1" if upgrade else None)
     assert _post(hub, "kai", action, **_shown(hub, "kai", action))[0] == 303
     assert hub.module_version("relay") == ("2" if upgrade else "1")
-
-
-@pytest.mark.parametrize("code", ["def (\n", "x = " + "[" * 100000 + "]" * 100000 + "\n"])
-def test_code_that_does_not_read_is_said_and_the_page_still_opens(tmp_path, code):
-    (tmp_path / "pack.py").write_text(code)
-    look = SimpleNamespace(dir=tmp_path, reaches=(), extensions={}, type_sources={}, view_sources={}, roles=[])
-    assert "Its code could not be read here" in App.connector_told(SimpleNamespace(), look)

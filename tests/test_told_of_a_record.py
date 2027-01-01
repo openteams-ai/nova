@@ -33,15 +33,6 @@ def test_a_page_names_a_record_beside_another_only_to_who_may_open_it(pages, mon
     assert all(kept.split("/")[1] in got[x] and title in got[x] for x in ("value", "family"))
 
 
-def test_a_card_leaves_out_a_row_about_a_record_its_reader_may_not_open(pages, monkeypatch):
-    app, hub, kept, key = pages
-    at = hub.records.read(*kept.split("/", 1))["owned_by"]["reference"]
-    shown = {"title": "Beside it", "rows": [{"ref": kept, "text": f"{key} by name"}, {"ref": at, "text": "The place"}, {"text": "No record"}]}
-    monkeypatch.setattr(hub.pack, "panels", {"t.beside": {"of": "Space", "show": lambda *a: shown}})
-    card = {who: "".join(app._side_panels({}, M(hub, who), at, hub.record_type("Space"), {})) for who in ("jo", "rana")}
-    assert [("by name" in c, kept in c, "The place" in c, "No record" in c) for c in card.values()] == [(False, False, True, True), (True, True, True, True)]
-
-
 REMARK = {"id": "Remark", "key": "RMK", "label": "Remark", "plural": "Remarks", "scheme": "documents", "title": "{title}",
           "field": [{"name": "title", "required": True}, {"name": "of", "type": "reference", "target": ["Customer"], "rel": "subject"}]}
 

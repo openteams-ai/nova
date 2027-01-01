@@ -288,3 +288,10 @@ def test_what_a_script_declares_as_action_params_must_be_a_literal_of_its_own_ac
     (d / "scripts" / "more.py").write_text('ACTION_PARAMS = {"harbour.say": []}\n')
     with pytest.raises(ValueError, match="ACTION_PARAMS harbour.say is declared by more than one script"):
         packmod.load(str(d))
+
+
+@pytest.mark.parametrize("table", ["PANELS", "PAGES"])
+def test_a_script_that_still_declares_a_panel_or_a_page_is_refused_in_words(tmp_path, table):
+    d = _overlay(tmp_path, {"automate.py": f'{table} = {{"harbour.one": {{}}}}\n'})
+    with pytest.raises(ValueError, match=f"scripts/automate.py: {table} is no longer read"):
+        packmod.load(str(d))

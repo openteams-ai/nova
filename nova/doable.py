@@ -396,9 +396,6 @@ ENTRIES = (
     _e("access.propose", "Who may start", "Who may start a workflow by hand and take its ways out is proposed on its Access tab: the page.",
        ORGANIZATION, "post_workflow_access", DO, "propose_access", needs=(Need("workflow", "text", "the workflow"),),
        may=more.may_access, run=more.access),
-    _e("pack.page", "Module page", "What a module's own page does is done on that page: its address.", ORGANIZATION, "post_pack_page", DO,
-       "nova.hooks:routes", needs=(Need("page", "text", "the page"),), may=more.may_page, run=more.page),
-    # the organization
     _e("organization.settings", "Organization settings", "Change a setting of the organization. It waits for one yes, or is proposed.",
        ORGANIZATION, "post_organization post_data_location post_declared", DO, "set_organization",
        needs=(Need("setting", "text", "the setting"), Need("value", "text", "what it is to be"), Need("note", "text", "why", False)),

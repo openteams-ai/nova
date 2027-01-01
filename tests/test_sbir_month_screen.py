@@ -349,9 +349,9 @@ def test_the_old_address_leads_to_the_view_which_has_no_button_and_writes_nothin
     assert firm.db.events.count({"action": {"$regex": "^(create|update|delete)"}}) == before
 
 
-def test_both_views_and_the_list_of_submissions_lead_to_it(firm, web):
+def test_both_views_lead_to_it(firm, web):
     proposed(firm)
-    for path in ("/views/sbir-batches", "/views/sbir-submissions", "/records/SbirPackage?as=list"):
+    for path in ("/views/sbir-batches", "/views/sbir-submissions"):
         assert f'href="{PAGE}"' in call(web, "GET", path, token(firm, "ethan"))[1], path
 
 

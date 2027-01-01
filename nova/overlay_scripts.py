@@ -9,10 +9,10 @@ module code, no more: nothing is run before its bytes were hashed, and only the 
 
 Each script runs in name order as a module of its own that sees ``pack`` (None: an overlay has no pack.py) and
 ``scripts`` (every script by name). What plugs in is the same tables a module's pack.py declares, under ids that start
-with the overlay's name (``<overlay>.<verb>``, or ``<overlay>-<name>`` as a module's providers and guards are named; TICKS, PANELS and
-PAGES are ``<overlay>.<verb>``):
+with the overlay's name (``<overlay>.<verb>``, or ``<overlay>-<name>`` as a module's providers and guards are named; TICKS
+are ``<overlay>.<verb>``):
 
-    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, GATES, WRITES, TICKS, PANELS, PAGES, UPGRADES, OUTSIDE, UNREAD
+    ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, GATES, WRITES, TICKS, UPGRADES, OUTSIDE, UNREAD
 
 ``UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`` (by convention in ``scripts/upgrades.py``) is the overlay's own home
 for what a newer version does to records an older one left, as a module's pack.py has: each runs once, when the overlay
@@ -37,7 +37,7 @@ import re
 import types
 from pathlib import Path
 
-TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "GATES", "WRITES", "TICKS", "PANELS", "PAGES", "UPGRADES",
+TABLES = ("ACTIONS", "PROVIDERS", "STANDINS", "GUARDS", "CHECKS", "GATES", "WRITES", "TICKS", "UPGRADES",
           "OUTSIDE", "UNREAD")
 LITERAL_TABLES = ("OUTSIDE", "UNREAD")   # data, not functions: each id is the overlay's, the table is a literal in the file
 
@@ -93,21 +93,21 @@ def run(overlay_dir: Path, overlay_id: str, scripts: dict[str, bytes], base_modu
 def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, dict]:
     """What the scripts declare, checked in words: ``{"actions": {...}, "ticks": {...}, ...}`` keyed as the Pack's
     own tables. Every id starts with ``<overlay id>.``; one id is declared by one script only."""
-    from .pack import _pages, _panels, _ticks
+    from .pack import _ticks, no_longer_read
     out: dict[str, dict] = {t.lower(): {} for t in TABLES}
     # as modules name theirs: actions, checks and writes "<id>.<verb>"; providers, guards and stand-ins "<id>-<name>"
     # (a skill's or a block's id: "block:<id>-<name>" too)
     prefixes = (overlay_id + ".", overlay_id + "-", "block:" + overlay_id + "-", "research:" + overlay_id + "-")
     for stem, part in vars(ns).items():
+        no_longer_read(part, f"{where}: scripts/{stem}.py")
         for t in TABLES:
             table = getattr(part, t, None)
             if table is None:
                 continue
             if not isinstance(table, dict):
                 raise ValueError(f"{where}: scripts/{stem}.py: {t} is a table of \"{overlay_id}.<verb>\" = ...")
-            if t in ("TICKS", "PANELS", "PAGES"):
-                table = {"TICKS": _ticks, "PANELS": _panels, "PAGES": _pages}[t](table, overlay_id, f"{where}: "
-                                                                                 f"scripts/{stem}.py")
+            if t == "TICKS":
+                table = _ticks(table, overlay_id, f"{where}: scripts/{stem}.py")
             else:
                 for k, v in table.items():
                     if not isinstance(k, str) or not k.startswith(prefixes):

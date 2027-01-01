@@ -203,11 +203,10 @@ class PicturePages:
 
     @staticmethod
     def pictured(req: dict, page: str):
-        """The page, with the policy that keeps its frames in (``viewport.around``) where it showed a picture, or what a connector
-        shows from its service, which that policy then lets in."""
-        if not (req.get("_pictured") or req.get("_reaches")):
+        """The page, with the policy that keeps its frames in (``viewport.around``) where it showed a picture."""
+        if not req.get("_pictured"):
             return page
-        return viewport.around(page, prefixmod.taken(req["headers"]), sorted(req.get("_reaches") or ()))
+        return viewport.around(page, prefixmod.taken(req["headers"]))
 
     def _picture_data(self, answers: list[Answer]) -> str:
         out, row = [], 0

@@ -16,28 +16,6 @@ from .draft_pages import Says
 e = html.escape
 
 
-def _declared_of(look, table: str, key: str) -> dict | None:
-    """``{id: its <key>}`` of a table a connector's pack.py writes out (PAGES, PANELS), read as text and never run; an entry
-    that is built rather than written is said by its id. None where the file does not read."""
-    path, out = look.dir / "pack.py", {}
-    if not path.is_file():
-        return out
-    try:
-        tree = ast.parse(path.read_bytes())
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == table for t in node.targets) \
-                and isinstance(node.value, ast.Dict):
-            for k, v in zip(node.value.keys, node.value.values):
-                if not isinstance(k, ast.Constant):
-                    continue
-                said = next((x.value for kk, x in zip(v.keys, v.values) if isinstance(kk, ast.Constant) and kk.value == key
-                             and isinstance(x, ast.Constant)), k.value) if isinstance(v, ast.Dict) else k.value
-                out[k.value] = str(said)
-    return out
-
-
 class InstalledPages:
     """Mixed into the web App."""
 
@@ -70,18 +48,12 @@ class InstalledPages:
                    else f"<code>{e(r)}</code>" for r in look.reaches]
         out = [f'<div class="section" id="reaches"><h2>What its code may do</h2><p>Its code runs with Nova\'s own rights and may '
                f'talk to the outside.</p>' + (f'<p>It says it reaches:</p><ul>{"".join(f"<li>{x}</li>" for x in reaches)}</ul>'
-                                             '<p class="muted">The pages that show it may load from, connect to and frame these, '
-                                             'and no others.</p>' if reaches else "<p>It says it reaches no address.</p>") + "</div>"]
+                                             if reaches else "<p>It says it reaches no address.</p>") + "</div>"]
         adds = []
         for (kind, did), text in look.extensions.items():
             fields = [str(f.get("label") or f.get("name")) for f in remarks.loads(text).get("field") or [] if isinstance(f, dict)] \
                 if kind == "type" else []
             adds.append(f"<li>{e(f"field{'s' if len(fields) > 1 else ''} {', '.join(fields)} to" if fields else 'to')} the {kind} <b>{e(did)}</b></li>")
-        pages, panels = _declared_of(look, "PAGES", "title"), _declared_of(look, "PANELS", "of")
-        if pages is None or panels is None:
-            adds.append("<li>Its code could not be read here</li>")
-        adds += [f"<li>the page <b>{e(t)}</b></li>" for t in (pages or {}).values()]
-        adds += [f"<li>a panel on the pages of <b>{e(t)}</b></li>" for t in (panels or {}).values()]
         adds += [f"<li>the record type <b>{e(t)}</b></li>" for t in look.type_sources]
         adds += [f"<li>the view <b>{e(v)}</b></li>" for v in look.view_sources]
         if editor := getattr(look, "organization", {}).get("editor"):

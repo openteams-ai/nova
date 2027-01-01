@@ -44,7 +44,7 @@ SKIP = {  # GET routes the walk does not ask for, and why
     "/logout": "signs the member out",
     "/api/pictures/(?P<run>[\\w-]+)": "nobody asked for a picture (tests/test_prompt_box.py)",
     "/api/frames/(?P<sha>[0-9a-f]{64})": "no Frame is kept, and none is a record's",
-    "/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the module installed brings no page",
+    "/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the old address of a page that is a view now: it only sends on",
     "/settings/declared/(?P<key>[a-z][a-z0-9_]*)": "the organization's overlay declares no settings of its own",
     "/api/members/(?P<mid>[\\w-]+)/dependents": "the owner's, who is refused as everybody else is",
 }

@@ -162,8 +162,7 @@ class Pack:
     upgrades: dict = field(default_factory=dict)   # id -> fn(hub, actor): None until it can run, then what it did
     outside: dict = field(default_factory=dict)    # OUTSIDE: provider id -> words: the providers whose text strangers wrote
     unread: dict = field(default_factory=dict)     # UNREAD: action id -> {params, words}: actions that may send an agent's words unread
-    panels: dict = field(default_factory=dict)     # PANELS: "<module>.<name>" -> {"of": type, "show": fn}: a record page's side panels
-    pages: dict = field(default_factory=dict)      # PAGES: "<module>.<name>" -> {"title", "exists", "may", "show", "act", "list_of"}: a page of the module's own
+    moved: dict = field(default_factory=dict)      # MOVED: "/pages/<module>/<name>" -> "/views/...": where a page that was there leads now
     routes: dict = field(default_factory=dict)     # ROUTES: "<module>.<name>" -> {"kind": "own" | "pass" | "record", ...}: an address the module answers (nova/hooks.py)
     viewers: dict = field(default_factory=dict)    # VIEWERS: "<module>.<name>" -> {"extensions", "embed", ...}: how the module shows a kind of file in a record's page
     editing: dict = field(default_factory=dict)    # EDITING: "<module>.<name>" -> {"host", "edit", ...}: the one entry that edits office files here
@@ -1735,8 +1734,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.gates = dict(getattr(mod, "GATES", {}))
         pack.writes = dict(getattr(mod, "WRITES", {}))
         pack.ticks = _ticks(getattr(mod, "TICKS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
-        pack.panels = _panels(getattr(mod, "PANELS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
-        pack.pages = _pages(getattr(mod, "PAGES", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
+        no_longer_read(mod, f"the {kind} {pack_dir.name}")
+        pack.moved = _moved(getattr(mod, "MOVED", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
         where = f"the {kind} {pack_dir.name}"
         owner = pack_id if kind != "organization" else None
         pack.routes = hooks.read_routes(getattr(mod, "ROUTES", {}), owner, where, TOP_SEGMENTS)
@@ -2319,65 +2318,28 @@ def _ticks(table, module: str | None, where: str) -> dict:
     return out
 
 
-def _panels(table, module: str | None, where: str) -> dict:
-    """``PANELS`` of a pack.py: ``{"<module id>.<name>": {"of": "<record type>", "show": fn(hub, member, ref, record)}}``,
-    checked in words: a card on the page of each record whose type is ``of`` or under it. ``show``
-    returns what the panel says, or None for no panel (``RecordPages._side_panels`` draws it). Ids as ``TICKS``."""
-    if not isinstance(table, dict):
-        raise ValueError(f"{where}: PANELS is a table of \"<module>.<name>\" = {{\"of\": type, \"show\": fn}}")
-    out = {}
-    for pid, spec in table.items():
-        if not isinstance(pid, str) or not TICK_ID.match(pid):
-            raise ValueError(f"{where}: PANELS: {pid!r} is not an id like \"<module>.<name>\" (lower-case letters, "
-                             f"digits and dashes, one dot)")
-        if module and not pid.startswith(module + "."):
-            raise ValueError(f"{where}: PANELS: {pid!r} must start with the module's id and a dot ({module}.)")
-        of = spec.get("of") if isinstance(spec, dict) else None
-        show = spec.get("show") if isinstance(spec, dict) else None
-        if not isinstance(of, str) or not of.strip():
-            raise ValueError(f"{where}: PANELS {pid}: of is the record type whose pages show it")
-        if not callable(show):
-            raise ValueError(f"{where}: PANELS {pid}: show is a function fn(hub, member, ref, record)")
-        out[pid] = {"of": of.strip(), "show": show}
-    return out
+GONE_TABLES = {"PANELS": "a card beside a record's page is a screen with widgets (screens/, \"as\": [\"beside\"]), which shows lists that "
+                         "actions give",
+               "PAGES": "a page of a module's own is a view (views/), and MOVED says where its old address leads"}
 
 
-def _pages(table, module: str | None, where: str) -> dict:
-    """``PAGES`` of a pack.py: ``{"<module id>.<name>": {"title": words, "show": fn(hub, member, query), "act": fn(hub,
-    member, verb, fields), "exists": fn(hub), "may": fn(hub, member), "list_of": "<record type>"}}``, checked in words: a
-    page of the module's own at ``/pages/<module>/<name>`` (``nova/web/module_pages.py`` draws it). ``exists`` (default:
-    always) is whether the organization has it at all (a page that does not is a 404); ``may`` (default: any person; an agent
-    only where the module's own ``may`` lets it in) is who may use it (anyone else is refused, in words); ``list_of`` puts a link to it on the list page of that record type
-    and on a side panel that names it. ``moved``, in place of ``show`` and ``act``: the page is now at that address (a view, say), where its old
-    address and its links lead. Ids as ``TICKS``."""
+def no_longer_read(mod, where: str) -> None:
+    """Refuses a pack.py (or an overlay's script) that still declares a table Nova dropped, saying what takes its place."""
+    for name, instead in GONE_TABLES.items():
+        if getattr(mod, name, None):
+            raise ValueError(f"{where}: {name} is no longer read: {instead}")
+
+
+def _moved(table, module: str | None, where: str) -> dict:
+    """``MOVED`` of a pack.py: ``{"/pages/<module id>/<name>": "/views/<id>"}``, the old addresses of pages that are now views."""
     if not isinstance(table, dict):
-        raise ValueError(f"{where}: PAGES is a table of \"<module>.<name>\" = {{\"title\": words, \"show\": fn, ...}}")
-    out = {}
-    for pid, spec in table.items():
-        if not isinstance(pid, str) or not TICK_ID.match(pid):
-            raise ValueError(f"{where}: PAGES: {pid!r} is not an id like \"<module>.<name>\" (lower-case letters, "
-                             f"digits and dashes, one dot)")
-        if module and not pid.startswith(module + "."):
-            raise ValueError(f"{where}: PAGES: {pid!r} must start with the module's id and a dot ({module}.)")
-        spec = spec if isinstance(spec, dict) else {}
-        if not isinstance(spec.get("title"), str) or not spec["title"].strip():
-            raise ValueError(f"{where}: PAGES {pid}: title is the words the page and its links carry")
-        moved = spec.get("moved")
-        if moved is not None and not (isinstance(moved, str) and moved.startswith("/") and not moved.startswith("//")):
-            raise ValueError(f"{where}: PAGES {pid}: moved is the address in Nova of what the page became (/views/...)")
-        for name, what in (("show", "fn(hub, member, query)"), ("act", "fn(hub, member, verb, fields)")):
-            if not moved and not callable(spec.get(name)):
-                raise ValueError(f"{where}: PAGES {pid}: {name} is a function {what}")
-        for name, what in (("exists", "fn(hub)"), ("may", "fn(hub, member)")):
-            if spec.get(name) is not None and not callable(spec[name]):
-                raise ValueError(f"{where}: PAGES {pid}: {name} is a function {what}")
-        if spec.get("list_of") is not None and not (isinstance(spec["list_of"], str) and spec["list_of"].strip()):
-            raise ValueError(f"{where}: PAGES {pid}: list_of is the record type whose list page links to it")
-        out[pid] = {"title": spec["title"].strip(), "show": spec.get("show"), "act": spec.get("act"), "moved": moved,
-                    "exists": spec.get("exists") or (lambda hub: True),
-                    "may": spec.get("may") or (lambda hub, member: member.get("kind") == "person"),
-                    "list_of": (spec.get("list_of") or "").strip() or None}
-    return out
+        raise ValueError(f"{where}: MOVED is a table of \"/pages/<module>/<name>\" = \"/views/...\"")
+    for old, new in table.items():
+        if not (isinstance(old, str) and old.startswith(f"/pages/{module}/" if module else "/pages/")):
+            raise ValueError(f"{where}: MOVED: {old!r} is an address like /pages/{module or '<module>'}/<name>")
+        if not (isinstance(new, str) and new.startswith("/views/")):
+            raise ValueError(f"{where}: MOVED {old}: it leads to a view, /views/<id>")
+    return dict(table)
 
 
 def _internet(doc, where: str, in_force: bool = False) -> dict:
@@ -2632,7 +2594,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 
 # the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, OFFERS, CHECKS, GATES, UPGRADES), merged into the
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
-CODE_TABLES = ("actions", "providers", "provider_words", "standins", "guards", "offers", "action_checks", "action_said", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
+CODE_TABLES = ("actions", "providers", "provider_words", "standins", "guards", "offers", "action_checks", "action_said", "checks", "gates", "writes", "ticks", "outside", "unread", "moved",
                "upgrades", "routes", "viewers", "editing", "agent_reads", "file_fields", "file_changes", "file_answers", "file_fill", "selfchecks", "env")
 READ_TABLES = ("outside_read", "unread_read", "action_params", "action_outputs", "provider_gives")  # declared in a pack.py and read, not run: never what is dispatched
 
