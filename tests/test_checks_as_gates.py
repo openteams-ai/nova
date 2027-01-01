@@ -159,3 +159,11 @@ def test_a_check_with_no_workflow_to_list_it_stays_and_is_named(yard):
     assert yard.record_type("Job").checks
     done = [e["data"] for e in yard.track.trusted({"action": "organization.upgrade_applied"})]
     assert done[-1]["moved"] == "" and done[-1]["left"].startswith("Job: Say what to do (")
+
+
+def test_a_check_on_a_module_s_type_stays_and_is_named(yard):
+    put(yard, "type", "Job", {**the_job(), "check": CHECKS}, "yard")
+    yard.run_pack_upgrades()
+    assert yard.record_type("Job").checks
+    done = [e["data"] for e in yard.track.trusted({"action": "organization.upgrade_applied"})]
+    assert done[-1]["moved"] == "" and done[-1]["left"] == "Job: Say what to do (a module's type, which stays as it is)"

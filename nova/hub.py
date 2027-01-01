@@ -1945,7 +1945,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         converted, or not yet, never half."""
         ups = dict(self.pack.upgrades) if self.pack else {}
         if self.pack and not self.db.get_setting(self.CHECKS_DONE):
-            if self.own_checked_types():   # an organization's own types' checks become gates, once
+            if self.own_checked_types() or self.modules_checks():   # checks become gates, or are named as staying, once
                 ups = {self.CHECKS_UPGRADE: lambda hub, actor: hub.move_own_checks(actor), **ups}
             elif not self.db.in_transaction():
                 self.db.set_setting(self.CHECKS_DONE, True)

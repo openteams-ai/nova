@@ -65,7 +65,7 @@ from .db import utcnow
 from .fields import ONCE, coerce
 from .people import MEMBER_TYPE
 from .states import ARRIVE, marked_states, ways
-from .store import DESC, RUNS_NEWEST
+from .store import ASC, DESC, RUNS_NEWEST
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}")
@@ -710,6 +710,19 @@ class GatesMixin:
     CHECKS_UPGRADE = "nova-checks-as-gates"
     CHECKS_DONE = "checks_as_gates"   # setting: it has been looked at once, at the first start of a Nova that has it
 
+    def modules_checks(self) -> list[str]:
+        """The checks on the type of a module's type in force (one the organization added to it, or the module's own), in words: a
+        module's type is not rewritten, so they stay."""
+        out = []
+        for row in self.db.type_versions.find({"status": "active", "module": {"$nin": ["", None]}}, fields=["type_id", "source"],
+                                              sort=[("type_id", ASC)]):
+            try:
+                out += [f"{row['type_id']}: {c.get('message') or c.get('code')} (a module's type, which stays as it is)"
+                        for c in remarks.loads(row["source"]).get("check") or []]
+            except (remarks.TextError, AttributeError, TypeError):
+                continue
+        return out
+
     def own_checked_types(self) -> list[str]:
         """The types made in this organization (no module's) whose text has a check, on the type or on a move."""
         out = []
@@ -726,7 +739,7 @@ class GatesMixin:
         """Each check of an organization's own type, as a gate on the start of its workflow and on every way out of a state in which
         a record can be edited (``gates_of_checks``): the gates, then the workflow that lists them, then the type without the check.
         What can't be written so stays as it is and is named: ``{"moved": words, "left": words}``."""
-        moved, left = [], []
+        moved, left = [], self.modules_checks()
         root = None
         for tid in self.own_checked_types():
             rt, row = self.record_type(tid), self._active_row("type", tid)
