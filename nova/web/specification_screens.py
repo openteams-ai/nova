@@ -8,6 +8,7 @@ import urllib.parse
 
 from .. import schema, space_panel, specifications, written_for
 from .. import screens as screensmod
+from .. import screen_rows
 from .. import specification_effects as effects
 from .assets import ICONS
 from .panel import type_icon
@@ -130,7 +131,9 @@ class SpecificationScreens:
         return rec.get("id") == specifications.STANDARD
 
     def _screen_slots(self, rt, tid: str, given: list[dict]) -> list[str]:
-        return list(dict.fromkeys([*(effects.names(self.hub, rt) if rt is not None else ()), *(r.get("action") for r in given if r["type"] == tid)]))
+        # (a name that is only the id of a screen in the type's text is no screen anybody is shown, so it has no line unless one gives it)
+        names = [n for n in effects.names(self.hub, rt) if not screen_rows.only_an_id(self.hub, rt, n)] if rt is not None else []
+        return list(dict.fromkeys([*names, *(r.get("action") for r in given if r["type"] == tid)]))
 
     def _screen_places(self, me: dict, f: dict, rec: dict):
         """The choices of each type's screens, by type. The rows the record has keep their places."""

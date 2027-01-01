@@ -197,7 +197,7 @@ def add(hub, ref: str, rows: list[dict], why: str) -> None:
 def drawn(hub) -> dict[tuple[str, str], schema.Screen]:
     """Each screen a record type in force draws in its own text or takes from a parent's, by type and name, as it is shown."""
     return {(rt.id, name): sc for rt in hub.record_types().values() for name in rt.screen_names
-            if name not in rt.shared_screens and (sc := rt.own_screen(name)) is not None and not _only_an_id(hub, rt, name)}
+            if name not in rt.shared_screens and (sc := rt.own_screen(name)) is not None and not only_an_id(hub, rt, name)}
 
 
 def carry(hub, before: dict[tuple[str, str], schema.Screen]) -> None:
@@ -330,7 +330,7 @@ def made_of(hub, tid: str, sid: str) -> bool:
     return all(f"{tid} {name}" in made for name in names)
 
 
-def _only_an_id(hub, rt, name: str) -> bool:
+def only_an_id(hub, rt, name: str) -> bool:
     """Whether ``name`` is no more than the id of a screen the type draws for its actions, which nothing asks by it."""
     if name in schema.OPS or not (rt.screens.get(name) or {}).get("on"):
         return False

@@ -188,6 +188,14 @@ def test_whoever_edits_the_text_reads_where_its_screens_are(shop):
     assert "Where the screens in this text are now" not in _get(shop, "amara", "/define/types/LoanNote")
 
 
+def test_the_id_of_a_screen_in_the_text_is_not_listed_as_a_screen_anybody_is_shown(shop):
+    assert "drill" in shop.screen_names(shop.record_type("Drill"))   # (the text draws it for a new one and a change)
+    for address in ("/define/types/Drill", f"/records/{STANDARD}"):
+        page = _get(shop, "amara", address)
+        assert "New screen for drill: new" in page or "New screen for drill: a new one" in page, address
+        assert "New screen for drill: drill" not in page, address
+
+
 def test_a_second_opening_of_a_converted_organization_writes_nothing_of_it_and_reads_a_few_rows(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     path = workshop_overlay()
