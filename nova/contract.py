@@ -182,7 +182,13 @@ from . import decimals
 #   what the change does (#791). To who may not read a field a permission specification limits, a run, a message and a notice say the field's
 #   name in the place of its value; whoever approves a workflow reads where it puts such a field, and a step that copies one where more people
 #   read is refused unless the version in force does it already; a message to somebody outside goes as the approved workflow says it (#782)
-CORE_CONTRACT = "1.379"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.380: a workflow may say whether an agent may be asked for a draft of the records that follow it (``agent_drafts``: true, false or the states);
+#   a type's key is read as before, one that a module's new version lets go holds while the workflow says nothing, and one that an organization took
+#   out stays out until a workflow of its own says it (#783). An install or an upgrade may put the lines of a module's new screens into the
+#   other screen specifications that whoever installs it chooses (``screens_in`` of ``install_module`` and ``upgrade_module``, ``screens`` of
+#   ``module_plan``); a screen specification lists every type a screen can be for (data provider ``screen-types``) (#766). The review of a
+#   module's upgrade shows its text before and now beside the organization's own version of an action or a gate (#769)
+CORE_CONTRACT = "1.380"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

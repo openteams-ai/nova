@@ -3,6 +3,7 @@
   "$id": "workflow.json",
   "type": "object",
   "properties": {
+    "agent_drafts": {},
     "cancel_by": {},
     "change_kind_by": {},
     "deadline": {},
