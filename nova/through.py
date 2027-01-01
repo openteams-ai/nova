@@ -10,6 +10,11 @@ runs with no transaction open, as a job of a worker's where there is one, and wh
 writes it, which first asks that nothing moved in between (:func:`moved`). No step, field, notice, run page, history, chat or export holds it,
 and ``{{through....}}`` means something only in the parameters of the automation that says ``through``.
 
+A writing action may also take the name of a file field of the run's own record (``UNREAD[action]["through"]["own_fields"]``: which
+parameter, and whether what it names is written ``instead`` of the action's own target or ``beside`` it). The step says the name as it
+stands, never from the answer, and the field is a file field only a workflow writes (:func:`field_problem`). It is then asked and marked
+as a document's file is.
+
 The action changes nothing and reaches nothing outside (:func:`not_pure`), asked of its definition when the workflow is checked and again as it
 runs, where it is refused what only a call can do too (``Asks.pure``). The write goes only into drafts, is marked as not read by anybody, carries
 what the action read only where an action of its own that copied it could (:func:`into_problems`, ``Engine._own_change_kept``), and whatever else
@@ -51,6 +56,61 @@ def spec_of(pack, action) -> dict | None:
     return got.get("through") if isinstance(got, dict) else None
 
 
+# what a file field of the run's record takes, by what is written into it
+OWN_KINDS = {"instead": ("docx", "a Word file"), "beside": ("md", "Markdown")}
+
+
+def own_named(spec: dict, params: dict) -> dict[str, str]:
+    """``{parameter: field}``: the file fields of the run's record the step names for the writing action."""
+    return {p: str(params[p]) for p in spec.get("own_fields") or {} if (params or {}).get(p) not in (None, "")}
+
+
+def into_of(spec: dict, step, record: str | None) -> dict:
+    """``{type: [field]}``: where the step's write goes: what the action says (``into``), unless the step names a field of the run's
+    record to be written instead, and with each field it names."""
+    named = own_named(spec, step.params or {})
+    into = {} if any(spec["own_fields"][p] == "instead" for p in named) else {t: list(n) for t, n in spec["into"].items()}
+    if named and record:
+        into[record] = list(dict.fromkeys([*into.get(record, []), *named.values()]))
+    return into
+
+
+def field_problem(rt, name: str, how: str) -> str | None:
+    """Why a writing action may not write into the field ``name`` of the run's record (``how``: ``instead`` or ``beside``), or None."""
+    f = rt.field(name)
+    if f is None:
+        return f"{schema.a_an(schema.mid_sentence(rt.label))} has no field called {name}"
+    if f["type"] != "attachment" or f.get("list"):
+        return f"{f['label']} is not a field that holds one file"
+    if f.get("by") != "workflow":
+        return f"{f['label']} can be changed by hand: an agent's words go only into a file field that only a workflow writes"
+    ext, kind = OWN_KINDS[how]
+    if f.get("accept") and ext not in f["accept"]:
+        return f"{f['label']} does not take {kind}"
+    return None
+
+
+def own_problems(hub, wf, step) -> list[str]:
+    """What is wrong with the fields of the run's record the step names for its writing action."""
+    spec = spec_of(hub.pack, step.action)
+    named = own_named(spec or {}, step.params or {}) if spec else {}
+    where = f"step {step.id}"
+    if not named:
+        return []
+    if not step.through:
+        return [f"{where}: {' and '.join(named)} goes with through: it is for what an action that changes nothing worked out"]
+    rt = hub.record_type(wf.record) if wf.record else None
+    out = [f"{where}: {p} is the name of a field, written as it stands: never from an answer" for p, v in named.items() if "{{" in v]
+    if rt is None:
+        return [*out, f"{where}: {' and '.join(named)} names a field of the run's record, and this workflow is about none"]
+    out += [f"{where}: {p}: {why}" for p, v in named.items() if "{{" not in v and (why := field_problem(rt, v, spec["own_fields"][p]))]
+    if len(set(named.values())) < len(named):
+        out.append(f"{where}: {' and '.join(named)} name one field: each is written into its own")
+    if any(spec["own_fields"][p] == "instead" for p in named) and any((step.params or {}).get(k) for k in spec.get("target", ())):
+        out.append(f"{where}: what is written into a field of the run's record is not also given a {' or '.join(spec['target'])}")
+    return out
+
+
 def as_writer(a, into: dict):
     """``a`` as the checks of what an action carries read it: as if it wrote the fields ``into`` itself."""
     return dataclasses.replace(a, change={t: list(names) for t, names in into.items()})
@@ -84,9 +144,10 @@ def problems(hub, wf, step) -> list[str]:
         return out
     given = {f["name"] for f in a.output}
     out += [f"{where}: {a.title} gives back no {n!r}" for n in dict.fromkeys(outputs_named(step)) if n not in given]
-    if wf.record and (rt := hub.record_type(wf.record)) is not None:
-        eff = as_writer(a, spec["into"])
-        out += [f"{where}: {a.title}: {p}" for p in [*actions.class_flows(hub, eff)["refused"], *answer_problems(hub, wf, s, rt, spec["into"])]]
+    if wf.record and (rt := hub.record_type(wf.record)) is not None and not own_problems(hub, wf, step):
+        into = into_of(spec, step, wf.record)
+        eff = as_writer(a, into)
+        out += [f"{where}: {a.title}: {p}" for p in [*actions.class_flows(hub, eff)["refused"], *answer_problems(hub, wf, s, rt, into)]]
     return out
 
 
@@ -126,8 +187,13 @@ def lines(hub, wf, step) -> list[str]:
         kind = web_access.outside_kind(w, hub.web_roles(), web_access.outside_of(hub.pack))
         read = " (it read the web)" if w.internet else " (it read words from outside)" if kind else ""
         answers.append(f"the answer of the agent doing “{w.title}”{read}")
-    into = ", ".join(f"the {f['label'].lower() if (f := rt.field(n)) else n} of {rt.plural.lower()}"
-                     for t, n in targets(spec["into"]) if (rt := hub.record_type(t)) is not None)
+    into_all = into_of(spec, step, wf.record)
+    said_of = lambda pairs: ", ".join(f"the {f['label'].lower() if (f := rt.field(n)) else n} of {rt.plural.lower()}"   # noqa: E731
+                                      for t, n in pairs if (rt := hub.record_type(t)) is not None)
+    named = own_named(spec, step.params or {})
+    instead = [(wf.record, v) for p, v in named.items() if spec["own_fields"][p] == "instead"]
+    beside = [(wf.record, v) for p, v in named.items() if spec["own_fields"][p] == "beside"]
+    into = said_of(targets(spec["into"]))
     sources = agent_writes._sources(hub, a, s, wf.record)
     types: dict[str, list[str]] = {}
     for t, n in sources:
@@ -137,12 +203,16 @@ def lines(hub, wf, step) -> list[str]:
     where = (f"into {into} of the document the writing action itself picks" if not chosen else
              f"into whichever draft documents {a.title} names, chosen from the agent's answer: {into}" if any("{{" in v for v in chosen) else
              f"into {into} the step names")
+    if instead:
+        where = f"into {said_of(instead)}, as a Word file"
+    if beside:
+        where += f", and the same words into {said_of(beside)}, as Markdown"
     out = [f"workflow {wf.id}: {step.title}: {' and '.join(answers) or 'what the step is given'} goes through {a.title}, which changes "
            f"nothing, {where}, only while each is a draft, and each then says that nobody has read it yet, until a person has",
            f"workflow {wf.id}: {step.title}: what {a.title} reads may go into that too: {reads or 'nothing but what it is given'}; only "
            f"where everybody who may read the document may read it, asked at each write"]
     if s.as_workflow:
-        flows = agent_writes._pairs(hub, sources, targets(spec["into"]))
+        flows = agent_writes._pairs(hub, sources, targets(into_all))
         for pair in sorted({*flows, *agent_writes._named(s)}):
             who = flows.get(pair)
             out.append(f"workflow {wf.id}: {step.title} " + (agent_writes._flow_words(hub, pair, who) if who else
@@ -173,7 +243,7 @@ class Writing:
     written: dict = dataclasses.field(default_factory=dict)   # ref -> (the limits that held before, the unread mark it had)
     saved: set = dataclasses.field(default_factory=set)   # the track's events of what people had open, saved before the write
 
-    def about_to(self, ref: str, save_open: bool = False) -> None:
+    def about_to(self, ref: str, save_open: bool = False, fields=()) -> None:
         hub = self.engine.hub
         if ref in self.written:
             return
@@ -190,7 +260,7 @@ class Writing:
             self.saved |= {ev["_id"] for ev in hub.db.events.find({"_id": {"$gt": head}})}
         self.written[ref] = (limits.holding(hub, ref), agent_writes.mark_of(rec))
         if self.by:   # before the write, so that nothing the write sets going finds it unmarked
-            agent_writes.mark(hub, ref, by=self.by, step=self.step, run=self.run_id, fields=[], words=True)
+            agent_writes.mark(hub, ref, by=self.by, step=self.step, run=self.run_id, fields=list(fields), words=True)
         if self.outside:
             keep.mark_kept(hub, ref, by=self.by or self.step, outside=True)
 
@@ -321,6 +391,13 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
                                 f"written. A person can fill it in by hand") from None
     finally:
         engine._local.writing = before
+    record = str(run_.get("record") or "")
+    named = own_named(spec, step.params or {})
+    static = {} if any(spec["own_fields"][p] == "instead" for p in named) else spec["into"]
+
+    def fields_of(ref: str) -> list[str]:
+        own = list(named.values()) if ref == record else []
+        return list(dict.fromkeys([*(n for t, names in static.items() if hub.is_a(ref.partition("/")[0], t) for n in names), *own]))
     changed = set()
     for ev in hub.db.events.find({"_id": {"$gt": head}}, sort=[("_id", 1)]):
         if ev["_id"] in writing.saved:
@@ -335,10 +412,10 @@ def write(engine, run_: dict, wf, step, live: dict, p: Prepared, res: dict, acto
             if by:
                 hub.records.mark_unread(*ref.split("/", 1), mark)
             continue
-        engine._own_change_kept(run_, block, ref, held, "fill", fields=list(dict.fromkeys(n for _, n in targets(spec["into"]))))
+        engine._own_change_kept(run_, block, ref, held, "fill", fields=fields_of(ref))
     extra: dict = {"through": {"action": s.action, "action_version": block.version, "code_sha256": block.code_sha256}}
     if s.as_workflow:
-        agent_writes.flows_kept(hub, run_, block, s, {ref: [n for _, n in targets(spec["into"])] for ref in changed}, [])
+        agent_writes.flows_kept(hub, run_, block, s, {ref: fields_of(ref) for ref in changed}, [])
         extra["read_for"] = agent_writes.given_to(hub, run_, block)
     kept = {k: out[k] for k in spec.get("keeps") or () if k in out}
     n = len(changed)

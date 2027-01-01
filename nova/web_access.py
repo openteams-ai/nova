@@ -652,7 +652,8 @@ def _into_spec(said) -> bool:
 def _through_spec(said) -> bool:
     """``UNREAD[action]["through"]``: the action writes only what an action that changes nothing worked out (``nova/through.py``).
     ``into``: the type and fields it writes. ``answered_by``: the parameter Nova fills with who answered. ``keeps``: what of its answer is kept."""
-    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps", "target"} and _into_spec(said.get("into"))
+    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps", "target", "own_fields"} and _into_spec(said.get("into"))
+            and all(isinstance(k, str) and v in ("instead", "beside") for k, v in (said.get("own_fields") or {}).items())
             and isinstance(said.get("answered_by", ""), str) and isinstance(said.get("keeps", []), list) and isinstance(said.get("target", []), list))
 
 

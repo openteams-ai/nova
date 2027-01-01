@@ -143,7 +143,9 @@ from . import decimals
 #        The names from before are answered, unlisted. An agent's tools are unchanged (#790).
 # 1.371: what an agent kept, was shown or opened (``{{<work>.kept}}`` and the like) counts as that agent's words whoever finished the work; and where only
 #        people's words are written into a record that holds an agent's words nobody has read, the note names them.
-CORE_CONTRACT = "1.371"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.372: an action listed with ``through`` may take the name of a file field of the run's own record (``own_fields``): a field only a
+#        workflow writes, said by the step as it stands, written instead of the action's own target or beside it (#770).
+CORE_CONTRACT = "1.372"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

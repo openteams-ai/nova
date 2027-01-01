@@ -40,7 +40,7 @@ def own_workflow():
                 step.update(through("write-draft", work, DRAFT, body))
                 swapped += 1
             if step.get("action") == "sbir.write-research":
-                body = {"how": "append", "heading": "Research from the web", "words": "{{through.words}}"}
+                body = {"how": "append", "heading": "Research from the web", "words": "{{through.words}}", "keep_as": "research"}
                 step.update(through("write-research", "research", RESEARCH, body))
                 swapped += 1
     assert swapped == 3
@@ -86,6 +86,16 @@ def test_the_research_is_added_under_a_note_with_each_topic_s_parts_and_unopened
     assert "The state of the art" in part and "(answered)" in part and "- [x]" not in part
     assert "made-up.example" not in words_of(team, ref) and AWARDS in part and "[[" not in part
     assert part.count("A heading of its own") and not [b for b in theirs.blocks_of(team, ref) if b.get("level") and b["text"] == "A heading of its own"]
+    kept = _kept(team, ref)
+    assert "The state of the art" in kept and AWARDS in kept and "made-up.example" not in kept and "No person has checked" not in kept
+    for number in rated(team, ref):
+        assert f"{number}: " in kept
+
+
+def _kept(h, ref) -> str:
+    att = read(h, ref)["research"]
+    assert att["name"].endswith(".md")
+    return h.db.get_file(att["blob"])[0].decode("utf-8")
 
 
 def test_when_a_person_goes_on_for_the_agent_what_it_had_noted_is_written_as_the_agent_s(team, monkeypatch):

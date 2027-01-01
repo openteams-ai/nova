@@ -14852,6 +14852,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems = []
         cancel = list(getattr(wf, "on_cancel", None) or [])
         problems += [p for s in wf.steps if s.through for p in through.problems(self, wf, s)]
+        problems += [p for s in [*wf.steps, *cancel] for p in through.own_problems(self, wf, s)]
         problems += agent_writes.into_problems(self, wf)
         problems += [f"step {s.id}: {{{{<work>.kept}}}}, {{{{<work>.shown}}}} and {{{{<work>.opened}}}} are given only to an action of the "
                      f"organization's own that writes that work's answer unread" for s in wf.steps
@@ -14888,7 +14889,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
             problems += [f"{where}: writes: there is no record type {t!r}" for t in s.writes if self.record_type(t) is None]
-            into = (through.spec_of(self.pack, next((o.action for o in wf.steps if o.through is s), None)) or {}).get("into")
+            outer = next((o for o in wf.steps if o.through is s), None)
+            spec = through.spec_of(self.pack, outer.action) if outer else None
+            into = through.into_of(spec, outer, wf.record) if spec else None
             problems += [f"{where}: {p}" for p in agent_writes.flow_problems(self, wf, s, a, through.targets(into) if into else ())]
             problems += [f"{where}: {s.action} changes {self.records_words(t)}: name {t} in the step's writes"
                          for t in a.change if not any(self.is_a(t, named) for named in s.writes)]

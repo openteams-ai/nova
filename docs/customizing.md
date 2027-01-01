@@ -1531,6 +1531,12 @@ adds `words` under `heading` at the end, and nothing when that part is there. No
 it. An agent's words are held to what it had: an address it did not open is taken out, a `[[link]]` to a document it was not shown
 becomes its words, and pictures and HTML go. At most 500,000 characters in one write.
 
+With `through`, the step may also name file fields of the record the work is about, each written as its name and never taken from an
+answer: `"into": "dossier"` writes the Word file there instead of into a document's own, and `"keep_as": "research"` keeps the same
+words there too, as Markdown, in the same write. Each is a file field that only a workflow writes (`"by": "workflow"`) and takes a
+.docx (`into`) or .md (`keep_as`) file. The record is a draft; everybody who may read the field may read what the words were made of,
+or nothing is written; and the record says nobody has read it until a person signs a decision about it or presses **I have read it**.
+
 **Writing it into a document.** An agent's answer often has to be worked into something before it goes into a Word file. The unread
 automation is then a document action, and `through` names an action of your own that works out what goes in:
 

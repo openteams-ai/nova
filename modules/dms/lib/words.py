@@ -1,5 +1,8 @@
 """Words into a document's own Word file (dms 146, #770): ``dms.write-words``, and what of it other modules' code calls.
 
+Through an action (``through``), the step may name file fields of the run's own record: ``into``, where the Word file is written
+instead of into a document's own, and ``keep_as``, where the same words are kept too, as Markdown, in the same write.
+
 ``how: anew`` makes the file again, from a released template found by its title in the run's space, or from the words alone under the title.
 ``how: append`` adds a part under a heading at the end of the file there is, once. The record is the run's, or the draft document the step
 names. What is open in the office editor is saved first.
@@ -11,7 +14,7 @@ no person has checked them. A person's own words are written as they are."""
 import json
 import re
 
-from nova import agent_writes, clock, filetext, hooks, space_starts
+from nova import agent_writes, clock, filetext, hooks, space_starts, through
 from nova import cited as cites
 from nova import workflows as wfmod
 from nova.actions import KeptApart
@@ -31,9 +34,9 @@ def file_name(title: str) -> str:
     return (_one(FILE_NAME.sub(" ", str(title or "")))[:150] or "document") + ".docx"
 
 
-def file_of(hub, rec: dict) -> bytes | None:
-    """The bytes of the record's own Word file, or None when it has none (or it is gone)."""
-    att = rec.get("file")
+def file_of(hub, rec: dict, field: str = "file") -> bytes | None:
+    """The bytes of the record's own Word file, or of the file in ``field``, or None when it has none (or it is gone)."""
+    att = rec.get(field)
     blob = att.get("blob") if isinstance(att, dict) else None
     got = hub.db.get_file(blob) if isinstance(blob, str) and blob else None
     return got[0] if got else None
@@ -145,6 +148,36 @@ class Held:
         return text
 
 
+# ------------------------------------------------------------------------------- into the fields of the run's own record
+def own_fields(engine, run: dict, params: dict, writing) -> tuple[str, str, str]:
+    """``(the run's record, into, keep_as)``, each field "" when the step names none: asked again at the write of what the workflow was
+    asked when it was approved. The record is a draft."""
+    hub = engine.hub
+    into, keep_as = _one(params.get("into")), _one(params.get("keep_as"))
+    ref = str(run.get("record") or "")
+    if not (into or keep_as):
+        return ref, "", ""
+    if not writing:
+        raise KeptApart("into and keep_as go with through: nothing was written")
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if rec is None:
+        raise KeptApart("the run is about no record with such a field: nothing was written")
+    rt = hub.type_at(hub.record_type_for_reading(rec["resourceType"]), ref)
+    for name, how in ((into, "instead"), (keep_as, "beside")):
+        if name and (why := through.field_problem(rt, name, how)):
+            raise KeptApart(f"{why}: nothing was written")
+    if why := agent_writes.not_a_draft(hub, rec):
+        raise KeptApart(f"only a draft is written, and the record {why}: nothing was written")
+    return ref, into, keep_as
+
+
+def words_kept(how: str, heading: str, words: str, places: dict, values: dict) -> str:
+    """The words of one write as Markdown, as they went into the Word file: the heading of a part that was added, the words, each longer
+    text and each value of a template."""
+    top = f"# {cites.escaped(heading)}" if how == "append" and heading else ""
+    return "\n\n".join(x for x in (top, words, *places.values(), *values.values()) if x and x.strip())
+
+
 # ------------------------------------------------------------------------------------------------------ the action
 def _object(params: dict, name: str) -> dict:
     got = params.get(name)
@@ -187,25 +220,32 @@ def act_write_words(engine, run, step, params, actor):
     how = str(params.get("how") or "anew")
     if how not in ("anew", "append"):
         raise KeptApart("how: anew or append")
+    writing = engine.writing_unread()
+    run_ref, into, keep_as = own_fields(engine, run, params, writing)
+    slot = into or "file"
+    if into and params.get("document"):
+        raise KeptApart("what is written into a field of the run's record is not also given a document: nothing was written")
     said = params.get("document") or run.get("record")
     ref = str((said.get("reference") if isinstance(said, dict) else said) or "")
-    writing = engine.writing_unread()
     if writing:   # refuses one that is no draft or is not there for whoever answered, saves what is open, and marks it
-        engine.about_to_write(ref, save_open=True)
+        if keep_as and run_ref != ref:
+            engine.about_to_write(run_ref, fields=[keep_as])
+        engine.about_to_write(ref, save_open=True, fields=[f for f in (into, keep_as) if f] if into else ())
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-    if rec is None or not hub.is_a(ref.partition("/")[0], "Document"):
-        raise KeptApart("there is no document there for this to write: nothing was written")
-    if why := agent_writes.not_a_draft(hub, rec):
-        raise KeptApart(f"only a draft is written, and the document {why}: nothing was written")
-    if rec.get("template"):
-        raise KeptApart("the document is a template, which keeps its fields: nothing was written")
-    att = rec.get("file") if isinstance(rec.get("file"), dict) else None
-    if att and filetext.extension(att.get("name") or "") not in ("docx", ""):
-        raise KeptApart("the document's file is not a Word file: nothing was written")
-    if lib.left_blank.is_blank(rec):   # noqa: F821
-        raise KeptApart("the document is marked as intentionally left blank: nothing was written")
-    if not writing:
-        rec, _ = now_file(hub, ref, rec)
+    if not into:
+        if rec is None or not hub.is_a(ref.partition("/")[0], "Document"):
+            raise KeptApart("there is no document there for this to write: nothing was written")
+        if why := agent_writes.not_a_draft(hub, rec):
+            raise KeptApart(f"only a draft is written, and the document {why}: nothing was written")
+        if rec.get("template"):
+            raise KeptApart("the document is a template, which keeps its fields: nothing was written")
+        att = rec.get("file") if isinstance(rec.get("file"), dict) else None
+        if att and filetext.extension(att.get("name") or "") not in ("docx", ""):
+            raise KeptApart("the document's file is not a Word file: nothing was written")
+        if lib.left_blank.is_blank(rec):   # noqa: F821
+            raise KeptApart("the document is marked as intentionally left blank: nothing was written")
+        if not writing:
+            rec, _ = now_file(hub, ref, rec)
     out = {"document": ref, "reference": ref}
 
     cause = engine._via[1] if engine._via else None
@@ -231,7 +271,7 @@ def act_write_words(engine, run, step, params, actor):
     handed = writing.handed if writing else ""
     # (the words are a person's, and the record holds an agent's nobody has read: the note names both, and what the action was given may be quoted)
     theirs = f"{handed} handed this in on {today}. This record holds {by}'s words that no person has checked, so check what it says." if handed else ""
-    data, tpl, used = file_of(hub, rec), None, ""
+    data, tpl, used = file_of(hub, rec, slot), None, ""
 
     if how == "anew":
         if not person:
@@ -273,7 +313,15 @@ def act_write_words(engine, run, step, params, actor):
         comment = ("Added a part at the end of the document." if person else f"Words {handed} handed in, added at the end of the document." if handed else
                    f"{by}'s words, added at the end of the document: no person has checked them.")
     new = hub.add_file(actor, ref.partition("/")[0], data, file_name(title), word.DOCX)
-    hub.update_record(actor, ref, {"file": new}, run_id=run.get("id"), comment=comment, copied_from=tpl)
+    sets = {slot: new}
+    if keep_as:   # (both or neither: one step's transaction)
+        text = words_kept(how, _one(clean(params.get("heading")))[:200], words, places, values)
+        att = hub.add_file(actor, run_ref.partition("/")[0], text.encode("utf-8"), file_name(title)[:-5] + ".md", "text/markdown")
+        if run_ref == ref:
+            sets[keep_as] = att
+        else:
+            hub.update_record(actor, run_ref, {keep_as: att}, run_id=run.get("id"))
+    hub.update_record(actor, ref, sets, run_id=run.get("id"), comment=comment, copied_from=tpl)
     gone, lost = (len(held.addresses), len(held.links)) if held else (0, 0)
     return {**out, "addresses_removed": gone, "links_removed": lost,
             "summary": "Wrote the words into the document." + used

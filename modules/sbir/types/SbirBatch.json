@@ -359,7 +359,7 @@
       "name": "research",
       "label": "What was found on the web",
       "type": "attachment",
-      "accept": ["json"],
+      "accept": ["json", "md"],
       "by": "workflow",
       "show": false,
       "help": "what the researcher agent found on the web about each topic, as it was written into the Word document, by topic"

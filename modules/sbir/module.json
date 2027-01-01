@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.367",
+    "requires_core": "1.372",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "52",
+    "version": "54",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "54: the research kept on a batch may also be Markdown, which document control's write keeps beside the Word file (keep_as, dms 151). No stored data changes. Needs core 1.372.",
       "52: writing words into a Word file, and holding an agent's words to the pages it opened, are document control's and Nova's own (dms 146). No stored data changes. Needs core 1.367.",
       "51: the rooms and cuts of what a scoring agent is shown are document control's own (dms 144), and start-scoring is there as an action of an organization's own (own/). No stored data changes. Needs core 1.365.",
       "50: an SBIR batch's states are said by its workflow sbir-batch, and the ways cancelled work takes have words (#768). Records keep their state. Upgrade document control first: its Controlled document type waits, and goes in with this one. Needs core 1.363.",
@@ -183,7 +184,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=146", "spaces>=9"],
+    "requires": ["dms>=151", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {
