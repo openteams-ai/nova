@@ -1021,7 +1021,7 @@ def workflow_of(hub, rt, rec: dict) -> str | None:
         return None
     of = lambda said: next((r.get("workflow") for r in _rows(said, "workflows") if r["type"] == rt.id), None)   # noqa: E731
     given = of(said_for(hub, WORKFLOWS, rec)) if rt.owner else None   # (a record in no space goes by no specification of one)
-    if not given and not (rt.written or rt).workflow and not plain.novas(hub, rt):   # a type with no workflow of its own, in any space: Standard's line, if about every type
+    if not given and not plain.novas(hub, rt) and not plain.own_workflow(hub, rt.id):   # a type with no workflow of its own, in any space: Standard's line, if about every type
         given = of(says(hub, plain.standard(hub)) or {})
         given = given if plain.every_type(hub, given) else None
     return given if given and hub._active_workflow(given) is not None else None

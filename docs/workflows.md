@@ -805,7 +805,7 @@ specification. It holds states and ways taken by hand, and nothing that needs to
 automation, no trigger, no condition on a way, no gate that names a field. One with more is refused.
 
 **Draft, active, archived.** Nova ships one such workflow, `plain` (`nova/base/workflows/plain.json`), so that every type of record
-has states. A type that names no workflow and lists no states follows it by a line of the workflow specification Standard, which an
+has states. A type with no usual workflow of its own and no states listed follows it by a line of the workflow specification Standard, which an
 organization may change or take out; a space's own specification may say another for the records it holds.
 
 - A new record is **active**, and so is one that was there before: nothing is written to it. **Draft** differs in the word alone.
@@ -820,7 +820,7 @@ organization may change or take out; a space's own specification may say another
   Nova's own. Nor is a type that a workflow in force is about, or one under such a type: the work of that workflow is taken by
   the Move list, which is left as it is. The track says which and why (`organization.types_given_a_workflow`); give one a line if
   you want it.
-- A type that gets a workflow of its own later (a module's upgrade, or a proposal that names it) leaves `plain`: the line Nova
+- A type that gets a workflow of its own later (a module's upgrade, or a workflow that says it is the usual one of the type) leaves `plain`: the line Nova
   wrote goes, unless the organization changed it. Its **active** records go on as records with no state do and take the new
   workflow. Drafts and archived ones stay as they are and on `plain`, and are named on the track
   (`organization.types_left_plain`). The Move list stays as it was made.

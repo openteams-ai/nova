@@ -37,6 +37,7 @@ from . import space_starts
 from . import work_access
 from . import field_lines
 from . import field_schemes
+from . import plain
 from . import filetext
 from . import frames
 from . import handover
@@ -1913,6 +1914,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _upgrades_after(self, actor: dict | None) -> None:
         if self.db.in_transaction():
             return  # never inside another transaction: they run on their own, at the next call or the next start
+        plain.follow(self)   # a workflow now in force may be the usual one of a type that followed "plain"
         try:
             self.run_pack_upgrades(actor)
         except Exception as exc:  # noqa: BLE001 - what was approved stands; the upgrade goes on at the next start

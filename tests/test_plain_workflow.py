@@ -349,3 +349,35 @@ def test_a_line_taken_out_of_standard_is_offered_there_again(hub, server):
     assert code == 200
     at = re.search(r'name="workflows\.(\d+)\.type" value="Customer"', page)
     assert at and f'name="workflows.{at[1]}.workflow" value="plain"' in page
+
+
+def test_every_shipped_type_with_a_usual_workflow_keeps_it_and_gets_no_line(monkeypatch):
+    """A shipped type names no workflow: the workflow says it is the usual one of it."""
+    monkeypatch.setattr(plain, "keep", lambda *a, **k: None)
+    hub = snapshot_hub("plain-station", str(PACKS / "station"), installed("station"), modules=[])
+    monkeypatch.undo()
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    usual = {t: rt.workflow["id"] for t, rt in hub.record_types().items() if rt.workflow and not hub._def_get("type", t).workflow}
+    assert "Document" in usual, "no type's workflow says it is the usual one"
+    plain.keep(hub)
+    assert not set(usual) & set(lines(hub))
+    left = "".join(e["data"]["left"] for e in hub.db.events.find({"action": "organization.types_given_a_workflow"}))
+    assert not [t for t in usual if f"{t}:" in left]   # they have a workflow of their own: nothing is said of them
+    assert {t: hub.record_types()[t].workflow["id"] for t in usual} == usual
+
+
+def test_a_usual_workflow_that_comes_later_takes_the_type_over(hub, tmp_path, monkeypatch):
+    """The organization's own, with nothing written in the type."""
+    modules = tmp_path / "modules"
+    monkeypatch.setattr(packmod, "MODULES_DIR", modules)
+    write(modules / "bays" / "module.json", {"module": {"requires_core": CORE_CONTRACT, "id": "bays", "name": "Bays", "version": "1",
+                                                        "summary": "Bays."},
+                                             "schemes": [{"id": "bay-data", "name": "Bays", "record_types": ["Bay"]}]})
+    write(modules / "bays" / "types" / "Bay.json", a_bay("1"))
+    boss, second = (m["id"] for m in [m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main")][:2])
+    hub.approve_module_code(M(hub, boss), "bays")
+    hub.install_module(M(hub, second), "bays")
+    assert lines(hub)["Bay"] == "plain"
+    in_force(hub, ("workflow", {**BAY_USE, "usual": True}))
+    assert "Bay" not in lines(hub)
+    assert hub.record_type("Bay").workflow["id"] == "bays-use"

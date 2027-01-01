@@ -1,4 +1,4 @@
-"""Every record type has a workflow (#768). A type that says no states, and that no specification names, is given Nova's own ``plain``
+"""Every record type has a workflow (#768). A type with no workflow of its own (:func:`own_workflow`), and that no specification names, is given Nova's own ``plain``
 (``base/workflows/plain.json``), once, by a line of the workflow specification Standard.
 
 A line Nova wrote goes again when its type gets a workflow or states of its own (:func:`let_go`).
@@ -43,15 +43,16 @@ def addable(hub) -> list[str]:
     if not every_type(hub, ID):
         return []
     kept = {*hub.kept_in_spaces(), *hub.space_types()}
-    out = [t for t, rt in hub.record_types().items() if t not in kept and not rt.abstract and not novas(hub, rt) and not _own(rt)
+    out = [t for t, rt in hub.record_types().items() if t not in kept and not rt.abstract and not novas(hub, rt) and not own_workflow(hub, t)
            and not _own_status(rt)]
     return sorted(out, key=lambda t: specifications.label(hub, t).casefold())
 
 
-def _own(rt) -> bool:
-    """Whether the type says a workflow or states of its own, or has one chosen by a scope."""
-    written = rt.written or rt
-    return bool(written.workflow or written.lifecycle or schema.scope_of(written))
+def own_workflow(hub, tid: str) -> bool:
+    """Whether the type has a workflow or states of its own: the workflow its text names or the one that says it is the usual one of it
+    (``Hub._written_type``), states it lists, or a workflow chosen by a scope."""
+    written = hub._written_type(tid)
+    return written is not None and bool(written.workflow or written.lifecycle or schema.scope_of(written))
 
 
 def _own_status(rt) -> bool:
@@ -123,7 +124,7 @@ def _wanting(hub, unseen: list[str]) -> tuple[list[str], list[str]]:
         rt = kinds[t]
         if t in own or t in named:
             continue
-        if _own(rt) or rows.get(t) in (None, approved.HUB["id"]):
+        if own_workflow(hub, t) or rows.get(t) in (None, approved.HUB["id"]):
             continue
         if _own_status(rt):
             left.append(f"{t}: it has a field of its own named {schema.STATE_KEY}, so it is given no workflow")
@@ -169,8 +170,13 @@ def _change_lines(hub, ref: str, change, why: str) -> None:
 def outgrown(hub) -> list[str]:
     """The types Nova gave ``plain`` that have a workflow or states of their own by now."""
     kinds = hub.record_types()
-    return [t for t in hub.db.get_setting(LINES) or []
-            if (rt := kinds.get(t)) is not None and _own(rt)]
+    return [t for t in hub.db.get_setting(LINES) or [] if t in kinds and own_workflow(hub, t)]
+
+
+def follow(hub) -> None:
+    """:func:`let_go` of whatever has a workflow of its own by now: asked where one comes into force."""
+    if grown := outgrown(hub):
+        let_go(hub, grown)
 
 
 def let_go(hub, types: list[str]) -> None:
