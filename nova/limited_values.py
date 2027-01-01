@@ -202,7 +202,8 @@ def withheld(hub, member: dict | None, run: dict, names) -> str | None:
         if rt is None or (f := next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)) is None:
             continue
         where = record if record.partition("/")[0] == tid else None
-        if not (member and hub.may_read(member, tid) and visibility.may_field(hub, member, rt, f, where=where)):
+        # (``sees``: the type's records and what is kept at the field's place; ``may_field``: a field the type no longer has too)
+        if not (visibility.sees(hub, member, rt, where)(f) and visibility.may_field(hub, member, rt, f, where=where)):
             labels.append(f["label"])
     return f"{', '.join(dict.fromkeys(labels))}: not shown to you" if labels else None
 
