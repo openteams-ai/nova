@@ -1,0 +1,16 @@
+{
+  "remark": [
+    "The start guard's note sbir.start-note as an action of an organization's own (#770): the batch's workflow names it as trigger.start_note_check.",
+    "It asks as the person who opens the start form reads. It also says which space to make for the templates, which open-batch cannot: reading it",
+    "in the step would hold the month's folders to its limit."
+  ],
+  "id": "sbir.start-note",
+  "title": "What to know before the month starts",
+  "summary": "Says on the start form that no agency is chosen, and that the templates space is not made.",
+  "record": "SbirBatch",
+  "organization": ["sbir.name", "sbir.agencies", "sbir.keywords", "sbir.max_topics", "sbir.templates_space"],
+  "asks": {
+    "Agency": ["name", "identifier", "retired", "part_of"],
+    "Space": ["name"]
+  }
+}

@@ -211,7 +211,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | guards sbir-review, -fill, -dossier | 440 to 733 | answer-check actions; simple rules as conditions | G6 |
 | guards sbir-research, -improve, -reviewer, -solicitation | 29 to 180 | answer-check actions (`own/check-research` and `own/check-profile` built) | G6; `check-research` differs: it says a problem every time, not once; of addresses it reads only those with `https://` in the overview and gaps, and the write takes the rest out |
 | guard sbir-template | 13/17 | `own/use-template` refuses the answer (written) | a gate cannot do it: it is given no answer and asks for no record |
-| guards sbir.start, sbir.start-note | 14, 76 | `own/start-check` (the settings' most topics only); the note is not there | a check that reads records |
+| guards sbir.start, sbir.start-note | 14, 76 | `own/start-check` (the settings' most topics only) and `own/start-note`, which also says when the templates space is not made | built |
 | gate sbir-stays-released (its `code` is sbir.final-once-released) | 20 | final states, the workflow's own moves, and a required field (the reason, or `say_why` where it is signed) on the way out that withdraws (tests/test_released_stays_released.py) | exists |
 | panel sbir.still-open, page sbir.still-open | removed | **Done**: the card is the screen `sbir-package-beside`, the page the view `sbir-still-open`; both show `sbir.still-open` and `sbir.open-documents`. Its old address redirects |
 | page sbir.month | views/sbir-month.json | **view (done)** | works |
@@ -259,7 +259,8 @@ finished without them.
        is why it is some 430 lines.
    - the start guard is `own/start-check` (`trigger.start_check`). A check may ask for no record, so it says only what is wrong with
      the settings' most topics: agencies that are all retired or without a code are said by `own/collect` on the batch, which has then
-     been opened. **The start's note that no agency is chosen is not there** (it would take a check that reads Agency records).
+     been opened. The start's note that no agency is chosen is `own/start-note` (`trigger.start_note_check`), which asks as whoever opens the
+     form reads and also says which templates space to make; it has no links.
 2. **Views**: the card and the page of what is still open are done (the screen `sbir-package-beside` and the view `sbir-still-open`). (The month's page is a view too.)
 3. **Submission setup** (`assign.py`, `solicitation.py`, `tell.py`): accept-batch, use-template, new-template, tell,
    supersede-profile, write-profile. Waits G1, G3, G9, G10; G4 to G6 for its provider and guard.

@@ -2,11 +2,12 @@
 same invented month (#770). Each is held to the same spaces, folders, batch, limits and history. The SBIR settings name two spaces that are not
 there; the own action takes their limit from the space named SBIR, which a person made."""
 import json
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
 
-from builders.sbir_own import APPROVER
+from builders.sbir_own import APPROVER, agencies_field
 from conftest import M, private
 from nova.hub import Invalid
 from nova import limits, remarks, state_moves
@@ -221,3 +222,29 @@ def test_the_run_is_about_the_batch_the_own_action_made(firm):
     own_in_force(h)
     run = h.engine.start(M(h, "priya"), "sbir-batch")
     assert h.engine.run(run["id"])["record"].startswith("SbirBatch/")
+
+
+def test_the_start_form_says_no_agency_is_chosen_and_which_templates_space_to_make(firm, monkeypatch):
+    agencies_field(firm, monkeypatch)
+    boss = firm.member(APPROVER)
+    doc = remarks.raw((OWN / "start-note.json").read_text(encoding="utf-8"))
+    doc.update(id="start-note", code=(OWN / "start-note.py").read_text(encoding="utf-8"))
+    try:
+        got = firm.propose_action(boss, remarks.dumps(doc))
+    except Invalid as exc:
+        raise AssertionError(exc.problems) from None
+    firm.approve_action(boss, "start-note", got["version"], alone="the only policy owner of this organization")
+    wf = SimpleNamespace(start_note_check="start-note", start_note=None, record="SbirBatch", id="sbir-batch")
+
+    def said():
+        return " ".join(n["words"] for n in firm.engine.start_notes(wf, M(firm, "priya")))
+    said_of = {**SETTINGS["sbir"], "space": DOCUMENTS, "templates_space": TEMPLATES, "agencies": []}
+    firm.db.set_setting("organization_local", {"sbir": said_of})
+    assert "No agency is chosen yet, so this batch takes the new topics of every agency that name one" in said()
+    assert f"There is no space named {TEMPLATES} that you may open" in said()
+    templates_by_hand(firm)
+    assert "There is no space" not in said() and "No agency is chosen" in said()
+    firm.create_record(M(firm, "priya"), "Agency", {"name": "Department of Energy", "identifier": "DOE"})
+    assert said() == ""
+    firm.db.set_setting("organization_local", {"sbir": {**said_of, "templates_space": "Forms"}})
+    assert "There is no space named Forms that you may open" in said()

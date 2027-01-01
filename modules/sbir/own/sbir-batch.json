@@ -9,7 +9,8 @@
   },
   "trigger": {
     "schedule": "monthly 1 09:00",
-    "start_check": "start-check"
+    "start_check": "start-check",
+    "start_note_check": "start-note"
   },
   "usual": true,
   "start": {

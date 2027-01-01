@@ -105,7 +105,7 @@ def _workflows() -> dict[str, str]:
 
 
 # the actions the month's workflow (modules/sbir/own/sbir-batch.json) and its skill's check name
-BATCH = ("start-check", "open-batch", "collect", "load-export", "batch-topics", "check-review", "keep-review", "write-draft",
+BATCH = ("start-check", "start-note", "open-batch", "collect", "load-export", "batch-topics", "check-review", "keep-review", "write-draft",
          "pick-research", "research-topics", "write-research", "accept-batch", "write-summary")
 # the actions the submission's workflow (modules/sbir/own/sbir-submission.json) names, and the checks of its skills
 SUBMISSION = ("facts-agent", "use-template", "new-template", "tell", "check-dossier", "without-dossier", "write-dossier", "research-areas", "dossier-shown",
