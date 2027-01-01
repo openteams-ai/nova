@@ -14154,8 +14154,8 @@ def test_two_records_on_different_workflows_have_different_moves(hub):
 def test_a_record_keeps_the_workflow_it_was_given(hub):
     """Rule: a record keeps the workflow its scope chose when it was made (``records.workflow``, in its
     ``meta.workflow`` too) through every later write: its page, its run and its moves stay that workflow's. A record
-    that was given none (made before its type's workflow was chosen by a scope) follows the type's default, and a
-    type that names no workflow is its own ``type_for``."""
+    that was given none (made before its type's workflow was chosen by a scope) follows the type's default, and one of a
+    type that names no workflow follows Nova's own ``plain``."""
     _engagements(hub)
     amara = M(hub, "amara")
     rt = hub.record_type("Audit")
@@ -14174,8 +14174,8 @@ def test_a_record_keeps_the_workflow_it_was_given(hub):
     assert hub.type_for(rt, hub.records.read(*_audit(hub, "Plain", _client(hub, "Acme")).split("/"))) is rt  # the default
     old = hub.records.create("Audit", {"title": "Old", "status": "todo"})  # as an older hub left it
     assert "workflow" not in hub.db.records.get(f"Audit/{old['id']}") and hub.type_for(rt, old) is rt
-    client = hub.record_type("Client")
-    assert hub.type_for(client, hub.records.read(*_client(hub, "Cedar").split("/"))) is client  # it names none: itself
+    cedar = hub.records.read(*_client(hub, "Cedar").split("/"))
+    assert hub.type_for(hub.record_type("Client"), cedar).states_by == cedar["meta"]["workflow"] == "plain"   # it names none
 
 
 def test_a_scope_that_chooses_another_workflow_hands_its_records_over_where_they_are(hub):
@@ -14611,7 +14611,7 @@ def test_a_write_that_does_not_change_its_scope_or_the_choice_made_there_reads_n
         spy(owner, name)
     rt = hub.record_type("Client")
     assert hub._handing_over(rt, plain, plain) is None and calls == []  # no scope: it asks nothing
-    assert hub._chosen_workflow(rt, plain) is None and calls == ["_chosen_workflow"]  # and answers at once
+    assert hub._chosen_workflow(rt, plain) == "plain" and calls == ["_chosen_workflow"]  # and answers at once: the one it follows with none of its own
     calls.clear()
     hub.update_record(amara, f"Client/{plain['id']}", {"name": "Plain, renamed", "workflow": "engagement-simple"})
     assert calls == []  # no type has a workflow chosen by a client yet: nothing follows the field it changed
