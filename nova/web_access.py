@@ -631,8 +631,8 @@ def table_problems(pack) -> list[str]:
         if pid in (getattr(pack, "outside", None) or {}) and pid not in (getattr(pack, "providers", None) or {}):
             out.append(f"OUTSIDE {pid}: the organization has no provider of that name")
     for aid, spec in unread_of(pack).items():
-        if not (isinstance(spec, dict) and set(spec) - {"through"} == {"params", "words"} and isinstance(spec["params"], list)
-                and ("through" not in spec or _through_spec(spec["through"]))
+        if not (isinstance(spec, dict) and set(spec) - {"through", "into"} == {"params", "words"} and isinstance(spec["params"], list)
+                and ("through" not in spec or _through_spec(spec["through"])) and ("into" not in spec or _into_spec(spec["into"]))
                 and all(isinstance(x, str) and x for x in spec["params"]) and isinstance(spec["words"], str)
                 and spec["words"].strip()):
             out.append(f"UNREAD {aid}: is {{\"params\": [the parameters that may carry the agent's words], "
@@ -643,11 +643,16 @@ def table_problems(pack) -> list[str]:
     return out
 
 
+def _into_spec(said) -> bool:
+    """``{type: [field, ...]}``: what an action writes."""
+    return isinstance(said, dict) and bool(said) and all(isinstance(t, str) and isinstance(n, list) and n and all(isinstance(x, str) for x in n)
+                                                         for t, n in said.items())
+
+
 def _through_spec(said) -> bool:
     """``UNREAD[action]["through"]``: the action writes only what an action that changes nothing worked out (``nova/through.py``).
     ``into``: the type and fields it writes. ``answered_by``: the parameter Nova fills with who answered. ``keeps``: what of its answer is kept."""
-    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps", "target"} and isinstance(said.get("into"), dict) and bool(said["into"])
-            and all(isinstance(t, str) and isinstance(n, list) and n and all(isinstance(x, str) for x in n) for t, n in said["into"].items())
+    return (isinstance(said, dict) and not set(said) - {"into", "answered_by", "keeps", "target"} and _into_spec(said.get("into"))
             and isinstance(said.get("answered_by", ""), str) and isinstance(said.get("keeps", []), list) and isinstance(said.get("target", []), list))
 
 

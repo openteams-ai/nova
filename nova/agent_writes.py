@@ -750,3 +750,17 @@ def kept_problems(hub, wf, step, a) -> list[str]:
         out.append(f"{where}: {step.through.action if step.through else step.action} is given what an agent kept or was shown, so it may not have {', '.join(said)}: that is written "
                    f"only into records")
     return out
+
+
+def into_problems(hub, wf) -> list[str]:
+    """What an unread step's action says it writes of the run's record (``UNREAD[action]["into"]``), asked against what the answer may be
+    made of as a proposal is read, as ``through`` asks it of a document (``through.answer_problems``; the record itself at the write)."""
+    from . import through, web_access
+    out, rt = [], hub.record_type(wf.record) if wf.record else None
+    table = web_access.unread_of(hub.pack) if hub.pack else {}
+    for s in wf.steps:
+        spec = table.get(s.action or "") or {}
+        if s.unread and not s.through and rt is not None and spec.get("into"):
+            into = {wf.record: [n for names in spec["into"].values() for n in names]}
+            out += [f"step {s.id}: {p}" for p in through.answer_problems(hub, wf, s, rt, into)]
+    return out
