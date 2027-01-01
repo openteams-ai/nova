@@ -648,3 +648,42 @@ def test_a_person_who_may_not_read_what_the_step_names_is_told_the_same_in_its_p
     off_the_list(hub, monkeypatch, ["Audit"], "liam")
     said = shown(hub, run, "liam")["not_shown"]
     assert "may not read audit" in said and "on the View list of Audit" in said
+
+
+def no_agent(hub) -> list[str]:
+    return [n for n in hub.agent_impact_of(None, hub.workflow("look")[0]) if n.startswith("Warning: No agent")]
+
+
+def in_look(hub, who):
+    in_force(hub, looking())
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, who)["roles"]})
+
+
+def test_the_approver_is_warned_of_a_step_no_agent_will_take_and_why(made, monkeypatch):
+    hub, _ = made
+    in_look(hub, AGENT)
+    assert no_agent(hub) == []
+    off_the_list(hub, monkeypatch, ["Audit"], AGENT)
+    said, = no_agent(hub)
+    assert "No agent will take 'Look' in Looking" in said
+    assert "may read audits, which it is shown" in said and "View list of Audit" in said, said
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, "liam")["roles"]})
+    assert "no agent in force is in" in no_agent(hub)[0]
+
+
+def test_the_approver_is_warned_of_a_skill_no_agent_there_has(made):
+    hub, _ = made
+    in_look(hub, AGENT)
+    profile = M(hub, AGENT)["profile"]
+    hub.db.members.set(AGENT, {"profile": {**profile, "skills": [x for x in profile["skills"] if x != SKILL]}})
+    assert f"has the skill {SKILL}" in no_agent(hub)[0]
+
+
+def test_the_approver_is_warned_that_nobody_may_start_one_only_a_person_starts(made, monkeypatch):
+    hub, _ = made
+    in_force(hub, looking())
+    set_access(hub, "look", start=[], exits={"finish": M(hub, "amara")["roles"]})
+    monkeypatch.setattr(hub, "starts_by_hand", lambda wf: True)
+    monkeypatch.setattr(hub, "access_local_start", lambda wid: [])
+    said = [n for n in hub.agent_impact_of(None, hub.workflow("look")[0]) if "may start" in n]
+    assert said == ["Warning: Nobody may start Looking by hand until a group is on its Who may start it list."], said

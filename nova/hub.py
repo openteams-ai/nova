@@ -5802,6 +5802,52 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
         return out
 
+    def _will_take_warnings(self, wf: wfmod.Workflow) -> list[str]:
+        """For whoever approves a workflow (never a refusal, and not said at startup): what of it the run alone would show. A step for an agent that no
+        agent in force will take, and why; and a workflow only a person starts, with no group to start it."""
+        start = self.access_local_start(wf.id)
+        out = []
+        if not (start if start is not None else self._access_start(wf.id)) and self.starts_by_hand(wf):
+            out.append(f"Nobody may start {wf.title} by hand until a group is on its Who may start it list.")
+        for s in wf.steps:
+            if s.kind == "task" and s.agents_may and (s.skill or s.block) and s.exits:
+                if why := self._no_agent(wf, s):
+                    out.append(f"No agent will take '{s.title}' in {wf.title}: {why}")
+        return out
+
+    def _no_agent(self, wf: wfmod.Workflow, step) -> str:
+        """Why no agent in force will take ``step`` of a workflow being approved, as a sentence or two; "" when one will, or when nobody may take
+        it (which is said apart)."""
+        groups = self._checked_takers(wf, step)
+        capability = self.engine._agent_capability(step, groups)
+        if not groups or not capability:
+            return ""
+        here = list({m["id"]: m for g in groups for m in self.active_holders(g) if m["kind"] == "agent"}.values())
+        said = self.group_words(groups)
+        if not here:
+            return f"no agent in force is in {said}, which may take it."
+        able = [m for m in here if capability in (m.get("profile") or {}).get("skills", [])]
+        if not able:
+            return f"none of the agents in {said} has the skill {capability}."
+        types = {wf.record} if "record" in step.context and wf.record else set()
+        if not context_actions.as_workflow(step):   # (there the workflow reads, and what is closed to the agent is refused where it is checked)
+            shown = [got[0] for c in context_actions.entries(step) if (got := context_actions.in_force(self, context_actions.key_in(c)))]
+            for a in [*shown, *provided.in_use(self, step)]:
+                types |= set(a.asks) | ({a.record} if a.reads and a.record else set())
+        types = {t for t in types if self.record_type(t) is not None}
+        closed = {t for m in able for t in types if not self.may_read(m, t)}
+        able = [m for m in able if all(self.may_read(m, t) for t in types) and not any(self.engine.data_bars(m, wf, step))]
+        if not able:
+            if not closed:
+                return f"none of the agents in {said} that has the skill {capability} may read all it is shown."
+            kinds = sorted((self.record_type(t) for t in closed), key=lambda rt: rt.label)
+            return (f"none of the agents in {said} that has the skill {capability} may read "
+                    f"{' and '.join(schema.mid_sentence(rt.plural) for rt in kinds)}, which it is shown. A policy owner puts its group on the "
+                    f"View list of {' and '.join(rt.label for rt in kinds)}.")
+        if not any(self.engine._agent_fits(m, step, capability, otherwise=True) for m in able):
+            return f"none of the agents in {said} that has the skill {capability} may take it at its risk, or with what it reads from outside."
+        return ""
+
     def work_takers(self, step, record: str | None = None) -> list[str]:
         """The groups that take a step's work: those that take the exits out of its state (each exit's own list, or the
         Move list of the record type where it lists none), in order. Empty where no group may take them (no exit lists
@@ -15750,7 +15796,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += self._unnamed_by_type(new)
         notes += self.holds_unsaid(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
-        notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
+        warned = self.workflow_access_warnings(new)
+        notes += [f"Warning: {w}" for w in warned]
+        if not module:   # (a module's lists are given as it is installed)
+            notes += [f"Warning: {w}" for w in self._will_take_warnings(new)
+                      if not (w.startswith("Nobody may start") and any(x.startswith("Nobody may start") for x in warned))]
         notes += [f"Warning: {w}." for w in self.screens_missing(new)]
         notes += [f"Warning: {w}." for w in work_access.in_use(self, [new])]
         return notes

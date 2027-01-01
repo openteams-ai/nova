@@ -101,7 +101,7 @@ def test_a_set_that_moves_the_line_to_another_workflow_says_nothing_of_people(hu
     told = hub.check_together([{"kind": "workflow", "id": "count-flow", "source": FLOW},
                                {"kind": "workflow", "id": "other-flow", "source": SAYING.replace("count-flow", "other-flow")}])
     assert [x["problems"] for x in told] == [[], []]
-    assert [line for x in told for line in x["impact"] if "by hand" in line] == []
+    assert [line for x in told for line in x["impact"] if "by hand" in line and "Who may start" not in line] == []
 
 
 def test_a_set_that_newly_says_it_is_read_against_what_was_in_force(hub):
