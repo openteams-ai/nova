@@ -5889,14 +5889,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return {g for groups in own for g in groups} | (
             permission_lines.on(permission_lines.by_type_of(said.lines_at(self, getattr(step, "under", None)))(rt), "move") if rt is not None else set())
 
-    def waits_under(self, wf, step) -> str | None:
+    def waits_under(self, wf, step, record: str | None = None) -> str | None:
         """The group a step's work waits for, to say so and to hold the item: of the groups that take it (``work_takers``), the first that
         can do it. It can where it takes the kind of member the work is for: an agent's task, one that names an agent, a skill, a block or
         what an agent's answer must meet, is not for people only; any other work, a decision or a task for a person or an agent, is not for
         agents only, so the people's group is named. And, where every way out is for groups it names, it is one of them. None fits: the first of them, and
         nobody where ``everyone`` is among them and the work is a person's, who then finds it as work that everyone takes. None too when
         everyone alone takes it, or nobody may."""
-        takers = self.work_takers(step)
+        takers = self.work_takers(step, record)
         groups = [g for g in takers if g != EVERYONE]
         if not groups or len(takers) == 1:
             return groups[0] if groups else None

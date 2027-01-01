@@ -787,6 +787,13 @@ in the words. Parts are matched by id, so a part given a new id is one removed a
 change, except the order of an automated stage's work and ways out and of the automations on a way. The text's diff is
 folded under the words (**The text, line by line**). With no version in force, everything is new and nothing is marked.
 
+**Who each way will wait for** is said under a proposed version, by the lists as they are: for each piece of work, the
+group it will wait for, and for each way out the groups that may take it (a way with no list of its own goes by the
+Move list). It names groups, never a person or a record.
+
+**Start now** stands on the page for whoever may start the workflow by hand, not for one started from a record's own
+page. Where you may not and you read who may do what, the page says that the Start list is on the **Access** tab.
+
 What the marks on the graph say:
 
 - **AI** on a piece of work: an active agent of this organization could take it (hover for the agents' names).

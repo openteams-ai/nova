@@ -52,6 +52,7 @@ from .. import fields as fieldmod
 from .. import module_package
 from .. import notices as noticesmod
 from .. import permission_lines
+from ..access_edit import EVERYONE
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import person_paths
@@ -5452,6 +5453,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
                 proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
                                  f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
+                                 f'{self._takers_said(then)}'
                                  f'{self.version_records(me, v)}'
                                  f'{self.reach_note(me, [("workflow", wid)])}'
                                  f'<div class="filters" style="margin-top:10px">{buttons}</div></div>')
@@ -5469,13 +5471,28 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            'started. Work that began on it finishes on the version it began on.</p></div>')
         details = ('<aside class="details below"><h3>How it runs</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        start, where = self._start_now(me, wf) if wf is not None else ("", "")
+        main.insert(0, where)
         if wf is not None:   # the workflow and who may start and move it, as tabs
             main.insert(0, self.access_tabs(req, f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a state's own open in a popup)
         return Says(wf.title if wf else wid, f'{"".join(main)}{details}', ("/workflows", "Workflows"),
-                    f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
+                    start + f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                     + (self.bpmn_download_link(wid) if wf else ""),
                     ("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+
+    def _start_now(self, me, wf) -> tuple[str, str]:
+        """A workflow's page: the button that starts it, for whoever may start it by hand, else, for whoever reads its lists, where
+        they are. Neither for work started from the record it is about."""
+        hub = self.hub
+        if wf.record and not (wf.makes or wf.new_record or wf.schedule):
+            return "", ""
+        if hub.start_offered(me, wf) and (not wf.in_spaces or space_starts.startable(hub, me, wf)):
+            return f'<a class="btn primary" href="/start?workflow={e(wf.id)}" data-modal>Start now</a>', ""
+        if not self._may_review_access(me):
+            return "", ""
+        return "", (f'<p class="muted">You cannot start it by hand here. Who may is its Start list, on the '
+                    f'<a href="/workflows/{e(wf.id)}/access">Access tab</a>.</p>')
 
     def _page_own_workflow(self, req, wid):
         """The page of one of Nova's own workflows (``Hub.home_workflows``), which every notice links: what it is for. It has
@@ -5534,6 +5551,36 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         except (NotFound, Invalid):
             return ""
         return "".join(f'<p class="flash warning">{e(x)}.</p>' for x in self.hub.revision_unmoved(wf))
+
+    def _takers_said(self, wf) -> str:
+        """Of a proposed version, whom the work of each state will wait for and who may take each way out, by the lists as they are:
+        groups by name, no record and no person."""
+        hub = self.hub
+        states = {w: s.get("label") or s["id"] for s in (wf.shape or {}).get("states") or [] for w in s.get("work") or []}   # by work
+        ways = {x["id"]: x.get("label") or x["id"] for x in (wf.shape or {}).get("edges") or []}
+
+        def named(groups):
+            return ", ".join("everyone" if g == EVERYONE else hub.group_name(g) for g in groups) or "nobody"
+        rows = []
+        for step in wf.steps:
+            if step.kind not in ("task", "gate") or not step.exits:
+                continue
+            takers = hub.work_takers(step, wf.record)
+            if step.assign_to or step.for_each:
+                waits = "goes to whom the step names"
+            else:
+                under = hub.waits_under(wf, step, wf.record)
+                waits = f"waits for {named([under] if under else [g for g in takers if g == EVERYONE])}"
+            items = "".join(
+                f'<li>{e(ways.get(x, x))}: {e(named(hub.exit_takers(wf.id, x, wf.record, step.under)))}'
+                f'{"" if hub.exit_groups(wf.id, x) else " (who may move such records)"}'
+                f'{e(f". Only {only} may take it.") if (only := self._only_by_words(wf, x)) else ""}</li>' for x in step.exits)
+            rows.append(f'<li>{e(states.get(step.id, ""))}, “{e(step.title)}”: {e(waits)}<ul>{items}</ul></li>')
+        if not rows:
+            return ""
+        spaces = '<p class="muted">A space with a permission specification of its own goes by its Move list.</p>' \
+            if permission_lines.others(hub) else ""
+        return f'<h3>Who each way will wait for</h3><ul>{"".join(rows)}</ul>{spaces}'
 
     def _hand_words(self, v: dict) -> list[str]:
         """What the proposed version ``v`` does to who makes records by hand."""
