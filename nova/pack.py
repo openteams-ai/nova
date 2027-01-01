@@ -204,6 +204,7 @@ class Pack:
     own_params_fn: object = None     # set by the hub: the parameters such an action declares (None: it is not in force)
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
+    takers_fn: object = None         # set by the hub: ``(workflow, step)``, the groups that may take a step of a workflow being checked
     requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
     requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("dms>=24"): id → "24"
     extensions: dict = field(default_factory=dict)  # (kind, id) -> TOML that adds to another part's type or view
@@ -510,7 +511,7 @@ class Pack:
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no group {r!r} (groups: {', '.join(sorted(roles))})")
-            if s.kind == "task" and s.assign_to and (s.escalate_to or s.people_role) and not self.step_takers(s):
+            if s.kind == "task" and s.assign_to and (s.escalate_to or s.people_role) and not (self.takers_fn(wf, s) if self.takers_fn else self.step_takers(s)):
                 problems.append(f"step {s.id}: a task given to one person (assign_to) that no group may take (its ways out "
                                 f"list none, and the Move list of its record type is empty): nobody takes it over, so it has no "
                                 f"escalate_to or people_role")

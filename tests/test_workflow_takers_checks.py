@@ -4,11 +4,16 @@
 The boatyard (tests/packs/neutral): the yard job's first state is estimated (exit ``estimated``, listed for the shipwrights);
 its jobs are in the ``yardwork`` scheme.
 """
+import copy
 import json
 
 import pytest
 
+import specs
+from conftest import M, say_line
+from nova import permission_lines as lines
 from nova.workflows import DefinitionError
+from test_check_together import FLOW
 from test_exit_takers import a_yard
 
 
@@ -104,3 +109,30 @@ def test_a_new_workflow_no_exit_list_and_no_move_list_takes_is_warned_of(tmp_pat
     assert ("Warning: Nobody may take 'Estimate the job' in Yard job: none of the ways out of its state lists a group, and "
             "nobody may move yard job records.") in said, said
     assert hub.move_groups("Nothing") == []   # a type the organization does not have: no group, and nothing raised
+
+
+def test_a_workflow_not_yet_in_force_is_checked_against_the_move_list_of_its_record_type(tmp_path, monkeypatch):
+    """An organization's own workflow is in no file and not in force while it is checked: its steps are taken by the Move list all the same."""
+    hub, _ = a_yard(tmp_path, monkeypatch, lambda doc: None)   # the new id: no list of ``access`` names its exits
+
+    def new(doc):
+        doc.update(id="yard-second")
+        own_work(doc)
+    wf = hub.check_workflow(source(hub, new))
+    assert hub.move_groups("Job") and next(s for s in wf.steps if s.id == "estimate").takers == hub.move_groups("Job")
+
+
+def test_a_move_list_that_only_a_spaces_specification_gives_takes_the_work_of_a_workflow_being_checked(hub):
+    specs.lending(hub)
+    flow = copy.deepcopy(FLOW)
+    flow.update(id="lend-again", title="Lend again")
+    flow["state"][0]["work"][0].update(assign_to="{{record.meta.created_by}}", due="2d", escalate_to="workshop-technician")
+    say_line(hub, "EquipmentLoan", move=[])
+    assert any("no group may take" in p for p in problems_of(hub, json.dumps(flow)))
+    lists = {a: ["workshop-technician"] for a in ("view", "create", "edit", "move", "delete")}
+    spec = specs.approve(hub, f"{lines.TYPE}/" + hub.create_record(M(hub, "rana"), lines.TYPE, {
+        "name": "Shed work", lines.LINK: {"reference": lines.STANDARD_RECORDS},
+        "lines": [{"types": ["EquipmentLoan"], **lists}, {"types": ["Space"], "view": ["everyone"]}]})["id"], by="rana")
+    specs.space(hub, "Shed", permission_specification=spec)
+    wf = hub.check_workflow(json.dumps(flow))
+    assert next(s for s in wf.steps if s.id == "lend").takers == ["workshop-technician"]

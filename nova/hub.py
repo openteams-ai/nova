@@ -2888,6 +2888,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         pack.actions_fn = self.own_action_keys
         pack.own_params_fn = self.own_action_params
         pack.types_fn = self.type_ids
+        pack.takers_fn = self._checked_takers
         pack.made_fn = self._made_rows
 
     def _type_key(self, rtype: str, rec: dict | None = None) -> str | None:
@@ -13730,6 +13731,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         under = reachmod.Reach(self, None).follows(ref or "")
         return [dataclasses.replace(s, under=under) for s in steps]
 
+    def _checked_takers(self, wf: wfmod.Workflow, step) -> list[str]:
+        """The groups that may take ``step`` of a workflow that is being checked, which need not be in force: those of its exits and, where
+        one lists none, of the Move list of its record type under any permission specification a record of it may stand under
+        (``flows.places``), or the one a type only proposed will get; and those the organization's files say."""
+        from .flows import places as places_of
+        rt = self.record_type_for_reading(wf.record) if wf.record else None
+        places = places_of(self, rt) if rt is not None else [None]
+        groups = [g for under in places for g in self.work_takers(dataclasses.replace(step, under=under), wf.record)]
+        if step.kind in ("task", "gate") and step.exits:
+            groups += sorted(permission_lines.on_coming(self, wf.record, "move"))
+        return list(dict.fromkeys([*groups, *self.pack.step_takers(step)]))
+
     def _with_takers(self, wf: wfmod.Workflow) -> wfmod.Workflow:
         """A workflow read for this hub: each step finds the groups that take its work in the access lists now in force
         (``work_takers``), so a change to a list is read by the workflows already read."""
@@ -14431,6 +14444,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 wf = self._with_takers(wfmod.parse(source))
             except wfmod.DefinitionError:
                 raise exc from None
+        for s in wf.steps:
+            s._resolve = partial(self._checked_takers, wf)
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
         problems += [p for p in self._own_action_problems(wf) if p not in problems]
         problems += [p for p in context_actions.problems(self, wf) if p not in problems]
