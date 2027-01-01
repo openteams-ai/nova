@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M, private
 import specs
-from nova import data_request, drawing_agent, drawings, pictures, specifications
+from nova import acting, data_request, drawing_agent, drawings, mcp, pictures, specifications
 from nova.hub import Denied, Invalid, member_ref
 from nova.panel import Here
 from nova.web.server import App
@@ -173,3 +173,20 @@ def test_the_form_offers_the_drawings_in_force_and_the_reader_s_own_drafts(space
     hub.move_record(boss, names["Boxes"], "in-force", signature={"meaning": drawings.APPROVED, "seen": hub.record_digest(boss, names["Boxes"])})
     page = spaces.form("rana", f"/records/SpacePicture/new?owned_by={spaces.website}")
     assert [n for n, ref in names.items() if f'value="{ref}"' in page] == ["Boxes", "Dots"]
+
+
+def test_a_chat_that_moves_a_picture_is_answered_with_the_question_and_moves_nothing(spaces):
+    """A picture is moved by saying where it is kept: no tool of places moves it."""
+    hub, ref = spaces.hub, spaces.picture(spaces.website)
+    with acting.acting_for(hub, M(hub, "rana"), "desk-model") as me:
+        ts = mcp.all_tools(hub, me, ["core", "spaces", "organization"])
+        [tool] = [t["name"] for t in ts if t["name"].endswith("__update_spacepicture")]
+        change = {"id": ref.split("/")[1], "version": "1", "owned_by": spaces.fair}
+        kept = lambda: pictures.home(hub.record_type("SpacePicture"), hub.read_record(M(hub, "rana"), ref))  # noqa: E731
+        got = mcp.call_tool(hub, mcp.ALL, me, tool, change, ts=ts)
+        said, text = got["structuredContent"], got["content"][0]["text"]
+        assert said["moved"] is False and kept() == spaces.website
+        assert "It draws what is kept in Spring fair from then on." in text and "ask them" in text
+        got = mcp.call_tool(hub, mcp.ALL, me, tool, {**change, "confirm": said["confirm"]}, ts=ts)
+        assert not got["isError"], got["content"][0]["text"]
+    assert kept() == spaces.fair
