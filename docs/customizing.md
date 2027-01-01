@@ -1778,6 +1778,8 @@ own page lists what was changed here.
   pass what the version needs (it fails).
 - Where the module no longer has the action, or the module is removed, the version is retired with it, and one that waits is closed.
   It comes back, as it was approved, with a version of the module that has the action again.
+  Whoever approves that module version reads that it comes back, and where it no longer fits. Where its stored text is no longer
+  what was approved, it does not come back: the module's own runs, and the action's page says so.
 - Where the module moves the action from `pack.py` into `actions/`, the version stays in force and the module's new text is proposed
   to be compared.
 

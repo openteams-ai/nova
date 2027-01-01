@@ -198,17 +198,60 @@ def drift(hub, actor: dict, part, params: dict, outputs: dict, coming: dict | No
         if only not in (None, aid) or not (theirs := _signature(part, aid, params, outputs)):
             continue
         a = hub.action(aid)[0]
-        differs = _differences(a, *theirs)
-        if theirs[0] is not None:
-            differs += [f"params: yours needs {f['name']}, which the module's action is no longer given" for f in a.params
-                        if f.get("required") and f.get("default") is None and f["name"] not in {t["name"] for t in theirs[0]}]
-        if differs:
-            out.append((aid, differs, _steps_that_fail(hub, actor, a, theirs, coming or {})))
+        if found := _moved_on(hub, actor, a, theirs, coming or {}):
+            out.append((aid, *found))
     return out
+
+
+def _moved_on(hub, actor: dict, a, theirs, coming: dict) -> tuple | None:
+    """``(what differs, the steps)`` of the version ``a`` beside what the module says of its action, or None where nothing does."""
+    differs = _differences(a, *theirs)
+    if theirs[0] is not None:
+        differs += [f"params: yours needs {f['name']}, which the module's action is no longer given" for f in a.params
+                    if f.get("required") and f.get("default") is None and f["name"] not in {t["name"] for t in theirs[0]}]
+    return (differs, _steps_that_fail(hub, actor, a, theirs, coming)) if differs else None
+
+
+def _as_approved(hub, row: dict | None) -> bool:
+    """Whether the stored text of a version is still the text the track sealed as approved."""
+    from .hub import Invalid
+    try:
+        hub._require_sealed("action", row or {})
+    except (Invalid, KeyError):
+        return False
+    return True
+
+
+def returning(hub, mid: str) -> list[tuple[str, dict | None]]:
+    """``[(action id, row)]`` of the versions that went with an action of the module ``mid`` and have not come back. The row is None
+    where its stored text is no longer what was approved: it does not come back."""
+    out = []
+    for aid in sorted({e["subject"].partition(":")[2] for e in hub.track.trusted({"action": "action.put_aside", "data.module": mid})}):
+        if aside(hub, aid):
+            row = hub.db.action_versions.get(f"{aid}@{_last(hub, aid)['data']['version']}")
+            out.append((aid, row if _as_approved(hub, row) else None))
+    return out
+
+
+def coming_back(hub, actor: dict, part, params: dict, outputs: dict, coming: dict) -> list[tuple]:
+    """For the review of ``part`` as it is coming: ``[(action id, comes back, says, what differs, the steps)]`` of :func:`returning`.
+    ``says``: what was read of the module tells that it has the action."""
+    out = []
+    for aid, row in returning(hub, part.id):
+        theirs = row and _signature(part, aid, params, outputs)
+        found = _moved_on(hub, actor, actionsmod.parse(row["source"]), theirs, coming) if theirs else None
+        out.append((aid, row is not None, says(part, aid, params, outputs), *(found or ([], []))))
+    return out
+
+
+def not_restored(hub, aid: str) -> bool:
+    """Whether a version of ``aid`` did not come back with its action because its stored text had changed."""
+    return "." in aid and (_last(hub, aid) or {}).get("action") == "action.not_restored"
 
 
 def _last(hub, aid: str) -> dict | None:
     return next(iter(hub.track.trusted({"subject": f"action:{aid}", "action": {"$in": ["action.put_aside", "action.restored",
+                                        "action.not_restored",
                                         "action.approved"]}}, sort=[("seq", DESC)], limit=1)), None)
 
 
@@ -242,11 +285,14 @@ def put_aside(hub, actor: dict, mid: str, gone, why: str, root: int) -> list[str
 
 
 def restore(hub, actor: dict, part, root: int) -> None:
-    """Put back in force the versions that went with an action ``part`` has again: the text that was approved, as a new version."""
-    for aid in sorted({e["subject"].partition(":")[2] for e in hub.track.trusted({"action": "action.put_aside", "data.module": part.id})}):
-        if not brings(part, aid) or not aside(hub, aid):
+    """Put back in force the versions that went with an action ``part`` has again: the text that was approved, as a new version.
+    One whose stored text has changed since stays out, and the module's own stands."""
+    for aid, held in returning(hub, part.id):
+        if not brings(part, aid):
             continue
-        held = hub.db.action_versions.get(f"{aid}@{_last(hub, aid)['data']['version']}")
+        if held is None:
+            hub.track.append(actor, "action.not_restored", f"action:{aid}", cause=root, data={"module": part.id})
+            continue
         version = (hub.db.action_versions.max("version", {"action_id": aid}) or 0) + 1
         note = f"Back with the {part.id} module"
         hub.db.action_versions.update({"action_id": aid, "status": "active"}, {"$set": {"status": "retired"}}, many=True)

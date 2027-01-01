@@ -167,7 +167,17 @@ class ModuleActionPages:
         gone = "".join(f'<div class="warn"><p><b>Your version of {e(aid)} goes with it</b>: this version no longer says it has the '
                        f'action. Where it has not, yours is retired and comes back with a version that has it.</p></div>'
                        for aid in plan.get("own_aside") or ())
-        return gone + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
+        back = ""
+        for aid, whole, has, differs, steps in replaced.coming_back(self.hub, me, look, look.action_params, look.action_outputs, coming):
+            if not whole:
+                back += (f'<div class="warn"><p><b>Your version of {e(aid)} does not come back</b>: its stored text is not the text that was '
+                         f'approved. The module’s own runs. Run <code>nova verify</code>.</p></div>')
+                continue
+            back += (f'<div class="warn"><p><b>Your version of {e(aid)} comes back in force</b> '
+                     + ("with this version, and runs in place of the module’s." if has else "if this version has the action.") + "</p></div>")
+            if differs:
+                back += self.drift_html([(aid, differs, steps)], ", as it is coming")
+        return gone + back + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
 
     def own_version_offer(self, me, key: str) -> str:
         """On the page of a module's Python action: making a version of it that stands in for it, or why there is none to make."""

@@ -664,7 +664,10 @@ class ActionPages:
                         f'<details class="section"><summary>The module’s own code</summary><pre class="code">{e((packmod.code_of(module) or "").rstrip())}</pre></details>')
         if act and "." in aid and not active["module"] and (got := replaced.of_module(hub, aid)):   # the module moved on since
             main.append(self.drift_html(replaced.drift(hub, me, got[0], hub.pack.action_params, hub.pack.action_outputs, only=aid), ""))
-        if act is None and replaced.aside(hub, aid):
+        if act is None and replaced.not_restored(hub, aid):
+            main.append('<div class="flash warning" role="status"><p>Your version did not come back with the module: its stored text is not '
+                        'the text that was approved, so the module’s own is what runs. Run <code>nova verify</code>, or propose your version again.</p></div>')
+        elif act is None and replaced.aside(hub, aid):
             main.append('<div class="flash warning" role="status"><p>Its module no longer has this action, so your version was retired '
                         'with it. It comes back with the action.</p></div>')
         elif act is None and theirs and any(v["status"] == "retired" for v in versions):

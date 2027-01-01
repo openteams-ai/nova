@@ -400,6 +400,32 @@ def test_a_version_that_came_back_is_as_approved_to_nova_s_own_check(tmp_path, m
     assert hub.verify()["problems"] == [] and said(greeted(hub)[1]) == "ours"
 
 
+def test_who_approves_the_module_again_reads_that_the_version_comes_back_and_where_it_no_longer_fits(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    remove_module(hub, M(hub, "lee"), "pump")
+    assert "Your version of pump.hello comes back in force</b> with this version" in get(hub, "/modules/pump", "kai")
+    assert "no longer fits" not in get(hub, "/modules/pump", "kai")
+    newer(hub, mods, "3", GREET + GREETING, PASSES)
+    review = get(hub, "/modules/pump", "kai")
+    assert "comes back in force</b> with this version" in review and "passes greeting" in review, re.sub("<[^>]+>", " ", review)[-2500:]
+
+
+def test_a_version_whose_stored_text_has_changed_since_does_not_come_back(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    stand_in(hub, remarks.dumps(PY))
+    remove_module(hub, M(hub, "lee"), "pump")
+    row = hub.db.action_versions.get("pump.hello@1")
+    hub.db.action_versions.update({"_id": row["_id"]}, {"$set": {"source": row["source"].replace("ours", "altered")}})
+    assert "Your version of pump.hello does not come back</b>" in get(hub, "/modules/pump", "kai")
+    _put_in(hub, "pump")
+    assert not hub.db.action_versions.exists({"action_id": "pump.hello", "status": "active"})
+    assert said(greeted(hub)[1]) != "altered"
+    assert "did not come back with the module" in get(hub, "/actions/pump.hello")
+    stand_in(hub, remarks.dumps(PY))   # (and it can be written again)
+    assert said(greeted(hub)[1]) == "ours" and "did not come back" not in get(hub, "/actions/pump.hello")
+
+
 def test_a_replaced_action_stands_once_in_the_list_beside_the_page(tmp_path, mods):  # noqa: F811
     hub = python_module(tmp_path, mods)
     assert get(hub, "/actions/pump.hello").count('<li><a href="/actions/pump.hello"') == 1
