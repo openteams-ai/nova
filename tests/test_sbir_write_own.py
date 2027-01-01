@@ -2,6 +2,7 @@
 organization's own (``modules/sbir/own``, #770): the two actions only work out the words, and document control's ``dms.write-words`` writes
 them into the batch's Word document. The firm, the web and the stand-in agents are those of ``test_sbir_research``."""
 import json
+import re
 
 import pytest
 
@@ -173,3 +174,19 @@ def test_known_in_is_written_out_and_names_a_file_only_a_workflow_writes_and_the
         assert any("only a workflow writes" in p for p in refused.value.problems), (name, refused.value.problems)
     lines = agent_writes.told(team, team.workflow(BATCH)[0])
     assert any("addresses that stand in its field “What was read” count as opened" in line for line in lines), lines
+
+
+def test_a_document_the_analyst_was_not_shown_is_not_named_in_the_review(team, monkeypatch):
+    company_documents(team)
+    ref = opened(team)
+    inner, cited = team._lib.drafts._scripted_parts, []
+
+    def made_up(topic, docs):
+        parts = inner(topic, docs)
+        cited.extend(re.findall(r"\[\[(DOC-\d+)\]\]", parts["matches"]))
+        return {**parts, "angle": "Build on [[DOC-999]] and [[A paper nobody wrote]]."}
+    monkeypatch.setattr(team._lib.drafts, "_scripted_parts", made_up)
+    agents(team)
+    text = words_of(team, ref)
+    assert "Build on (a document could not be confirmed) and (a document could not be confirmed)." in text
+    assert cited and cited[0] in text and "DOC-999" not in text and "nobody wrote" not in text

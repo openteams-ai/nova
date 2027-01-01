@@ -8,6 +8,18 @@ NOTES = {"asks": "What the topic asks for", "matches": "Past work that matches",
          "fit": "Fit", "recommend": "Recommended", "reason": "Why"}
 HEAD = re.compile(r"^[ \t]*#+[ \t]*", re.M)
 REDO = "redo: "   # the redraft's sections of the scratchpad
+DOC_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
+NO_DOCUMENT = "(a document could not be confirmed)"
+
+
+def confirmed(sections, nova):
+    """The sections with each ``[[...]]`` that names no document the analyst was shown a passage of replaced by words that say so: a review
+    holds no key a model made up."""
+    if not any("[[" in words for sec in sections for words in sec["parts"].values()):
+        return sections
+    shown = {k.casefold() for work in ("review", "redo") for k in nova.shown(work)["keys"]}
+    kept = lambda m: m.group(0) if " ".join(m.group(1).split()).casefold() in shown else NO_DOCUMENT
+    return [{**sec, "parts": {n: DOC_LINK.sub(kept, words) for n, words in sec["parts"].items()}} for sec in sections]
 
 
 def one(value):
@@ -105,7 +117,7 @@ def run(input, nova):
         raise ValueError("the analyst's draft has no text to write")
     rows = fields.get("topics") or []
     ids = row_ids(rows)
-    sections = sections_of(params.get("kept"), rows, ids)    # what the agent noted is written also when a person finished its work
+    sections = confirmed(sections_of(params.get("kept"), rows, ids), nova)    # what the agent noted is written also when a person finished its work
     notes = notes_of(sections, params.get("assessments"))
     text = review(params, sections, notes, ids)
     title = one(fields.get("title")) or "SBIR batch"

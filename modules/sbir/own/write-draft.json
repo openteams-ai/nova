@@ -6,6 +6,7 @@
   "record": "SbirBatch",
   "reads": ["title", "period", "run", "topic_count", "topics", "keeper"],
   "groups": ["sbir-lead"],
+  "asks_shown": ["review", "redo"],
   "params": [
     {
       "name": "title",
