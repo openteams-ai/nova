@@ -488,7 +488,7 @@ def _over_words(rec: dict) -> str:
         return said
     if rec.get("submitted_on"):
         return f"It was submitted to the agency on {str(rec['submitted_on'])[:10]}. The agency has not answered yet."
-    return "It was withdrawn." if rec.get("status") == "withdrawn" else "It is no longer worked on."
+    return "It was withdrawn." if rec.get("withdrawn_reason") or rec.get("withdrawn_because") else "It is no longer worked on."
 
 
 def _has(hub, at: dict) -> str:

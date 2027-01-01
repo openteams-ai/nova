@@ -486,6 +486,12 @@ STANDINS = {"sbir-review": _review_standin, "sbir-fill": _fill_standin,
 
 
 # ------------------------------------------------------------------------------------------------------------ checks
+def _frozen(hub, record: dict) -> bool:
+    """Whether its workflow holds what is in the submission frozen where it stands, which is where it is withdrawn."""
+    rt, _ = hub.moves_on(record)
+    return rt is not None and hub.package_hold(rt, rt.state_of(record)) == "frozen"
+
+
 def check_final_once_released(record: dict, hub, before=None) -> list[str]:
     """sbir.final-once-released, a rule of every write of a batch or a submission. They are controlled documents that sit in
     their own workflow's hands: a released one is the record of what was decided and stays released (it is never revised, sent back or
@@ -502,11 +508,11 @@ def check_final_once_released(record: dict, hub, before=None) -> list[str]:
         return []
     if now == "retiring":
         return [f"A {kind} is never proposed for superseding: it is released, and stays so."]
-    if kind == "batch" and now == "review":
+    if kind == "batch" and hub.marked(record, "locked") and not hub.marked(record, "in_force"):
         return ["A batch is released by the lead's decision, never sent for review."]
     if kind == "batch" and hub.marked(record, "put_aside"):
         return ["A batch is never discarded: it is released when its month closes, even with no new topics."]
-    if kind == "submission" and now == "withdrawn" and not str(record.get("withdrawn_reason") or record.get("withdrawn_because") or "").strip():
+    if kind == "submission" and _frozen(hub, record) and not str(record.get("withdrawn_reason") or record.get("withdrawn_because") or "").strip():
         return ["Withdraw a submission from its work (Withdraw it), which asks why: it is not withdrawn by hand."]
     return []
 

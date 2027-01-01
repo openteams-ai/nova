@@ -119,6 +119,12 @@ def _profile(hub, row: dict, at: str = ""):
     return _lb().solicitation.profile_for(hub, row.get("solicitation_number"), at)
 
 
+def _withdrawn(hub, pkg: dict) -> bool:
+    """Whether the submission was withdrawn: before it was sent (its workflow holds what is in it frozen where it stands), or after."""
+    rt, _ = hub.moves_on(pkg)
+    return pkg.get("result") == "withdrawn" or rt is not None and hub.package_hold(rt, rt.state_of(pkg)) == "frozen"
+
+
 def cap_problems(hub, rows: list[dict], at: str = "", member: dict | None = None) -> list[str]:
     """In words, each solicitation whose proposal cap (``max_proposals`` of its in-force profile) the accept would pass: the
     submissions already made for it that are not withdrawn (withdrawn, or withdrawn after it was submitted), plus the topics of ``rows``
@@ -131,7 +137,7 @@ def cap_problems(hub, rows: list[dict], at: str = "", member: dict | None = None
     out = []
     for key, (profile, row, new) in by.items():
         kept = [p for p in hub.records.search("SbirPackage", limit=None)
-                if _one(p.get("solicitation_number")).casefold() == key and p.get("status") != "withdrawn" and p.get("result") != "withdrawn"]
+                if _one(p.get("solicitation_number")).casefold() == key and not _withdrawn(hub, p)]
         cap = int(profile["max_proposals"])
         apart = visibility.unsaid(hub, member, [f"SbirSolicitation/{profile['id']}", *(f"SbirPackage/{p['id']}" for p in kept)], at) if at else set()
         kept, every = [p for p in kept if f"SbirPackage/{p['id']}" not in apart], len(kept)
