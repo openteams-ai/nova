@@ -5457,12 +5457,15 @@ class RecordPages:
         """A transition screen: what a move asks for (its fields, a comment, a signature) before the record moves."""
         me, hub = req["me"], self.hub
         rt = hub.record_type(rtype)
-        if not rt or not rt.lifecycle:
-            raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
+        if not rt:
+            raise Invalid(f"there is no record type {rtype}")
         rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}", stored=True))
+        moved = hub.type_for(rt, rec)   # the states and moves of the workflow this record follows: a type has none of its own
+        if not moved.lifecycle:
+            raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
         to, back = req["query"].get("to", ""), self.safe_back(req["query"].get("_back"))
-        t = hub.type_for(rt, rec).transition(rt.state_of(rec), to)
-        if t and to in (rt.lifecycle.get("gone") or []) and not t["asks"] and not t["sign"]:   # deleting: its dialog asks why
+        t = moved.transition(moved.state_of(rec), to)
+        if t and to in (moved.lifecycle.get("gone") or []) and not t["asks"] and not t["sign"]:   # deleting: its dialog asks why
             raise self._redirect(self.delete_href(f"{rtype}/{rid}", back))
         return self._move_page(req, rt, rec, to, back=back)
 

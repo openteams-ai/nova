@@ -291,3 +291,16 @@ def test_a_coordinator_is_offered_them_all_and_others_the_picture(centre):
 def test_the_lessons_do_not_say_that_anything_is_easy():
     said = " ".join(s["say"] for x in setting_up() for s in x.steps).lower()
     assert not re.search(r"\b(simply|just|easy|easily)\b", said)
+
+
+def test_the_pull_back_the_lessons_make_opens_from_the_repairs_page(centre):
+    """A checked repair offers "Not fixed yet…", and what it opens moves it back: the type has no states of its own, the workflow has."""
+    repair = next(r for r in centre.search_records(centre.member("david"), "Repair", limit=None) if r["what"] != world.SAFETY_CHECK)
+    ref = f"Repair/{repair['id']}"
+    michael = centre.member("michael")
+    for _ in ("take", "repair"):   # the caretaker takes it, then repairs it
+        item = next(i for i in centre.engine.inbox(michael) if i.get("record") == ref)
+        centre.engine.complete(michael, item["id"], {}, assign={"repair/repair": "michael"})
+    assert centre.records.read("Repair", repair["id"])["status"].endswith("checked")
+    page = seen(centre, "sarah", f"/records/{ref}/move?to=fixing")
+    assert "Not fixed yet" in page and f'action="/records/{ref}/move"' in page, page[:600]
