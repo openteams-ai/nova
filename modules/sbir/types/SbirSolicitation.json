@@ -13,7 +13,6 @@
   "scheme": "sbir",
   "order": 55,
   "title": "{solicitation_number}[: {title}]",
-  "assignee": "keeper",
   "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options, format and what it is scored by.",
   "workflow": {
     "id": "sbir-solicitation"
@@ -51,6 +50,7 @@
       "name": "keeper",
       "label": "Owner",
       "type": "member",
+      "assignee": true,
       "roles": ["sbir-lead"],
       "required": true,
       "help": "the SBIR lead who checks the profile"

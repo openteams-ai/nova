@@ -13,7 +13,6 @@
   "plural": "Agencies",
   "scheme": "sbir",
   "title": "{name}",
-  "assignee": "responsible",
   "summary": "The agency a solicitation comes from.",
   "field": [
     {
@@ -35,6 +34,7 @@
       "name": "responsible",
       "label": "Owner",
       "type": "member",
+      "assignee": true,
       "help": "the member who answers for the relationship with the agency"
     },
     {
