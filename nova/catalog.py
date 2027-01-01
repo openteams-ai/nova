@@ -3525,8 +3525,11 @@ class CatalogMixin:
             return [*t.checks, *(c for m in moves for c in m.get("check") or [])]
 
         had = {(c.get("code"), c.get("must")) for t in (old, *map(self.record_type, rt.ancestors)) if t is not None for c in said(t)}
+        new = [c for c in said(rt) if (c.get("code"), c.get("must")) not in had]
+        if new and self.db.type_versions.exists({"type_id": rt.id, "status": {"$in": ["active", "retired"]}, "source": rt.source}):
+            return []   # the text of a version that was in force, as going back from an upgrade proposes it
         return [f"check {c.get('code') or c['must']!r}: a record type has no checks. Put a gate on the way out in the workflow, "
-                f"or on its start" for c in said(rt) if (c.get("code"), c.get("must")) not in had]
+                f"or on its start" for c in new]
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
         from .hub import Invalid
