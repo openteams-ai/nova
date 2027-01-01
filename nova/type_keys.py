@@ -17,16 +17,19 @@ from . import remarks
 
 # ``dropped_notes`` stays: it names fields the type no longer has, so that old signatures still verify, and must not depend on
 # which workflow is in force.
+#
+# A type's ``scheme`` stays, as decided: it names the class the type's records go by. Who may do what with a class is a
+# permission specification's to say (#782). A field's own ``scheme`` is not part of that: it is still listed under space.
 
 PLACES = ("stays", "workflow", "space", "screen", "goes", "decide")
 
 WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
     "": {
         "stays": "id label plural summary key field extends base abstract title short_title slug version strict "
-                 "object_references parent owner link links number one_file dropped_notes",
+                 "object_references parent owner link links number one_file dropped_notes scheme",
         "workflow": "lifecycle check signature agent_drafts made_by instead_of change_kind_by package keep "
                     "active",
-        "space": "scheme access members workflow space",
+        "space": "access members workflow space",
         "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
         "goes": "part_of unique pattern_field due assignee",
         "decide": "subject contact followers also offered_in",
