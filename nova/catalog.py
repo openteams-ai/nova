@@ -1680,6 +1680,16 @@ class CatalogMixin:
         """One read of every type's rows, those in force and those before them, not one per type (this runs on every record write)."""
         return self._row_once(("rows", "type"), lambda: list(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})))
 
+    def _type_history(self) -> dict[str, list[dict]]:
+        """Each type's rows that are or were in force, newest first, until a definition changes. Of the rows every walk of the
+        types reads (``_type_rows``), so that a walk that asks pays nothing for it."""
+        def work():
+            out: dict[str, list] = {}
+            for row in sorted(self._type_rows(), key=lambda r: -r["version"]):
+                out.setdefault(row["type_id"], []).append(row)
+            return out
+        return self._worked_out(("type history",), work)
+
     def _record_types_read(self, rows: list[dict] | None = None, used: bool = True) -> dict[str, schema.RecordType]:
         with self._rows_for_a_walk():
             return self._record_types_walked(rows, used)

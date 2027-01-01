@@ -142,17 +142,11 @@ def held(hub, rt) -> list[dict]:
 
 def _versions(hub, tid: str) -> list[dict | None]:
     """Each version of the type that has been in force, newest first, as data; None for one that can't be read."""
-    def rows():
-        out: dict[str, list] = {}
-        for row in sorted(hub._type_rows(), key=lambda r: -r["version"]):
-            out.setdefault(row["type_id"], []).append(row["source"])
-        return out
-
     def read():
         found = []
-        for source in hub._worked_out(("type sources",), rows).get(tid, ()):
+        for row in hub._type_history().get(tid, []):
             try:
-                found.append(remarks.raw(source))
+                found.append(remarks.raw(row["source"]))
             except remarks.TextError:
                 found.append(None)
         return found

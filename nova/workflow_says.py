@@ -20,7 +20,6 @@ from __future__ import annotations
 import copy
 
 from . import remarks, schema
-from .store import DESC
 from .workflows import DefinitionError
 
 
@@ -81,7 +80,7 @@ def _former(hub, tid: str, key: str) -> dict | None:
 
     def work():
         after = None
-        for row in hub.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
+        for row in hub._type_history().get(tid, []):
             try:
                 hub._require_sealed("type", row)
                 said = remarks.loads(row["source"]).get(key)
@@ -174,7 +173,7 @@ def _taken_out(hub, tid: str) -> bool:
     """Whether the organization took ``agent_drafts`` out of the type ``tid`` in a version of its own."""
     def work():
         after = None
-        for row in hub.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
+        for row in hub._type_history().get(tid, []):
             try:
                 if "agent_drafts" in remarks.loads(row["source"]):
                     return after is not None and not after.get("module")
