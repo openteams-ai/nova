@@ -97,6 +97,8 @@ class SpecificationChanges:
         kind, (was, itself) = rt.id, effects.compared_with(self.hub, ref)
         if not itself and self._record_closed(me, f"{kind}/{specifications.STANDARD}"):
             was = None
+        if ref.partition("/")[2] != specifications.STANDARD:   # (a change of Standard's own lines is said as it is)
+            was, rec = (None if was is None else effects.filled(self.hub, kind, was)), effects.filled(self.hub, kind, rec)
         seen, hidden = self.spaces_told(me, specifications.spaces_using(self.hub, ref))
         said = "".join(f"<li>{self._step_said(me, step, seen, bool(seen or hidden), ref)}</li>" for step in effects.steps(self.hub, kind, was, rec))
         lead = "" if itself or was is None else '<p class="muted">Compared with Standard, which a space goes by until it is given another.</p>'

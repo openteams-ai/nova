@@ -9,7 +9,7 @@ Nothing here asks who is reading: a page names a workflow, a screen or a group o
 """
 from __future__ import annotations
 
-from . import permission_lines, schema, space_panel
+from . import permission_lines, plain, schema, space_panel
 from . import specifications as specs
 
 SLOTS = ("create", "view", "edit")   # the screens of a type side by side, as people meet them (``schema.OPS`` in another order)
@@ -140,7 +140,19 @@ def unlike_standard(hub, kind: str, said: dict | None) -> set:
         named = {(r["type"], r.get("action")) for r in rows(said, "screens")}
         said = {**(said or {}), "screens": [*rows(said, "screens"), *(r for r in rows(standard, "screens") if r.get("action") not in (*schema.OPS, schema.BESIDE)
                                                                      and (r["type"], r.get("action")) not in named)]}
-    return unlike(hub, kind, standard, said)
+    return unlike(hub, kind, standard, filled(hub, kind, said))
+
+
+def filled(hub, kind: str, said: dict | None) -> dict | None:
+    """``said`` with the lines of Standard about every type that hold where it says none (``specs.workflow_of``): another specification
+    than Standard, as it comes to."""
+    if not (kind == specs.WORKFLOWS or kind == specs.RECORDS and specs.joined(hub)):
+        return said
+    standard = specs.says(hub, plain.standard(hub)) or {}
+    named = {r["type"] for r in rows(said, "workflows")}
+    more = [r for r in rows(standard, "workflows") if r["type"] not in named and plain.every_type(hub, r.get("workflow"))
+            and not plain.own_workflow(hub, r["type"])]
+    return {**(said or {}), "workflows": [*rows(said, "workflows"), *more]} if more else said
 
 
 # ------------------------------------------------------------------------------------------------ what a change does

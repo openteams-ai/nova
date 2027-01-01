@@ -242,11 +242,12 @@ class SpaceSetupPages:
             return ""
         offered = set(effects.offered(hub, specifications.says(hub, new)))
         steps = [(what, [t for t in types if hub.may_read(me, t)]) for what, types in
-                 (effects.steps(hub, specifications.RECORDS, specifications.says(hub, old), specifications.says(hub, new)) if old != new else ())
+                 (effects.steps(hub, specifications.RECORDS, *(effects.filled(hub, specifications.RECORDS, specifications.says(hub, x))
+                                                              for x in (old, new))) if old != new else ())
                  if what in ("in", "out")]
         steps = [(what, types) for what, types in steps if types]
         for kind in specifications.REPLACED:
-            said = (specifications.says(hub, x[kind]) or {} for x in (was, now))
+            said = (effects.filled(hub, kind, specifications.says(hub, x[kind]) or {}) for x in (was, now))
             steps += [s for s in effects.steps(hub, kind, *said) if s[0] == "panel" or s[1] in offered and hub.may_read(me, s[1])]
         seen = [] if self._record_closed(me, ref) else [ref]
         return "".join(f"<li>{self._step_said(me, s, seen, s[0] == 'screen')}</li>" for s in steps)

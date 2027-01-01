@@ -6,7 +6,7 @@ import re
 import pytest
 
 from conftest import M, dms_org, item_for, tree_org
-from nova import views
+from nova import plain, views
 from nova.hub import Invalid
 from nova.pack import MODULES_DIR
 from nova.workflows import DefinitionError
@@ -40,7 +40,9 @@ SERVICE = flow("service-flow", "Serve", ("asked", "Asked", "waiting", False), ("
 
 
 @pytest.fixture
-def shop(hub):
+def shop(hub, monkeypatch):
+    # The views here are of the workflows that spaces give, so these types are given no "plain" (test_plain_workflow has that).
+    monkeypatch.setattr(plain, "keep", lambda *a, **k: None)
     tree_org(hub)
     try:
         in_force(hub, ("type", DEAL), ("type", NOTE), ("workflow", SALES), ("workflow", SERVICE))

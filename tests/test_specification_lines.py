@@ -101,7 +101,7 @@ def test_a_line_says_the_workflow_with_its_states_and_offers_the_others_about_th
     assert re.findall(r'<span class="spec-state \w+">([^<]+)</span>', said) == ["Asked for", "In the post", "Back"] and "Differs from Standard" in said
     change(yard, flows, name="Yard")
     form = line(_get(yard, "liam", f"/records/{flows}?edit=1"), "Equipment loan")
-    assert re.findall(r'<input type="radio" name="workflows\.0\.workflow" value="([^"]*)"( checked)?', form) == [("", ""), (POST, " checked")]
+    assert re.findall(r'<input type="radio" name="workflows\.0\.workflow" value="([^"]*)"( checked)?', form) == [("", ""), ("plain", ""), (POST, " checked")]
     assert "Differs from Standard" in form
 
 
@@ -174,3 +174,9 @@ def test_a_field_somebody_added_is_there_below_and_a_column_somebody_added_bring
     in_force(yard, ("type", {**doc, "field": [more if f is table else f for f in doc["field"]]}))
     form = _get(yard, "liam", f"/records/{ref}?edit=1")
     assert 'name="workflows.0.why"' in form and 'class="spec-follows"' not in form and "Lend by post" not in _get(yard, "liam", f"/records/{ref}").partition('id="says-h"')[2].partition("</section>")[0]
+
+
+def test_what_a_specification_would_change_says_nothing_of_the_types_it_leaves_to_standard(yard):
+    ref = draft(yard, WORKFLOWS, workflows=follows(EquipmentLoan=POST))
+    said = _get(yard, "liam", f"/records/{ref}").partition("Compared with Standard")[2].partition("</ul>")[0]
+    assert "Equipment loan" in said and "Sketch" not in said and "sketch" not in said

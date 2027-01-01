@@ -157,7 +157,7 @@ def test_a_record_with_a_parent_is_under_that_one_and_not_again_under_its_owner(
     got = hub.under(hub.member("una"), ids["Dry dock"])
     assert set(got.kids[ids["Dry dock"]]) == {top, ids["Prop the hull"]} and got.kids[top] == [low]
     own = page(hub, "una", top)   # rows of its own type alone: the type is not said again on each
-    assert heads(own) == ["Name"] and [r[0].split(" ", 1)[1] for r in rows(own)] == ["Spring tides"]
+    assert heads(own) == ["Name", "Status"] and [(r[0].split(" ", 1)[1], r[1]) for r in rows(own)] == [("Spring tides", "Active")]
 
 
 def test_past_the_most_it_reads_it_does_not_say_how_far_the_work_is(yard, monkeypatch):
@@ -219,7 +219,7 @@ def test_the_page_says_how_far_it_is_and_lists_what_is_right_under_it_in_order(y
     lines = [[re.sub(r"^[A-Z]{2} ", "", c) if i == 3 else c for i, c in enumerate(r)] for r in rows(got)]   # (the initials of their picture)
     assert [r[0].split(" ", 1)[1] for r in lines] == ["Coil the ropes", "Shelf", "Sweep the slip"]
     assert lines[2] == [f"{key('Sweep the slip')} Sweep the slip", "Chore", "To do", una, "2026-12-10"]
-    assert lines[0][4] == "2026-12-01 Overdue" and lines[1][1:] == ["Locker", "", "", ""]
+    assert lines[0][4] == "2026-12-01 Overdue" and lines[1][1:] == ["Locker", "Active", "", ""]
     # said once: not again among what links to it, nor in its Linked tab
     assert got.count(">Sweep the slip</a>") == 1 and "?tab=links" not in got
     linked = page(hub, "una", ids["Harbour"], "?tab=links")

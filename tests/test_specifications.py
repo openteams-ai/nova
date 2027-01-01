@@ -76,14 +76,15 @@ def test_the_choices_of_a_column_come_from_what_the_organization_has(yard):
     types = yard.record_type(RECORDS).field("types")
     assert types["columns"][0]["choices"] == ["EquipmentLoan", "LoanNote", "SpacePicture", "Sketch"]
     flows = yard.record_type(WORKFLOWS).field("workflows")
-    assert flows["columns"][1]["labels"] == {"equipment-loan": "Lend equipment (Equipment loan)", "lend-by-post": "Lend by post (Equipment loan)"}
+    assert flows["columns"][1]["labels"] == {"equipment-loan": "Lend equipment (Equipment loan)", "lend-by-post": "Lend by post (Equipment loan)",
+                                             "plain": "Draft, active, archived (Record)"}
     page = _get(yard, "liam", f"/records/{RECORDS}/new")
     assert 'value="LoanNote"' in page and "Loan note" in page
 
 
 def test_a_workflow_is_one_of_the_choices_as_soon_as_it_is_approved(yard):
     doc = json.loads(yard.workflow("lend-by-post")[1]["source"])
-    assert len(yard.kept_workflows()) == 2   # (asked before: the list is kept with the definitions)
+    assert len(yard.kept_workflows()) == 3   # (asked before: the list is kept with the definitions)
     in_force(yard, ("workflow", {**doc, "id": "lend-by-hand", "title": "Lend by hand"}))
     assert "lend-by-hand" in [c["value"] for c in yard.kept_workflows()]
 
