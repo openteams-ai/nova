@@ -16,6 +16,69 @@ workflow; not looked into.
 
 To check once the providers exist: `sbir-submission` was also refused with "no group may take" on its one-person steps.
 
+## The way it goes: once, and whole (2027-01-01)
+
+The module is not moved action by action: each piece would be an upgrade that touches work under way, for about one per cent of
+its Python. It switches once, when the two workflows written as an organization's own, the month (`own/sbir-batch.json`) and the
+submission, pass the module's tests (`-p tests.builders.sbir_own_on`).
+
+1. A new version of the module ships the new workflows with their actions in two files (`actions/<name>.json` and `.py`, the files of
+   `own/` moved there) and its Python as it is. **Runs under way finish on the workflow version they began with, and on its Python.**
+2. The version after that drops the Python, when no run needs it. An organization with a submission under way is not upgraded without
+   its owner.
+
+It waits for: the two workflows passing the module's tests; the owner's answer on what the approval compares (below).
+
+### What work under way needs
+
+- **The old names keep their Python.** A run of the old workflow has no pin for an action that was Python: were `sbir.<x>` to become a
+  file action, that run would take the new file at once, run as whoever set the step going rather than with the module's reach, with
+  the old step's parameters and no `reads`/`writes`. So a new two-file action gets a **new id** wherever the old one's Python is still
+  there (an id is written once: `actions/` and `ACTIONS` may not both have it), and the new workflows name the new ids.
+- **Skills keep their guard.** A run pins its skill versions, and an old version names no `check:`: a guard taken out of `GUARDS` leaves
+  that run's answers unchecked. The guard goes with the Python, in the second version.
+- Providers, their `PROVIDER_GIVES`, `UNREAD` lines, panels, pages, the clock and `OUTSIDE` stay for the same runs, and go then.
+- An organization's own workflows that name `sbir.<x>` go on working while the Python is there; before the second version they name the
+  new id, or the upgrade says which of them would stop.
+- An organization's own version of `sbir.<x>` (#769) was made of the module's declared parameters and outputs. It goes on standing in for
+  `sbir.<x>`; it does not stand in for the new id, and the upgrade's review says so.
+- An organization that approved `own/facts-agent` keeps it: the module's and its own then both hold, each narrowing.
+
+### What the approval compares (the owner's question)
+
+A module's action is approved with its module, and `check_definition` asks of it the comparison of who may open what is read and what is
+written (`actions.class_flows`), as of any action. One refused action fails the whole install or upgrade. On the module's own access lines
+it refuses `own/collect`, `own/load-export` and `own/accept-batch` ("Who may read the agencies and solicitation profiles", below). Nothing
+here plans to loosen it.
+
+### What differs
+
+- **The workflows' shape**, which is why work under way keeps the old ones: a write of an agent's words is a step that works the words out
+  with `dms.write-words`, `dms.write-table` or `dms.fill-document` writing them (`through`): write-draft, keep-review, write-research,
+  write-summary, write-dossier, fill-document; close-fill is two actions with the fill between them; start-scoring, save-score,
+  save-changes and leave-suggestions are document control's; a step before the research picks the topics (`own/research-topics`);
+  write-profile and supersede-profile add `as: workflow` and a `record.update`; use-template and new-template are followed by
+  `dms.use-template`.
+- **Parameters**: a file action's must be declared as it takes them (`by` for a comment; `kept`, `weights`, ...), and an organization's
+  version takes what it declares.
+- **Settings**: the research areas are a setting (`organization.sbir.research_areas`) the module's form has to gain, or the research is skipped.
+- **Each form's own differences** are listed where it is described: the Actions table and its notes, and "What the review and the research
+  are shown", "The month's table and summary", "The round of changes", "What the fill and the deep research are shown", "The month's
+  workflow".
+
+### What would be noticed
+
+- open-batch: the templates space is open to the researcher and reviewer groups too, until a person changes the SBIR space's limit.
+- Records say again that nobody has read them after a person kept a draft; a release refuses a document nobody has read.
+- Comments are the lead's or a person's, not Nova's, and some are in the document instead of on the submission; with no lead, none.
+- Where nobody can do the research, pick-research waits for the lead instead of saying no search is set up.
+- `own/tell` tells every lead and manager, not the one lead the settings name, and has no form for the agency's answer yet.
+- A start no longer says that no agency is chosen; a refusal after a click opens the work again with the words.
+- More than 59 new topics are refused in one accept; more than 200 records in a search refuse a step.
+- The agents are shown less where they may not open what the module read for them: the solicitation profile, a batch, the facts workbook.
+- The deep research has no addresses from earlier areas and no `again:` marks; a check reads a form's lines, not the template's definitions.
+- The collection asks SBIR.gov for every open topic and follows the Agency records, not the settings' list of agencies.
+
 ## Gaps of Nova (what "needs" means below)
 
 | | Gap: what a person would try, what happens | What it takes | Who decides |
@@ -160,8 +223,7 @@ The gates the workflows name (`a-person`, `field-value`, `not-earlier`, `dms-age
 
 ## Order, in groups that touch different files
 
-An action keeps its id when it moves, so no workflow file changes; groups share only the two tables in `pack.py`
-(each removes its own lines).
+The order the parts were written in. How they reach the module is "The way it goes", above.
 
 First, in `nova/`, one builder each, in this order: **G3** (settings), **G1+G2** (files), **G6+G7** (answer and start checks),
 **G4** (context from an action). Ask the owner now for **G5** and **G8**; nothing that writes an agent's words can be
