@@ -714,6 +714,9 @@ class Asks:
         f = rt.field(name) if rt is not None else None
         if name not in self.a.reads:
             raise Refused(f"it asks whether the member in {name[:48]!r} can still take work, which its definition does not name (reads)")
+        if name not in self.a.active_fields():
+            raise Refused(f"it asks whether the member in {name[:48]!r} can still take work by a call its approver was not told of: write it as "
+                          f"nova.active({name[:48]!r})")
         if f is None or f["type"] != "member" or f.get("list") or "*" in f["path"]:
             raise Refused(f"it asks whether the member in {name[:48]!r} can still take work: the record it works on has no such field that names one member")
         face = self._read(member, rt, rid)

@@ -14,6 +14,8 @@ pytestmark = pytest.mark.usefixtures("field_lists_of_old")
 
 ASKS = "def run(input, nova):\n    return {'sections': [{'title': 'keeper', 'text': str(nova.active('keeper'))}]}\n"
 
+ANY = "def run(input, nova):\n    return {f: nova.active(f) for f in input['asked']}\n"   # its field worked out: any it reads
+
 
 def declared(**over):
     return {"id": "show", "title": "Who keeps it", "record": "Slip", "reads": ["keeper", "helper", "secret", "note"], "code": ASKS, **over}
@@ -38,7 +40,7 @@ def slip(made):  # noqa: F811
     names(keeper="liam", helper="liam", other="liam", secret="liam")
 
     def ask(field, who="amara", doer=None, **over):
-        a = actions.parse(json.dumps(declared(**over)))
+        a = actions.parse(json.dumps(declared(**{"code": ANY, **over})))
         block = actions.OwnBlock(a, 1)
         block.follows, block.beyond = hub.reach(None).follows(ref), actions.beyond_schemes(hub, a)
         block.limits, block.given, block.given_limits = set(), [], set()
@@ -86,6 +88,19 @@ def test_as_the_workflow_it_is_asked_for_the_one_who_does_the_step(slip):
     _, _, _, ask = slip
     with pytest.raises(sandbox.Refused, match="may not read"):
         ask("secret", "amara", doer=AGENT)
+
+
+@pytest.mark.parametrize("ask_it", ["n = nova\n    got = n.active('keeper')", "f = nova.active\n    got = f('keeper')",
+                                    "nova.active('helper')\n    m = nova\n    got = m.active('keeper')"])
+def test_a_field_asked_by_another_name_is_not_answered(slip, ask_it):
+    _, _, _, ask = slip
+    with pytest.raises(sandbox.Refused, match="approver was not told"):
+        ask("keeper", code=f"def run(input, nova):\n    {ask_it}\n    return {{}}\n")
+
+
+def test_a_field_worked_out_as_it_runs_may_be_any_it_reads(slip):
+    _, _, _, ask = slip
+    assert ask("keeper", code="def run(input, nova):\n    for f in ['keeper']:\n        nova.active(f)\n    return {}\n") is True
 
 
 def test_a_step_is_shown_it_and_its_approver_reads_that_it_asks(slip):

@@ -165,18 +165,24 @@ class Action:
         """The groups whose people it may name, for its approver."""
         return ", ".join(hub._role_name(g) for g in self.groups)
 
-    def active_in_words(self, hub) -> str:
-        """Of whom it may learn whether they can still take work, for its approver; "" where it asks of nobody."""
-        rt = hub.record_type(self.record)
+    def active_fields(self) -> set[str]:
+        """The fields it may ask ``nova.active`` of: those of ``reads`` named in a call written ``nova.active(...)``, every one of ``reads`` where
+        such a call works its field out as it runs. What the approver is told (:meth:`active_in_words`) and what is answered (``nova/asks.py``)
+        are both this, so code that reaches the call by another name asks nothing."""
         try:
             calls = [n for n in ast.walk(ast.parse(self.code))
                      if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and ast.unparse(n.func) == "nova.active"]
         except (SyntaxError, MemoryError, RecursionError, ValueError):
-            return ""
+            return set()
         given = [(n.args or [k.value for k in n.keywords] or [None])[0] for n in calls]
-        named = {v.value for v in given if isinstance(v, ast.Constant)}
-        if any(not isinstance(v, ast.Constant) for v in given):   # (worked out as it runs: any it reads)
-            named = set(self.reads)
+        if any(not isinstance(v, ast.Constant) for v in given):
+            return set(self.reads)
+        return {v.value for v in given if v.value in self.reads}
+
+    def active_in_words(self, hub) -> str:
+        """Of whom it may learn whether they can still take work, for its approver; "" where it asks of nobody."""
+        rt = hub.record_type(self.record)
+        named = self.active_fields()
         labels = [f["label"] for name in self.reads if name in named and rt is not None and (f := rt.field(name)) is not None and f["type"] == "member"]
         return " and ".join(f"whether the {schema.mid_sentence(x)} it names can still take work" for x in labels)
 
