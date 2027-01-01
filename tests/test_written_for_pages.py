@@ -50,7 +50,7 @@ def saved(hub, kind: str, name: str, records: str) -> str:
 def test_a_new_one_shows_the_types_of_its_record_specification_in_its_order(yard, kind):
     text = page(yard, new(kind, yard.loans))
     assert lines(text) == ["Loan note", "Equipment loan"]
-    assert f'<input type="hidden" name="record_specification" value="{yard.loans}">' in text
+    assert re.search(rf'<select name="record_specification"[^>]*>(?:(?!</select>).)*<option value="{yard.loans}" selected', text, re.S)
     ref = saved(yard, kind, "Mine", yard.loans)
     assert written_for.linked(held(yard, ref)) == yard.loans
     assert lines(page(yard, f"/records/{ref}")) == ["Loan note", "Equipment loan"]

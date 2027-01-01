@@ -1,5 +1,5 @@
 """A workflow and a screen specification are each written for one record specification (#785, ``nova/written_for.py``), and a space is set
-up by the three that are written for the same one. All invented: the yard of ``tests/specs.py``."""
+up by the space specification that names the ones written for the same one (#791). All invented: the yard of ``tests/specs.py``."""
 import pytest
 
 import specs
@@ -42,12 +42,13 @@ def yard_space(hub, name: str, **by) -> str:
     return space(hub, name, permission_specification=hub.permissions, **by)
 
 
-def names(hub, ref: str, kind: str) -> str | None:
-    field = "workflow_specification" if kind == WORKFLOWS else "screen_specification"
-    return (held(hub, ref).get(field) or {}).get("reference")
+def names(hub, ref: str, kind: str) -> str:
+    """The specification of a kind that the space ``ref`` follows, by reference: "" for none."""
+    hub._request_forgets()
+    return specifications.followed(hub, kind, held(hub, ref))
 
 
-def follows_in(hub, ref: str) -> str | None:
+def follows_in(hub, ref: str) -> str:
     hub._request_forgets()
     return specifications.workflow_of(hub, hub.record_type("EquipmentLoan"), held(hub, ref)) or HAND
 
@@ -90,7 +91,6 @@ def test_what_it_is_written_for_does_not_change_once_it_has_been_in_force(yard):
 def test_two_spaces_on_the_same_permissions_follow_their_own_workflows(yard):
     by_post = approve(yard, flows(yard))
     by_hand = approve(yard, flows(yard, "By hand", workflow=HAND))
-    refused("name the workflow specification: several", yard_space, yard, "Neither")
     post, hand = yard_space(yard, "Post", workflow_specification=by_post), yard_space(yard, "Hand", workflow_specification=by_hand)
     states = [held(yard, loan(yard, s))["meta"]["workflow"] for s in (post, hand)]
     assert states == [POST, HAND]
@@ -100,36 +100,48 @@ def test_two_spaces_on_the_same_permissions_follow_their_own_workflows(yard):
     assert lists[0] == lists[1] and yard.may(liam, "view", loan(yard, post)) == yard.may(liam, "view", loan(yard, hand))
 
 
-def test_a_new_space_is_given_the_only_one_and_none_where_there_is_none(yard):
-    bare = yard_space(yard, "Bare")
-    assert names(yard, bare, WORKFLOWS) is None and names(yard, bare, SCREENS) is None and follows_in(yard, bare) == HAND
-    standard = space(yard, "Standard")
-    assert names(yard, standard, WORKFLOWS) == f"{WORKFLOWS}/standard" and names(yard, standard, SCREENS) == f"{SCREENS}/standard"
+def test_a_space_follows_what_its_space_specification_names_and_a_new_one_told_nothing_follows_standard(yard):
+    by_post = approve(yard, flows(yard))
+    bare, posting = yard_space(yard, "Bare"), yard_space(yard, "Post", workflow_specification=by_post)
+    assert names(yard, bare, WORKFLOWS) == names(yard, bare, SCREENS) == "" and follows_in(yard, bare) == HAND
+    assert names(yard, posting, WORKFLOWS) == by_post and follows_in(yard, posting) == POST
+    told_nothing = space(yard, "Standard")
+    assert names(yard, told_nothing, specifications.SPACE) == f"{specifications.SPACE}/standard"
+    assert names(yard, told_nothing, WORKFLOWS) == f"{WORKFLOWS}/standard"
 
 
-def test_a_space_is_not_set_up_by_one_that_is_written_for_another(yard):
-    refused("Workflow specification: it is not written for the record specification", yard_space, yard, "Wrong",
-            workflow_specification=f"{WORKFLOWS}/standard")
-
-
-def test_the_first_for_a_record_specification_is_written_into_its_spaces_and_a_second_into_none(yard):
-    bare, standard = yard_space(yard, "Bare"), space(yard, "Standard")
-    first = approve(yard, flows(yard))
-    assert names(yard, bare, WORKFLOWS) == first and follows_in(yard, bare) == POST
-    assert names(yard, standard, WORKFLOWS) == f"{WORKFLOWS}/standard"
-    second = approve(yard, flows(yard, "By hand", workflow=HAND))
-    assert names(yard, bare, WORKFLOWS) == first and second != first
-
-
-def test_the_first_says_what_becomes_of_the_records_that_are_there(yard):
+def test_a_workflow_specification_that_comes_into_force_changes_what_no_space_follows(yard):
     bare = yard_space(yard, "Bare")
     there = loan(yard, bare)
-    first = flows(yard)
+    approve(yard, flows(yard))   # (nothing is asked of the records there: no space follows it until a space specification names it)
+    assert names(yard, bare, WORKFLOWS) == "" and follows_in(yard, bare) == HAND and held(yard, there)["meta"]["workflow"] == HAND
+
+
+# ------------------------------------------------------------------ an organization whose spaces still name the three (before #791)
+@pytest.fixture
+def old(yard):
+    specs.as_before_791(yard)
+    return yard
+
+
+def test_the_first_for_a_record_specification_is_written_into_its_spaces_and_a_second_into_none(old):
+    bare, standard = yard_space(old, "Bare"), space(old, "Standard")
+    first = approve(old, flows(old))
+    assert names(old, bare, WORKFLOWS) == first and follows_in(old, bare) == POST
+    assert names(old, standard, WORKFLOWS) == f"{WORKFLOWS}/standard"
+    second = approve(old, flows(old, "By hand", workflow=HAND))
+    assert names(old, bare, WORKFLOWS) == first and second != first
+
+
+def test_the_first_says_what_becomes_of_the_records_that_are_there(old):
+    bare = yard_space(old, "Bare")
+    there = loan(old, bare)
+    first = flows(old)
     with pytest.raises(Invalid, match="what happens to the records"):
-        yard.move_record(M(yard, "liam"), first, approved.REVIEW)
-    yard.update_record(M(yard, "liam"), first, {"moves": [{"type": "EquipmentLoan", "from": f"{HAND}/asked", "to": "asked"}]})
-    approve(yard, first)
-    assert names(yard, bare, WORKFLOWS) == first and held(yard, there)["meta"]["workflow"] == POST
+        old.move_record(M(old, "liam"), first, approved.REVIEW)
+    old.update_record(M(old, "liam"), first, {"moves": [{"type": "EquipmentLoan", "from": f"{HAND}/asked", "to": "asked"}]})
+    approve(old, first)
+    assert names(old, bare, WORKFLOWS) == first and held(old, there)["meta"]["workflow"] == POST
 
 
 def test_it_is_approved_by_another_than_wrote_it(yard):
@@ -138,17 +150,17 @@ def test_it_is_approved_by_another_than_wrote_it(yard):
     yard.move_record(M(yard, "liam"), first, approved.REVIEW)
     with pytest.raises((Invalid, Denied)):
         yard.approve_record(M(yard, "liam"), first, approved.IN_FORCE)
-    assert names(yard, bare, WORKFLOWS) is None
+    assert approved.in_force(yard, first) is None and names(yard, bare, WORKFLOWS) == ""
 
 
 def test_what_a_space_uses_is_not_changed_by_editing_it(yard):
-    bare = yard_space(yard, "Bare")
-    second = approve(yard, flows(yard))   # (written into the space: the first for its record specification)
-    third = approve(yard, flows(yard, "By hand", workflow=HAND))
-    for to in (third, None):
-        refused("not changed by editing the space", yard.update_record, M(yard, "rana"), bare,
-                {**held(yard, bare), "workflow_specification": {"reference": to} if to else None})
-    assert names(yard, bare, WORKFLOWS) == second
+    by_post, by_hand = approve(yard, flows(yard)), approve(yard, flows(yard, "By hand", workflow=HAND))
+    at = yard_space(yard, "Post", workflow_specification=by_post)
+    other = names(yard, yard_space(yard, "Hand", workflow_specification=by_hand), specifications.SPACE)
+    for to in (other, None):
+        refused("not changed by editing the space", yard.update_record, M(yard, "rana"), at,
+                {**held(yard, at), "space_specification": {"reference": to} if to else None})
+    assert names(yard, at, WORKFLOWS) == by_post
 
 
 def test_a_record_specification_says_no_workflow_and_no_screen(yard):
