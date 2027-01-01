@@ -222,6 +222,26 @@ def _a_person(member: dict) -> bool:
     return member.get("kind") == "person" and not acting.is_model(member) and not acting.cause()
 
 
+def held(hub, pkg: str, prt) -> dict[str, dict]:
+    """The records the package ``pkg`` (of the type ``prt``) holds that hold what an agent wrote and nobody has read, by ``Type/id``. One search
+    finds them among all that is under it, and only those are read."""
+    below = hub.owned_below(pkg)
+    found = [r["_id"] for r in hub.db.records.find({"_id": {"$in": below}, "data.meta.unread": {"$exists": True}}, fields=["_id"])]
+    out = {}
+    for ref, rec in (hub.records.read_many(found) if found else {}).items():
+        crt = hub.record_type_for_reading(ref.split("/", 1)[0])
+        if crt is not None and any(crt.is_a(c) for c in prt.package["contents"]) and not hub.is_gone(rec, crt):
+            out[ref] = rec
+    return out
+
+
+def labels_told(hub, member: dict, rec: dict, found: dict) -> list[str]:
+    """The labels of the fields an unread mark covers, of those ``member`` may read."""
+    ref = f"{rec['resourceType']}/{rec['id']}"
+    rt = hub.type_at(hub.record_type_for_reading(rec["resourceType"]), ref)
+    return [f["label"] for n in found.get("fields") or [] if (f := rt.field(n)) and _sees(hub, member, rec, [n])]
+
+
 def _sees(hub, member: dict, rec: dict, names) -> bool:
     ref = f"{rec['resourceType']}/{rec['id']}"
     rt = hub.type_at(hub.record_type_for_reading(rec["resourceType"]), ref)

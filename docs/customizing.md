@@ -1660,6 +1660,9 @@ action that isn't there, or leaves out a type the action needs, is refused when 
 - **I have read it** is there while the record is locked too, by its own state or by a package in review that holds it: reading changes
   nothing in the record. It is not there on one a withdrawn package keeps as it was. A package's release refuses while one of its
   documents is unread, naming by key what every reader of the package may open, and whoever is about to approve it is told so first.
+- The page of a package (any type with `package`) lists what it holds that nobody has read, with one button that says it of all listed: each
+  goes through the same **I have read it**, with the write that was shown. What the reader may open and not edit is listed apart; what they
+  may not open is not named.
 - While it is there, only a person's own move puts the record into force, and they are told first.
 - An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
   `{{record...}}`) writes only into a draft, and what it writes into is marked too.

@@ -370,6 +370,7 @@ border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%);padding-top:4px}
 .flash>:last-child,.section-msg>:last-child,.error>:last-child,.ok>:last-child,.warn>:last-child{margin-bottom:0}
 .flash h2,.flash h3,.section-msg h2,.section-msg h3{margin:0 0 8px;font-size:14px;line-height:20px}
 .flash ul,.section-msg ul,.error ul{margin:4px 0;padding-left:16px}
+.unread-held button{height:auto;min-height:32px;padding-block:6px;white-space:normal;text-align:left}.unread-held li,.unread-keys{overflow-wrap:anywhere}
 /* ---- a restriction: what is withheld at the subject's request, and the emergency override */
 details.break-glass{margin-top:8px}details.break-glass>summary{cursor:pointer;font-weight:600;color:var(--link)}
 .break-glass-form{margin-top:8px;max-width:560px}.break-glass-form textarea{width:100%;box-sizing:border-box}

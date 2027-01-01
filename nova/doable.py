@@ -299,6 +299,8 @@ ENTRIES = (
     _e("record.drop_revision", "Discard the draft", "Throw away a revision not yet approved; you press the button on the page.", RECORD,
        "post_drop_revision", REMOVE, "drop_revision", may=more.may_drop_revision, run=more.drop_revision),
     _e("record.said_read", "Mark as read", "Say that you read what an agent wrote.", RECORD, "post_read", never(SAID), "mark_read"),
+    _e("record.said_read_held", "I have read what agents wrote", "Say that you read what agents wrote in all that a package holds.",
+       RECORD, "post_read_held", never(SAID), "mark_read"),
     _e("record.emergency", "Emergency access", "Open what is kept from you, in an emergency.", RECORD, "post_override", never(APPROVAL), "break_glass"),
     _e("record.limit", "Limit", "Say who may see or change a record. It waits for one yes on the record's page.", RECORD, "post_limits", DO,
        "set_limit", needs=(Need("kind", "choice", "see or change"), Need("people", "text", "who is on it: ids or names, a list", False),

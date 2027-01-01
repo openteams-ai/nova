@@ -5042,7 +5042,9 @@ class RecordPages:
         # a refusal, alerts, the strip with its moves, what waits now, the content, the step to do under it, the tabs, the comments
         watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
                     f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
-        body = (refused + head_ + withheld + waiting_now + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
+        # what a package holds that an agent wrote and nobody has read, with its one button: before what waits for its people
+        held_unread = "" if editing or gone_whole or deleted else self.unread_held(me, rt, rec, ref)
+        body = (refused + head_ + withheld + held_unread + waiting_now + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
                 + comments + ("" if again else self.picture_scripts(req)))
         heading = unsaid(hub.short_title(rec), [*states, *said]) if is_page else heading
         page = self.layout(req, heading, body, subnav=nav, frame=frame(heading, edit_btn), scripts=says.scripts if says else ())

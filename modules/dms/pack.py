@@ -413,13 +413,13 @@ def unread_lines(hub, pkg: str, member: dict) -> list[str]:
     others = pf.said_too(hub, member, pkg, set(unread) - set(named), not named)
     if not named:
         return [f"Releasing is refused: what an agent wrote has not been read, in {pf.UNNAMED}. Somebody who may open it has to say "
-                f"“I have read it”, which they can do now, before the package is approved."] if others else []
+                f"“I have read it”, which they can do now, on the package's own page, before the package is approved."] if others else []
     n, keys = len(named), _in_a_row([hub.key_of(r) for r in named])
     it = "it" if n == 1 else "them"
     return [f"{n} document{'' if n == 1 else 's'} {'holds' if n == 1 else 'hold'} what an agent wrote and nobody has read: {keys}. "
             + (f"Others do too, in {pf.UNNAMED}. " if others else "")
-            + f"Releasing is refused until somebody who may edit {it} has said “I have read it”, which they can do now, before the "
-              f"package is approved."]
+            + f"Releasing is refused until somebody who may edit {it} has said they have read {it}, which they can do now, "
+              f"for all at once on the package's own page, before the package is approved."]
 
 
 def _in_a_row(keys: list[str]) -> str:
@@ -437,7 +437,8 @@ def _refuse_unread(hub, docs: list, closer: set) -> None:
     said = f"an agent wrote into {_in_a_row(named)} and nobody has read that yet. A person opens {'it' if len(named) == 1 else 'each'}" \
         if named else (f"what an agent wrote has not been read, in {lib.package_fields.UNNAMED}. "   # noqa: F821
                        f"Somebody who may open it opens it")
-    raise ValueError(f"Nothing was released: {said} and says “I have read it”, and then a policy owner retries the release")
+    raise ValueError(f"Nothing was released: {said} and says “I have read it” (the package's own page does it for all at once), and then "
+                     f"a policy owner retries the release")
 
 
 def act_release_package(engine, run, step, params, actor):
