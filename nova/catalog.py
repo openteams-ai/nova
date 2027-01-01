@@ -911,8 +911,8 @@ class CatalogMixin:
             return None
         if rt is not None:  # read now: whatever was said of it before is no longer so
             getattr(self, "broken_types", {}).pop(tid, None)
-        if rt is not None and used:
-            rt = self._as_used(rt, row)
+        if rt is not None:   # (what a workflow says of a type holds for every walk: who makes its records, as in ``kept_in_spaces``)
+            rt = self._as_used(rt, row) if used else workflow_says.with_it(self, rt)
         if rt is not None or version is not None:
             return rt
         if ever_defined():
@@ -1697,7 +1697,8 @@ class CatalogMixin:
     def _types_by_name(self) -> dict[str, schema.RecordType]:
         """Every type in force, for a caller that asks only what a type's own text says: which there are, what each is under,
         whether it is abstract or a subject, and their order. Where no request keeps the walk of them all, each call walks them
-        anew: without what a workflow, a screen or a provider adds to a type, which such a caller never reads."""
+        anew: with what workflows say of a type (who makes its records, who changes a kind), and without the moves, screens and
+        lists that a workflow, a screen or a provider add to it, which such a caller never reads."""
         if getattr(self.__dict__.get("_once"), "rows", None) is not None:
             return self.record_types()   # a request has them all once
         return self._record_types_read(used=False)
