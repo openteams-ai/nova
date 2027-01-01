@@ -45,6 +45,7 @@ def liam(hub, monkeypatch):
             raise DefinitionError(["summary: say what it is for"])
         return parse(self, kind, source, *more)
     monkeypatch.setattr(type(hub), "_def_parse", stricter)
+    hub.__dict__.pop("_types_parsed", None)   # a stricter check comes with a new process, which has parsed nothing yet
     hub._defs_reset()
     hub.record_types()
     assert told_from_memory(hub, M(hub, "liam")) == LIMITED

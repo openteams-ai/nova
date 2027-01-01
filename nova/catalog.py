@@ -18,6 +18,7 @@ import functools
 import hashlib
 import json
 import logging
+import pickle
 import re
 import threading
 
@@ -700,6 +701,20 @@ class CatalogMixin:
             if coll in {t for t, _ in self.KINDS.values()}:
                 once.rows = None
 
+    @contextlib.contextmanager
+    def _rows_for_a_walk(self):
+        """For the length of one walk over the definitions each row is read once, where no request keeps them (outside one, and in
+        one that has changed a definition). Only the rows: who is reading, and what was kept for them, are as they were after it."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        if getattr(once, "rows", None) is not None:
+            yield
+            return
+        reach, once.rows = getattr(once, "reach", None), {}
+        try:
+            yield
+        finally:
+            once.rows, once.reach = None, reach
+
     def _row_once(self, key: tuple, read):
         """``read()``'s answer, kept for the request (``definitions_read_once``); a copy each time, so what a caller
         does to it is its own."""
@@ -773,14 +788,33 @@ class CatalogMixin:
         if key not in defs:
             if row["status"] in ("active", "retired") and not row.get("record"):
                 self._require_sealed(kind, row)
-            d = self._def_parse(kind, self.as_in_space(row["source"], row.get("space")) if kind == "view" else row["source"], **how)
+            if kind == "type":  # its chain: itself, then its parent's (whose new version makes it anew)
+                d = self._type_parsed(key, row["source"], ((did, row["version"], sha),) + (parent.chain if parent is not None else ()), how)
+            else:
+                d = self._def_parse(kind, self.as_in_space(row["source"], row.get("space")) if kind == "view" else row["source"])
             if kind == "view":
                 d.source = row["source"]
                 d.ref, d.space, d.tab, d.version = row.get("record") or "", row.get("space"), row.get("tab"), row["version"]
-            if kind == "type":  # its chain: itself, then its parent's (whose new version makes it anew)
-                d.chain = ((did, row["version"], sha),) + (parent.chain if parent is not None else ())
             defs[key] = d
         return defs[key]
+
+    def _type_parsed(self, key: tuple, source: str, chain: tuple, how: dict) -> schema.RecordType:
+        """A stored type read from its text, kept by what it was made of (``_types_parsed``) while other definitions change: its row
+        (``key``) and, under a type of the hub's, all of that type as it is read now (what a workflow or a provider says of it is
+        not in its text). Kept as bytes, so each set of definitions gets an object of its own and nothing done to one reaches
+        what is kept. Whether the row may run is not asked here (``_def_of_row``)."""
+        parent = self._parent_read(source, **how)
+        if parent is not None:
+            key += (hashlib.sha256(repr(parent).encode()).digest(),)
+        parsed = self.__dict__.setdefault("_types_parsed", {})
+        if (got := parsed.get(key)) is not None:
+            return pickle.loads(got)
+        rt = self._def_parse("type", source, **how)
+        rt.chain = chain
+        if len(parsed) > 1000:
+            parsed.clear()
+        parsed[key] = pickle.dumps(rt, pickle.HIGHEST_PROTOCOL)
+        return rt
 
     def _extends_of(self, source: str) -> str | None:
         """What a type's text says it extends (read before the type is: its parent is read first)."""
@@ -1639,6 +1673,10 @@ class CatalogMixin:
         return self._row_once(("rows", "type"), lambda: list(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})))
 
     def _record_types_read(self, rows: list[dict] | None = None) -> dict[str, schema.RecordType]:
+        with self._rows_for_a_walk():
+            return self._record_types_walked(rows)
+
+    def _record_types_walked(self, rows: list[dict] | None) -> dict[str, schema.RecordType]:
         col = DEFINITIONS["type"][1]
         active, ever = {}, set()
         for row in self._type_rows() if rows is None else rows:
