@@ -11,17 +11,63 @@
   "title": "Draft, active, archived",
   "summary": "A record is a draft, active or archived. People move it by hand, and bring it back.",
   "record": "Record",
-  "start": {"to": "active", "label": "Made"},
+  "start": {
+    "to": "active",
+    "label": "Made"
+  },
   "state": [
-    {"id": "draft", "label": "Draft", "uncounted": true},
-    {"id": "active", "label": "Active", "uncounted": true},
-    {"id": "archived", "label": "Archived", "terminal": true, "uncounted": true}
+    {
+      "id": "draft",
+      "label": "Draft",
+      "uncounted": true
+    },
+    {
+      "id": "active",
+      "label": "Active",
+      "uncounted": true
+    },
+    {
+      "id": "archived",
+      "label": "Archived",
+      "terminal": true,
+      "uncounted": true
+    }
   ],
   "edge": [
-    {"id": "to-draft", "label": "Back to draft", "from": "active", "to": "draft", "main": false},
-    {"id": "activate", "label": "Make active", "from": "draft", "to": "active", "main": false},
-    {"id": "archive", "label": "Archive", "from": "active", "to": "archived", "main": false},
-    {"id": "archive-draft", "label": "Archive", "from": "draft", "to": "archived", "main": false},
-    {"id": "bring-back", "label": "Bring back", "from": "archived", "to": "active", "main": false}
+    {
+      "id": "to-draft",
+      "label": "Back to draft",
+      "from": "active",
+      "to": "draft",
+      "main": false
+    },
+    {
+      "id": "activate",
+      "label": "Make active",
+      "from": "draft",
+      "to": "active",
+      "main": false
+    },
+    {
+      "id": "archive",
+      "label": "Archive",
+      "from": "active",
+      "to": "archived",
+      "main": false
+    },
+    {
+      "id": "archive-draft",
+      "label": "Archive",
+      "from": "draft",
+      "to": "archived",
+      "main": false
+    },
+    {
+      "id": "bring-back",
+      "label": "Bring back",
+      "from": "archived",
+      "to": "active",
+      "main": false
+    }
   ]
 }
