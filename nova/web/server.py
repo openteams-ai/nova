@@ -5196,6 +5196,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             wf = wfmod.parse(source)
             why, unsaid, signed = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf), [*changes_signed(wf), *self.hub.refuses_late(wf)]
             signed += [schema.sentence(x) + "." for x in self.hub.screens_missing(wf)]
+            signed += [x + "." for x in self.hub.revision_unmoved(wf)]
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
         return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]
@@ -5457,7 +5458,16 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if pwf.shape else self._flow(pwf, legend=False))
         except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
             pflow = ""
-        return f'{words}{self.checked_note("workflow", v["source"])}{self._people_impact(v)}<h3>What changes for agents</h3>{impact}{pflow}'
+        warned = self._revision_note(v)
+        return f'{words}{warned}{self.checked_note("workflow", v["source"])}{self._people_impact(v)}<h3>What changes for agents</h3>{impact}{pflow}'
+
+    def _revision_note(self, v: dict) -> str:
+        """For whoever approves: a proposed workflow that never numbers a new version of its records (``Hub.revision_unmoved``)."""
+        try:
+            wf, _ = self.hub.workflow_of(v)
+        except (NotFound, Invalid):
+            return ""
+        return "".join(f'<p class="flash warning">{e(x)}.</p>' for x in self.hub.revision_unmoved(wf))
 
     def _hand_words(self, v: dict) -> list[str]:
         """What the proposed version ``v`` does to who makes records by hand."""

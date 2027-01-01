@@ -15883,6 +15883,32 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         chosen = written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]
         return None if chosen else rt
 
+    def revision_unmoved(self, wf: wfmod.Workflow) -> list[str]:
+        """A warning (not a refusal) for a workflow that takes records through their states and never numbers a new version of
+        one: their type says which field its readers number its versions by (``version``), and that only a workflow writes it
+        (``by``). A workflow that runs beside the one records follow, on states of its own, is not asked."""
+        rt = self.record_type(wf.record) if wf.record else None
+        f = next((g for g in rt.fields if g["path"] == rt.version), None) if rt is not None and rt.version else None
+        shape = wf.shape or {}
+        if f is None or f.get("by") != "workflow" or not (
+                {x["id"] for x in shape.get("states") or []} & set(rt.states()) or marked_states(shape, "in_force")):
+            return []
+        names = {f["name"], f["path"]}
+        for s in (*wf.steps, *wf.on_cancel):
+            for a in filter(None, (s, s.through)):
+                params = a.params or {}
+                if a.action == "record.update":   # (a number written as it stands gives every version the same one)
+                    said = params.get("set") if isinstance(params.get("set"), dict) else {}
+                    if any(names & set(params.get(k) or []) for k in ("increment", "decrement")) \
+                            or any("{{" in str(said[n]) for n in names & set(said)):
+                        return []
+                elif a.action and self.action_is_written(a.action):
+                    own = self.written_action(a.action)
+                    if own is not None and names & {*own.set, *(n for each in own.change.values() for n in each)}:
+                        return []
+        return [f"This workflow never changes the {schema.mid_sentence(f.get('label') or f['name'])} of "
+                f"{schema.mid_sentence(rt.plural)}, so one that is revised under it keeps the number it had"]
+
     def stage_warning(self, wf: wfmod.Workflow) -> str | None:
         """A warning (not a refusal), in words, for a workflow with stages that are not states of the type it is about, when that
         type's records have states and follow no workflow: at such a stage a record's page says where it is twice, by its own

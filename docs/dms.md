@@ -291,6 +291,10 @@ superseding documents (version 14: releasing then asks nobody to read it, and sa
 *Who must read it* fields and the read-and-understood signature stay on the document and do nothing without them. The
 openteams overlay leaves all six out.
 
+**A workflow of your own** has to number its revisions itself, as `dms-document` does (`record.update` with
+`"increment": ["revision"]` where a revision is opened), and to clear and set the dates. One that takes documents through
+their states and never changes the revision is warned of, in the editor and above its approval; nothing is refused (#792).
+
 ## Templates: fill a Word document through Collabora (version 12)
 
 A document can be a **template**: a Word file (`.docx`) with fill-in fields, which Word calls content controls (Developer tab,
