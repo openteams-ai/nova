@@ -1,6 +1,7 @@
 """A field of a person that a permission specification limits is asked about through a person path as one with an access list
 of its own is (``nova/person_paths.py``, ``nova/field_lines.py``)."""
 import json
+import re
 
 import pytest
 from conftest import M, say_line
@@ -31,6 +32,11 @@ def hub(tmp_path_factory, monkeypatch):
     h.approve(M(h, "finn"), "type", "Member", out["version"])
     reports_to(h, "mel", "bo")
     return h
+
+
+def words(value) -> str:
+    """``value`` as text without its ids, which hold any digits."""
+    return re.sub(r"[0-9a-f]{12,}", "#", json.dumps(value))
 
 
 def limit(hub, *names):
@@ -79,7 +85,7 @@ def test_a_workflow_in_force_writes_nothing_of_a_field_limited_since_and_says_wh
     ref = a_job(hub)
     hub.update_record(M(hub, "una"), ref, {"paint": "red"})
     assert stored(hub, ref)["what"] == "Antifoul the hull"
-    said = json.dumps([ev["data"] for ev in hub.db.events.find({"action": "trigger.failed", "subject": ref})])
+    said = words([ev["data"] for ev in hub.db.events.find({"action": "trigger.failed", "subject": ref})])
     assert "only some may see the reporter's salary" in said and "4321" not in said
 
 
@@ -97,5 +103,5 @@ def test_a_workflow_in_force_writes_nothing_of_the_records_own_field_limited_sin
     hub.update_record(una, ref, {"paint": "red"})
     run = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-watch"})
     assert stored(hub, ref)["what"] == "Antifoul the hull" and run["status"] != "completed"
-    said = json.dumps([ev["data"] for ev in hub.db.events.find({"run_id": run["_id"]})])
+    said = words([ev["data"] for ev in hub.db.events.find({"run_id": run["_id"]})])
     assert "only some may see the hours of yard jobs" in said and "4321" not in said

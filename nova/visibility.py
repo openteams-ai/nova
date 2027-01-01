@@ -1892,7 +1892,9 @@ class Viewer:
                 said = (f"content needs access to: {', '.join(missing)}" if missing
                         else "content of an action whose version can't be read")
                 return {**ev, "data": {**self.own_kept(run, wf, sid, data, ev.get("actor")), "hidden": said}}
-            return {**ev, "data": self._no_limited(run, wf, sid, data)} if run and sid else ev
+            # (a version that can't be read names no step to mask, but its values are still a field's)
+            step = sid or (self._step_of(ev) if wf is None else None)
+            return {**ev, "data": self._no_limited(run, wf, step, data)} if run and step else ev
         keep = {k: data[k] for k in ("step", "action", "workflow", "version", "title", "type", "signed", "message",
                                      "channel", "how", "status", "with", "over") if k in data}
         return {**ev, "data": {**keep, "hidden": f"content needs access to: {', '.join(hidden)}"}}

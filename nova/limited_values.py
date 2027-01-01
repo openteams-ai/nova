@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import field_lines, visibility
+from . import field_lines, schema, visibility
 from .workflows import TEMPLATE, linked_each
 
 _PATH = re.compile(r"(?<![\w.'\"-])([A-Za-z_][\w-]*)((?:\.[\w-]+)*)")
@@ -215,6 +215,17 @@ def _params_told(hub, member, engine, run, wf, step, raw, value):
     return withheld(hub, member, run, of(engine, run, wf, raw, for_each=step.for_each)) or value
 
 
+def _words_in(value):
+    """Each thing long enough to tell of that a field's value holds."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for one in value:
+            yield from _words_in(one)
+    elif value not in (None, "") and not isinstance(value, bool) and len(str(value)) >= 3:
+        yield str(value)
+
+
 def told(hub, member: dict, run: dict, wf, sid: str, data: dict) -> dict:
     """``data`` (the state of the automation ``sid`` of ``run``, or an event about it) as ``member`` may read it: no value
     of a field they may not read, in its parameters, what it gave back or why it failed. The stored values stay."""
@@ -224,9 +235,17 @@ def told(hub, member: dict, run: dict, wf, sid: str, data: dict) -> dict:
     engine = hub.engine
     step = next((s for s in (*wf.steps, *(wf.on_cancel or ())) if s.id == sid), None) if wf else None
     if wf is None:   # its version can't be read: every limited field of the run's record
-        rt = hub.record_type_for_reading(str(run.get("record") or "").partition("/")[0])
-        says = withheld(hub, member, run, _of_record(hub, rt.id, "") if rt else set())
-        return {**data, **dict.fromkeys(keys, says)} if says else data
+        ref = str(run.get("record") or "")
+        rt = hub.record_type_for_reading(ref.partition("/")[0])
+        behind = _of_record(hub, rt.id, "") if rt else set()
+        if not (says := withheld(hub, member, run, behind)):
+            return data
+        # an error is a failure's own words: it goes only where it holds what one of those fields holds
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        held = [schema.get(rec, f["path"]) for f in field_lines.held(hub, rt)
+                if f"{rt.id}.{f['name']}" in behind and withheld(hub, member, run, {f"{rt.id}.{f['name']}"})]
+        quotes = any(v in str(data.get("error") or "") for v in _words_in(held))
+        return {**data, **dict.fromkeys([k for k in keys if k != "error" or quotes], says)}
     if step is None or step.kind != "automation":   # (an answer is read by those who read what its step was given)
         return data
     out = dict(data)

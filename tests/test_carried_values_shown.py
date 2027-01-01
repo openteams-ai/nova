@@ -3,6 +3,7 @@ on the run's page, in the track, to the tools an agent reads with and to whoever
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from conftest import M
@@ -34,8 +35,8 @@ def shown(hub, who, run) -> str:
     """Everything the run says of itself to ``who``."""
     viewer = visibility.Viewer(hub, M(hub, who))
     wf = viewer.workflow_of_run(run["id"])
-    return json.dumps([viewer.events(hub.track.list(run_id=run["id"], limit=100)), viewer.run_steps(wf, run), viewer.input_told(run)[0],
-                       [(viewer.step_output(wf, run, s), viewer.step_error(wf, run, s)) for s in run["steps"]]], default=str)
+    return re.sub(r"[0-9a-f]{12,}", "#", json.dumps([viewer.events(hub.track.list(run_id=run["id"], limit=100)), viewer.run_steps(wf, run), viewer.input_told(run)[0],
+                       [(viewer.step_output(wf, run, s), viewer.step_error(wf, run, s)) for s in run["steps"]]], default=str))   # (ids and hashes hold any digits)
 
 
 @pytest.mark.parametrize("who", ["bo", "mel", "yard-agent"])
@@ -132,3 +133,14 @@ def test_nor_written_where_more_people_read(hub):
     run = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-watch"})
     assert stored(hub, ref)["what"] == "Antifoul the hull" and run["status"] != "completed"
     assert "only some may see the hours of yard jobs" in refusals(hub, run)
+
+
+def test_a_run_whose_workflow_cannot_be_read(hub):
+    ref, run = ran(hub, HOURS, said("{{keep.hours}}"))
+    limit(hub)
+    hub.db.workflow_versions.update({"workflow_id": "yard-watch"}, {"$set": {"source": "{}"}})
+    hub._sealed_ok.clear()
+    run = hub.engine.run(run["id"])
+    told = shown(hub, "bo", run)
+    assert "4321" not in told and HIDDEN in told, told
+    assert "4321 hours" in shown(hub, "una", run)
