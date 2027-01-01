@@ -44,7 +44,7 @@ def own_in_force(h, code=None):
     boss = h.member(APPROVER)
     got = h.propose_action(boss, remarks.dumps(doc))
     h.approve_action(boss, "open-month", got["version"], alone="the only policy owner of this organization")
-    wf = json.dumps({"id": "sbir-batch", "title": "Open the month", "record": "SbirBatch", "trigger": {},
+    wf = json.dumps({"id": "sbir-batch", "title": "Open the month", "record": "SbirBatch", "usual": True, "trigger": {},
                      "start": {"to": "done", "makes": "open", "do": [{"id": "open", "title": "Open", "action": "own.open-month",
                                                                        "reads": ["Space", "DocumentFolder", "SbirBatch"], "writes": ["Space"],
                                                                        "params": {"started_by": "{{run.started_by}}", "started_by_kind": "{{run.started_by_kind}}"}}]},

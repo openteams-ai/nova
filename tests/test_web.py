@@ -586,7 +586,7 @@ def _textarea(page, name):
 def test_the_type_builder_round_trips_through_json(hub, server):
     """The form is the default editor; "Text" gives the text the validator checks, and back to the form gives
     the same form: nothing is lost either way. What the form does not ask for goes along as written: a document's
-    workflow and signatures, and a lifecycle where a type lists its states."""
+    signatures, and a lifecycle where a type lists its states."""
     from test_rules import JOB, _type
 
     rana = _modules(hub, server)
@@ -613,7 +613,7 @@ def test_the_type_builder_round_trips_through_json(hub, server):
         return written, doc
 
     written, doc = round_trip("Document")
-    assert doc["workflow"] == written["workflow"]
+    assert "workflow" not in written and "workflow" not in doc   # the workflow says that it is the usual one
     assert [g["meaning"] for g in doc["signature"]] == [g["meaning"] for g in written["signature"]]
     _, doc = round_trip("Job")
     assert any(t.get("requires") == ["outcome"] and t.get("asks") == ["outcome", "hours"] for t in doc["lifecycle"]["transition"])

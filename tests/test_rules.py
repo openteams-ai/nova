@@ -5716,7 +5716,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
 
     for tid, rt, beside in types:
         lc = rt.lifecycle
-        wf_id = (rt.workflow or {}).get("id")
+        wf_id = (rt.workflow or {}).get("id") or next((wf.id for t in (tid, *rt.ancestors) for wf in (*beside.values(), *flows.values())
+                                                       if wf.usual and wf.record == t), None)   # the one its text names, else the usual one
         own = beside.get(wf_id) or flows.get(wf_id)
         # its own: about the type, or about an abstract type above it (a workflow walks the types under it)
         assert not rt.workflow or (own is not None and own.record in (tid, *rt.ancestors)), \
