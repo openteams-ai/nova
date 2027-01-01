@@ -18,6 +18,7 @@ it: an organization's own version of the workflow keeps what the type said until
 from __future__ import annotations
 
 import copy
+import dataclasses
 
 from . import remarks, schema
 from .workflows import DefinitionError
@@ -87,7 +88,8 @@ def _former(hub, tid: str, key: str) -> dict | None:
             except (DefinitionError, remarks.TextError, Invalid):
                 return None
             if said:
-                return said if after is not None and after.get("module") and isinstance(said, (dict, bool, str) if key == "workflow" else (dict, bool)) else None
+                kinds = {"workflow": (dict, bool, str), "signature": list}.get(key, (dict, bool))
+                return said if after is not None and after.get("module") and isinstance(said, kinds) else None
             after = row
         return None
     return hub._worked_out(("former", key, tid), work)
@@ -410,6 +412,21 @@ def said_who(hub, wid: str) -> frozenset:
     return frozenset(x["meaning"] for said in _signature_lists(hub, wid) for x in said if isinstance(x, dict) and x.get("meaning"))
 
 
+def from_before_it_said(hub, wid: str, wf) -> bool:
+    """Whether ``wf`` is a version of ``wid`` from before any said who signs, that says nothing of signatures: a record on it is
+    signed as it was, as the type said."""
+    if wf.shape.get("later") or any("signatures" in s for s in wf.shape["states"]):
+        return False
+
+    def work():
+        versions = [r for r in rows(hub) if r["workflow_id"] == wid]
+        first = min((r["version"] for r in versions for s in _doc(r).get("state") or [] if isinstance(s, dict)
+                     and any(isinstance(x, dict) for x in s.get("signatures") or [])), default=None)
+        newest = max((r["version"] for r in versions if r["source"] == wf.source), default=None)   # (the same words written again are newer)
+        return first is not None and newest is not None and newest < first
+    return hub._worked_out(("before it said", wid, hub._sha(wf.source)), work)
+
+
 def says_who(hub, wid: str) -> bool:
     return bool(said_who(hub, wid))
 
@@ -418,6 +435,59 @@ def answers_for_signing(hub, wid: str, own) -> bool:
     """Whether a record that follows ``wid``, read as ``own``, is signed as it says, not as its type's usual workflow does: it says
     who, or the version the record follows says somewhere that there is nothing to sign."""
     return says_who(hub, wid) or own.says_none
+
+
+def _said_signers(hub, tid: str) -> dict:
+    """``{meaning: {"roles", "not_by"}}``: who the usual workflows of ``tid`` say signs, the one that is so now first, then any that
+    was; of each meaning what its newest approved version that says who of it says. Where none is or was usual, as at an install,
+    where the types go in before the workflows, the one a module or the overlay ships."""
+    def work():
+        now, ever = _usual(hub)
+        wids = [*([now[tid]] if tid in now else []), *sorted(w for w, t in ever if t == tid and w != now.get(tid))]
+        out: dict = {}
+        docs = [_doc(r) for wid in wids for r in sorted((x for x in rows(hub) if x["workflow_id"] == wid),
+                                                        key=lambda x: (x["status"] == "active", x["version"]), reverse=True)]
+        if not wids and hub.pack:
+            docs = [d for p in hub.pack.all_parts() for src in p.workflow_sources.values()
+                    if (d := _doc({"source": src})).get("usual") is True and d.get("record") == tid]
+        for doc in docs:
+            for state in doc.get("state") or []:
+                for x in (state.get("signatures") if isinstance(state, dict) else None) or []:
+                    if isinstance(x, dict) and x.get("meaning") and x.get("by"):
+                        out.setdefault(x["meaning"], {"roles": [] if "everyone" in x["by"] else list(x["by"]),
+                                                      "not_by": list(x.get("not_by") or [])})
+        return out
+    return hub._worked_out(("usual signers", tid), work)
+
+
+def signatures_lent(hub, rt: schema.RecordType) -> schema.RecordType:
+    """``rt`` with the signatures its text does not say: those the usual workflow of it, or of a type above it, says who signs;
+    and those a module's version of one of them let go, as it said them, so that no meaning stops being one (a record with no
+    signature at all is signed with any words). The nearest text comes first: what a type says counts until it no longer does."""
+    have = {g["meaning"] for g in rt.signatures} | set(rt.dropped_signatures)
+    lent: list = []
+    for tid in _chain(rt):
+        let_go = []
+        for g in _former(hub, tid, "signature") or []:
+            if isinstance(g, dict) and not (g.get("drop") or g.get("power") or g.get("moves_to") or g.get("readers")):
+                by, states = g.get("roles") or [], g.get("states") or []
+                let_go.append({"meaning": g.get("meaning"), "power": None, "moves_to": None, "readers": False,
+                               "states": [states] if isinstance(states, str) else list(states),
+                               "roles": [by] if isinstance(by, str) else list(by), "not_by": list(g.get("not_by") or [])})
+        # (the states the type said count for a version that says nothing of signatures: ``from_before_it_said``)
+        where = {g["meaning"]: g["states"] for g in let_go}
+        here = [{"meaning": m, "power": None, "moves_to": None, "readers": False, "states": where.get(m, []), **x}
+                for m, x in _said_signers(hub, tid).items()] + let_go
+        new = [g for g in here if g["meaning"] not in have and not have.add(g["meaning"])]
+        lent = new + lent   # (a type above signs first)
+    if not lent:
+        return rt
+
+    def work():
+        out = copy.copy(rt)
+        out.signatures = [*lent, *rt.signatures]
+        return rt, out
+    return hub._worked_out(("signatures lent", id(rt), repr(lent)), work)[1]
 
 
 def kept_words(rt) -> str:
@@ -461,7 +531,7 @@ def _told_usual(hub, old, new, module: bool, member: dict | None) -> list[str]:
             to = "this one" if y == new.id else _title(hub, y)
             out.append(f"From then on new {name}, in every space whose workflow specification says nothing of them and in no "
                        f"space, follow {to}{from_}; records that are there keep theirs.{_reached(hub, rt, member)}")
-        elif module and new.usual and x == y != new.id and new.record in _chain(rt):
+        elif module and new.usual and x == y != new.id and new.record in _chain(rt) and not (hub._active_row("workflow", y) or {}).get("module"):
             out.append(f"{_title(hub, y)}, your organization's own, stays the usual workflow of {name}: this one does not take "
                        f"its place.")
     return list(dict.fromkeys(out))
@@ -525,10 +595,15 @@ def _told_signatures(hub, old, new) -> list[str]:
     first, and before them what anyone who may read a record may then sign."""
     from .catalog import _types_own   # (which imports this)
     says = bool(new.shape and new.shape.get("signers")) or says_who(hub, new.id)
+    if new.shape:   # (what is being approved is the newer, even in the words of one from before: ``from_before_it_said``)
+        new = dataclasses.replace(new, shape={**new.shape, "later": True})
     out = []
     for rt in sorted(hub.record_types().values(), key=lambda r: r.id):
         if rt.abstract or new.record not in _chain(rt) or (written := hub._written_type(rt.id)) is None:
             continue
+        if new.usual and (written.workflow or {}).get("id") not in (None, new.id) \
+                and not hub.db.records.exists({"type": rt.id, "workflow": new.id}):
+            continue   # (its records follow another usual one: a kind with a workflow of its own)
 
         def signed_as(wf):   # (as ``Hub.signing_type``: the type as in force, unless the workflow answers)
             if wf is None or not wf.shape:

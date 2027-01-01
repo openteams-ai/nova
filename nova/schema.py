@@ -2944,9 +2944,8 @@ def _check_package(rt: RecordType, raw) -> list[str]:
                 out.append(f"package.own_workflows: {st!r} is not an editable state: what is below follows its own workflows "
                            f"only where it may be changed")
     signed = raw.get("signed")
-    if signed is not None and (not isinstance(signed, str) or not rt.signature(signed)):
-        out.append(f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
-                   f"{', '.join(repr(g['meaning']) for g in rt.signatures) or 'none'})")
+    if signed is not None and not isinstance(signed, str):   # (whether it is one of its signatures: ``Catalog.check_type``)
+        out.append(f"package.signed: {signed!r} is not a signature's meaning")
     before = raw.get("sign_before", [])
     if not _strings(before) or len(set(before)) != len(before):
         out.append("package.sign_before: a list of lifecycle states, each once")
@@ -4169,6 +4168,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                         f"some of them, never others ({', '.join(x for x in mine if x not in parent.owner['target'])})")
     for k in ADDED_KEYS:
         mine, theirs = own.get(k), pdoc.get(k)
+        if k == "signature" and mine is not None and theirs is None and parent.signatures:
+            theirs = []   # (the parent's signatures are a workflow's to say, and count here as its own)
         if mine is None or theirs is None or not isinstance(mine, list) or not isinstance(theirs, list):
             if mine is not None or theirs is not None:
                 out[k] = mine if mine is not None else theirs  # a shape of its own is said by the check of it
@@ -4184,9 +4185,12 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 continue  # a narrowing of a field the parent has since dropped: never a new field of the kind's own
             if k == "unique" and x in merged:
                 continue
-            if i is None and k == "signature" and isinstance(x, dict) and x.get("drop"):
+            # (a signature the parent's workflow says, not its text: ``workflow_says.signatures_lent``)
+            lent = k == "signature" and i is None and isinstance(x, dict) and any(g["meaning"] == x.get(name) for g in parent.signatures)
+            drop = k == "signature" and isinstance(x, dict) and x.get("drop")
+            if drop and i is None and not lent:
                 problems.append(f"signature {x.get(name)!r}: {parent.id} has no signature of that meaning to drop")
-            elif i is None:
+            elif i is None and not lent:
                 merged.append(x)
             elif k == "field":  # a field it narrows: its parent's, with what it changes
                 old, new = merged[i], {**merged[i], **x}
@@ -4207,7 +4211,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                     problems.append(f"{own.get('id') or 'a type'} drops the signature {x.get(name)!r} that its move {move!r} signs: "
                                     f"drop the move too (a move that signs a meaning its type cannot sign would leave out the "
                                     f"groups and the separation of duties that meaning carries)")
-                merged[i] = None
+                if i is not None:
+                    merged[i] = None
             elif k == "link" and isinstance(x, dict) and isinstance(merged[i], dict):  # a link it narrows
                 old, new = merged[i], {**merged[i], **x}
                 problems += _link_narrowing(parent, own, old, x, catalog)

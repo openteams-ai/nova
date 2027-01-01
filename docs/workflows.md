@@ -343,7 +343,10 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   says. From the first approved version that says who, what a version lists nowhere is given nowhere (no meaning becomes
   words of one's own), and a meaning it brings needs no `signature` on the type. A record is signed as the workflow it
   follows says, where an approved version of that workflow says who, or the version the record follows has an empty list;
-  else as its type's usual workflow or the type says. A signature a type gives a power to (`power`), that moves the record
+  else as its type's usual workflow or the type says. The shipped types say no signatures of their own: a type has those the
+  usual workflow of it, or of the nearest type above it, says who signs (so a type under it adds signatures and never changes
+  one), and keeps the ones its module's earlier versions said. What an organization's own type says of who signs counts
+  against a module's workflow, until a workflow of the organization's own says it. A signature a type gives a power to (`power`), that moves the record
   (`moves_to`) or asks its readers (`readers`) stays the type's alone to say. Whoever approves the workflow reads who may
   sign what, in which states, and what changes. A signature given stays given.
 - **A package's signature** is a gate on each way into the state: `{"gate": "signed", "count": 1, "meaning": "…"}` with the

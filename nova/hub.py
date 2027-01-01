@@ -5040,7 +5040,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._defs_reset()
         # a type and its own workflow, now that both are in: neither one's own check above saw the pair
         for tid in dict.fromkeys([*p.type_sources, *walked]):
-            rt = self._def_get("type", tid)
+            rt = self._written_type(tid)
             wf = self._own_workflow(rt) if rt is not None else None
             problems = lifecycle_fit(rt, wf) if wf is not None else []
             problems += self._from_problems(rt) + self._instead_of_problems(rt) if rt is not None else []

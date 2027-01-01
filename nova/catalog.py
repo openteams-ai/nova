@@ -176,12 +176,14 @@ def _types_own(g: dict) -> bool:
     return bool(g.get("power") or g.get("moves_to") or g.get("readers"))
 
 
-def _signatures_in(signatures: list, wf, states: list, said_who: frozenset = frozenset()) -> list:
+def _signatures_in(signatures: list, wf, states: list, said_who: frozenset = frozenset(), kept: frozenset = frozenset(),
+                   dropped: tuple = ()) -> list:
     """The signatures of a type with the states in which the workflow ``wf`` lets each be given (``signatures`` of a state), where
     any of its states says so: a meaning none lists is given in none. Where none says, as the type has them. The groups and
     ``not_by`` are the workflow's for a meaning it says them of (``signers``), and the type's for any other. ``said_who``: the
     meanings an approved version of it said who signs: from then on what it lists nowhere is given nowhere, and stays a signature
-    of the record's (one with no signatures at all is signed with any words)."""
+    of the record's (one with no signatures at all is signed with any words). ``kept``: the meanings whose groups stay the type's
+    whatever ``wf`` says (``_says_itself``)."""
     signers = wf.shape.get("signers") or {}
     said = [s for s in wf.shape["states"] if "signatures" in s]
     if signers or said_who:
@@ -191,11 +193,11 @@ def _signatures_in(signatures: list, wf, states: list, said_who: frozenset = fro
                 given.setdefault(m, []).append(s["id"])
         have = {g["meaning"]: g for g in signatures}
         own = set(have)
-        for m in [*signers, *sorted(said_who)]:
+        for m in (x for x in [*signers, *sorted(said_who)] if x not in dropped):   # (one its type dropped is not its to sign)
             have.setdefault(m, {"meaning": m, "power": None, "moves_to": None, "readers": False, "roles": [], "not_by": []})
 
         def who(m: str, g: dict) -> dict:
-            if m not in signers or _types_own(g):
+            if m not in signers or m in kept or _types_own(g):
                 return {}
             roles = signers[m]["roles"]
             return {"roles": [] if "everyone" in roles else list(roles), "not_by": list(signers[m]["not_by"])}
@@ -817,7 +819,7 @@ class CatalogMixin:
         which workflow a type as written has: its text may name none and the usual one be its own (``workflow_says.applied``,
         which does the same for a text read elsewhere)."""
         rt = self._def_get("type", tid)
-        return workflow_says.applied(self, rt) if rt is not None else None
+        return workflow_says.signatures_lent(self, workflow_says.applied(self, rt)) if rt is not None else None
 
     def _def_get(self, kind: str, did: str, version: int | None = None):
         return self._def_of_row(kind, self._def_row(kind, did, version))
@@ -960,7 +962,7 @@ class CatalogMixin:
         if rt is not None:  # read now: whatever was said of it before is no longer so
             getattr(self, "broken_types", {}).pop(tid, None)
         if rt is not None:   # (what a workflow says of a type holds for every walk: who makes its records, as in ``kept_in_spaces``)
-            rt = self._as_used(rt, row) if used else workflow_says.with_it(self, workflow_says.applied(self, rt))
+            rt = self._as_used(rt, row) if used else workflow_says.with_it(self, workflow_says.signatures_lent(self, workflow_says.applied(self, rt)))
         if rt is not None or version is not None:
             return rt
         if ever_defined():
@@ -974,7 +976,7 @@ class CatalogMixin:
     def _as_used(self, rt, row: dict | None):
         """A type as read from its text, with what the organization has beside it: its workflow's moves and words, and the
         choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
-        rt = workflow_says.applied(self, rt)
+        rt = workflow_says.signatures_lent(self, workflow_says.applied(self, rt))
         if rt.workflow:
             rt = self._with_workflow_moves(rt, row)
         rt = workflow_says.with_it(self, rt)
@@ -1433,6 +1435,20 @@ class CatalogMixin:
             parent = former[0] if former else self._def_get("type", ext)
         return schema.parse(source, parent=parent, numbers=getattr(self.pack, "type_numbers", None))
 
+    def _says_itself(self, rt, wf) -> frozenset:
+        """The meanings that a type of the organization's own, ``rt`` or one above it, says who signs, where ``wf`` is a module's
+        workflow: what the organization says of its type counts until it says otherwise in a workflow of its own."""
+        row = self._active_row("workflow", wf.id)
+        if not row or not row.get("module"):
+            return frozenset()
+        out: set = set()
+        for tid in (rt.id, *rt.ancestors):
+            mine = self._active_row("type", tid)
+            if mine and not mine.get("module"):
+                out |= {g["meaning"] for g in remarks.loads(mine["source"]).get("signature") or []
+                        if isinstance(g, dict) and g.get("meaning") and not g.get("drop")}
+        return frozenset(out)
+
     def _with_workflow_moves(self, rt, row: dict | None, wf=None):
         """A type whose workflow is written as states and edges (``nova/states.py``) moves as that workflow
         says: its active version's edges are the type's moves by the workflow (each from the state it leaves to
@@ -1450,8 +1466,9 @@ class CatalogMixin:
         own_states = takes_states(rt, wf)
         if not own_states and not rt.lifecycle:
             return rt
-        said_who = workflow_says.said_who(self, wf.id)
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, said_who, repr(rt.workflow),
+        said_who = frozenset() if workflow_says.from_before_it_said(self, wf.id, wf) else workflow_says.said_who(self, wf.id)
+        kept = self._says_itself(rt, wf) if wf.shape.get("signers") else frozenset()
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source), wf.moves_order(), own_states, said_who, kept, repr(rt.signatures), repr(rt.workflow),
                repr(rt.lent is not None and rt.lifecycle))
         defs = self._defs
         if key in defs:
@@ -1632,7 +1649,7 @@ class CatalogMixin:
             merged.package = _package_in(merged, wf)
             lc["locked"] = list(dict.fromkeys([*lc["locked"], *(s for s, h in merged.package["hold"].items()
                                                                 if s in states and h != "editable")]))
-        merged.signatures = _signatures_in(merged.signatures, wf, states, said_who)
+        merged.signatures = _signatures_in(merged.signatures, wf, states, said_who, kept, merged.dropped_signatures)
         merged.says_none = any(s.get("signatures") == [] for s in wf.shape["states"])
         merged.lifecycle = lc
         merged.bare_lifecycle = rt.lifecycle  # as the type wrote it: a record that follows another workflow starts here
@@ -2231,6 +2248,7 @@ class CatalogMixin:
         return out
 
     def check_type(self, rt: schema.RecordType) -> list[str]:
+        rt = workflow_says.signatures_lent(self, rt)
         problems = []
         classes = self.data_class_ids()
         if rt.data_class and rt.data_class not in classes | {schema.unsaid_scheme(t) for t in (rt.id, *rt.ancestors)}:
@@ -2241,6 +2259,10 @@ class CatalogMixin:
                 problems.append(f"field {f['name']}: there is no scheme {f['data_class']!r} "
                                 f"(schemes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
+        signed = (rt.package or {}).get("signed")
+        if signed and rt.signatures and not rt.signature(signed):
+            problems.append(f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
+                            f"{', '.join(repr(g['meaning']) for g in rt.signatures)})")
         for g in rt.signatures:
             for r in g["roles"]:
                 if r not in roles:
