@@ -446,6 +446,8 @@ class Columns:
         say, not the draft's. That swap is made before the mask, so what a directive withholds stays null."""
         rt = self.rt
         v = vq._walk("$data", path, index=False)
+        if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("initial"):   # none written: where it begins (``state_of``)
+            v = {"$ifNull": [v, rt.lifecycle["initial"]]}
         if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("in_use"):
             by_state: dict[str, list[str]] = {}
             for ref, st in self.revised().items():

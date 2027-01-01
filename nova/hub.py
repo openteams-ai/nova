@@ -12015,6 +12015,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None,
                                 comment_links=comment_links, limits=False)
             changed = sorted(k for k in set(before) | set(rec) if k != "meta" and before.get(k) != rec.get(k))
+            if rt.lifecycle and schema.first(before, rt.lifecycle["path"]) is None \
+                    and schema.first(rec, rt.lifecycle["path"]) == rt.lifecycle.get("initial"):
+                changed = [k for k in changed if k != rt.lifecycle["path"].split(".")[0]]   # where it was all along: nobody's change
             ev = self.track.append(member, "record.updated", ref, cause=cause, run_id=run_id,
                                    data={"changed": changed, **({"comment": note} if note and not moved else {}),
                                          **({"import": imported} if imported else {}),
