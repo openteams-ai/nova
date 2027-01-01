@@ -234,11 +234,13 @@ def test_a_connector_is_upgraded_and_removed_and_its_values_come_back(tmp_path, 
     assert "Content-Security-Policy" not in head and "sp-frame" not in page and "Relay note" not in page
     assert hub.records.read(*ref.split("/"))["relay_note"] == "Seen at the wharf"
     assert "Not installed" in _get(hub, "lee", "/records/NovaConnector/relay")
+    hub.update_record(M(hub, "lee"), ref, {"name": "Red kite"})   # saved without the field: what it held stays
 
     _add(hub, relay("2", says={"reaches": ["relay2.example.com", {"setting": "server"}]}))
     hub.approve_module_code(M(hub, "lee"), "relay")
     hub.install_module(M(hub, "kai"), "relay")
     assert "Seen at the wharf" in _page(hub, f"/records/{ref}")[1]
+    assert ("relay_note", "Seen at the wharf") in [(r["field"], r["after"]) for r in hub.history_rows(M(hub, "lee"), ref)]
 
 
 def test_an_export_carries_an_installed_connector_and_no_secret(tmp_path, mods, relay):
