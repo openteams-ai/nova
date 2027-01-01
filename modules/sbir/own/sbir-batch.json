@@ -21,14 +21,8 @@
         "id": "open",
         "title": "Open this month's batch",
         "action": "own.open-batch",
-        "reads": [
-          "Space",
-          "DocumentFolder",
-          "SbirBatch"
-        ],
-        "writes": [
-          "Space"
-        ],
+        "reads": ["Space", "DocumentFolder", "SbirBatch"],
+        "writes": ["Space"],
         "params": {
           "started_by": "{{run.started_by}}",
           "started_by_kind": "{{run.started_by_kind}}"
@@ -43,12 +37,8 @@
       "label": "Draft",
       "tone": "active",
       "edit_by": {
-        "fields": [
-          "keeper"
-        ],
-        "roles": [
-          "document-controller"
-        ],
+        "fields": ["keeper"],
+        "roles": ["document-controller"],
         "authors": true
       }
     },
@@ -69,10 +59,7 @@
           "title": "Collect the month's topics",
           "kind": "automation",
           "action": "own.collect",
-          "reads": [
-            "Agency",
-            "SbirBatch"
-          ]
+          "reads": ["Agency", "SbirBatch"]
         }
       ],
       "within": "draft"
@@ -101,9 +88,7 @@
           "meanings": {
             "close": "I close this month's batch"
           },
-          "say_why": [
-            "close"
-          ],
+          "say_why": ["close"],
           "checked": true
         }
       ],
@@ -121,19 +106,11 @@
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
           "risk": "low",
-          "internet": [
-            "search",
-            "fetch",
-            "mcp:public-data"
-          ],
+          "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": [
-            "action:own.batch-topics"
-          ],
+          "context": ["action:own.batch-topics"],
           "in_parts": {
             "over": "action:own.batch-topics.parts",
             "key": "ref",
@@ -226,9 +203,7 @@
           ],
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
-          "context": [
-            "review"
-          ],
+          "context": ["review"],
           "context_note": "The draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it.",
           "due": "3d",
           "escalate_to": "sbir-manager",
@@ -244,9 +219,7 @@
               "label": "What to change",
               "type": "text",
               "required": true,
-              "outcomes": [
-                "redraft"
-              ],
+              "outcomes": ["redraft"],
               "help": "given to the analyst for its second draft; it does not see the first"
             },
             {
@@ -272,20 +245,11 @@
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
           "risk": "low",
-          "internet": [
-            "search",
-            "fetch",
-            "mcp:public-data"
-          ],
+          "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
-          "context": [
-            "action:own.batch-topics",
-            "look.changes"
-          ],
+          "context": ["action:own.batch-topics", "look.changes"],
           "in_parts": {
             "over": "action:own.batch-topics.parts",
             "key": "ref",
@@ -368,9 +332,7 @@
           ],
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
-          "context": [
-            "redo"
-          ],
+          "context": ["redo"],
           "context_note": "The second draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it; the first is in its History.",
           "due": "3d",
           "escalate_to": "sbir-manager",
@@ -415,14 +377,8 @@
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-research",
           "risk": "low",
-          "internet": [
-            "search",
-            "fetch",
-            "mcp:public-data"
-          ],
-          "context": [
-            "look-up.topics"
-          ],
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "context": ["look-up.topics"],
           "in_parts": {
             "over": "look-up.topics",
             "key": "ref",
@@ -483,9 +439,7 @@
           "kind": "gate",
           "assign_to": "{{record.keeper}}",
           "skill": "sbir-review",
-          "context": [
-            "research"
-          ],
+          "context": ["research"],
           "context_note": "The topics are in the table in this batch's Word document. When the researcher agent looked some of them up on the web, what it found is at the end of that document, under a note that no person has checked it.",
           "due": "7d",
           "escalate_to": "sbir-manager",
@@ -497,9 +451,7 @@
           ],
           "signer": "person",
           "meaning": "I close this month's batch",
-          "say_why": [
-            "reject-all"
-          ],
+          "say_why": ["reject-all"],
           "checked": true
         }
       ],
@@ -556,14 +508,9 @@
           "params": {
             "how": "nothing"
           },
-          "reads": [
-            "SbirBatch",
-            "SbirPackage"
-          ],
+          "reads": ["SbirBatch", "SbirPackage"],
           "on_fail": "released",
-          "after": [
-            "none-said"
-          ]
+          "after": ["none-said"]
         },
         {
           "id": "none-summary-fill",
@@ -573,9 +520,7 @@
             "how": "fill",
             "values": "{{none-summary-work.values}}"
           },
-          "after": [
-            "none-summary-work"
-          ],
+          "after": ["none-summary-work"],
           "when": "none-summary-work.mode == 'fill'",
           "on_fail": "released"
         },
@@ -588,9 +533,7 @@
             "heading": "{{none-summary-work.heading}}",
             "words": "{{none-summary-work.words}}"
           },
-          "after": [
-            "none-summary-fill"
-          ],
+          "after": ["none-summary-fill"],
           "when": "none-summary-work.mode == 'after-note'",
           "on_fail": "released"
         },
@@ -606,9 +549,7 @@
             "values": "{{none-summary-work.values}}",
             "places": "{{none-summary-work.places}}"
           },
-          "after": [
-            "none-summary-after-note"
-          ],
+          "after": ["none-summary-after-note"],
           "when": "none-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -620,9 +561,7 @@
             "how": "note",
             "words": "{{none-summary-work.note}}"
           },
-          "after": [
-            "none-summary-anew"
-          ],
+          "after": ["none-summary-anew"],
           "when": "none-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -636,9 +575,7 @@
               "programs": "{{none-summary-work.programs}}"
             }
           },
-          "after": [
-            "none-summary-note"
-          ],
+          "after": ["none-summary-note"],
           "when": "none-summary-work.mode != 'done'",
           "on_fail": "released"
         }
@@ -660,10 +597,7 @@
           "id": "load-export",
           "title": "Read the export attached to the batch",
           "action": "own.load-export",
-          "reads": [
-            "Agency",
-            "SbirBatch"
-          ]
+          "reads": ["Agency", "SbirBatch"]
         }
       ]
     },
@@ -696,14 +630,9 @@
             "by": "{{load.by_name}}",
             "reason": "{{load.comment}}"
           },
-          "reads": [
-            "SbirBatch",
-            "SbirPackage"
-          ],
+          "reads": ["SbirBatch", "SbirPackage"],
           "on_fail": "released",
-          "after": [
-            "close-said"
-          ]
+          "after": ["close-said"]
         },
         {
           "id": "close-summary-fill",
@@ -713,9 +642,7 @@
             "how": "fill",
             "values": "{{close-summary-work.values}}"
           },
-          "after": [
-            "close-summary-work"
-          ],
+          "after": ["close-summary-work"],
           "when": "close-summary-work.mode == 'fill'",
           "on_fail": "released"
         },
@@ -728,9 +655,7 @@
             "heading": "{{close-summary-work.heading}}",
             "words": "{{close-summary-work.words}}"
           },
-          "after": [
-            "close-summary-fill"
-          ],
+          "after": ["close-summary-fill"],
           "when": "close-summary-work.mode == 'after-note'",
           "on_fail": "released"
         },
@@ -746,9 +671,7 @@
             "values": "{{close-summary-work.values}}",
             "places": "{{close-summary-work.places}}"
           },
-          "after": [
-            "close-summary-after-note"
-          ],
+          "after": ["close-summary-after-note"],
           "when": "close-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -760,9 +683,7 @@
             "how": "note",
             "words": "{{close-summary-work.note}}"
           },
-          "after": [
-            "close-summary-anew"
-          ],
+          "after": ["close-summary-anew"],
           "when": "close-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -776,9 +697,7 @@
               "programs": "{{close-summary-work.programs}}"
             }
           },
-          "after": [
-            "close-summary-note"
-          ],
+          "after": ["close-summary-note"],
           "when": "close-summary-work.mode != 'done'",
           "on_fail": "released"
         }
@@ -815,9 +734,7 @@
               "gaps": "{{review.gaps}}",
               "kept": "{{review.kept}}"
             },
-            "reads": [
-              "SbirBatch"
-            ],
+            "reads": ["SbirBatch"],
             "as": "workflow"
           }
         }
@@ -840,9 +757,7 @@
             "outside_kind": "{{review.outside.kind}}",
             "outside_web": "{{review.outside.web}}"
           },
-          "reads": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"]
         },
         {
           "id": "file-anew",
@@ -853,9 +768,7 @@
             "title": "{{file-read.title}}",
             "words": "{{file-read.words}}"
           },
-          "after": [
-            "file-read"
-          ],
+          "after": ["file-read"],
           "when": "file-read.missing"
         },
         {
@@ -866,17 +779,13 @@
             "how": "note",
             "words": "{{file-read.note}}"
           },
-          "after": [
-            "file-anew"
-          ]
+          "after": ["file-anew"]
         },
         {
           "id": "file-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
           "action": "dms.write-table",
-          "after": [
-            "file"
-          ],
+          "after": ["file"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -946,12 +855,8 @@
           "title": "See which topics are worth looking up on the web",
           "action": "own.pick-research",
           "params": {},
-          "reads": [
-            "SbirBatch"
-          ],
-          "writes": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"],
+          "writes": ["SbirBatch"]
         },
         {
           "id": "no-research",
@@ -981,9 +886,7 @@
             "blank": true,
             "person": "{{look.by_name}}"
           },
-          "reads": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"]
         },
         {
           "id": "table-anew",
@@ -997,9 +900,7 @@
             "values": "{{table-read.values}}",
             "places": "{{table-read.places}}"
           },
-          "after": [
-            "table-read"
-          ]
+          "after": ["table-read"]
         },
         {
           "id": "table-forget",
@@ -1011,9 +912,7 @@
               "draft_review": null
             }
           },
-          "after": [
-            "table-anew"
-          ]
+          "after": ["table-anew"]
         },
         {
           "id": "table",
@@ -1023,17 +922,13 @@
             "how": "note",
             "words": "{{table-read.note}}"
           },
-          "after": [
-            "table-forget"
-          ]
+          "after": ["table-forget"]
         },
         {
           "id": "topics-table",
           "title": "Write the month's topics as a table in the batch's Word document",
           "action": "dms.write-table",
-          "after": [
-            "table"
-          ],
+          "after": ["table"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -1131,9 +1026,7 @@
               "gaps": "{{redo.gaps}}",
               "kept": "{{redo.kept}}"
             },
-            "reads": [
-              "SbirBatch"
-            ],
+            "reads": ["SbirBatch"],
             "as": "workflow"
           }
         }
@@ -1156,9 +1049,7 @@
             "outside_kind": "{{redo.outside.kind}}",
             "outside_web": "{{redo.outside.web}}"
           },
-          "reads": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"]
         },
         {
           "id": "file-again-anew",
@@ -1169,9 +1060,7 @@
             "title": "{{file-again-read.title}}",
             "words": "{{file-again-read.words}}"
           },
-          "after": [
-            "file-again-read"
-          ],
+          "after": ["file-again-read"],
           "when": "file-again-read.missing"
         },
         {
@@ -1182,17 +1071,13 @@
             "how": "note",
             "words": "{{file-again-read.note}}"
           },
-          "after": [
-            "file-again-anew"
-          ]
+          "after": ["file-again-anew"]
         },
         {
           "id": "file-again-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
           "action": "dms.write-table",
-          "after": [
-            "file-again"
-          ],
+          "after": ["file-again"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -1262,12 +1147,8 @@
           "title": "See which topics are worth looking up on the web",
           "action": "own.pick-research",
           "params": {},
-          "reads": [
-            "SbirBatch"
-          ],
-          "writes": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"],
+          "writes": ["SbirBatch"]
         },
         {
           "id": "no-research-again",
@@ -1291,9 +1172,7 @@
             "blank": true,
             "person": "{{look-again.by_name}}"
           },
-          "reads": [
-            "SbirBatch"
-          ]
+          "reads": ["SbirBatch"]
         },
         {
           "id": "table-again-anew",
@@ -1307,9 +1186,7 @@
             "values": "{{table-again-read.values}}",
             "places": "{{table-again-read.places}}"
           },
-          "after": [
-            "table-again-read"
-          ]
+          "after": ["table-again-read"]
         },
         {
           "id": "table-again-forget",
@@ -1321,9 +1198,7 @@
               "draft_review": null
             }
           },
-          "after": [
-            "table-again-anew"
-          ]
+          "after": ["table-again-anew"]
         },
         {
           "id": "table-again",
@@ -1333,17 +1208,13 @@
             "how": "note",
             "words": "{{table-again-read.note}}"
           },
-          "after": [
-            "table-again-forget"
-          ]
+          "after": ["table-again-forget"]
         },
         {
           "id": "topics-again-table",
           "title": "Write the month's topics as a table in the batch's Word document",
           "action": "dms.write-table",
-          "after": [
-            "table-again"
-          ],
+          "after": ["table-again"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -1436,9 +1307,7 @@
               "kept": "{{research.kept}}",
               "by_kind": "{{research.by_kind}}"
             },
-            "reads": [
-              "SbirBatch"
-            ],
+            "reads": ["SbirBatch"],
             "as": "workflow"
           }
         }
@@ -1454,13 +1323,7 @@
           "id": "make",
           "title": "Make a submission for each topic assigned in the table of the batch's Word document, given to its assignee: its own workflow finds the template of its agency and phase",
           "action": "own.accept-batch",
-          "reads": [
-            "SbirPackage",
-            "SbirSolicitation",
-            "SbirTemplate",
-            "Agency",
-            "DocumentFolder"
-          ],
+          "reads": ["SbirPackage", "SbirSolicitation", "SbirTemplate", "Agency", "DocumentFolder"],
           "params": {
             "by": "{{assign.by}}"
           }
@@ -1469,9 +1332,7 @@
           "id": "keys-table",
           "title": "Write each submission's key into the table",
           "action": "dms.write-table",
-          "after": [
-            "make"
-          ],
+          "after": ["make"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -1493,9 +1354,7 @@
           "id": "made-said",
           "title": "Say what the batch came to",
           "action": "record.update",
-          "after": [
-            "make"
-          ],
+          "after": ["make"],
           "params": {
             "ref": "{{run.record}}",
             "set": {
@@ -1518,14 +1377,9 @@
             "again_by": "{{look-again.by_name}}",
             "again_comment": "{{look-again.comment}}"
           },
-          "reads": [
-            "SbirBatch",
-            "SbirPackage"
-          ],
+          "reads": ["SbirBatch", "SbirPackage"],
           "on_fail": "released",
-          "after": [
-            "keys-table"
-          ]
+          "after": ["keys-table"]
         },
         {
           "id": "accept-summary-fill",
@@ -1535,9 +1389,7 @@
             "how": "fill",
             "values": "{{accept-summary-work.values}}"
           },
-          "after": [
-            "accept-summary-work"
-          ],
+          "after": ["accept-summary-work"],
           "when": "accept-summary-work.mode == 'fill'",
           "on_fail": "released"
         },
@@ -1550,9 +1402,7 @@
             "heading": "{{accept-summary-work.heading}}",
             "words": "{{accept-summary-work.words}}"
           },
-          "after": [
-            "accept-summary-fill"
-          ],
+          "after": ["accept-summary-fill"],
           "when": "accept-summary-work.mode == 'after-note'",
           "on_fail": "released"
         },
@@ -1568,9 +1418,7 @@
             "values": "{{accept-summary-work.values}}",
             "places": "{{accept-summary-work.places}}"
           },
-          "after": [
-            "accept-summary-after-note"
-          ],
+          "after": ["accept-summary-after-note"],
           "when": "accept-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -1582,9 +1430,7 @@
             "how": "note",
             "words": "{{accept-summary-work.note}}"
           },
-          "after": [
-            "accept-summary-anew"
-          ],
+          "after": ["accept-summary-anew"],
           "when": "accept-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -1598,9 +1444,7 @@
               "programs": "{{accept-summary-work.programs}}"
             }
           },
-          "after": [
-            "accept-summary-note"
-          ],
+          "after": ["accept-summary-note"],
           "when": "accept-summary-work.mode != 'done'",
           "on_fail": "released"
         }
@@ -1639,14 +1483,9 @@
             "again_by": "{{look-again.by_name}}",
             "again_comment": "{{look-again.comment}}"
           },
-          "reads": [
-            "SbirBatch",
-            "SbirPackage"
-          ],
+          "reads": ["SbirBatch", "SbirPackage"],
           "on_fail": "released",
-          "after": [
-            "rejected-said"
-          ]
+          "after": ["rejected-said"]
         },
         {
           "id": "reject-summary-fill",
@@ -1656,9 +1495,7 @@
             "how": "fill",
             "values": "{{reject-summary-work.values}}"
           },
-          "after": [
-            "reject-summary-work"
-          ],
+          "after": ["reject-summary-work"],
           "when": "reject-summary-work.mode == 'fill'",
           "on_fail": "released"
         },
@@ -1671,9 +1508,7 @@
             "heading": "{{reject-summary-work.heading}}",
             "words": "{{reject-summary-work.words}}"
           },
-          "after": [
-            "reject-summary-fill"
-          ],
+          "after": ["reject-summary-fill"],
           "when": "reject-summary-work.mode == 'after-note'",
           "on_fail": "released"
         },
@@ -1689,9 +1524,7 @@
             "values": "{{reject-summary-work.values}}",
             "places": "{{reject-summary-work.places}}"
           },
-          "after": [
-            "reject-summary-after-note"
-          ],
+          "after": ["reject-summary-after-note"],
           "when": "reject-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -1703,9 +1536,7 @@
             "how": "note",
             "words": "{{reject-summary-work.note}}"
           },
-          "after": [
-            "reject-summary-anew"
-          ],
+          "after": ["reject-summary-anew"],
           "when": "reject-summary-work.mode == 'anew'",
           "on_fail": "released"
         },
@@ -1719,9 +1550,7 @@
               "programs": "{{reject-summary-work.programs}}"
             }
           },
-          "after": [
-            "reject-summary-note"
-          ],
+          "after": ["reject-summary-note"],
           "when": "reject-summary-work.mode != 'done'",
           "on_fail": "released"
         }

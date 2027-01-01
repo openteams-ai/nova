@@ -15,17 +15,53 @@
     "SbirBatch": ["export", "topics"]
   },
   "writes": {
-    "set": ["topics", "topic_count", "left_out", "narrowed_to", "snapshot", "fetch_failures", "fetch_error"]
+    "set": [
+      "topics",
+      "topic_count",
+      "left_out",
+      "narrowed_to",
+      "snapshot",
+      "fetch_failures",
+      "fetch_error"
+    ]
   },
   "goes_on": true,
   "fetches": [
-    {"id": "site", "address": "https://www.sbir.gov/topics", "send": {"status": "Open", "op": "Download"}, "megabytes": 10,
-     "why": "the file of every open topic"},
-    {"id": "agency", "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&agency={agency}&start={start}", "megabytes": 10,
-     "values": {"agency": {"one_of": ["DOD", "HHS", "NASA", "NSF", "DOE", "USDA", "EPA", "DOC", "ED", "DOT", "DHS"]}, "start": {"type": "integer"}},
-     "why": "an agency's open topics, when the file does not come"},
-    {"id": "open", "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&start={start}", "megabytes": 10,
-     "values": {"start": {"type": "integer"}}, "why": "every open topic, when the organization follows none or one SBIR has no code for"}
+    {
+      "id": "site",
+      "address": "https://www.sbir.gov/topics",
+      "send": {
+        "status": "Open",
+        "op": "Download"
+      },
+      "megabytes": 10,
+      "why": "the file of every open topic"
+    },
+    {
+      "id": "agency",
+      "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&agency={agency}&start={start}",
+      "megabytes": 10,
+      "values": {
+        "agency": {
+          "one_of": ["DOD", "HHS", "NASA", "NSF", "DOE", "USDA", "EPA", "DOC", "ED", "DOT", "DHS"]
+        },
+        "start": {
+          "type": "integer"
+        }
+      },
+      "why": "an agency's open topics, when the file does not come"
+    },
+    {
+      "id": "open",
+      "address": "https://api.www.sbir.gov/public/api/solicitations?open=1&rows=25&start={start}",
+      "megabytes": 10,
+      "values": {
+        "start": {
+          "type": "integer"
+        }
+      },
+      "why": "every open topic, when the organization follows none or one SBIR has no code for"
+    }
   ],
   "output": [
     {
