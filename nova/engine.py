@@ -2588,6 +2588,9 @@ class Engine:
         data = params.get("data") or {}
         if not isinstance(data, dict):
             raise ValueError("record.child: data is a table of field = value")
+        named = {f["path"]: f["name"] for f in rt.fields if "*" not in f["path"]}   # a field may be named by its path, as the
+        data = {k if rt.field(k) else named.get(k, k): v                            # editor does (a whole list before a part of it)
+                for k, v in sorted(data.items(), key=lambda kv: kv[0].count("."))}
         pairs = [(sub_f["name"], subject), (link_f["name"], parent)]
         rec = self._by_field_names(rt, pairs + [(k, v) for k, v in data.items()
                                                 if k not in (sub_f["name"], link_f["name"])], "record.child")

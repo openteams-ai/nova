@@ -25,6 +25,7 @@ PASS = {
               {"name": "holder", "label": "Berth holder", "type": "reference", "target": ["Holder"], "rel": "subject"},
               {"name": "due", "label": "Due", "type": "date"}, {"name": "hours", "label": "Hours", "type": "number"},
               {"name": "seen_by", "label": "Seen by", "type": "member"}, {"name": "seen_on", "label": "Seen on", "type": "date"},
+              {"name": "bay", "label": "Bay", "type": "string", "path": "berth.bay"},
               {"name": "state", "label": "State", "type": "choice", "choices": STATES}],
     "lifecycle": {"field": "state", "initial": "asked", "gone": ["torn"], "transition": [
         {"from": ["asked"], "to": "ready", "label": "Get it ready"},
@@ -187,6 +188,12 @@ def test_a_workflows_step_is_asked_what_a_workflows_move_is(hub, action, state, 
     if then:
         run_it(hub, issue(action, state=state, **then), ref)
         assert [r["state"] for r in passes(hub)] == [state]
+
+
+@pytest.mark.parametrize("action", ["record.create", "record.child"])
+def test_a_step_may_name_a_field_by_its_path_as_the_editor_names_it(hub, action):
+    run_it(hub, issue(action, **{"berth.bay": "C14"}), a_job(hub))
+    assert [r["berth"] for r in passes(hub)] == [{"bay": "C14"}]
 
 
 @pytest.mark.parametrize("state", ["ready", "led", "closed", "torn", "void"])
