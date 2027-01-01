@@ -8,9 +8,15 @@
   "title": "What to know before the month starts",
   "summary": "Says on the start form that no agency is chosen, and that the templates space is not made.",
   "record": "SbirBatch",
-  "organization": ["sbir.name", "sbir.agencies", "sbir.keywords", "sbir.max_topics", "sbir.templates_space"],
+  "organization": [
+    "sbir.name",
+    "sbir.agencies",
+    "sbir.keywords",
+    "sbir.max_topics",
+    "sbir.templates_space"
+  ],
   "asks": {
-    "Agency": ["name", "identifier", "retired", "part_of"],
+    "Agency": ["name", "identifier", "part_of"],
     "Space": ["name"]
   }
 }
