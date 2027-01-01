@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import fetches, field_lines, flows as flowsmod, file_forms, office_write, protocols, reach, remarks, sandbox, schema, specifications
-from .fields import FieldError, check_output_spec, check_param_spec, check_spec, coerce, normalize, normalize_output
+from .fields import FieldError, blank, check_output_spec, check_param_spec, check_spec, coerce, normalize, normalize_output
 from .people import names_all
 from .sandbox import check_code
 from .workflows import DefinitionError
@@ -1173,6 +1173,8 @@ def held_value(f: dict, value):
         raise ValueError(f"{f['name']} to a file's bytes, which only a file field takes")
     if f.get("list") and isinstance(value, list):
         return [held_value({**f, "list": False}, v) for v in value]
+    if f["type"] == "table":  # a record's rows, of any kind of column, are checked as the record is written (``coerce``'s
+        return None if blank(value) else value   # table is an action's output: plain cells only)
     refers = f["type"] == "reference"
     spec = {k: v for k, v in f.items() if v is not None and k != "required"}   # (a record type's field says None for a limit it hasn't)
     try:
