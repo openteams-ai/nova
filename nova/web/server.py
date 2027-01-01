@@ -6470,6 +6470,13 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     # what an event about a member's groups lists (asked for, given, added or admitted with): groups by id
     GROUP_KEYS = frozenset({"added", "removed", "roles", "groups", "needs_approval", "kept"})
 
+    def _named_ahead(self, values) -> None:
+        """Before each of ``values`` that is a record's reference is named (``_ref_html``): what naming it asks about its run, read for
+        all of them at once. Nothing is decided here."""
+        refs = {m.group(0) for v in values if (m := self.REF_RE.fullmatch(str(v or "")))}
+        self.hub.prefetch_run_versions(self.hub.records.read_many(sorted(
+            ref for ref in refs if self.hub.record_type(ref.split("/", 1)[0]) is not None)).values())
+
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
         folded under Details: a member's own page tells what each event did in words, never as JSON."""
@@ -6478,6 +6485,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         # what each of them answered, and the work that was about, read in one query each for the page
         causes = [r for r in self.hub.db.events.get_many({ev["cause"] for ev in told if ev["cause"]}) if r]
         viewer.work_ahead(causes)
+        self._named_ahead(ev["subject"] for ev in told)
         rows, who, memo = [], {}, {"viewer": viewer, "causes": {r["seq"]: r for r in causes}}
         for ev in told:
             if ev["actor"] not in who:  # one look-up per member on the page, not one per event
