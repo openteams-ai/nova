@@ -108,6 +108,9 @@ asks for and their page names, and a space specification names three that were w
 has none; one the reader may not open is counted, not named. A space with no workflow specification has every type on its usual workflow;
 one with no screen specification has every type on the screens that Standard names, and the usual left panel.
 
+A specification's page shows its lines to everyone who may open it, whatever types they may read. A search doesn't follow: a line about a
+type you may not read is no part of what your words find a specification by (nor of any count), since that type is to you no type.
+
 - **A workflow or screen specification has a line for each type of its record specification,** in its order, each with its pick; a type with
   nothing picked says its usual workflow, or usual screens. A line of a type since taken out stays, marked *Not used*.
 - **Which record specification it is written for is chosen when it is made** and does not change once it has been approved: to write for

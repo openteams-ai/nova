@@ -8691,9 +8691,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _found_by_rows_unseen(self, member: dict | None, kin: list[str] | None, text: str) -> set[str]:
         """The records that hold the words ``text`` only in rows about a record the member may not open, or in what refers to one: they are handed
-        out without those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more."""
+        out without those (``visibility.redact``), so a search and its count do not find them by what those say. Nobody else's search reads more.
+        And the specifications that hold them only in lines about a type the member may not read (``specifications.without_unread``)."""
         if visibility._sees_all(member) or not hasattr(self.records, "reindex"):
             return set()
+        return self._found_by_records_unseen(member, kin, text) | self._found_by_types_unread(member, kin, text)
+
+    def _found_by_types_unread(self, member: dict, kin: list[str] | None, text: str) -> set[str]:
+        kinds = [k for k in specifications.KINDS if (k in kin if kin else self.record_type(k) is not None)]
+        if not kinds:
+            return set()
+        from .records import has_words
+        self._search_ready(kinds)
+        found = self.records.search(kinds, text=text, limit=None)
+        return {f"{r['resourceType']}/{r['id']}" for r in self.redact_all(member, found)
+                if not has_words(self.searched(specifications.without_unread(self, member, r)), text)}
+
+    def _found_by_records_unseen(self, member: dict, kin: list[str] | None, text: str) -> set[str]:
         types, reach = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types(), self.reach(member)
         paths = {t: visibility.less_of(rt, reach, text) for t, rt in types.items()}
         where = visibility.rows_where(paths)

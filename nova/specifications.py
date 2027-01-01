@@ -352,6 +352,35 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
 )}
 
 
+# ------------------------------------------------------------------------------------------------ what finds one
+def without_unread(hub, member: dict, rec: dict) -> dict:
+    """``rec`` as a search looks in it for ``member``: a specification without its lines about a type they may not read, which is to them
+    no type. Its page says them all the same (``nova/definition_records.py``: what a definition says is no secret). Any other record as
+    it is."""
+    if rec.get("resourceType") not in KINDS:
+        return rec
+    known: dict[str, bool] = {}
+
+    def knows(t) -> bool:
+        if t not in known:
+            known[t] = t == schema.ROOT or hub.record_type_for_reading(t) is None or hub.may_read(member, t)
+        return known[t]
+
+    def lines(rows) -> list:
+        out = []
+        for row in rows:
+            if not isinstance(row, dict):
+                out.append(row)
+            elif "types" in row:   # a permission line, about each of several
+                if of := [t for t in row["types"] or [] if knows(t)]:
+                    fields = {t: v for t, v in (row.get("fields") or {}).items() if knows(t)}
+                    out.append({**{k: v for k, v in row.items() if k != "fields"}, "types": of, **({"fields": fields} if fields else {})})
+            elif not row.get("type") or knows(row["type"]):
+                out.append(row)
+        return out
+    return {k: lines(v) if isinstance(v, list) else v for k, v in rec.items()}
+
+
 # ------------------------------------------------------------------------------------------------ a space and its specifications
 def fields_of(rt) -> dict[str, dict]:
     """The fields in which a record of ``rt`` names its specifications, by kind: none for a type whose records are no spaces."""

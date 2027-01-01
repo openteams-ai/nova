@@ -7,7 +7,7 @@ from urllib.parse import quote
 import pytest
 
 from conftest import M
-from nova import mcp, query, query_help, remarks
+from nova import mcp, query, query_help, remarks, specifications
 from nova.setup_space import SETUP_REF
 from nova.web.server import App
 from panel_lines import lines, said as panel_says
@@ -78,6 +78,31 @@ def test_what_finds_records_answers_for_a_type_as_for_a_word_that_nothing_is_cal
     for said, invented in (("dossier", "doxxier"), ("Dos", "Dox"), ("DOS-1", "DOX-1")):
         assert told("jo", said) == told("jo", invented), said
     assert any(told("amara", said) != told("amara", invented) for said, invented in (("Dos", "Dox"), ("DOS-1", "DOX-1")))   # there is one to find
+
+
+def test_a_specification_is_found_by_a_type_only_by_who_may_read_it(sealed):
+    """Its lines name the types. Whoever may open the specification sees them on its page, and finds it by what is in the other lines."""
+    h, kept = sealed, ("WorkflowSpecification", "PermissionSpecification")
+    told = lambda who, k, q: (h.count_records(M(h, who), k, text=q), [r["id"] for r in h.search_records(M(h, who), k, text=q)])  # noqa: E731
+    for k in kept:
+        assert told("amara", k, "dossier") == (1, ["standard"])
+    for who, k in (("jo", kept[0]), ("rana", kept[0]), ("rana", kept[1])):   # (rana approves permissions and reads no dossier)
+        assert told(who, k, "dossier") == told(who, k, "doxxier") == (0, [])
+        assert h.may_read(M(h, who), "Customer") and told(who, k, "customer") == (1, ["standard"])
+
+
+@pytest.mark.parametrize("kind", specifications.KINDS)
+def test_a_line_about_a_type_is_no_part_of_what_a_search_looks_in(sealed, kind):
+    """Of every kind of specification, whatever table the line is in; a permission line about several types keeps the others."""
+    said = {"resourceType": kind, "id": "x", "name": "Yard", "workflows": [{"type": "Dossier", "workflow": "dossier-work"}],
+            "panel": [{"shows": "type", "type": "Dossier"}, {"shows": "heading", "text": "Yard"}],
+            "lines": [{"types": ["Dossier"], "view": ["a"]}, {"types": ["Customer", "Dossier"], "view": ["b"], "fields": {"Dossier": ["title"]}}]}
+    of = lambda who: specifications.without_unread(sealed, M(sealed, who), said)  # noqa: E731
+    assert of("amara") == said
+    assert of("jo") == {"resourceType": kind, "id": "x", "name": "Yard", "workflows": [], "panel": [{"shows": "heading", "text": "Yard"}],
+                        "lines": [{"types": ["Customer"], "view": ["b"]}]}
+    other = {**said, "resourceType": "Chore"}
+    assert specifications.without_unread(sealed, M(sealed, "jo"), other) == other
 
 
 def test_a_list_or_a_query_of_everything_has_no_definition_in_it(sealed, get):
