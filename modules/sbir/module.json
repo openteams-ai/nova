@@ -133,9 +133,9 @@
       }
     },
     "changes": [
-      "54: the research kept on a batch may also be Markdown, which document control's write keeps beside the Word file (keep_as, dms 151). No stored data changes. Needs core 1.372.",
       "56: the month's review and its research can be shown, and the review checked, by own actions that stand ready beside the module's code; its steps do not run them yet. Needs core 1.375.",
       "55: a submission is given its topic's research also where the batch keeps it as Markdown, and the own write of the research writes a link's address out beside its words; and an own action works out the deep research for document control to write. No stored data changes.",
+      "54: the research kept on a batch may also be Markdown, which document control's write keeps beside the Word file (keep_as, dms 151). No stored data changes. Needs core 1.372.",
       "52: writing words into a Word file, and holding an agent's words to the pages it opened, are document control's and Nova's own (dms 146). No stored data changes. Needs core 1.367.",
       "51: the rooms and cuts of what a scoring agent is shown are document control's own (dms 144), and start-scoring is there as an action of an organization's own (own/). No stored data changes. Needs core 1.365.",
       "50: an SBIR batch's states are said by its workflow sbir-batch, and the ways cancelled work takes have words (#768). Records keep their state. Upgrade document control first: its Controlled document type waits, and goes in with this one. Needs core 1.363.",
