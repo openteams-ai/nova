@@ -27,7 +27,7 @@ class PolicyPages:
 
     def policy_routes(self, R):
         R("GET", r"/settings/data-location", self.page_data_location)
-        R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent|internet-asked)", self.post_data_location)
+        R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent|internet-asked|add-search|add-server)", self.post_data_location)
         R("GET", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.page_declared)
         R("POST", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.post_declared)
         R("GET", r"/settings/frames", self.page_frames)
@@ -408,7 +408,8 @@ class PolicyPages:
                         f'<td>{e(", ".join(t["label"] for t in st["available"] if t["name"] in st["tools"]) or "none")}</td>'
                         f'<td>{"yes" if st["comments"] else ("no" if st["web"] else "any agent answers a mention")}</td>'
                         f'<td>{"changed under Settings" if st["here"] else "the overlay\'s" if st["web"] else ""}</td><td>{change}</td></tr>')
-        net_rows = self._place_rows(owner) + self._asked_rows(owner) + ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
+        asked = self._asked_rows(owner)
+        net_rows = self._place_rows(owner) + asked + (self._add_forms() if owner else "") + ("<h3>What each agent reads with</h3>" if asked else "") + ((f'<p>An agent with internet access writes nothing in Nova but the draft of a step a person then decides. '
                      f'It reads only through the tools below.</p><div class="tablewrap"><table><thead><tr>'
                      f'<th scope="col">Agent</th><th scope="col">{e(has["internet_tools"].label)}</th>'
                      f'<th scope="col">May answer a mention</th><th scope="col">Set by</th><th scope="col"></th></tr></thead>'
@@ -431,24 +432,62 @@ class PolicyPages:
                 f'<section class="admin-group"><h2 id="{has["internet"].id}">{e(has["internet"].label)}</h2>{net_rows}{net_form}</section>')
         return self.layout(req, "Where data goes", body, crumbs=[("/settings", "Settings"), (None, "Where data goes")])
 
+    def _add_forms(self) -> str:
+        """The two things a policy owner adds without a module: a web search and a tool server (``Hub.propose_web_search``,
+        ``Hub.propose_tool_server``)."""
+        server = web_access.search_url({"search": {"provider": "searxng"}})
+        empty = f"Leave it empty to use the one this server names: {server}" if server else "This server names none, so an address is needed."
+        return ('<details class="card settings" style="max-width:760px"><summary>Add a web search</summary>'
+                '<form method="post" action="/settings/data-location/add-search" class="stack">'
+                '<label>What agents search the web for<input name="about" maxlength="300" required></label>'
+                '<label>Address of the search engine (SearXNG)<input name="url" type="url" placeholder="https://search.example.org">'
+                f'<span class="muted">{e(empty)}</span></label>{NOTE}'
+                '<div class="filters"><button class="primary">Propose the web search</button></div></form></details>'
+                '<details class="card settings" style="max-width:760px"><summary>Add a tool server</summary>'
+                '<form method="post" action="/settings/data-location/add-server" class="stack">'
+                '<p class="muted">An outside server that offers tools (MCP). Only the tools you name here are ever given to an agent. '
+                'To change one, add it again under the same name: the old one stays until the new one is approved.</p>'
+                '<label>Name<input name="title" maxlength="60" required></label>'
+                '<label>Address<input name="url" type="url" placeholder="https://tools.example.org/mcp" required></label>'
+                '<label>What agents use it for<input name="about" maxlength="300" required></label>'
+                '<label>Tools that only read, one in each line<textarea name="reads" rows="3"></textarea></label>'
+                '<label>Tools that change something there, one in each line<textarea name="writes" rows="3"></textarea></label>'
+                '<p class="muted">No key is typed here. If the server needs one, whoever runs Nova sets it for that host before you '
+                f'propose.</p>{NOTE}<div class="filters"><button class="primary">Propose the tool server</button></div></form></details>')
+
     def _asked_rows(self, owner: bool) -> str:
-        """What the modules ask to reach, with who asks, where it is and whether the organization approved it (``Hub.internet_asked``)."""
-        out = []
-        for x in self.hub.internet_asked():
-            act = "" if not owner or x["state"] == "overlay" else (
+        """What the modules ask to reach and what was added here, with who asks, where it is and whether the organization approved it (``Hub.internet_asked``)."""
+        out, rows = [], self.hub.internet_asked()
+        added = any(x["name"] == web_access.ADDED_SEARCH for x in rows)
+        for x in rows:
+            other = added and x["name"] == "search" and x["state"] == "asked"   # a module's search while one added here is in use
+            act = "" if not owner or x["state"] == "overlay" or other else (
                 f'<details><summary>{"End it" if x["state"] == "approved" else "Approve it"}</summary><form method="post" '
                 f'action="/settings/data-location/internet-asked" class="stack"><input type="hidden" name="name" value="{e(x["name"])}">'
                 f'<input type="hidden" name="drop" value="{"1" if x["state"] == "approved" else ""}">{NOTE}'
                 f'<div class="filters"><button class="primary">Propose {"that no agent uses it" if x["state"] == "approved" else "to approve it"}'
                 f'</button></div></form></details>')
             tools = f'<br><span class="muted">Only {e(", ".join(x["spec"]["tools"]))}</span>' if x["spec"] else ""
+            at = web_access.reached_at(x["spec"], x.get("url", ""))
+            if x["name"] == web_access.ADDED_SEARCH and not x.get("url"):   # its address is the server's, said as it is now
+                at += f" ({web_access.search_url({'search': {'provider': 'searxng'}}) or 'it names none now'})"
+            added = (x["spec"] or {}).get("added")
+            if added is not None:
+                reads = [t for t in x["spec"]["tools"] if t not in added["writes"]]
+                tools = (f'<br><span class="muted">Only reads: {e(", ".join(reads) or "none")}<br>Changes something there: '
+                         f'{e(", ".join(added["writes"]) or "none")}</span>')
+                if held := self.hub.tools_held(x["spec"]["id"]):
+                    tools += (f'<br><strong>Not used: {e(", ".join(held))}.</strong> <span class="muted">Approved as only reading, but the '
+                              'server says it can change something. To use it, add the server again with it in the other list.</span>')
             state = {"asked": "not approved: no agent reaches it", "approved": "approved: agents may be given it, below",
                      "overlay": "the overlay says it itself"}[x["state"]]
+            if other:
+                state = "not approved: the search added here is the one in use"
             out.append(f'<tr><th scope="row">{e(x["title"])}</th><td>{e(" and ".join(x["by"]))}</td><td>{e(x["about"])}</td>'
-                       f'<td>{e(web_access.reached_at(x["spec"]))}{tools}</td><td>{e(state)}</td><td>{act}</td></tr>')
-        return ('<h3 id="modules-ask">What modules ask to reach</h3><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
+                       f'<td>{e(at)}{tools}</td><td>{e(state)}</td><td>{act}</td></tr>')
+        return ('<h3 id="modules-ask">Web search and tool servers</h3><div class="tablewrap"><table><thead><tr><th scope="col">What</th>'
                 '<th scope="col">Asked for by</th><th scope="col">What is there</th><th scope="col">Reached at</th><th scope="col">Now</th>'
-                f'<th scope="col"></th></tr></thead><tbody>{"".join(out)}</tbody></table></div><h3>What each agent reads with</h3>') if out else ""
+                f'<th scope="col"></th></tr></thead><tbody>{"".join(out)}</tbody></table></div>') if out else ""
 
     def _place_rows(self, owner: bool) -> str:
         """What the actions ask to fetch, and whether the organization approved it (``Hub.places_asked``)."""
@@ -492,6 +531,12 @@ class PolicyPages:
                 tools = f.get("tool") or []
                 hub.propose_internet_agent(me, str(f.get("agent", "")), tools=[tools] if isinstance(tools, str) else list(tools),
                                            comments=bool(f.get("comments")), note=note)
+            elif what == "add-search":
+                hub.propose_web_search(me, str(f.get("about", "")), url=str(f.get("url", "")), note=note)
+            elif what == "add-server":
+                lines = lambda k: str(f.get(k, "")).splitlines()
+                hub.propose_tool_server(me, str(f.get("title", "")), str(f.get("url", "")), str(f.get("about", "")),
+                                        reads=lines("reads"), writes=lines("writes"), note=note)
             elif what == "internet-asked":
                 hub.propose_internet_asked(me, str(f.get("name", "")), drop=bool(f.get("drop")), note=note)
             else:

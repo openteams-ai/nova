@@ -91,7 +91,7 @@ Addresses from before (`/workflows`, `/define/types`, `/modules`, `/settings#set
 | Skills | `/records/SkillDefinition` | what agents know how to do: instructions, and the shape of the answer |
 | Groups | `/records/UserGroup` | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Who may do what | `/settings/access` | in Setup, under Audit: who may do what, by person and by group, read only. Change what may be done with records in a permission specification, and a workflow's Start and exit lists on the workflow's **Access** tab |
-| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), the outside servers and the search the modules ask for (approve, end), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
+| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), the outside servers and the search the modules ask for (approve, end) and those a policy owner adds there ([below](#adding-a-web-search-or-a-tool-server-on-the-page)), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
 | Your overlay's and its modules' own settings | `/settings/declared/<key>` | the groups of settings they declare (the `sbir` module: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
@@ -620,6 +620,32 @@ It takes two keys, as for a model off the premises:
   that write. For `http`, `auth_env` is the NAME of an environment variable sent as a Bearer token (https only); for
   `stdio`, `env` lists names of variables to pass on (never `NOVA_*`, `MONGO*` or the hub's API keys).
 - `only` and `comments` are optional, and described next.
+
+#### Adding a web search or a tool server on the page
+
+An organization needs no module and no file for either. On **Settings > Where data goes** a policy owner, a person at the page (never a
+chat, a token or an agent), proposes one, and another policy owner approves it as they approve what a module asks for (the organization's
+owner alone with a reason, where that is allowed). Ending it is proposed and approved the same way. Approval gives it to nobody: which agent
+uses it is changed agent by agent.
+
+- **Add a web search**: what it is for, and a SearXNG address, or nothing for the one the server names (`NOVA_SEARCH_URL`). An address typed
+  on the page is held to the rules of a page an agent reads (https, public, checked again at every search, no redirect to another host);
+  only the server's and an overlay file's own may be private. One search is in force at a time.
+- **Add a tool server**: a name, an https address with no user name or query, what it is for, and its tools in two lists: those that only
+  read and those that change something there. Only those tools are ever given. Nova cannot check what a tool does, but one listed as
+  reading which the server itself says can change something (`annotations` of its tool list) is not used, and the page says so. It is never
+  a program on the server (`stdio`), no redirect is followed, and nothing is asked of it before approval. Any change is a new proposal under
+  the same name; what is in force stays until it is approved.
+- **Keys** are never typed on the page, nor the name of a variable. Whoever runs the server sets `NOVA_TOOL_KEYS`, a JSON table from the
+  exact host (lower case, with `:port` when not 443) to the key: `{"tools.example.org": "..."}`. It is sent to that host only, as a Bearer
+  token over https, and the approval says so. Set it before proposing; if it is taken away, the calls fail. A value that is not such a table
+  is no keys, and the server's log says so.
+- A module that later asks for the same name or address gets a row of its own, approved or not on its own.
+
+**What an agent may send out.** An agent given a search sends that engine the words of each query; one given a tool server sends it the
+arguments of each call to the tools listed. The agent writes both, and may put into them anything it may read in Nova for that work: its
+groups are the limit, and no setting filters the words. A tool listed as changing something can also change things at that server, with no
+person deciding first; only what the agent writes in Nova waits for a person.
 
 **Nova's own outside server: public awards and papers.** `web_fetch` reads only an address the step has already seen, so an
 agent cannot ask a search service a question with it. Nova brings one small read-only server that does, over public services

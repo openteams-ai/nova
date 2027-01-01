@@ -151,7 +151,7 @@ def test_the_page_says_who_asks_for_what_and_takes_the_proposals(hub):
     page = lambda: app.handle("GET", "/settings/data-location", AT, b"")[2].decode()   # noqa: E731
     post = lambda what, *pairs: app.handle("POST", f"/settings/data-location/{what}", AT, urllib.parse.urlencode(pairs).encode())   # noqa: E731
     said = page()
-    assert "What modules ask to reach" in said and "SBIR proposals" in said and "a program on this server: python -m nova.public_data" in said
+    assert "Web search and tool servers" in said and "SBIR proposals" in said and "a program on this server: python -m nova.public_data" in said
     assert said.count("not approved yet, and approved with this change") == 4   # both, for each of the two agents
     assert "overlay" not in said[said.index("What each agent reads with"):said.index("No agent has internet access")]   # there is none here
     assert post("internet-asked", ("name", PUBLIC))[0] == 200

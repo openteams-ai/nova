@@ -76,6 +76,11 @@ ENV = "NOVA_ALLOW_INTERNET"
 SEARCH_ENV = "NOVA_SEARCH_URL"     # the server's own SearXNG, for an organization that names none (:func:`search_url`)
 SEARCH_URL = re.compile(r"https?://[^\s/]+(/\S*)?")
 SEARCH_PROVIDERS = ("searxng", "none")
+# what a policy owner added on Settings (``Hub.propose_web_search``, ``propose_tool_server``): who asks for it, as a module's row names the
+# module; the row of such a search, beside a module's "search"; and how the id of such a tool server begins, which no file's may
+ADDED_HERE = "Added here"
+ADDED_SEARCH = "search:added"
+ADDED_ID = "added-"
 TRANSPORTS = ("http", "stdio")
 TOP_KEYS = {"agents", "allow_domains", "search", "mcp", "only", "comments"}
 MCP_KEYS = {"id", "title", "transport", "url", "command", "agents", "tools", "auth_env", "auth_header", "env"}
@@ -169,7 +174,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
         raise ValueError(f"{where}: internet.allow_domains is a list of host suffixes (python.org), none of them an "
                          f"address or with a scheme or path")
     search = doc.get("search") or {}
-    if not isinstance(search, dict) or set(search) - {"provider", "url"}:
+    if not isinstance(search, dict) or set(search) - {"provider", "url", "public"}:
         raise ValueError(f"{where}: internet.search takes provider and url")
     provider = str(search.get("provider") or "none")
     if provider not in SEARCH_PROVIDERS:
@@ -189,6 +194,8 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
         sid = str(e.get("id") or "")
         if not ID.fullmatch(sid):
             raise ValueError(f"{at}: id is lower-case letters, digits, - and _ (it names the tools: mcp_<id>_<tool>)")
+        if sid.startswith(ADDED_ID) and not in_force:
+            raise ValueError(f"{at}: an id that begins with {ADDED_ID} is kept for a tool server a policy owner adds on Settings")
         if sid in seen:
             raise ValueError(f"{at}: {sid} is listed already")
         seen.add(sid)
@@ -237,7 +244,8 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
     only = _only(doc.get("only"), where, agents, servers, in_force)
     comments = _comments(doc.get("comments"), where, agents)
     out = {"agents": agents, "allow_domains": sorted({d.strip().lower() for d in domains}),
-           "search": {"provider": provider, **({"url": url} if url else {})}, "mcp": servers,
+           "search": {"provider": provider, **({"url": url} if url else {}), **({"public": True} if search.get("public") else {})},
+           "mcp": servers,
            **({"only": only} if only else {}), **({"comments": comments} if comments else {})}
     return out if (agents or servers or provider != "none" or domains) else {}
 
@@ -291,9 +299,11 @@ def same_server(a: dict | None, b: dict | None) -> bool:
     return bool(a) and bool(b) and said(a) == said(b)
 
 
-def reached_at(spec: dict | None) -> str:
-    """Where an outside server is, whole, for whoever approves it."""
+def reached_at(spec: dict | None, url: str = "") -> str:
+    """Where an outside server is, whole, for whoever approves it. ``url``: the address of a search engine added on Settings."""
     if spec is None:
+        if url:
+            return url
         now = search_url({"search": {"provider": "searxng"}})
         return "the search engine this server names" if now else f"the search engine this server names, and it names none yet ({SEARCH_ENV})"
     if spec["transport"] == "http":
@@ -1660,9 +1670,15 @@ def internet_tools(hub, agent: dict) -> list[dict]:
     for srv in cfg.get("mcp") or []:
         if agent["id"] not in srv["agents"] or (only is not None and f"mcp:{srv['id']}" not in only):
             continue
-        for t in _outside_tools(srv):
+        listed, added = _outside_tools(srv), srv.get("added")
+        # of a server added on Settings, a tool approved as one that only reads, which the server says can change something, is not used
+        held = set() if added is None else {str(t.get("name")) for t in listed if t.get("can_change")} - set(added.get("writes") or ())
+        held &= set(srv.get("tools") or ())
+        if added is not None and listed:   # (a server that does not answer says nothing, and what it said last stands on the page)
+            hub.keep_tools_held(srv["id"], sorted(held))
+        for t in listed:
             tool = str(t.get("name") or "")
-            if not tool or tool not in (srv.get("tools") or ()):  # a server that names no tool gives none
+            if not tool or tool not in (srv.get("tools") or ()) or tool in held:  # a server that names no tool gives none
                 continue
             name = f"mcp_{slug(srv['id'])}_{slug(tool)}"[:64]
             if name in names:

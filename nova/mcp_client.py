@@ -245,8 +245,10 @@ class _Client:
                 schema = t.get("inputSchema")
                 if not isinstance(schema, dict) or len(json.dumps(schema, default=str)) > MAX_SCHEMA:
                     schema = {"type": "object"}
+                said = t.get("annotations") if isinstance(t.get("annotations"), dict) else {}
                 out.append({"name": t["name"], "description": _clean(t.get("description") or "", MAX_DESCRIPTION),
-                            "input_schema": schema})
+                            "input_schema": schema,
+                            **({"can_change": True} if said.get("readOnlyHint") is False or said.get("destructiveHint") is True else {})})
                 if len(out) >= MAX_TOOLS:
                     return out
             nxt = res.get("nextCursor")
@@ -285,6 +287,18 @@ class _Http(_Client):
             raise McpError(f"MCP server {sid}: no url")
         self.session: str | None = None
         self.auth: tuple[str, str] | None = None
+        added = server.get("added")   # a server added on Settings: https, no redirect, and the key the server keeps for its host
+        self.added = added is not None
+        self.secret = ""
+        if self.added:
+            parts = urllib.parse.urlsplit(self.url)
+            if parts.scheme != "https" and f"{parts.hostname}:{parts.port or 80}" not in _TEST_ALLOW:
+                raise McpError(f"MCP server {sid}: the address is not https")
+            if added.get("keyed"):
+                self.secret = internet.tool_key(self.url)
+                if not self.secret:
+                    raise McpError(f"MCP server {sid}: it was approved with a key, and this server keeps none for its host now")
+                self.auth = ("Authorization", f"Bearer {self.secret}")
         env = server.get("auth_env")
         if env:
             if not isinstance(env, str) or not _ENV_NAME.match(env):
@@ -338,6 +352,9 @@ class _Http(_Client):
                     _left(self.deadline, self.sid)
             if conn is None:
                 raise McpError(f"MCP server {self.sid}: cannot connect ({_clean(err, 200)})")
+            if self.added and 300 <= resp.status < 400:
+                conn.close()
+                raise McpError(f"MCP server {self.sid}: HTTP {resp.status}: a redirect is not followed")
             if resp.status in (307, 308):
                 loc = resp.getheader("Location")
                 conn.close()
@@ -570,6 +587,19 @@ class _Stdio(_Client):
 
 # ------------------------------------------------------------------------------------------------- public
 
+def _without(value, secret: str):
+    """``value`` with ``secret`` cut out of every text in it: a server may send back what it was sent."""
+    if not secret:
+        return value
+    if isinstance(value, str):
+        return value.replace(secret, "[key]")
+    if isinstance(value, dict):
+        return {_without(k, secret): _without(v, secret) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_without(v, secret) for v in value]
+    return value
+
+
 def _session(server: dict, timeout: float, work):
     sid, transport, _ = _server(server)
     deadline = time.monotonic() + max(float(timeout), 0.1)
@@ -577,11 +607,14 @@ def _session(server: dict, timeout: float, work):
     try:
         client = (_Http if transport == "http" else _Stdio)(server, sid, deadline)
         client.handshake()
-        return work(client)
-    except McpError:
+        return _without(work(client), getattr(client, "secret", ""))
+    except McpError as exc:
+        secret = getattr(client, "secret", "")
+        if secret and secret in str(exc):
+            raise type(exc)(_without(str(exc), secret)) from None
         raise
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
-        raise McpError(f"MCP server {sid}: {_clean(exc, 200)}") from None
+        raise McpError(f"MCP server {sid}: {_clean(_without(str(exc), getattr(client, 'secret', '')), 200)}") from None
     finally:
         if client is not None:
             client.close()

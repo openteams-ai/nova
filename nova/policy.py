@@ -270,6 +270,9 @@ class PolicyMixin:
                     lines.append("It writes nothing in Nova but the draft of a step a person then decides.")
                     skills = ((self.db.members.get(p["agent"]) or {}).get("profile") or {}).get("skills", [])
                     lines += [f"As things stand, {x}." for x in context_actions.gives(self, p["agent"], skills, web=True)]
+                    own = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("own") or {}
+                    lines += [f"{o['title']} can change things outside with: {', '.join(o['spec']['added']['writes'])}."
+                              for n, o in own.items() if n in p["tools"] and o["spec"] and o["spec"]["added"]["writes"]]
                 lines += [f"This also approves {self._asked_said(x)}" for x in p.get("along") or ()]
             if p.get("comments") is not None:
                 lines.append(f"{who} may answer a person's mention of it with a comment in that thread."
@@ -283,7 +286,10 @@ class PolicyMixin:
         if key != "allow_domains":
             if p.get("drop"):
                 return {"title": f"No agent may use this any more: {p['title']}",
-                        "lines": [f"{' and '.join(p['by'])} asks for it. Every agent that has it loses it."]}
+                        "lines": [("It was added here." if p.get("own") else f"{' and '.join(p['by'])} asks for it.")
+                                  + " Every agent that has it loses it."]}
+            if p.get("own"):
+                return self._own_words(p)
             has = [self.member_name_of(a) for a in self._agents_named(key)]
             return {"title": f"Approve what {' and '.join(p['by'])} asks to reach: {p['title']}",
                     "lines": [self._asked_said(p),
@@ -723,15 +729,15 @@ class PolicyMixin:
         per agent, the tools it reads the internet with and whether it answers mentions (the organization's version wins over
         the overlay's, :meth:`_internet_agents_applied`). ``local``: what is approved, when not read from the database."""
         local = self.db.get_setting(self.INTERNET_LOCAL, {}) or {} if local is None else local
-        if not local or (not table and not local.get("agents")):
+        if not local or (not table and not local.get("agents") and not local.get("own")):
             return table
         out = dict(table or {})
         ours = {sid: s for sid, s in (local.get("servers") or {}).items() if sid not in {x["id"] for x in out.get("mcp") or []}}
-        if local.get("search") and (out.get("search") or {}).get("provider", "none") == "none":
+        if (search := self._search_here(local)) and (out.get("search") or {}).get("provider", "none") == "none":
             # an agent the overlay limits to nothing in particular keeps what it had: which agent searches is said agent by agent
             out["only"] = {**{a: ["fetch", *(f"mcp:{x['id']}" for x in out.get("mcp") or [] if a in x["agents"])]
                               for a in out.get("agents") or []}, **(out.get("only") or {})}
-            out["search"] = {"provider": "searxng"}
+            out["search"] = search
         if ours:
             out["mcp"] = [*(out.get("mcp") or []), *({**{k: v for k, v in s.items() if k != "about"}, "agents": []} for s in ours.values())]
         if local.get("add") or local.get("drop") or (table and not local.get("agents")):
@@ -791,7 +797,7 @@ class PolicyMixin:
         self._internet_read = time.monotonic()
         pinned = (self.db.get_setting("pack_config") or {}).get("internet")
         local = self.db.get_setting(self.INTERNET_LOCAL)
-        if local and (pinned or local.get("agents")):  # nothing approved here: the list in memory is the pinned one
+        if local and (pinned or local.get("agents") or local.get("own")):  # nothing approved here: the list in memory is the pinned one
             table = self._internet_with_local(pinned or {})
             if table != self.pack.internet:
                 self._as_it_runs(internet=table)
@@ -849,9 +855,163 @@ class PolicyMixin:
         if (pinned.get("search") or {}).get("provider", "none") != "none":
             theirs.add("search")
         have = {f"mcp:{sid}": s for sid, s in (local.get("servers") or {}).items()}
+        own = local.get("own") or {}
         return [{"name": name, **x, "state": "overlay" if name in theirs else "approved" if (
-            local.get("search") if name == "search" else web_access.same_server(have.get(name), x["spec"])) else "asked"}
-                for name, x in web_access.asked(self.pack).items()]
+            name in own or (local.get("search") if name == "search" else web_access.same_server(have.get(name), x["spec"]))) else "asked"}
+                for name, x in self._asked_now(local).items()]
+
+    def _asked_now(self, local: dict) -> dict:
+        """``web_access.asked``, and what a policy owner added here and a second one approved (``local["own"]``), as rows of the same kind
+        under names of their own: a module's row never stands for one added here, nor one added here for a module's."""
+        from . import web_access
+        return web_access.asked(self.pack) | {name: {**o, "by": [web_access.ADDED_HERE], "own": True}
+                                              for name, o in (local.get("own") or {}).items()}
+
+    def _search_here(self, local: dict) -> dict | None:
+        """The search the organization approved on Settings, as an ``[internet]`` table's ``search``, or None."""
+        from . import web_access
+        own = (local.get("own") or {}).get(web_access.ADDED_SEARCH)
+        if own is None:
+            return {"provider": "searxng"} if local.get("search") else None
+        return {"provider": "searxng", **({"url": own["url"], "public": True} if own.get("url") else {})}
+
+    def tools_held(self, sid: str) -> list[str]:
+        """The tools of an added server that are not used, because it says they can change something and they were approved as reading."""
+        return (self.db.get_setting("internet_tools_held") or {}).get(sid) or []
+
+    def keep_tools_held(self, sid: str, held: list[str]) -> None:
+        if held != self.tools_held(sid):
+            self.db.set_setting("internet_tools_held", {**(self.db.get_setting("internet_tools_held") or {}), sid: held})
+
+    # ------------------------------------------------------------------ what a policy owner adds here
+    def propose_web_search(self, actor: dict, about: str, url: str = "", note: str = "") -> dict:
+        """Propose a web search for the organization's agents: SearXNG at ``url``, or, left empty, at the address this server names
+        (``NOVA_SEARCH_URL``). Approved as what a module asks for is; no agent has it by that (``propose_internet_agent``)."""
+        from . import web_access
+        from .hub import Invalid
+        self._may_add(actor)
+        url = str(url or "").strip().rstrip("/")
+        server = "" if url else web_access.search_url({"search": {"provider": "searxng"}})
+        if not url and not server:
+            raise Invalid("this server names no search engine: give the address of a SearXNG that answers over https")
+        if url:
+            self._public_address(url)
+        return self._propose_own(actor, {"name": web_access.ADDED_SEARCH, "title": "Search the web", "about": about, "spec": None,
+                                         "url": url, "server": server}, note)
+
+    def propose_tool_server(self, actor: dict, title: str, url: str, about: str, reads=(), writes=(), note: str = "") -> dict:
+        """Propose an outside tool server (MCP over https) for the organization's agents: its name, its address and which of its tools, those
+        that only read (``reads``) and those that change something there (``writes``). No other tool of it is ever given. Nothing is asked of
+        the server before it is approved. No key is taken: one whoever runs this server set for the host (``NOVA_TOOL_KEYS``) goes there."""
+        from . import internet, web_access
+        from .hub import Invalid
+        self._may_add(actor)
+        title = " ".join(str(title or "").split())[:60]
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:32 - len(web_access.ADDED_ID)].strip("-")
+        if not slug:
+            raise Invalid("give the tool server a name")
+        sid = web_access.ADDED_ID + slug
+        url = str(url or "").strip()
+        self._public_address(url)
+        reads, writes = (sorted({t.strip() for t in x if t.strip()}) for x in (reads, writes))
+        if not reads and not writes:
+            raise Invalid("name at least one tool of the server: only the tools named here are ever given to an agent")
+        bad = [t for t in [*reads, *writes] if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", t)]
+        if bad:
+            raise Invalid(f"{bad[0][:64]} is not a tool's name: one name in each line, as the server calls it")
+        if both := sorted(set(reads) & set(writes)):
+            raise Invalid(f"{', '.join(both)} is in both lists: a tool only reads, or it changes something")
+        spec = {"id": sid, "title": title, "transport": "http", "url": url, "tools": sorted([*reads, *writes]),
+                "added": {"writes": writes, "keyed": bool(internet.tool_key(url))}}
+        return self._propose_own(actor, {"name": f"mcp:{sid}", "title": title, "about": about, "spec": spec}, note)
+
+    def _may_add(self, actor: dict) -> None:
+        """Refuses whoever may not add a search or a tool server: a policy owner, a person at a page (never a chat, a token or an agent)."""
+        from . import acting
+        from .hub import Denied
+        self._may_propose(actor, "internet")
+        if not acting.is_at_a_page(actor):
+            raise Denied("a web search or a tool server is added by a person on Settings, Where data goes, and nowhere else")
+
+    def _public_address(self, url: str) -> None:
+        """Refuses an address typed here unless it is https, public as every page an agent reads is held to, and holds nothing that could
+        be a key."""
+        from . import internet
+        from .hub import Invalid
+        try:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower()
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+            if not host or "@" in parts.netloc or parts.query or parts.fragment:
+                raise Invalid("give the address as https://host/path, with no user name, password, question mark or #: a key is never "
+                              "written here")
+            internet.check_url(url, {"allow_domains": [host.rstrip(".")]})
+        except (internet.InternetError, ValueError) as exc:
+            raise Invalid(f"that address is refused: {exc}") from None
+        if parts.scheme != "https" and (host, port) not in internet._TEST_REACHABLE:
+            raise Invalid("the address is an https address")
+
+    def _check_own(self, x: dict) -> None:
+        """One search at a time, and a name of a tool server is one server's. What was added here under the same name is what the new one
+        takes the place of, once it is approved."""
+        from . import web_access
+        from .hub import Invalid
+        pinned = (self.db.get_setting("pack_config") or {}).get("internet") or {}
+        local = self.db.get_setting(self.INTERNET_LOCAL) or {}
+        if x["spec"] is None:
+            if (pinned.get("search") or {}).get("provider", "none") != "none" or local.get("search"):
+                raise Invalid("there is a web search here already: end that one first")
+            if not x["url"] and x["server"] != web_access.search_url({"search": {"provider": "searxng"}}):
+                raise Invalid("this server names another search engine than the one proposed: propose it again")
+        else:
+            self._public_address(x["spec"]["url"])
+        if x.get("url"):
+            self._public_address(x["url"])
+
+    def _propose_own(self, actor: dict, x: dict, note: str) -> dict:
+        from . import web_access
+        from .hub import Invalid
+        x = {**x, "about": " ".join(str(x["about"] or "").split())[:300], "by": [web_access.ADDED_HERE], "own": True}
+        if not x["about"]:
+            raise Invalid("say in a line what the agents are to use it for: whoever approves it reads that")
+        self._check_own(x)
+        there = ((self.db.get_setting(self.INTERNET_LOCAL) or {}).get("own") or {}).get(x["name"])
+        if there and all(there.get(k) == x.get(k) for k in ("title", "about", "spec", "url")):
+            raise Invalid("that is how it is: there is nothing to propose")
+        words = self.policy_words({"kind": "internet", "key": x["name"], "payload": x})
+        return self._policy_propose(actor, "internet", x["name"], x, note, "A change to what agents may reach waits for your approval",
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. {self.approver_of(OUTSIDE, True)} "
+                                    f"approves it, on Settings under Where data goes.", "/settings/data-location")
+
+    def _own_words(self, p: dict) -> dict:
+        """What the approval of a search or a tool server added here says: where data goes, what may go there, who gets it, what it can
+        change."""
+        spec, name = p["spec"], p["name"]
+        where = p["url"] or f"the search engine this server names ({p['server']})" if spec is None else spec["url"]
+        what = "what agents search for" if spec is None else "what an agent puts in a call to one of the tools"
+        region = str(self.organization.get("data_residency") or "").strip()
+        lines = [f"For: {p['about']}",
+                 f"Goes to: {'a SearXNG web search at ' if spec is None else ''}{where}. Nova sends it {what}.",
+                 "What may go there: anything the agent may read in Nova for its work can be in what it sends. What it may read is what "
+                 "its groups let it." + (f" The organization says its data stays in: {region}." if region else "")]
+        if spec is None:
+            lines.append("It changes nothing there. What an agent brings back is a draft a person decides on.")
+        else:
+            writes = spec["added"]["writes"]
+            lines += [f"Tools that only read: {', '.join(t for t in spec['tools'] if t not in writes) or 'none'}.",
+                      f"Tools that change something there: {', '.join(writes) or 'none'}.",
+                      "Nova cannot check what a tool does: this is what whoever proposed it says. No other tool of the server is given "
+                      "to anybody."]
+            if spec["added"]["keyed"]:
+                lines.append("Whoever runs this server has set a key for this host, and Nova sends it there.")
+        there = name in ((self.db.get_setting(self.INTERNET_LOCAL) or {}).get("own") or {})
+        has = [self.member_name_of(a) for a in self._agents_named("search" if spec is None else name)]
+        if there:
+            lines.append("It takes the place of the one in use, which stays until this is approved.")
+        lines.append(f"{', '.join(has)} {'has' if there else 'had'} it and may use {'the new one' if there else 'it again'} at once."
+                     if has else "Who gets it: nobody yet. Which agent uses it is changed agent by agent, on the same page.")
+        verb = "Change" if there else "Add"
+        return {"title": f"{verb} the web search" if spec is None else f"{verb} the tool server {p['title']}", "lines": lines}
 
     # ------------------------------------------------------------------ what actions ask to fetch
     def places_asked(self) -> list[dict]:
@@ -905,7 +1065,8 @@ class PolicyMixin:
         server names no search engine: there is nothing to give."""
         from . import web_access
         return [{"name": x["name"], "label": x["title"] + (" (an outside server)" if x["spec"] else "")} for x in self.internet_asked()
-                if x["state"] == "asked" and (x["spec"] or web_access.search_url({"search": {"provider": "searxng"}}))]
+                if x["state"] == "asked" and (x["spec"] or web_access.search_url({"search": {"provider": "searxng"}}) and
+                                              web_access.ADDED_SEARCH not in (self.db.get_setting(self.INTERNET_LOCAL) or {}).get("own", {}))]
 
     def _agents_named(self, name: str) -> list[str]:
         """The agents whose own list of tools, as the organization approved it, names this one, in force or not."""
@@ -916,13 +1077,18 @@ class PolicyMixin:
     def _asked_said(x: dict) -> str:
         from . import web_access
         return (f"{x['title']}, which {' and '.join(x['by'])} asks for: {x['about'].rstrip('.')}. It is reached at "
-                f"{web_access.reached_at(x['spec'])}" + (f", for {', '.join(x['spec']['tools'])} and nothing else" if x["spec"] else "") + ".")
+                f"{web_access.reached_at(x['spec'], x.get('url', ''))}" + (f", for {', '.join(x['spec']['tools'])} and nothing else" if x["spec"] else "") + ".")
 
     @staticmethod
     def _with_asked(local: dict, xs) -> dict:
         """``local`` with these approved (``internet_asked``'s rows, as a proposal keeps them)."""
         local = dict(local)
         for x in xs:
+            if x.get("own"):
+                local["own"] = {**(local.get("own") or {}),
+                                x["name"]: {k: x[k] for k in ("title", "about", "spec", "url") if k in x}}
+                if x["spec"] is None:
+                    continue
             if x["name"] == "search":
                 local["search"] = True
             else:
@@ -943,6 +1109,7 @@ class PolicyMixin:
     def propose_internet_asked(self, actor: dict, name: str, drop: bool = False, note: str = "") -> dict:
         """Propose to approve what a module asks to reach (``name``: ``search`` or ``mcp:<id>``), or to end that (``drop``). A second policy
         owner approves. No agent has it by that: ``propose_internet_agent``."""
+        from . import web_access
         from .hub import Invalid
         fetch = name.startswith("fetch:")
         x = next((x for x in (self.places_asked() if fetch else self.internet_asked()) if x["name"] == name), None)
@@ -953,6 +1120,9 @@ class PolicyMixin:
         if (x["state"] == "approved") != bool(drop):
             raise Invalid("that is how it is: there is nothing to propose")
         payload = {k: x[k] for k in ("name", "title", "about", "by", "spec", *(("said",) if fetch else ()))} | ({"drop": True} if drop else {})
+        payload |= {k: x[k] for k in ("url", "own") if x.get(k)}
+        if x["name"] == "search" and not drop and web_access.ADDED_SEARCH in (self.db.get_setting(self.INTERNET_LOCAL) or {}).get("own", {}):
+            raise Invalid("there is a web search here already, added on this page: end that one first")
         words = self.policy_words({"kind": "internet", "key": name, "payload": payload})
         return self._policy_propose(actor, "internet", name, payload, note,
                                     f"A change to what {'actions may fetch' if fetch else 'agents may reach'} waits for your approval",
@@ -971,7 +1141,13 @@ class PolicyMixin:
             self._internet_local_is({**local, "places": {**(local.get("places") or {}), p["name"]: p["spec"]}})
             self._asked_approved(actor, [p], row["author"])
             return
-        xs = self._still_asked([p])
+        if p.get("own"):   # checked again as when it was proposed: the name may answer differently now, or a search may have come
+            self._check_own(p)
+            xs = [p]
+            if p["spec"]:   # what the server said of the old one's tools says nothing of this one's
+                self.keep_tools_held(p["spec"]["id"], [])
+        else:
+            xs = self._still_asked([p])
         self._internet_local_is(self._with_asked(local, xs))
         self._asked_approved(actor, xs, row["author"])
 
@@ -984,6 +1160,8 @@ class PolicyMixin:
         """These are approved no more. An agent whose list names one keeps the name, for when it is approved again, and has no such tool."""
         local = dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
         local["servers"] = {k: v for k, v in (local.get("servers") or {}).items() if f"mcp:{k}" not in names}
+        if "own" in local:
+            local["own"] = {k: v for k, v in local["own"].items() if k not in names}
         if "search" in names:
             local["search"] = False
         if "places" in local:
@@ -1000,7 +1178,8 @@ class PolicyMixin:
         """After a module was upgraded or removed: what was approved and no module asks for any more, or asks for at another place, ends.
         The other place is asked for anew, on the same page."""
         from . import web_access
-        local, now = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}, web_access.asked(self.pack)
+        local = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}
+        now = self._asked_now(local)
         over = [n for sid, s in (local.get("servers") or {}).items()
                 if not web_access.same_server(s, (now.get(n := f"mcp:{sid}") or {}).get("spec"))]
         places = {x["name"]: x["spec"] for x in self.places_asked()}
@@ -1017,8 +1196,9 @@ class PolicyMixin:
         from . import web_access
         cfg, approved = web_access.config(self.pack), [x for x in self.internet_asked() if x["state"] == "approved"]
         ours, out = {x["spec"]["id"] for x in approved if x["spec"]}, []
-        if any(x["name"] == "search" for x in approved):
-            cfg["search"] = {"provider": "searxng"}
+        here = self._search_here(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+        if here and (cfg.get("search") or {}).get("provider", "none") == "none":
+            cfg["search"] = here
         if web_access.search_url(cfg):
             out.append({"name": "search", "label": "Search the web"})
         out.append({"name": "fetch", "label": "Read a page"})
@@ -1061,7 +1241,9 @@ class PolicyMixin:
             self.pack.internet = table
             try:
                 if table:   # read as the overlay's own file is: ``comments`` there is a table, and in memory its list
-                    web_access.parse({**table, **({"comments": {"agents": table["comments"]}} if table.get("comments") else {})},
+                    web_access.parse({**table, **({"mcp": [{k: v for k, v in x.items() if k != "added"} for x in table["mcp"]]}
+                                                  if table.get("mcp") else {}),
+                                      **({"comments": {"agents": table["comments"]}} if table.get("comments") else {})},
                                      "the internet settings", in_force=True)
                 own = {m["id"] for part in self.pack.all_parts() for m in part.members}   # the pack's check reads its own members
                 self.pack.internet = self._internet_agents_applied(table, {

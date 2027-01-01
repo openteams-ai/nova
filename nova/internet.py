@@ -44,6 +44,8 @@ import codecs
 import http.client
 import ipaddress
 import json
+import logging
+import os
 import re
 import socket
 import ssl
@@ -73,7 +75,38 @@ def installers_own(env: str) -> bool:
     """Whether an environment variable holds what the installer set for the Frames registry alone (nova/frames.py): its
     credential goes to the registry's address and nowhere else, so nothing in Nova (an overlay's MCP server, a module's
     outside service) may name it as its own."""
-    return str(env or "").strip().upper().startswith("NOVA_FRAMES_")
+    env = str(env or "").strip().upper()
+    return env.startswith("NOVA_FRAMES_") or env == KEYS_ENV
+
+
+# ------------------------------------------------------------------------------------------------- keys of added tool servers
+KEYS_ENV = "NOVA_TOOL_KEYS"   # JSON: host (with ``:port`` when not 443) to key, set by whoever runs the server and by nobody else
+_BAD_KEYS: set = set()        # the values of it already said not to parse, by hash: one line for each
+
+
+def key_host(url: str) -> str:
+    """The host a key is kept under: lower case, with the port when it is not 443."""
+    parts = urlsplit(url)
+    host, port = (parts.hostname or "").lower(), parts.port or (443 if parts.scheme == "https" else 80)
+    return host if port == 443 else f"{host}:{port}"
+
+
+def tool_key(url: str) -> str:
+    """The key of the tool server at ``url``, or "". A variable that is not a table of text by host counts as no keys, and the
+    server's log says so once, with nothing of what it holds."""
+    text = os.environ.get(KEYS_ENV, "").strip()
+    if not text:
+        return ""
+    try:
+        table = json.loads(text)
+        if not isinstance(table, dict) or not all(isinstance(v, str) and v and v.isascii() and v.isprintable() for v in table.values()):
+            raise ValueError
+    except ValueError:
+        if hash(text) not in _BAD_KEYS:
+            _BAD_KEYS.add(hash(text))
+            logging.getLogger("nova").warning("%s is not a JSON table from host to key: no tool server is sent a key", KEYS_ENV)
+        return ""
+    return table.get(key_host(url), "")
 
 
 class InternetError(Exception):
@@ -671,8 +704,12 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> Hits:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         raise Blocked(f"the search url {base!r} is not an http(s) URL")
     url = base.rstrip("/").split("?", 1)[0] + "/search?" + urlencode({"q": query[:500], "format": "json"})
+    # ``public``: an address typed on a page (Settings), so it is held to the address rule, https and its own host, as no file of the
+    # organization's or the server's is; ``allow_domains`` names that one host, which waives only the port rule
+    public = bool(s.get("public"))
     _final, status, _headers, body, _trunc = _get(
-        url, cfg, trusted=True, max_bytes=2_000_000, timeout=20, accept="application/json")
+        url, {"allow_domains": [(parts.hostname or "").lower()]} if public else cfg, trusted=not public, https_only=public,
+        same_host=public, max_bytes=2_000_000, timeout=20, accept="application/json")
     if status == 403:
         raise Failed("the search instance refused the JSON format: enable \"json\" under search.formats in its "
                      "settings.yml")
