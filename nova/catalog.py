@@ -3682,11 +3682,13 @@ class CatalogMixin:
         row = self._def_row(kind, did, version)
         if not row:
             return []
-        return self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, row["source"]))
+        coming = workflow_says.waiting_rows(self, row["module"]) if kind == "type" and row.get("module") else None
+        return self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, row["source"]), coming)
 
-    def impact_of(self, kind: str, did: str, old, new) -> list[str]:
+    def impact_of(self, kind: str, did: str, old, new, coming: list | None = None) -> list[str]:
         """What a definition ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None
-        for a new one), for the approver to read. ``impact`` is this over a stored version."""
+        for a new one), for the approver to read. ``impact`` is this over a stored version. ``coming``: ``new`` is a module's,
+        and these are the workflows that come with it (``workflow_says.applied``)."""
         notes = []
         if kind == "type":
             if old is None:
@@ -3711,7 +3713,7 @@ class CatalogMixin:
                                  + (" (required: existing records without it can no longer be saved until it is filled)"
                                     if after[n]["required"] else "") + ".")
                 # a type that stops saying states hands them to its workflow: the field that held one stays on every record, and is shown
-                given = bool(old.lifecycle) and not new.lifecycle and bool(workflow_says.applied(self, new).workflow)
+                given = bool(old.lifecycle) and not new.lifecycle and bool(workflow_says.applied(self, new, coming, old).workflow)
                 for f in sorted(changes.removed, key=lambda f: f["name"]):
                     if given and f["path"] == old.lifecycle["path"]:
                         continue
@@ -3733,7 +3735,7 @@ class CatalogMixin:
                                  "goes on being shown.")
                 elif (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
-                notes += self._workflow_impact(old, new)
+                notes += self._workflow_impact(old, new, coming)
                 notes += self._newly_unfilled(old, new)
             before = old.instead_of if old is not None else {}
             new = workflow_says.with_it(self, new)   # (what a workflow says of it is not in its text)
@@ -3806,10 +3808,10 @@ class CatalogMixin:
                    if n in was and (sc.id, sc.title) != (was[n].id, was[n].title)]
                 + [f"It has no {n} screen of its own any more." for n in was if n not in now])
 
-    def _workflow_impact(self, old, new) -> list[str]:
+    def _workflow_impact(self, old, new, coming: list | None = None) -> list[str]:
         """What a type that names another workflow changes, for the approver: only the records made from then on, unless the
         one it named is not in force any more (``type_for``)."""
-        was, now = ((workflow_says.applied(self, x).workflow or {}).get("id") for x in (old, new))
+        was, now = ((x.workflow or {}).get("id") for x in (workflow_says.applied(self, old), workflow_says.applied(self, new, coming, old)))
         if was == now:
             return []
         clock = ([f"The {now} workflow starts by the clock in each space that uses it: it will start in every space that uses it."]

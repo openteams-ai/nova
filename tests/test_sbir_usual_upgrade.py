@@ -9,6 +9,7 @@ import pytest
 
 from builders.sbir import ORG
 from nova import pack as packmod, remarks, schema, state_moves
+from nova.web.server import App
 from test_sbir import collabora, firm_of, pytestmark  # noqa: F401
 from test_sbir_package_let_go import reviewed_by
 
@@ -16,6 +17,7 @@ from test_sbir_package_let_go import reviewed_by
 NAMED = {"tasks": ["Task"], "dms": ["Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord"],
          "sbir": ["SbirBatch", "SbirPackage", "SbirSolicitation", "SolicitationPage"]}
 OWN = ("dms-document", "sbir-batch")
+NOT_SO = ("follow no workflow", "follow the", "is removed", "lifecycle changes")
 
 
 def files(module: Path) -> dict[str, tuple[Path, dict]]:
@@ -85,7 +87,14 @@ def test_nothing_starts_or_stops_over_the_upgrade(tmp_path, monkeypatch, own):
         manifest = json.loads(path.read_text())
         manifest["module"]["version"] = str(int(manifest["module"]["version"]) + 1)
         path.write_text(json.dumps(manifest))
-        h.upgrade_module(h.member(reviewed_by(h, module)), module)
+        who = reviewed_by(h, module)
+        types = [f"type {t}" for t in NAMED[module] if t in was]
+        told = h.upgrade_impact(h.module_looked_at(module), types)
+        # every type follows what it followed, so the review has nothing to say of workflows
+        assert {t: x for t, said_ in told.items() if (x := [n for n in said_ if any(y in n for y in NOT_SO)])} == {}, module
+        page = App(h, dev=True).handle("GET", f"/modules/{module}", {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")[2]
+        assert b"follow no workflow" not in page and b"lifecycle changes" not in page, module
+        h.upgrade_module(h.member(who), module)
         assert {t: x for t, x in said(h).items() if x != was.get(t)} == {}, module
     owners = [m["id"] for m in h.members("person") if h.is_policy_owner(m)]
     for row in sorted(h.db.type_versions.find({"status": "proposed"}), key=lambda r: len(h.record_type(r["type_id"]).ancestors)):

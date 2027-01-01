@@ -175,3 +175,15 @@ def test_an_organizations_own_version_is_no_modules_while_a_modules_waits(loans)
     loans.db.workflow_versions.set(row["_id"], {"source": json.dumps({**BY_POST, "usual": True})})
     loans._defs_reset()
     loans.check_workflow(json.dumps({**BY_POST, "usual": True}), approving=True)   # the module's own text: the organization's stays
+
+
+def test_an_organizations_own_version_that_drops_its_workflow_is_told_what_becomes_of_its_records(loans):
+    kind = {**LOAN, "id": "Crate", "label": "Crate", "plural": "Crates"}
+    approved_type(loans, kind)
+    approved(loans, {**BY_HAND, "id": "crate-flow", "title": "Crates", "record": "Crate", "usual": False})
+    approved_type(loans, {**kind, "workflow": "crate-flow"})
+    version = loans.propose("type", M(loans, "rana"), json.dumps(kind))["version"]
+    assert "New crates follow no workflow instead of the crate-flow workflow." in " ".join(loans.impact("type", "Crate", version))
+    old, new = loans._def_get("type", "Crate"), loans._def_parse("type", json.dumps(kind))
+    # a module's version that drops it, with no workflow coming that says usual: its records keep the one they have
+    assert not [n for n in loans.impact_of("type", "Crate", old, new, []) if "follow" in n]

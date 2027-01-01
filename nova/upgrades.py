@@ -25,7 +25,7 @@ import hashlib
 import threading
 from graphlib import TopologicalSorter
 
-from . import actions, ids, permission_lines, remarks, specifications
+from . import actions, ids, permission_lines, remarks, specifications, workflow_says
 from .authz import LocalAuthorizer
 from .definition_records import type_of
 from . import workflows as wfmod
@@ -313,7 +313,7 @@ class UpgradesMixin:
                     out[f"{kind} {did}"] = self.action_impact_of(self.action(did)[0] if self._active_row(kind, did) else None, actions.parse(src))
                 elif kind != "block":
                     old, new = self._def_get(kind, did), self._def_parse(kind, src)
-                    out[f"{kind} {did}"] = self.impact_of(kind, did, old, new)
+                    out[f"{kind} {did}"] = self.impact_of(kind, did, old, new, workflow_says.coming_rows(p.workflow_sources))
                     if kind == "type":
                         out[f"{kind} {did}"] += self.state_from_field_words(old, new, p.workflow_sources)
             except wfmod.DefinitionError as exc:   # it needs something else of the version: said when it is put into force
@@ -324,8 +324,10 @@ class UpgradesMixin:
         """Where a choice field of the type ``old`` becomes, in ``new``, the states of the workflow it names, who set it was whoever
         may edit a record and is whoever may move one: said when the organization's lists (a permission specification's) differ there.
         ``workflows``: ``{id: source}`` of the version."""
-        wid = (getattr(new, "workflow", None) or {}).get("id")
-        if old is None or wid not in workflows:
+        if old is None:
+            return []
+        wid = (workflow_says.applied(self, new, workflow_says.coming_rows(workflows), old).workflow or {}).get("id")
+        if wid not in workflows:
             return []
         states = {s.get("id") for s in remarks.loads(workflows[wid]).get("state") or []}
         became = [f for f in old.fields if f.get("choices") and new.field(f["name"]) is None and set(f["choices"]) <= states]
@@ -419,13 +421,14 @@ class UpgradesMixin:
 
     def held_along(self, p) -> list[tuple[str, str, list[str]]]:
         """``held_beneath``, as whoever approves ``p``'s upgrade reads it: ``(module, "kind id", what it changes)`` each."""
-        flows = {(w := self._workflow_in_force(did)) and w.id: self._active_row("workflow", did)["source"]
-                 for did in {(getattr(self._def_parse("type", src), "workflow", None) or {}).get("id") for *_, src in self.held_beneath(p)}
-                 if did and self._active_row("workflow", did)}
         out = []
         for mod, kind, did, src in self.held_beneath(p):
             old, new = self._def_get(kind, did), self._def_parse(kind, src)
-            out.append((mod, f"{kind} {did}", self.impact_of(kind, did, old, new) + self.state_from_field_words(old, new, flows)))
+            coming = workflow_says.waiting_rows(self, mod)
+            wid = (workflow_says.applied(self, new, coming, old).workflow or {}).get("id")
+            flows = {wid: row["source"]} if wid and (row := self._active_row("workflow", wid)) else {}
+            flows.update({r["workflow_id"]: r["source"] for r in coming})
+            out.append((mod, f"{kind} {did}", self.impact_of(kind, did, old, new, coming) + self.state_from_field_words(old, new, flows)))
         return out
 
     def _waiting_note(self, kind: str, did: str) -> str:

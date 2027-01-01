@@ -173,12 +173,27 @@ def _ever_began(hub, rt) -> bool:
                for tid in _chain(rt) for row in hub._type_history().get(tid, []))
 
 
-def applied(hub, rt: schema.RecordType) -> schema.RecordType:
+def coming_rows(sources: dict) -> list[dict]:
+    """The workflows ``sources`` (``{id: source}``) of a module's version, as rows that say what those in force say."""
+    return [{"workflow_id": wid, "version": 0, "status": "active", "module": "module", "source": src} for wid, src in sources.items()]
+
+
+def waiting_rows(hub, module: str) -> list[dict]:
+    """:func:`coming_rows` of the versions of the module's workflows that wait for an approval."""
+    return coming_rows({r["workflow_id"]: r["source"] for r in
+                        hub.db.workflow_versions.find({"module": module, "status": "proposed"}, sort=[("version", 1)])})
+
+
+def applied(hub, rt: schema.RecordType, coming: list | None = None, before: schema.RecordType | None = None) -> schema.RecordType:
     """``rt`` with the usual workflow of it (:func:`_which`), and which records start a run of it: as the workflow says, else as a
-    type said of it."""
-    said_in_text, wid = _which(hub, rt, *_usual(hub))
+    type said of it. ``coming``: ``rt`` is a module's version that is being read, not one in force, and these rows are the
+    workflows that come with it (its types and the workflows that say which is usual come together); where none says so,
+    ``before``, the version in force, keeps the one it has (as :func:`_former` does once it is approved)."""
+    said_in_text, wid = _which(hub, rt, *(_usual(hub) if coming is None else _usual_by([*rows(hub), *coming])))
     if said_in_text:
         return rt
+    if wid is None and coming is not None and before is not None:
+        wid = (applied(hub, before).workflow or {}).get("id")
     if wid is None:
         return rt
     said = begins_of(hub, wid)

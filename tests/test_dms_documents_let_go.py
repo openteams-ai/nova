@@ -2,6 +2,7 @@
 editing, the same lock, the same signature and the same ways, for documents and for kinds of document it made itself, with the
 module's workflow and with one of its own."""
 import ast
+import html
 import json
 import re
 import shutil
@@ -13,6 +14,7 @@ from conftest import M, item_for
 from dmstree import decide, doc, open_run, package, pdf, MIME, read, ref, release_document, space
 from nova import pack as packmod
 from nova.hub import Invalid
+from nova.web.server import App
 from states_let_go import table
 from test_dms_packages_let_go import everybody, same, shown
 from test_dms_states_let_go import module_files
@@ -183,13 +185,41 @@ def test_every_state_of_every_kind_of_document_is_as_before(hub, tmp_path, monke
     same(may(keyless(was)), may(keyless(said(hub, in_every_state(hub, "Made since")))))
 
 
+STAYS = ("It no longer says states or moves: its workflow says them. Each record keeps the state it is in, and it goes on being "
+         "shown.")
+NOT_SO = ("follow no workflow", "Field Status is removed", "lifecycle changes")
+
+
+def read_by(hub, who: str, path: str) -> str:
+    page = App(hub, dev=True).handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")[2]
+    return html.unescape(page.decode())
+
+
 def test_the_approver_is_told_that_the_state_stays_and_is_shown(hub, tmp_path, monkeypatch):
     now = old_org(hub, tmp_path, monkeypatch, False)
-    new = hub._def_parse("type", (now / "dms" / "types" / "Document.json").read_text(encoding="utf-8"))
-    notes = hub.impact_of("type", "Document", hub._def_get("type", "Document"), new)
-    assert ("It no longer says states or moves: its workflow says them. Each record keeps the state it is in, and it goes on being "
-            "shown.") in notes
-    assert not [n for n in notes if "Status is removed" in n or "lifecycle changes" in n], notes
+    module_files(tmp_path / "modules" / "dms", now / "dms")
+    notes = hub.upgrade_impact(hub.module_looked_at("dms"), ["type Document"])["type Document"]
+    assert STAYS in notes and not [n for n in notes if any(x in n for x in NOT_SO)], notes
+    page = read_by(hub, "amara", "/modules/dms")   # the review of the version, as its page has it
+    assert STAYS in page and not [x for x in NOT_SO if x in page]
+    # and a type of the module that goes into force along with another's upgrade
+    src = (now / "dms" / "types" / "Document.json").read_text(encoding="utf-8")
+    monkeypatch.setattr(hub, "held_beneath", lambda p: [("dms", "type", "Document", src)])
+    (along,) = hub.held_along(None)
+    assert STAYS in along[2] and not [n for n in along[2] if any(x in n for x in NOT_SO)], along
+
+
+def test_so_is_whoever_approves_the_modules_version_of_a_type_that_waits(hub, tmp_path, monkeypatch):
+    now = old_org(hub, tmp_path, monkeypatch, True)   # its own version of the module's workflow too, which says no usual
+    mine = json.loads((BEFORE / "types" / "Document.json").read_text())
+    mine["label"] = "Controlled paper"
+    hub.approve(M(hub, "amara"), "type", "Document", hub.propose("type", M(hub, "rana"), json.dumps(mine))["version"])
+    upgrade(hub, tmp_path, now)
+    waits = hub.db.type_versions.find_one({"type_id": "Document", "status": "proposed"})
+    assert waits and waits["module"] == "dms"
+    notes = hub.impact("type", "Document", waits["version"])
+    assert not [n for n in notes if "follow no workflow" in n], notes
+    assert "follow no workflow" not in read_by(hub, "amara", "/definitions/types/Document")
 
 
 def test_a_kind_with_moves_of_its_own_is_told_what_to_do(hub, tmp_path, monkeypatch):
