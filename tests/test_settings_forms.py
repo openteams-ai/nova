@@ -245,6 +245,7 @@ def test_a_list_of_short_texts_and_a_number_with_its_bounds_are_held_as_a_module
     ({"name": "a", "label": "A", "kind": "text", "min": 1}, "only a number says min"),
     ({"name": "a", "label": "A", "kind": "number", "max": "ten"}, "max is a number"),
     ({"name": "a", "label": "A", "kind": "number", "min": 5, "max": 4}, "min is no more than max"),
+    ({"name": "a", "label": "A", "kind": "number", "max": float("inf")}, "max is a number"),
     ({"name": "a", "label": "A", "kind": "number", "min": 5, "default": 4}, "a number from 5 to any"),
     ({"name": "a", "label": "A", "kind": "words", "default": "one"}, "give a list of words"),
     ({"name": "a", "label": "A", "kind": "words", "choices": []}, "a choice names its choices"),

@@ -9,6 +9,7 @@ Everybody here reads settings, so there is no kind of field for a password, a ke
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -122,7 +123,7 @@ def parse(source: str, catalog=None) -> SettingsForm:
                 continue
             if kind != "number":
                 problems.append(f"{at}: only a number says {k}")
-            elif isinstance(f[k], bool) or not isinstance(f[k], (int, float)):
+            elif isinstance(f[k], bool) or not isinstance(f[k], (int, float)) or not math.isfinite(f[k]):
                 problems.append(f"{at}: {k} is a number")
             else:
                 row[k] = f[k]
