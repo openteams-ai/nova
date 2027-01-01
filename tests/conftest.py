@@ -241,6 +241,7 @@ _BARE = re.compile(r"ph_[0-9a-f]{12}")   # ``scratch_store``: a store with no hu
 _EMPTY_MD5 = "d41d8cd98f00b204e9800998ecf8427e"
 _DATABASES: set = set()   # every database this process made: dropped when it ends
 _BASELINE: dict = {}      # database -> (snapshot it is put back to, or None for empty; dbHash of that state)
+_LAID: dict = {}          # database -> where its hub's track ended when a copy was last laid down on it: see ``snapshot_onto``
 _FILLED: dict = {}        # on the stand-in, the id of a snapshot -> (the snapshot, what a database filled with it holds)
 _TEST: dict = {}          # this test's: "names" -> random name to database given, "used" -> databases to put back
 _ASIDE = f"{_PREFIX}_s0"  # the database NOVA_DATABASE_NAME names in every test, handed out when it is first used
@@ -371,6 +372,7 @@ def _take(name: str) -> str:
         _DATABASES.add(name)
         _BASELINE[name] = (None, None if STANDIN else {})
     _TEST["used"].append(name)
+    _LAID.pop(name, None)
     return name
 
 
@@ -930,14 +932,29 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
     h = Hub(None, pack=pack)
     _as_built(h, modules)
     stands(h, key)
+    _LAID[h.db.name] = _track_end(h)
     return (h, copy.deepcopy(got[1])) if result else h
+
+
+def _track_end(h) -> int:
+    """The number of the last event of ``h``'s track: a change made through the hub moves it."""
+    last = h.db.events.find_one({}, sort=[("seq", -1)])
+    return last["seq"] if last else 0
 
 
 def snapshot_onto(h, key: str, build, modules=()):
     """``h`` (a hub fixture just made) as ``build(h)`` leaves it, from a copy after the first time. What ``build``
     returns is kept with the copy (plain data: ids, refs) and returned. Its database is put back to ``h``'s own
     starting state after the test. A time ``build`` gave the engine (``engine._now``) is taken away again: no copy has it,
-    so the day a test sees never depends on which process built it."""
+    so the day a test sees never depends on which process built it.
+
+    Lay the organization down first: ``h`` is as ``snapshot_hub`` or an earlier ``snapshot_onto`` left it, or this refuses.
+    A copy replaces all the database holds, so what was made before it would be lost where there is one, and would be in the
+    copy, for every later test, where there is none yet: which of the two depends on who ran before."""
+    assert _LAID.get(h.db.name) == _track_end(h), (
+        f"snapshot_onto({key!r}): this hub is not as its fixture left it (changed since the copy it came from was laid down, or "
+        "not made by snapshot_hub): lay the organization down first and make the test's own things after, or build them under "
+        "a key of their own")
     out, was = [], h.engine._now
 
     def make():
@@ -949,6 +966,7 @@ def snapshot_onto(h, key: str, build, modules=()):
         h.engine._now = was
         _cooled(h)
         _TARGET[key] = _mark(h.db.name)
+        _LAID[h.db.name] = _track_end(h)
         return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
@@ -957,6 +975,7 @@ def snapshot_onto(h, key: str, build, modules=()):
     if STANDIN and target:
         STANDIN.of(h.db.name).put_back(target)
         _as_built(h, modules)
+        _LAID[h.db.name] = _track_end(h)
         return copy.deepcopy(got[1])
     have = _hashes(h.db.name)
     for coll in db.list_collection_names():
@@ -974,6 +993,7 @@ def snapshot_onto(h, key: str, build, modules=()):
     if target is None:  # the first time in this process: what the database holds now is what every later time wants
         _TARGET[key] = _mark(h.db.name)
     _as_built(h, modules)
+    _LAID[h.db.name] = _track_end(h)
     return copy.deepcopy(got[1])
 
 

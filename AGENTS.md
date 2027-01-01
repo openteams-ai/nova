@@ -423,6 +423,9 @@ mark. An unmarked test that starts a browser, docker or helm is refused, and the
 for something it doesn't know is refused too, for it answers as MongoDB does or not at all: teach it that, and add the case to
 `tests/test_standin_same_answers.py`, which compares both. A mark is never the answer to a test that merely fails.
 
+A test lays its ready organization down first (`snapshot_onto`, `dms_org`, `tree_org` in `tests/conftest.py`) and makes its
+own things after; a hub changed before is refused, for the copy would wipe them or keep them for every later test.
+
 While building you run only the tests your change touches (`-k`, or the one file). For every test before a merge:
 `gh workflow run tests.yml --ref <branch>`.
 `scripts/test-parallel.sh` takes the same arguments as pytest and runs the tests in shards. It keeps the hubs the tests start
