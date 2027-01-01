@@ -2811,6 +2811,12 @@ class CatalogMixin:
     def screen_names(self, rt) -> list[str]:
         """The names the records of ``rt`` have screens under, the actions first: those its text says, those a specification gives it,
         and those a workflow it can be on asks for."""
+        given = [g["action"] for g in specifications.screens_given(self) if g["type"] == rt.id]
+        return list(dict.fromkeys([*(n for n in schema.OPS if n in rt.screen_names or n in given), *rt.screen_names, *given,
+                                   *self._asked_screen_names().get(rt.id, ())]))
+
+    def _asked_screen_names(self) -> dict[str, list[str]]:
+        """The names the workflows ask screens by, of each type they walk."""
         def work():
             asked: dict[str, list[str]] = {}
             for wf in (w["workflow"] for w in self.workflows()):
@@ -2818,9 +2824,7 @@ class CatalogMixin:
                     for kin in self.types_walked(wf):
                         asked.setdefault(kin.id, []).extend(names)
             return asked
-        given = [g["action"] for g in specifications.screens_given(self) if g["type"] == rt.id]
-        return list(dict.fromkeys([*(n for n in schema.OPS if n in rt.screen_names or n in given), *rt.screen_names, *given,
-                                   *self._worked_out(("asked screen names",), work).get(rt.id, ())]))
+        return self._worked_out(("asked screen names",), work)
 
     def shown_as(self, sid: str) -> list[tuple[schema.RecordType, list[str]]]:
         """Where a shared screen is used: each record type in force that has it, with the names it has it under."""
@@ -2839,7 +2843,10 @@ class CatalogMixin:
         has a screen under."""
         def work():
             said = specifications.ACTIONS
-            more = {n for t in self.screen_types() for n in self.screen_names(self.record_type(t)) if n not in said}
+            # (of a type no space holds, only what specifications give and workflows ask: no type is read for it)
+            more = {n for t in self.kept_in_spaces() for n in self.screen_names(self.record_type(t))}
+            more = {n for n in {*more, *(g["action"] for g in specifications.screens_given(self)),
+                                *(x for names in self._asked_screen_names().values() for x in names)} if n not in said}
             return [{"value": n, "label": f"{w[:1].upper()}{w[1:]}"} for n, w in said.items()] + [{"value": n, "label": n} for n in sorted(more)]
         return self._worked_out(("kept screen names",), work)   # (asked with every reading of the types, as the types a space may hold are)
 
@@ -3527,8 +3534,7 @@ class CatalogMixin:
             specifications.give(self, rt, old)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
             specification_join.join(self)
-        with self._definitions_change():
-            screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
+        screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part

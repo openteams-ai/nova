@@ -19,20 +19,27 @@ WHY_CARRIED = "Upgrade: a record type no longer draws this screen; each space sh
 
 
 def bring(hub) -> None:
-    """Put into Standard what the screens in force that came with the organization's parts say they are shown as. Called in the
-    transaction of the change that brings them; idempotent."""
-    kind = specs.kind_of(hub, specs.SCREENS) if hub.pack else None
-    if not kind or hub.record_type(kind) is None:
+    """Put into Standard what the screens in force that came with the organization's parts say they are shown as: in the
+    transaction of the change that brings them, or in one of its own, and none where there is nothing to put. Idempotent."""
+    if not hub.pack:
+        return
+    done = set(hub.db.get_setting(SETTING) or ())
+    # (by the parts' own texts first, so that where every line was brought nothing is read)
+    sources = {sid: src for part in hub.pack.all_parts() for sid, src in part.screen_sources.items()
+               if any(f"{sid} {said.get('for')} {name}" not in done for said in (remarks.loads(src),) for name in said.get("as") or ())}
+    if not sources:
+        return
+    kind = specs.kind_of(hub, specs.SCREENS)
+    if hub.record_type(kind) is None:
         return
     ref = f"{kind}/{specs.STANDARD}"
     if specs.says(hub, ref) is None:
         return
-    done = set(hub.db.get_setting(SETTING) or ())
-    new = {k: row for k, row in _said(hub, {sid: src for part in hub.pack.all_parts() for sid, src in part.screen_sources.items()}).items()
-           if k not in done}
+    new = {k: row for k, row in _said(hub, sources).items() if k not in done}
     if new:
-        add(hub, ref, list(new.values()), WHY)
-        hub.db.set_setting(SETTING, sorted(done | set(new)))
+        with hub._definitions_change():
+            add(hub, ref, list(new.values()), WHY)
+            hub.db.set_setting(SETTING, sorted(done | set(new)))
 
 
 def _said(hub, sources: dict[str, str]) -> dict[str, dict]:

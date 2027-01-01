@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 
 from . import schema, shown as shownmod, specifications
+from .definition_records import type_of
+from .module_records import CONNECTOR_TYPE, MODULE_TYPE
 from .natural import natural_key
 from .setup_space import SETUP_REF, SETUP_TYPE, is_setup_type, kept_in
 from .store import ASC
@@ -806,25 +808,24 @@ class OwnersMixin:
         """The concrete types whose records some space holds, at any depth (``outline_kinds`` of every space type), each with its label,
         in the order of the labels: those a space is set up with, so not one that only a workflow makes. Worked out once for the
         definitions as they are: a specification's list of types is read from it with every reading of the types (``kept-types``)."""
-        def work():
-            types = self._types_by_name()
-            kept = {k for s in self.space_types() for k in self.outline_kinds(s) if not types[k].made_by}
-            return {t: types[t].label for t in sorted(kept, key=lambda t: types[t].label.casefold())}
-        return self._worked_out(("kept in spaces",), work)
+        return self._chosen_types()[0]
 
     def screen_types(self) -> dict[str, str]:
         """The types a screen specification may be asked to name: those a space may hold, then every other type of record, which only
         Standard names where no space holds it. Nova's own (definitions, specifications, Setup) are left out."""
-        from . import specifications
+        return self._chosen_types()[1]
 
+    def _chosen_types(self) -> tuple[dict[str, str], dict[str, str]]:
+        """:meth:`kept_in_spaces` and :meth:`screen_types`, from one walk of the types."""
         def work():
-            kept = self.kept_in_spaces()
-            types = self.record_types()
-            ours = {*self.definition_types(), *specifications.KINDS, *self.module_record_types(), *filter(None, [getattr(self.setup_type(), "id", None)])}
+            types = self._types_by_name()   # (no type is read by itself: providers ask this with every reading of the types)
+            held = {k for s in self.space_types() for k in self.outline_kinds(s) if not types[k].made_by}
+            kept = {t: types[t].label for t in sorted(held, key=lambda t: types[t].label.casefold())}
+            ours = {*map(type_of, self._kinds_kept()), *specifications.KINDS, MODULE_TYPE, CONNECTOR_TYPE, SETUP_TYPE}
             more = sorted((t for t, rt in types.items() if t not in kept and not rt.abstract and t not in ours),
                           key=lambda t: types[t].label.casefold())
-            return {**kept, **{t: types[t].label for t in more}}
-        return self._worked_out(("screen types",), work)
+            return kept, {**kept, **{t: types[t].label for t in more}}
+        return self._worked_out(("chosen types",), work)
 
     def side_tree_types(self) -> frozenset:
         """The types a side tree draws (``navigator``), so a record of one is moved by its row there: those in the tree of a type

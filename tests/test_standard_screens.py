@@ -5,7 +5,7 @@ import pytest
 
 import specs
 from conftest import M
-from nova import approved, specification_effects as effects
+from nova import approved, specification_effects as effects, specifications
 from nova.hub import Invalid
 from specs import RECORDS, SCREENS, approve, change, draft, space
 from test_check_together import in_force
@@ -106,3 +106,11 @@ def test_a_move_s_screen_that_only_standard_names_is_not_unlike_standard(two_way
     say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
     put(hub, "type", but(NEEDED, screens={}))
     assert effects.unlike_standard(hub, SCREENS, {"screens": []}) == set()
+
+
+def test_what_is_read_once_is_read_anew_when_a_specification_is_written(two_ways):
+    hub, _ = two_ways
+    with specifications.given_once():
+        assert not [g for g in specifications.screens_given(hub) if g["screen"] == "loan-back"]
+        say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
+        assert [g["type"] for g in specifications.screens_given(hub) if g["screen"] == "loan-back"] == ["EquipmentLoan"]

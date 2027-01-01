@@ -11143,6 +11143,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         record (``Owners.writers_of``), so a review that is "not by the record's editors" still lets them approve it.
         ``limits``: who may see it, where its own fields say so, is its limit from now on (``limit_as_said``); False where the caller does that
         once the write is on the track."""
+        specifications.written(rt.id)
         ref = f"{rt.id}/{rec['id']}"
         version = version or (self.db.record_versions.max("version", {"type": rt.id, "id": rec["id"]}) or 0) + 1
         row = {"_id": f"{ref}@{version}", "type": rt.id, "id": rec["id"], "version": version, "data": rec,

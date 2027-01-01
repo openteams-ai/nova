@@ -1112,7 +1112,13 @@ def screens_given(hub) -> list[dict]:
 
 def _from_each(hub, part: str, field: str, keys: tuple[str, ...]) -> list[dict]:
     """The rows of a field in the record specifications, and in those of ``part`` where they are read."""
-    return [*_given(hub, RECORDS, field, keys), *([] if joined(hub) else _given(hub, part, field, keys))]
+    key, kept = (id(hub), part, field), getattr(_GIVEN, "rows", None)
+    if kept is not None and key in kept:
+        return kept[key]
+    got = [*_given(hub, RECORDS, field, keys), *([] if joined(hub) else _given(hub, part, field, keys))]
+    if kept is not None:
+        kept[key] = got
+    return got
 
 
 def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:
@@ -1120,6 +1126,28 @@ def _given(hub, kind: str, field: str, keys: tuple[str, ...]) -> list[dict]:
         refs = [f"{kind}/{r['id']}" for r in hub.records.search(kind, limit=None, aside=True)] if hub.record_type(kind) else []
         return [{"type": r["type"], **{k: r.get(k) for k in keys}, "by": ref} for ref in refs for r in _rows(says(hub, ref) or {}, field)]
     return hub._row_once(("given", kind, field), read)
+
+
+_GIVEN = threading.local()
+
+
+@contextlib.contextmanager
+def given_once():
+    """What the specifications in force give (:func:`_given`) is read once in this thread, until one of them is written
+    (:func:`written`). Standard's is one thing for every type, and a walk of the types asks it of each, also where the
+    definitions are read anew in between, which says nothing of a specification's rows."""
+    around = getattr(_GIVEN, "rows", None)
+    _GIVEN.rows = {} if around is None else around
+    try:
+        yield
+    finally:
+        _GIVEN.rows = around
+
+
+def written(tid: str) -> None:
+    """A record of the type ``tid`` was written: where it is a specification, what they give is read anew."""
+    if tid in KINDS and (kept := getattr(_GIVEN, "rows", None)):
+        kept.clear()
 
 
 def tell(hub, exc: Exception, member: dict | None) -> None:

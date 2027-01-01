@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 
-from . import approved, field_schemes, flows, permission_lines, schema
+from . import approved, field_schemes, flows, permission_lines, schema, specifications
 from .authz import LIST_RELATIONS
 from .db import utcnow
 from .policy import OWN_ACCESS_GONE
@@ -344,6 +344,10 @@ class AccessEditMixin:
         """What a hub keeps true about groups and members when it opens, and in the step of every install, upgrade and removal: the
         lists changed here as they were approved, one record for each group and one for each member, the types Nova makes itself
         (``keep_own_types``), who may do what with all of them (``nova/permission_lines.py``), and one record for each definition and for each module."""
+        with specifications.given_once():
+            self._keep_groups(actor)
+
+    def _keep_groups(self, actor: dict | None) -> None:
         with self._definitions_change():
             self.keep_access_lists()
         with self._definitions_change():   # (apart, where a hub opens: the lists stand when a record cannot be written)
