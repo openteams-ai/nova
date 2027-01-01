@@ -210,7 +210,7 @@ class ModuleActionPages:
                 before, now, differs = hub._text_last_shipped("action", aid, mid), look.action_sources.get(aid), False
                 if before is None:
                     continue
-            out.append(self._compared(f"the action {aid}", before, now, mine, differs, aid in look.action_params))
+            out.append(self._three_texts(f"the action {aid}", before, now, mine, differs, aid in look.action_params))
         for gid, src in sorted(part.gate_sources.items()):
             row = hub._active_row("gate", gid)
             if row is None or row["module"] == mid:
@@ -226,11 +226,11 @@ class ModuleActionPages:
                     mine += "\n" + hub.action(asked)[0].code
                 except (NotFound, wfmod.DefinitionError):
                     pass
-            out.append(self._compared(f"the gate {gid}", before, now, mine, differs, gid in look.gate_sources))
+            out.append(self._three_texts(f"the gate {gid}", before, now, mine, differs, gid in look.gate_sources))
         return "".join(out)
 
     @staticmethod
-    def _compared(what: str, before: str, now: str | None, mine: str, differs: bool, has: bool) -> str:
+    def _three_texts(what: str, before: str, now: str | None, mine: str, differs: bool, has: bool) -> str:
         """The three texts of one, or nothing where the module's reads as it did; ``differs``: other code of the module changed."""
         if now is not None and now.strip() == before.strip():
             return (f'<p class="muted">The module’s {e(what)}, which you have your own version of, reads as before. Other code of the '
