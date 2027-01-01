@@ -585,25 +585,38 @@ def _textarea(page, name):
 
 def test_the_type_builder_round_trips_through_json(hub, server):
     """The form is the default editor; "Text" gives the text the validator checks, and back to the form gives
-    the same form: nothing is lost either way."""
+    the same form: nothing is lost either way. What the form does not ask for goes along as written: a document's
+    workflow and signatures, and a lifecycle where a type lists its states."""
+    from test_rules import JOB, _type
+
     rana = _modules(hub, server)
-    code, page = call(server, "GET", "/define/types/Document/edit", rana)
-    assert code == 200 and 'id="type-builder"' in page and 'name="op" value="json">Text</button>' in page
-    # its lifecycle is not asked: it is listed, with where it is said from now on, and goes along as written
-    assert "Also written in this type" in page and 'Said from now on in <a href="/workflows">the workflow</a>.' in page
-    form = _BuilderForm(page).pairs
-    assert ("t.id", "Document") in form and any(k.endswith(".name") for k, _ in form)
-    code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "toml")])
-    assert code == 200
-    source = _textarea(page, "source")
-    doc = remarks.loads(source)
-    assert doc["id"] == "Document" and doc["field"]
-    assert any(t.get("requires") == ["obsolete_reason"] and t.get("asks") == ["obsolete_reason", "replaced_by"] for t in doc["lifecycle"]["transition"])
-    code, page = call(server, "POST", "/define/types/build", rana,
-                      form=[("source", source), ("did", "Document"), ("note", ""), ("op", "form")])
-    assert code == 200 and _BuilderForm(page).pairs == form
-    code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "check")])
-    assert "Nova accepts this" in page
+    _type(hub, JOB.format(top=""), "Job")
+
+    def round_trip(did):
+        code, page = call(server, "GET", f"/define/types/{did}/edit", rana)
+        assert code == 200 and 'id="type-builder"' in page and 'name="op" value="json">Text</button>' in page
+        # what is not asked is listed, with where it is said from now on
+        assert "Also written in this type" in page and 'Said from now on in <a href="/workflows">the workflow</a>.' in page
+        form = _BuilderForm(page).pairs
+        assert ("t.id", did) in form and any(k.endswith(".name") for k, _ in form)
+        code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "toml")])
+        assert code == 200
+        source = _textarea(page, "source")
+        doc = remarks.loads(source)
+        written = remarks.loads(hub.record_type(did).source)
+        assert doc["id"] == did and doc["field"] and set(written) <= set(doc)
+        code, page = call(server, "POST", "/define/types/build", rana,
+                          form=[("source", source), ("did", did), ("note", ""), ("op", "form")])
+        assert code == 200 and _BuilderForm(page).pairs == form
+        code, page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "check")])
+        assert "Nova accepts this" in page
+        return written, doc
+
+    written, doc = round_trip("Document")
+    assert doc["workflow"] == written["workflow"]
+    assert [g["meaning"] for g in doc["signature"]] == [g["meaning"] for g in written["signature"]]
+    _, doc = round_trip("Job")
+    assert any(t.get("requires") == ["outcome"] and t.get("asks") == ["outcome", "hours"] for t in doc["lifecycle"]["transition"])
 
 
 def test_the_type_builder_shows_a_problem_on_the_field_it_is_about(hub, server):
@@ -2240,7 +2253,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     ver = str(doc["meta"]["versionId"])
     # refused: not a move a person may make from here; the reason, in the dialog, and nothing moved
     code, page = call(server, "POST", url, rana, form={"to": "released", "_version": ver, "_back": back, "_ask": "1"})
-    assert code == 403 and "only its workflow moves it to released" in page and "data-modal-body" in page
+    assert code == 403 and "Nova makes this move: only an automation moves it to released" in page and "data-modal-body" in page
     assert 'role="alert"' in page and hub.records.read("Document", doc["id"])["status"] == "draft"
     # a move that sets people's work going opens its screen first, to choose who does it
     code, _ = call(server, "POST", url, rana, form={"to": "review", "_version": ver, "_back": back, "_ask": "1"})

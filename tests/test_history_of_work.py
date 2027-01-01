@@ -168,9 +168,13 @@ sheet = "Closed"
 
 def test_a_move_by_hand_that_did_a_task_carries_what_the_workflow_ran_after_it_and_not_a_change_that_changed_nothing(hub):
     """Finishing the job by hand does its task and the edge's automations follow: they are told under that move. An
-    automation that only cleared what the record never held changed nothing and is not told."""
+    automation that only cleared what the record never held changed nothing and is not told. The workflow's version is one in
+    force from before a record moved once its way's automations have run, which keeps its order: the task's move is made first,
+    by hand too (the order of a newer version: ``test_way_order``)."""
     assert "Stamp the sheet" in FLOW_THAT_STAMPS
     _walked_jobs(hub, FLOW_THAT_STAMPS, JOB_WITH_SHEET)
+    hub.db.workflow_versions.update({"workflow_id": "job-flow"}, {"$unset": {"moves_after": ""}}, many=True)
+    hub._defs_reset()
     ref, run = _job(hub)
     amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.move_record(amara, ref, "doing")

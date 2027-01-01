@@ -7,6 +7,7 @@ from builders import dms as dms_data
 import json
 import re
 import shutil
+from pathlib import Path
 
 import defs
 import pytest
@@ -347,10 +348,15 @@ def earlier_dms(hub, tmp_path, monkeypatch):
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(shipped, d, ignore=shutil.ignore_patterns("__pycache__"))
 
+    def earlier_files():   # as shipped while the Document type listed its states
+        for part in ("types/Document.json", "workflows/dms-document.json"):
+            shutil.copy(Path(__file__).parent / "data" / "dms_before_documents" / part, d / part)
+
     def earlier_version(m):
         m["module"]["version"] = str(int(m["module"]["version"]) - 1)
 
     copy()
+    earlier_files()
     defs.edit(d / "types" / "Document", lambda t: t.pop("workflow") and None)
     defs.edit(d / "workflows" / "dms-document", lambda w: w.update(trigger={"event": "record.created:Document"}))
     defs.edit(d / "module", earlier_version)

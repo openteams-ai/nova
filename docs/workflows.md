@@ -372,7 +372,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   taken by a person, on the record's page or on a board: a pipeline of `lead`, `quoted`, `won`, `lost` needs no tasks at all.
   An edge out of a state that does hold work says `"by_hand": true`; it is no outcome of that work. Where the work is one task for
   people with one other way, to a state it lists in `moves`, asking for no field, or a single wait whose way has a `when`, saying `by_hand` on a way
-  changes nothing about who takes it: moving the record along it does the task, or is what the run waits for. A way by hand whose gate is `field-value` with `"is": "filled"` asks for that
+  changes nothing about who takes it: moving the record along it does the task, or is what the run waits for. Where a module adds
+  work beside such a task, the way stays the state's way out: once all of that work is done the record is taken along it. A way by hand whose gate is `field-value` with `"is": "filled"` asks for that
   field as the move is made, and requires it. The one way out of a state
   whose work is one task for people may say `sign` itself: the move is then made on the record's page, with a signature.
   - Whoever takes it is on the type's Move list, and on the exit's own list where it has one. Its `gates` are asked, and it is
