@@ -45,7 +45,8 @@ SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "
             "cancel_by": "who may cancel it",
             "only_makes": "which records only it makes",
             "stands_in": "which workflow it runs in place of",
-            "change_kind_by": "who changes a record's kind"}
+            "change_kind_by": "who changes a record's kind",
+            "agent_drafts": "whether an agent may be asked for a draft"}
 DEFAULTS = {"risk": "low", "priority": "normal", "signer": "any"}
 KINDS = {"task": "task", "gate": "decision", "automation": "automation", "wait": "wait"}
 

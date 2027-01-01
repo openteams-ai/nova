@@ -161,7 +161,7 @@ def ask_agent(hub, member, ref, given):
 
 def may_stop_agent(hub, member, ref):
     rec, rt = _rec(hub, ref)
-    return {} if hub.draft_agent(rec) and not hub.draft_refusal(member, rt, rec, prepared=True) else None
+    return {} if hub.draft_agent(rec) and not hub.draft_refusal(member, rt, rec, prepared=True, stopping=True) else None
 
 
 def stop_agent(hub, member, ref, given):

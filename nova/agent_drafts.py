@@ -1,4 +1,5 @@
-"""An agent asked to write a draft beside whoever has a record (#510; core contract 1.181), for a type that says ``"agent_drafts": true``.
+"""An agent asked to write a draft beside whoever has a record (#510; core contract 1.181), where the workflow the record follows says
+``agent_drafts`` (or an older type's text does; ``nova/workflow_says.py``).
 
 A record is with a person, always (``nova/assignees.py``): they answer for it and finish it. Beside them it may name an agent, who is asked
 to write. That is all it is:
@@ -17,7 +18,7 @@ it. It is taken off by hand, or when the record is given to someone else, who ma
 """
 from __future__ import annotations
 
-from . import acting
+from . import acting, workflow_says
 
 ASK = "Write a first draft of what this asks for."
 PREPARED_MOST, ASK_MOST = 20, 2000   # prepared and not sent, per person; characters of one
@@ -38,15 +39,24 @@ class AgentDraftsMixin:
         from .mentions import mentions_of
         return mentions_of(self).answerers(ref)
 
-    def draft_refusal(self, member: dict, rt, rec: dict, *, prepared: bool = False) -> str | None:
+    def takes_drafts(self, rt) -> bool:
+        """Whether an agent may be asked to write for records of ``rt`` (the type as a record follows it) in any state."""
+        return workflow_says.drafts(self, rt)
+
+    def draft_refusal(self, member: dict, rt, rec: dict, *, prepared: bool = False, stopping: bool = False) -> str | None:
         """Why ``member`` may not say which agent writes for whoever has the record, or None. ``prepared``: for what a person's chat may do
-        of it, filling in the question for them or stopping the agent."""
+        of it, filling in the question for them or stopping the agent. ``stopping``: of taking the agent off, which no state bars."""
         from .schema import mid_sentence
-        if not rt.agent_drafts or not hasattr(self.records, "draft_by"):
+        if not workflow_says.drafts(self, rt) or not hasattr(self.records, "draft_by"):
             return f"no agent is asked to write for {mid_sentence(rt.plural)}"
         if member.get("kind") != "person" or acting.is_model(member) and not prepared:
             return "only a person asks an agent to write, on the record's page"
-        return self.assign_refusal(member, rt, rec) or ("the work on it is finished" if self.finished([rec]) else None)
+        why = self.assign_refusal(member, rt, rec) or ("the work on it is finished" if self.finished([rec]) else None)
+        if why or stopping:
+            return why
+        state = rt.state_of(rec)
+        return None if workflow_says.drafts(self, rt, state) else \
+            f"no agent is asked to write for one that is {mid_sentence(rt.state_label(state))}"
 
     def ask_agent(self, member: dict, ref: str, agent: str, ask: str = "") -> dict:
         """Ask ``agent`` to write a draft of what the record asks for, in ``ask``'s words or the usual ones: it is named on the record beside
@@ -104,12 +114,12 @@ class AgentDraftsMixin:
         """No agent writes for the record any more. What one wrote stays in its comments."""
         ref = self.resolve_ref(ref) or ref
         with self.db:
-            was = self._to_draft(member, ref, prepared=True)["meta"].get("agent")
+            was = self._to_draft(member, ref, prepared=True, stopping=True)["meta"].get("agent")
             if was:
                 self.records.draft_by(*ref.split("/", 1), None)
                 self.track.append(member, "record.drafts", ref, data={"from": was, "to": None})
 
-    def _to_draft(self, member: dict, ref: str, *, prepared: bool = False) -> dict:
+    def _to_draft(self, member: dict, ref: str, *, prepared: bool = False, stopping: bool = False) -> dict:
         """The record as it is kept, for one who may say which agent writes for it."""
         from .hub import Denied, Invalid, NotFound
         rec = self.records.read(*ref.split("/", 1)) if "/" in ref else None
@@ -117,7 +127,7 @@ class AgentDraftsMixin:
             raise NotFound(f"there is no {ref}")
         rt = self.type_for(self._type(rec["resourceType"]), rec)
         self._check_reach_before(member, rt, ref, rec)
-        why = self.draft_refusal(member, rt, rec, prepared=prepared)
+        why = self.draft_refusal(member, rt, rec, prepared=prepared, stopping=stopping)
         if why:
             raise (Invalid if self.deleted_mark(rec) else Denied)(f"You cannot say which agent writes for this: {why}")
         return rec

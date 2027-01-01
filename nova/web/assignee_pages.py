@@ -30,7 +30,7 @@ class AssigneePages:
         m = hub.db.members.get(mid) or {"id": mid, "name": mid}
         change = "" if hub.assign_refusal(me, rt, rec) else (f' <a class="btn secondary small" href="/records/{e(ref)}/assign" data-modal '
                                                              f'aria-label="Change the assignee">Change</a>')
-        agent = hub.draft_agent(rec) if rt.agent_drafts else None
+        agent = hub.draft_agent(rec) if hub.takes_drafts(rt) else None
         writes = f' <span class="muted">· <a href="{e(self.member_href(agent))}">{e(agent["name"])}</a> writes a draft</span>' if agent else ""
         return f'<tr><th>Assignee</th><td><a href="{e(self.member_href(m))}">{e(m["name"])}</a>{writes}{change}</td></tr>'
 
@@ -50,8 +50,13 @@ class AssigneePages:
         this member may not say so, or no agent can open the record."""
         hub = self.hub
         agents = [] if hub.draft_refusal(me, rt, rec) else hub.draft_agents(ref)
-        if not agents:
-            return ""
+        if not agents:   # one already asked is still taken off, in a state where none is asked
+            now = hub.draft_agent(rec)
+            if now is None or hub.draft_refusal(me, rt, rec, stopping=True):
+                return ""
+            return (f'<form method="post" action="/records/{e(ref)}/assign/agent" class="card stack"><h3>An agent writes a draft</h3>'
+                    + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "") +
+                    f'<div class="filters"><button class="btn secondary" name="do" value="drop">Take {e(now["name"])} off</button></div></form>')
         written = None if sent else hub.prepared_ask(me, ref)
         now, sent = hub.draft_agent(rec), sent or written or {}
         note = '<p class="muted">Your chat filled this in: check it before you send it.</p>' if written else ""

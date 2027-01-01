@@ -639,6 +639,7 @@ class Workflow:
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
     only_makes: dict = field(default_factory=dict)  # only_makes: {type id: words}: records nobody makes but this (nova/workflow_says.py)
     change_kind_by: dict = field(default_factory=dict)  # change_kind_by: {type id: {"fields", "roles"}}: who changes a record's kind
+    agent_drafts: bool | dict | None = None  # agent_drafts: may an agent be asked to write beside whoever has a record (workflow_says)
     stands_in: dict = field(default_factory=dict)  # stands_in: {type id: workflow id}: this runs for its records in that one's place
     under: str | None = field(default=None, repr=False, compare=False)   # as its steps' (``Step.under``)
 
@@ -1204,6 +1205,13 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                         "{\"Document\": {\"fields\": [\"keeper\"], \"roles\": [\"controller\"]}}")
         change_kind_by = {}
 
+    agent_drafts = doc.get("agent_drafts")
+    if not (agent_drafts is None or isinstance(agent_drafts, bool)
+            or isinstance(agent_drafts, dict) and set(agent_drafts) == {"states"} and isinstance(agent_drafts["states"], list)
+            and all(isinstance(x, str) and x for x in agent_drafts["states"])):
+        problems.append('agent_drafts: true, false, or {"states": [...]}, the states in which an agent may be asked for a draft')
+        agent_drafts = None
+
     def before(sid: str) -> set:
         """Every step a step waits on, directly or through others."""
         out, todo = set(), list(by_id[sid].after) if sid in by_id else []
@@ -1253,7 +1261,7 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                   one_open_within=str(within) if within else None, one_open_same=list(same),
                   on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape,
                   only_makes={t: w.strip() for t, w in only_makes.items()},
-                  stands_in=dict(stands_in), change_kind_by=dict(change_kind_by))
+                  stands_in=dict(stands_in), change_kind_by=dict(change_kind_by), agent_drafts=agent_drafts)
     for s in steps:
         s.workflow = wid
     if catalog is not None:  # report every problem at once, so an author fixes them in one go

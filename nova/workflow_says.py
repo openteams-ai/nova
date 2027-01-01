@@ -5,7 +5,10 @@
 * ``"stands_in": {"<Type>": "<workflow>"}``: this workflow runs for such records in place of that one, which starts on an
   event of a type above it (a type's ``instead_of``);
 * ``"change_kind_by": {"<Type>": {"fields": [...], "roles": [...]}}``: only they change such a record's kind (a type's
-  ``change_kind_by``). It only narrows: who may not write the record changes no kind, whoever is named.
+  ``change_kind_by``). It only narrows: who may not write the record changes no kind, whoever is named;
+* ``"agent_drafts": true`` (or ``{"states": [...]}``, or false): whoever may say who has a record this workflow walks may ask
+  an agent to write a draft beside them, in those states (a type's ``agent_drafts``, ``nova/agent_drafts.py``). It is of the
+  workflow the record follows, not by type.
 
 A kind of the type goes with it. A type's text may still say any of them, and is read as it did.
 
@@ -85,7 +88,7 @@ def _former(hub, tid: str, key: str) -> dict | None:
             except (DefinitionError, remarks.TextError, Invalid):
                 return None
             if said:
-                return said if after is not None and after.get("module") and isinstance(said, dict) else None
+                return said if after is not None and after.get("module") and isinstance(said, (dict, bool)) else None
             after = row
         return None
     return hub._worked_out(("former", key, tid), work)
@@ -147,6 +150,55 @@ def _in_place(hub, rt) -> tuple[dict, dict, tuple]:
     return instead, own, tuple(sorted(alone))
 
 
+def _drafts_lent(hub, chain: list[str], wid: str | None) -> bool:
+    """Whether a type that said ``agent_drafts`` until a module's version let it go still does, for records that follow the
+    workflow ``wid``: no version of that workflow has said anything of it."""
+    def said(row) -> bool:
+        try:
+            return "agent_drafts" in remarks.loads(row.get("source") or "")
+        except remarks.TextError:
+            return False
+    return any(_former(hub, t, "agent_drafts") for t in chain) and not any(r["workflow_id"] == wid and said(r) for r in rows(hub))
+
+
+def _taken_out(hub, tid: str) -> bool:
+    """Whether the organization took ``agent_drafts`` out of the type ``tid`` in a version of its own: no workflow gives it back."""
+    def work():
+        after = None
+        for row in hub.db.type_versions.find({"type_id": tid, "status": {"$in": ["active", "retired"]}}, sort=[("version", DESC)]):
+            try:
+                if "agent_drafts" in remarks.loads(row["source"]):
+                    return after is not None and not after.get("module")
+            except remarks.TextError:
+                return False
+            after = row
+        return False
+    return hub._worked_out(("taken out", "agent_drafts", tid), work)
+
+
+def _states(said) -> frozenset | None:
+    """What a workflow's ``agent_drafts`` lets: None, nobody asks; empty, in every state; else in these."""
+    if isinstance(said, dict):
+        return frozenset(said.get("states") or ())
+    return frozenset() if said is True else None
+
+
+def drafts(hub, rt: schema.RecordType, state: str | None = None) -> bool:
+    """Whether an agent may be asked to write beside whoever has a record of ``rt`` (the type as the record follows it) that is
+    in ``state`` (None: in any). The type's own text holds, as it did."""
+    if "agent_drafts" in rt.doc:
+        return rt.doc["agent_drafts"] is True
+    if any(_taken_out(hub, t) for t in _chain(rt)):
+        return False
+    wid = (rt.workflow or {}).get("id")
+    wf = hub._active_workflow(wid) if wid else None   # (in force now, also for a record whose run goes on with an earlier one)
+    said = wf.agent_drafts if wf is not None else None
+    if said is None:
+        return _drafts_lent(hub, _chain(rt), wid)
+    states = _states(said)
+    return states is not None and (state is None or not states or state in states)
+
+
 def with_it(hub, rt: schema.RecordType) -> schema.RecordType:
     """``rt`` with what workflows say of it."""
     said = None if rt.made_by else _made_by(hub, rt)
@@ -171,13 +223,53 @@ def problems(hub, wf, before=None) -> list[str]:
         else ({}, {}, {})
     return (_only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
             + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o})
-            + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v}))
+            + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v})
+            + (_draft_problems(hub, wf) if before is None or before.agent_drafts != wf.agent_drafts else []))
+
+
+def _draft_problems(hub, wf) -> list[str]:
+    if _states(wf.agent_drafts) is None:
+        return []
+    rt = hub.record_type(wf.record) if wf.record else None
+    if rt is None:
+        return ["agent_drafts: the workflow is about no record that somebody has"]
+    out = []
+    if rt.assignee:
+        out.append(f"agent_drafts: a field of {schema.with_article(schema.mid_sentence(rt.label))} says who has it (assignee), and "
+                   f"an agent is asked beside the assignee the core keeps")
+    known = {s["id"] for s in (wf.shape or {}).get("states") or []}
+    if unknown := sorted(_states(wf.agent_drafts) - known):
+        out.append(f"agent_drafts: there is no state {', '.join(map(repr, unknown))}")
+    return out
 
 
 def told(hub, old, new) -> list[str]:
     """What approving ``new`` in place of ``old`` (the version in force, or None) does to what people may do, for the
     approver to read: who makes records by hand, and who changes their kind."""
-    return _told_makes(hub, old, new) + _told_kinds(hub, old, new)
+    return _told_makes(hub, old, new) + _told_kinds(hub, old, new) + _told_drafts(hub, old, new)
+
+
+def _told_drafts(hub, old, new) -> list[str]:
+    was, says = old.agent_drafts if old is not None else None, new.agent_drafts
+    if was == says or not new.record:
+        return []
+    labels = {s["id"]: s.get("label") or s["id"] for s in (new.shape or {}).get("states") or []}
+    out = []
+    for rt in sorted(hub.record_types().values(), key=lambda r: (r.id != new.record, r.id)):
+        if rt.abstract or new.record not in _chain(rt) or "agent_drafts" in rt.doc or any(_taken_out(hub, t) for t in _chain(rt)):
+            continue
+        lent = frozenset() if _drafts_lent(hub, _chain(rt), new.id) else None
+        before = _states(was) if was is not None else lent
+        after = _states(says) if says is not None else (None if was is not None else lent)
+        if before == after:
+            continue
+        name = schema.mid_sentence(rt.plural)
+        if after is None:
+            out.append(f"Nobody asks an agent to write a draft of {name} any more.")
+        else:
+            while_ = f", while one is {' or '.join(labels.get(x, x) for x in sorted(after))}" if after else ""
+            out.append(f"Whoever may say who has one of the {name} may ask an agent to write a draft of it{while_}.")
+    return list(dict.fromkeys(out))
 
 
 def _telling(hub, new, key: str):

@@ -1687,18 +1687,24 @@ say `"one_file": false`; a pack that does is refused when it loads, naming both 
 extra would be a second. Keep that file in its own Document and link it`). A type that does not say it may hold several
 attachment fields, as before. Core 1.42.
 
-### A type whose records an agent may write a draft for: `agent_drafts`
+### Records an agent may write a draft for: `agent_drafts`
+
+The workflow says it, of the records that follow it:
 
 ```json
-{ "agent_drafts": true }
+{ "record": "Task", "agent_drafts": true }
 ```
+
+`{ "states": ["to-do"] }` lets an agent be asked only in those states; `false` lets it in none. A type's own `"agent_drafts":
+true`, which said it before, is read as it was. Where a module's new version of a type no longer says it, it holds for every
+workflow that says nothing of it. An organization that had taken it out of the type in a version of its own keeps it out.
 
 Beside who has such a record, **Change** also offers **An agent writes a draft**: whoever may say who has the record picks an agent that can
 already open it, and says what to write. The agent is asked in a comment, and answers there. The record and its status stay as they are.
 
 A person still has the record and finishes it. The agent gets no right by being asked: what it may open, change or do is what its groups say,
 as before. It is taken off by hand, or when the record is given to someone else. Only a person asks, on the page: no chat and no agent does. A
-type that names a field of its own as its `assignee` can't say it. Core 1.181.
+workflow about a type that names a field of its own as its `assignee` can't say it. Core 1.181.
 
 ### A type whose records may hold an agent's kept words: `keep`
 
