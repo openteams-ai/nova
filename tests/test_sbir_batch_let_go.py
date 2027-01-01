@@ -58,4 +58,11 @@ def test_a_batch_is_as_before_wherever_its_month_stands(tmp_path, monkeypatch, a
     after = said(h, refs)
     print(shown(was))
     assert h.record_type("Document").written is not None and (own or h.record_type("SbirBatch").written is not None)
+    if at == "released":   # what is new since: a released batch may be archived, and its refusal of an edit says so
+        for k in was:
+            if k[2] in ("asked", "moves"):
+                after[k] = [way for way in after[k] if way[0] != "archived"]
+            elif k[2] == "edits":
+                assert str(after[k]).replace("It is not reopened: it only moves on (Archive).", "It is kept as it is.") == str(was[k]), k
+                after[k] = was[k]
     same(was, after)

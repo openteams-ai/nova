@@ -528,7 +528,7 @@ def test_the_types_are_the_module_s_own_kinds_of_controlled_document_with_their_
     assert [(firm.record_type(t).key, firm.record_type(t).label) for t in ("SbirBatch", "SbirPackage")] == [
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR submission")]
     rt = firm.record_type("SbirBatch")
-    assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == ["draft", "released"]
+    assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == ["draft", "released", "archived"]
     assert firm.is_a("SbirBatch", "Document") and firm.is_a("SbirBatch", "Page")
     pkg = firm.record_type("SbirPackage")      # a submission is a package of documents, in the tree of the space
     assert pkg.extends == "DocumentPackage" and pkg.scheme == "documents" and pkg.states() == ["drafting", "review", "approved", "released", "withdrawn"]
@@ -2915,11 +2915,13 @@ def test_a_released_batch_and_a_released_submission_offer_no_move_their_kind_nev
         assert read(firm, ref)["status"] == "released"
         page = re.sub(r' data-refuses="[^"]*"', "", call(web, "GET", f"/records/{ref}", token(firm, who))[1])   # (the left panel's drag data)
         assert "Revise" not in page and "Propose superseding" not in page and "superseding" not in page, (ref, who)
-        assert "is not edited. It is kept as it is." in page, (ref, who)
+        kept_as = "It is not reopened: it only moves on (Archive)." if ref == batch else "It is kept as it is."   # (a batch is archived)
+        assert f"is not edited. {kept_as}" in page, (ref, who)
         rt = firm.record_type(ref.split("/")[0])
-        assert not [o for o in firm.move_options(firm.member(who), rt, ref, read(firm, ref)) if o["why"] is None]
+        may = [o["t"]["label"] for o in firm.move_options(firm.member(who), rt, ref, read(firm, ref)) if o["why"] is None]
+        assert may == (["Archive"] if ref == batch else []), (ref, who, may)
     cols, cards = _board(web, firm, "priya", "sbir-batches")
-    assert not [m for k, m in cards.items() if batch.split("/")[1] in k]           # the batch's card is moved nowhere
+    assert [sorted(m) for k, m in cards.items() if batch.split("/")[1] in k] == [["archived"]]   # the batch's card is only archived
     cols, cards = _board(web, firm, "priya", "sbir-submissions")
     offered = [m for k, m in cards.items() if prop.split("/")[1] in k]
     assert [sorted(m) for m in offered] == [["withdrawn-after"]], offered           # only its workflow's own exit, the lead's withdraw
@@ -2939,10 +2941,10 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     assert strip.count('class="wfs-do"') == 1 and len(re.findall(r"<(?:a|button) [^>]*class=\"(?:btn )?secondary", strip)) == 3   # its three answers, together
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
-    assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
-    assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released"]
+    assert viewmod.card_states(firm, rt, []) == ["draft", "released", "archived"]            # (archived by hand)
+    assert viewmod.card_states(firm, rt, [read(firm, ref)]) == ["draft", "released", "archived"]
     stop = firm.stops_of(firm.member("priya"), [read(firm, ref)])[ref]       # where its own work waits, Draft · the stop
-    assert _board(web, firm, "priya", "sbir-batches")[0] == ["draft", stop["at"], "released"]  # its stage, a column
+    assert _board(web, firm, "priya", "sbir-batches")[0] == ["draft", stop["at"], "released", "archived"]  # its stage, a column
     assert viewmod.card_states(firm, firm.record_type("SbirPackage"), []) == ["drafting", "review", "approved", "released", "withdrawn"]
 
 
@@ -3733,14 +3735,14 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
     got = page()
-    assert _stages(got) == [("past", "Assigning topics"), ("now", "Released")]
+    assert _stages(got) == [("past", "Assigning topics"), ("now", "Released"), ("future", "Archived")]
     assert "wfs-waits" not in got                                                     # nothing is waited for any more
     # View workflow draws all the stages it went through, with the same names
     shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
     dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
                         r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
     # (Draft only holds the steps it went through there: it is no stage beside them)
-    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released")]
+    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics")] + [("now", "Released"), ("future", "Archived")]
 
 
 def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):

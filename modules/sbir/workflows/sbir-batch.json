@@ -439,9 +439,31 @@
       "locked": true,
       "tone": "done",
       "terminal": true
+    },
+    {
+      "id": "archived",
+      "label": "Archived",
+      "locked": true,
+      "terminal": true
     }
   ],
   "edge": [
+    {
+      "id": "archive",
+      "label": "Archive",
+      "from": "released",
+      "to": "archived",
+      "by_hand": true,
+      "main": false
+    },
+    {
+      "id": "bring-back",
+      "label": "Bring back",
+      "from": "archived",
+      "to": "released",
+      "by_hand": true,
+      "main": false
+    },
     {
       "id": "unread",
       "label": "The topics were not read",

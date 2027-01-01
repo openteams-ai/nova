@@ -237,7 +237,7 @@
               "tone": "attention"
             },
             {
-              "when": "record.status == 'released'",
+              "when": "record.status == 'released' or record.status == 'archived'",
               "say": "No review was kept",
               "tone": "attention"
             },
@@ -263,7 +263,7 @@
               "say": "{row.assignee}"
             },
             {
-              "when": "record.status == 'released'",
+              "when": "record.status == 'released' or record.status == 'archived'",
               "say": "Nobody was assigned"
             },
             {

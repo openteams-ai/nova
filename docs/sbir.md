@@ -53,6 +53,7 @@ and the SME fill while it is a draft. The workflow stages inside a draft (collec
 stops of the workflow, not statuses: the record stays a draft and the strip says where it is. Once a record is released it is
 never edited, revised or superseded (the check `sbir.final-once-released` refuses it, and a released submission is withdrawn only by its workflow, which asks why);
 the agency's answer is recorded on the submission in its `result` field while it stays released.
+A released batch may be archived and brought back by who may move it; nothing in it changes meanwhile, and it reads as closed.
 
 | Batch | Is |
 |---|---|
