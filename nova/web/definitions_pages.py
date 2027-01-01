@@ -1735,7 +1735,8 @@ SAID_IN = {"workflow": ("the workflow", "/workflows"), "gate": ("a gate of the w
            "flow": ("a record specification", "/records/RecordSpecification"),
            "permission": ("a permission specification", "/records/PermissionSpecification"),
            "space": ("a specification of the space", "/records/RecordSpecification"),
-           "screen": ("a screen", "/define/screens"), "text": ("", None)}
+           "screen": ("a screen", "/define/screens"), "text": ("", None),
+           "mark-assignee": ("This person has the record", None), "mark-due": ("The record is due then", None)}
 SAID_OF = {"check": "gate", "workflow": "flow", "scheme": "permission", "access": "permission", "members": "permission"}
 KEY_WORDS = {"short_title": "How a record is named for short", "link": "Links to other records",
              "links": "Links to other records", "number": "How its records are numbered", "signature": "Signatures",
@@ -1792,7 +1793,7 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
                          + " and ".join(field_words(str(n)) for n in (x if isinstance(x, list) else [x])) + " together", "text", of)
                         for x in keys_ if not _single_keys([x]) & alone]
                 continue
-            place = SAID_OF.get(k) or type_keys.places("").get(k)
+            place = f"mark-{k}" if k in ("assignee", "due") else SAID_OF.get(k) or type_keys.places("").get(k)
             out.append((words(k, src[k], src), place if place in SAID_IN else "text", of))
         return out
 
@@ -2155,6 +2156,8 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
         for words_, place, of in also:
             said, href = SAID_IN[place]
             where = f'Said from now on in <a href="{href}">{said}</a>.' if href else "Changed in the type&#39;s text."
+            if place.startswith("mark-"):   # the field's own box says it
+                where = f"Ticked on that field: “{said}”."
             sid, make = words_.removeprefix(SCREEN_OF) if words_.startswith(SCREEN_OF) else "", ""
             if sid and not of and did and sid in written:  # one written in this type's text, in force: it can be made its own
                 where = "Written in the type&#39;s text."

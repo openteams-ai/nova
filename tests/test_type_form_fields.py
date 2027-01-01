@@ -148,11 +148,12 @@ def test_what_a_type_says_besides_its_fields_is_listed_closed_with_where_it_is_s
     page = desk.show(SAYS)
     listed = html.unescape(re.search(r'<details class="fb-keep">.*?</details>', page, re.S).group(0))
     for words, where in (("States: open, done", "/workflows"), ("1 check a record must meet", "/define/gates"),
-                         ("Screen: create", "/define/screens"), ("Who has a record: the field lead", "/workflows"),
-                         ("When a record is due: the field wanted", "/workflows"), ("Where it sits in lists: 4", "/define/screens"),
+                         ("Screen: create", "/define/screens"), ("Who has a record: the field lead", "This person has the record"),
+                         ("When a record is due: the field wanted", "The record is due then"), ("Where it sits in lists: 4", "/define/screens"),
                          ("No two records may have the same lead and wanted together", "")):
         line = re.search(rf"<li><b>{re.escape(words)}</b>.*?</li>", listed).group(0)
-        assert (f'href="{where}"' in line) if where else "Changed in the type's text." in line, line
+        said = f'href="{where}"' if where.startswith("/") else f"Ticked on that field: “{where}”." if where else "Changed in the type's text."
+        assert said in line, line
     assert "Change it as text" in listed and "<details open" not in page.split('class="fb-keep"')[0][-40:]
     for control in ("t.scheme", "t.order", "t.assignee", "t.due", "lc.on", "u.n", "c.n", "s.n"):
         assert f'name="{control}"' not in page, control
