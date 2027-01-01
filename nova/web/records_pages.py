@@ -6660,7 +6660,7 @@ class RecordPages:
         noun = hub.part_kind(mid)
         st = hub.module_status(mid)
         installed = st["installed"]
-        out = [self._upgrade_failed_html()]
+        out = [self._upgrade_failed_html(), self.dropped_line(mid)]
         if st["state"] == "not_running":
             out.append(f'<div class="flash error" role="alert"><p><b>Installed, not running.</b> {e(st["why"])}: '
                        f'{e(st["next"])}.</p></div>')

@@ -3810,7 +3810,9 @@ an earlier core that already uses one of these names for something of its own, o
 name is changed: `TICKS` must be a table of clock work (above), and `OUTSIDE` and `UNREAD` literal tables that are what runs.
 
 **Side panels and pages of a module's own are gone.** A pack.py, or an overlay's script, that still declares `PANELS` or `PAGES`
-is refused in words when it loads. A card beside a record's page is a screen with widgets (`"as": ["beside"]`, see the
+is refused in words when it is read to be put in force: built or added as a package, installed, upgraded to. One in force
+already (the copy an organization keeps of a module, its overlay, a connector) runs on with neither shown: a page it had says
+it is in the next version, one it said had moved leads there, and policy owners are told on the module's page or in Setup. A card beside a record's page is a screen with widgets (`"as": ["beside"]`, see the
 screens above), whose lists are given by actions; a page of its own is a view (`views/`). `MOVED = {"/pages/<module>/<name>":
 "/views/<id>"}` in a pack.py keeps the old address of a page that became a view: it leads there, without the address's
 query, and what may be seen is the view's own.

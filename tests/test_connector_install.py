@@ -13,6 +13,7 @@ import pytest
 from conftest import M, remove_module
 from nova import connectors as conn
 from nova import module_package as mp
+from nova import pack as packmod
 from nova import seed as seedmod
 from nova.hub import Denied, Hub, Invalid
 from nova.setup_space import SETUP_REF
@@ -322,3 +323,16 @@ def test_installing_and_upgrading_sign_the_settings_that_were_shown(tmp_path, mo
     assert hub.module_version("relay") == ("1" if upgrade else None)
     assert _post(hub, "kai", action, **_shown(hub, "kai", action))[0] == 303
     assert hub.module_version("relay") == ("2" if upgrade else "1")
+
+
+def test_a_package_that_still_declares_a_panel_is_neither_built_nor_taken(tmp_path, mods, relay, monkeypatch):
+    _, hub = _organization(tmp_path, mods)
+    code = CODE + 'PANELS = {"relay.state": {"of": "Widget", "show": _guard}}\n'
+    with pytest.raises(mp.Refused, match="PANELS is no longer read"):
+        relay(code=code)
+    with monkeypatch.context() as older:   # one built by an older Nova
+        older.setattr(packmod, "declares_gone", lambda pack_py: [])
+        data = relay(code=code)
+    with pytest.raises(Invalid, match="PANELS is no longer read"):
+        _add(hub, data)
+    assert hub.waiting_package("relay") is None

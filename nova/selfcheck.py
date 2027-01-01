@@ -358,7 +358,7 @@ def module_checks(ctx: Context, modules=None) -> list[tuple[str, Callable]]:
                     raise ValueError("the server gave no digest to check its files by")
                 folder = seal.get("folder") or packmod.module_folder(mid)   # (a connector is found by its folder)
                 modules.append(packmod.load_module(str(folder or mid), expect_sha256=seal.get("sha256"),
-                                                   expect_digest=seal["digest"]))
+                                                   expect_digest=seal["digest"], in_force=True))
             except Exception as exc:  # noqa: BLE001 - said, not run
                 broken.append((f"module {mid}", _failing(f"its checks were not run: {exc}")))
     return broken + [(name, _scrubbed(ctx, fn)) for m in modules

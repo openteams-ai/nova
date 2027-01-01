@@ -2,6 +2,7 @@
 its pack.py, ``nova/pack.py`` ``_moved``): each leads to what it became."""
 from __future__ import annotations
 
+import html
 import threading
 import time
 
@@ -38,6 +39,21 @@ class ModulePages:
     def page_moved(self, req, mod, name):
         """What is there says who may see it; the old address's query is not carried over."""
         from .server import Redirect
-        if (to := (getattr(self.hub.pack, "moved", None) or {}).get(f"/pages/{mod}/{name}")) is None:
+        address = f"/pages/{mod}/{name}"
+        if (to := (getattr(self.hub.pack, "moved", None) or {}).get(address)) is not None:
+            raise Redirect(to)
+        part = next((p for p in (self.hub.pack.all_parts() if self.hub.pack else []) if address in p.gone_pages), None)
+        if part is None:
             raise NotFound("there is no such page")
-        raise Redirect(to)
+        of = "the organization's overlay" if part is self.hub.pack else part.organization.get("name", part.id)
+        return self.layout(req, "Not shown by this version", f'<p class="flash info" role="note">This page is in the next version of '
+                           f'{html.escape(of)}: a policy owner puts it in force{"" if part is self.hub.pack else " on Modules"}.</p>')
+
+    def dropped_line(self, mid: str) -> str:
+        """What a policy owner reads on the page of a part in force that still declares a side panel or a page of its own."""
+        part = next((p for p in (self.hub.pack.modules + self.hub.pack.connectors if self.hub.pack else []) if p.id == mid and p.dropped), None)
+        if part is None:
+            return ""
+        return (f'<p class="flash info" role="note">The version in force has a side panel or a page of its own, which Nova no longer '
+                f'shows. The next version of {html.escape(part.organization.get("name", mid))} has them as cards and views: '
+                f'a policy owner puts it in force here.</p>')

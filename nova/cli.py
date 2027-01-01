@@ -1716,9 +1716,13 @@ def cmd_module_check(args):
     data = _module_file(args.file)
     try:
         _say_package(module_package.look(data))
-        _say_signer(module_package.read(data).publisher)
+        package = module_package.read(data)
     except module_package.Refused as exc:
         raise SystemExit(f"This Nova would not take it: {exc}.") from None
+    from .pack import GONE_TABLES, declares_gone
+    if (code := dict(package.files).get("pack.py")) and (gone := declares_gone(code)):
+        raise SystemExit(f"This Nova would not take it: {gone[0]} is no longer read: {GONE_TABLES[gone[0]]}.")
+    _say_signer(package.publisher)
 
 
 def _say_signer(by) -> None:

@@ -90,7 +90,7 @@ def run(overlay_dir: Path, overlay_id: str, scripts: dict[str, bytes], base_modu
     return ns
 
 
-def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, dict]:
+def tables(ns: types.SimpleNamespace, overlay_id: str, where: str, in_force: bool = False) -> dict[str, dict]:
     """What the scripts declare, checked in words: ``{"actions": {...}, "ticks": {...}, ...}`` keyed as the Pack's
     own tables. Every id starts with ``<overlay id>.``; one id is declared by one script only."""
     from .pack import _ticks, no_longer_read
@@ -99,7 +99,8 @@ def tables(ns: types.SimpleNamespace, overlay_id: str, where: str) -> dict[str, 
     # (a skill's or a block's id: "block:<id>-<name>" too)
     prefixes = (overlay_id + ".", overlay_id + "-", "block:" + overlay_id + "-", "research:" + overlay_id + "-")
     for stem, part in vars(ns).items():
-        no_longer_read(part, f"{where}: scripts/{stem}.py")
+        if not in_force:   # (of scripts in force, :func:`merge` passes them over)
+            no_longer_read(part, f"{where}: scripts/{stem}.py")
         for t in TABLES:
             table = getattr(part, t, None)
             if table is None:
@@ -165,10 +166,14 @@ def declared_params(scripts: dict[str, bytes] | None, where: str) -> dict:
 
 
 def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str, read: dict | None = None,
-          built: list | None = None) -> None:
+          built: list | None = None, in_force: bool = False) -> None:
     """Add the scripts' tables to the organization's. A script may not replace what the pack (or its code) defines.
     ``read`` and ``built``: what :func:`declared` read of ``OUTSIDE`` and ``UNREAD``, which must be what runs."""
-    new = tables(ns, overlay_id, where)
+    new = tables(ns, overlay_id, where, in_force)
+    if in_force:
+        from .pack import pass_over
+        for part in vars(ns).values():
+            pass_over(pack, part)
     if read is not None:
         from .web_access import agree
         agree({"OUTSIDE": new["outside"], "UNREAD": new["unread"]}, read, [b.rpartition(": ")[2] for b in built or []], where)

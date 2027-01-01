@@ -30,7 +30,7 @@ class InstalledPages:
         if attached:
             said = Says(str(attached.organization.get("name") or mid),
                         '<p class="flash info" role="note">Attached by the organization\'s overlay (pack.json): it is upgraded and '
-                        'removed with the overlay, not here.</p>', among)
+                        'removed with the overlay, not here.</p>' + (self.dropped_line(mid) if owner else ""), among)
         else:
             said = self._module_says(req, mid, recorded=True) if owner else Says("", "", among)
         return said._replace(body=(f"<p>{e(about)}</p>" if about else "") + said.body + self.asks_section(mid) + self.brings_section(me, mid)

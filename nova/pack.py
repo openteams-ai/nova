@@ -163,6 +163,8 @@ class Pack:
     outside: dict = field(default_factory=dict)    # OUTSIDE: provider id -> words: the providers whose text strangers wrote
     unread: dict = field(default_factory=dict)     # UNREAD: action id -> {params, words}: actions that may send an agent's words unread
     moved: dict = field(default_factory=dict)      # MOVED: "/pages/<module>/<name>" -> "/views/...": where a page that was there leads now
+    dropped: list = field(default_factory=list)    # of a part in force: the tables it declares that Nova no longer reads (:func:`pass_over`)
+    gone_pages: list = field(default_factory=list)  # and the addresses of the pages it had that lead nowhere
     routes: dict = field(default_factory=dict)     # ROUTES: "<module>.<name>" -> {"kind": "own" | "pass" | "record", ...}: an address the module answers (nova/hooks.py)
     viewers: dict = field(default_factory=dict)    # VIEWERS: "<module>.<name>" -> {"extensions", "embed", ...}: how the module shows a kind of file in a record's page
     editing: dict = field(default_factory=dict)    # EDITING: "<module>.<name>" -> {"host", "edit", ...}: the one entry that edits office files here
@@ -1673,7 +1675,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         # or not its ``modules`` (an overlay's) names them, so an overlay adds modules to them and never drops one
         listed = [m for m in pack.requires if m not in doc.get("modules", [])] + list(doc.get("modules", []))
         def read(mid: str) -> Pack:
-            return load_module(str((modules_at or {}).get(mid, mid)), run_code=run_code if run_modules is None else run_modules and run_code)
+            return load_module(str((modules_at or {}).get(mid, mid)), run_code=run_code if run_modules is None else run_modules and run_code,
+                               in_force=in_force)
         pack.modules = [read(m) for m in listed]
         for m in pack.modules:   # an upgraded module may build on one the overlay does not name: it is in force here, so it is read too
             pack.modules += [read(r) for r in m.requires if r in (modules_at or {}) and r not in [x.id for x in pack.modules]]
@@ -1734,8 +1737,11 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.gates = dict(getattr(mod, "GATES", {}))
         pack.writes = dict(getattr(mod, "WRITES", {}))
         pack.ticks = _ticks(getattr(mod, "TICKS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
-        no_longer_read(mod, f"the {kind} {pack_dir.name}")
         pack.moved = _moved(getattr(mod, "MOVED", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
+        if in_force:
+            pass_over(pack, mod)
+        else:
+            no_longer_read(mod, f"the {kind} {pack_dir.name}")
         where = f"the {kind} {pack_dir.name}"
         owner = pack_id if kind != "organization" else None
         pack.routes = hooks.read_routes(getattr(mod, "ROUTES", {}), owner, where, TOP_SEGMENTS)
@@ -1762,12 +1768,14 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.built = [*pack.built, *[f"{pack_id}: {b.rpartition(': ')[2]}" for b in s_built]]
     if script_ns is not None:  # a custom overlay's scripts/: their hooks join the organization's, ids under the overlay's name
         pack.scripts = script_ns
-        overlay_scripts.merge(pack, script_ns, pack_dir.name, f"the overlay {pack_dir.name}", s_declared or None, s_built)
+        overlay_scripts.merge(pack, script_ns, pack_dir.name, f"the overlay {pack_dir.name}", s_declared or None, s_built,
+                              in_force=in_force)
     for m in pack.modules:
         add_module(pack, m)
     if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
         from .connectors import attach
-        attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
+        attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code,
+               in_force=in_force)
         if not in_force:   # (a hub that has it open may hold a group made under Settings, which no file names)
             missing = groups_missing(pack, {r["id"]: r for part in pack.all_parts() for r in part.roles})
             if missing:
@@ -2324,10 +2332,38 @@ GONE_TABLES = {"PANELS": "a card beside a record's page is a screen with widgets
 
 
 def no_longer_read(mod, where: str) -> None:
-    """Refuses a pack.py (or an overlay's script) that still declares a table Nova dropped, saying what takes its place."""
+    """Refuses a pack.py (or an overlay's script) that still declares a table Nova dropped, saying what takes its place. Only of
+    what is read to be put in force: what is in force already is passed over (:func:`pass_over`), never stopped."""
     for name, instead in GONE_TABLES.items():
         if getattr(mod, name, None):
             raise ValueError(f"{where}: {name} is no longer read: {instead}")
+
+
+def pass_over(pack: "Pack", mod) -> None:
+    """A dropped table of a pack.py or script that is in force already: nothing of it runs. What it had is noted, so policy
+    owners are told (``Pack.dropped``) and a page that was there says where it went (``Pack.gone_pages``); one it said had
+    moved to a view leads there as before."""
+    pack.dropped = [*pack.dropped, *(n for n in GONE_TABLES if getattr(mod, n, None) and n not in pack.dropped)]
+    pages = getattr(mod, "PAGES", None)
+    for pid, spec in (pages.items() if isinstance(pages, dict) else ()):
+        address = "/pages/" + str(pid).replace(".", "/", 1)
+        to = spec.get("moved") if isinstance(spec, dict) else None
+        if isinstance(to, str) and to.startswith("/views/"):
+            pack.moved = {**pack.moved, address: to}
+        else:
+            pack.gone_pages = [*pack.gone_pages, address]
+
+
+def declares_gone(code: bytes) -> list[str]:
+    """The dropped tables a pack.py declares, read from its text: for what is offered, none of whose code runs yet."""
+    import ast
+    found = []
+    for node in ast.parse(code).body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        value = getattr(node, "value", None)
+        if value is not None and not (isinstance(value, ast.Dict) and not value.keys):
+            found += [t.id for t in targets if isinstance(t, ast.Name) and t.id in GONE_TABLES]
+    return found
 
 
 def _moved(table, module: str | None, where: str) -> dict:

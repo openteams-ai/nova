@@ -71,7 +71,7 @@ def find(name_or_path: str) -> Path:
 
 
 def load_connector(name_or_path: str, expect_sha256: str | None = None, *, run_code: bool = True,
-                   expect_digest: str | None = None, aliases: dict | None = None) -> packmod.Pack:
+                   expect_digest: str | None = None, aliases: dict | None = None, in_force: bool = False) -> packmod.Pack:
     """A connector as a Pack (``kind = "connector"``), read like a module. ``expect_sha256``: the pack.py (and lib/)
     that was installed; ``expect_digest``: every file as it was reviewed and installed. Other files are refused before
     any of its code runs. ``run_code=False`` reads its definitions only."""
@@ -85,7 +85,7 @@ def load_connector(name_or_path: str, expect_sha256: str | None = None, *, run_c
                 f"{expect_digest[:12]}, it is {now[:12]} now): it is not run until a policy owner reviews and "
                 f"upgrades it")
     try:
-        c = packmod._load(d, "connector", expect_sha256, run_code)
+        c = packmod._load(d, "connector", expect_sha256, run_code, in_force=in_force)
     except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
         raise ValueError(f"the connector {d.name} has a file that does not read: {type(exc).__name__} {exc}") from None
     if expect_digest and not packmod.digest_is(expect_digest, c.digest, c.byte_digest, aliases):  # changed between the check and the read
@@ -301,7 +301,7 @@ def address_settings(c: packmod.Pack) -> list[str]:
     return [r["setting"] for r in c.reaches if isinstance(r, dict)]
 
 
-def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
+def attach(pack: packmod.Pack, listed, *, run_code: bool = True, in_force: bool = False) -> None:
     """Attach the connectors an overlay names to its Pack (read with its modules): each loaded, checked against the
     modules the overlay has, its code merged. Refused in words, before anything is attached, when a connector needs a
     module the overlay lacks (or needs a newer one), shares a module's id, adds to a definition that is not one of the
@@ -309,7 +309,7 @@ def attach(pack: packmod.Pack, listed, *, run_code: bool = True) -> None:
     where = f"the organization {pack.dir.name}"
     ids, settings = _settings(listed, where)
     pack.connectors, pack.connector_settings = [], settings
-    loaded = [load_connector(i, run_code=run_code) for i in ids]
+    loaded = [load_connector(i, run_code=run_code, in_force=in_force) for i in ids]
     have = {m.id: m for m in pack.modules}
     for c in loaded:
         if c.id in have:

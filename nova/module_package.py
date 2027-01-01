@@ -492,6 +492,8 @@ def build(folder, *, key=None, publisher: str | None = None, source: str | None 
             packmod.load_module(str(Path(tmp) / name), run_code=False)
             for path, code in (packmod._code(Path(tmp) / name) or {}).items():
                 compile(code, path, "exec", dont_inherit=True)
+                if path == "pack.py" and (gone := packmod.declares_gone(code)):
+                    raise ValueError(f"{gone[0]} is no longer read: {packmod.GONE_TABLES[gone[0]]}")
         except FileNotFoundError:
             raise Refused(f"{name} holds no {OWN}, so it is not a module's folder: name the folder that does") from None
         except (ValueError, SyntaxError) as exc:

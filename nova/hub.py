@@ -1179,6 +1179,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         def work():
             restores = self._check_package(mid, m, package.digest)
+            code = dict(package.files).get("pack.py")
+            if not restores and code and (names := packmod.declares_gone(code)):   # (what is in force is taken back as it was)
+                raise Invalid(f"the {mid} {m.kind} in the package is not taken: {names[0]} is no longer read: "
+                              f"{packmod.GONE_TABLES[names[0]]}")
             self.track.append(actor, "module.files_kept" if restores else "module.added", f"module:{mid}", data=said)
             module_store.keep(self.db, mid, package.files, m.version, actor["id"],
                               {"manifest": package.manifest_bytes, "signature": package.signature_bytes, "sha256": package.sha256})
@@ -1516,6 +1520,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         warning for owners, not a problem: the pack is in force and runs, so the portal stays open and nothing reads
         as the pack's code not running. It is on the track once (``organization.warned``)."""
         self.pack_warnings = web_access.no_tools(p.internet)
+        if p.dropped:
+            self.pack_warnings = [*self.pack_warnings, "its scripts still declare a side panel or a page of their own, which Nova no "
+                                  "longer shows: the next version says them as screens and views"]
         if self.pack_warnings:
             last = self.db.events.find_one({"action": {"$in": with_older("organization.warned")}}, sort=[("seq", DESC)])
             if not last or last["data"].get("warnings") != self.pack_warnings:
@@ -2500,7 +2507,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise ValueError(f"the connector {c.id} has no signed install on the track: it is not run")
                 new = connectors.load_connector(c.dir, expect_sha256=rows[0]["data"].get("pack_py_sha256"),
                                                 expect_digest=rows[0]["data"].get("digest") or None,
-                                                aliases=self._digest_aliases())
+                                                aliases=self._digest_aliases(), in_force=True)
                 self.pack.connectors[self.pack.connectors.index(c)] = new
                 connectors.add_connector(self.pack, new)
             except Exception as exc:  # noqa: BLE001 - one broken connector never stops the organization starting
