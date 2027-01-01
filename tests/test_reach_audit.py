@@ -106,6 +106,8 @@ FUNCTIONS = {
     ("nova/space_starts.py", "spaces"): "which spaces use a workflow, for the clock and to be filtered: a reader is told of one only through ``may_see`` or ``used_in``",
     ("nova/space_starts.py", "used_by"): "whether one space uses a workflow, a yes or no; a start by hand says the same words of every space it refuses",
     ("nova/through.py", "about_to"): "the mark alone is read, to put it back where nothing is written; nothing is told",
+    ("nova/field_lines.py", "_gone_opened"): "whether any record still holds something in a field that its type no longer has, for whoever approves "
+                                             "a change of who reads it: the field's name comes back, never a record or a value",
     ("nova/limited_values.py", "_of_input"): "compared with what a run was started with, to say which fields that came from; names of types and fields come back, never a value",
     ("nova/agent_writes.py", "carried"): "the mark alone is read, to say whether what an automation was given is unread; nothing is told",
     ("nova/agent_writes.py", "flows_kept"): "whether an agent sees a field of the record just written, a yes or no; the refusal names types and fields, never a value",
