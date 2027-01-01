@@ -445,6 +445,8 @@ MAY_WRITE = {
     ("nova/view_records.py", "ViewRecordsMixin._limit_as_shipped"): "whom a module's view is for is in the module's file, until a person sets another limit here",
     ("nova/view_records.py", "ViewRecordsMixin._rename_views"): "an upgrade's: a view under another id keeps the limit it had",
     ("nova/view_records.py", "ViewRecordsMixin._view_goes_by_limit"): "an upgrade's: the groups that a view's record named are its limit",
+    ("nova/view_records.py", "ViewRecordsMixin.keep_to_one"): "a view that a chat may not put into a space is kept outside it for the person it was saved for alone: "
+                                                               "it opens to nobody else, and only what they made themselves is limited so",
     ("nova/hub.py", "Hub.create_record"): "a space that a person at a page makes private: asked before it is made (_limit_as_made)",
     ("nova/limits.py", "LimitsMixin.limit_as"): "what a customer sends about a limited record starts with the same limit, before anybody here has read it",
     ("nova/limits.py", "LimitsMixin.limit_as_said"): "the record's type says that its own fields name who may see it, so whoever may write these says it, a workflow and an agent "
