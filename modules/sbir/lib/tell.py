@@ -23,7 +23,7 @@ def lead_ids(hub) -> list[str]:
     holding ``sbir-lead``."""
     try:
         named = lib.config.settings(hub)["lead"]   # noqa: F821
-    except ValueError:   # the settings cannot say (every agency retired, say): the lead they name is still the lead
+    except ValueError:   # the settings cannot say (every agency archived, say): the lead they name is still the lead
         raw = (hub.organization or {}).get("sbir")
         named = str(raw.get("lead") or "").strip() if isinstance(raw, dict) else ""
     if _active_person(hub, named):

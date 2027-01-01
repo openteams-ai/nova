@@ -5,7 +5,7 @@ The organization's table, as an overlay sets it::
     [organization.sbir]
     name = "SBIR"                                     # what the organization calls this work: begins each batch's title ("SBIR topics: December 2026"); "SBIR" when none
     api = "https://api.www.sbir.gov/public/api"       # SBIR.gov's public API (no key)
-    agencies = ["DOE", "NSF", "NASA"]                 # only until the organization has an Agency record: then its records (not retired) are the agencies followed
+    agencies = ["DOE", "NSF", "NASA"]                 # only until the organization has an Agency record: then its records (not archived) are the agencies followed
     programs = ["SBIR", "STTR"]                       # empty: both
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
@@ -16,7 +16,7 @@ The organization's table, as an overlay sets it::
     submissions_folder = "Submissions"
     summary_template = "SBIR monthly summary template"      # the title of the Word template (a controlled document marked as a template, kept directly in the templates space) a batch's own Word file is made from: its latest released revision, found by title wherever it is kept (see lib/templates.py)
 
-Nothing here reads the network. The agencies followed are the organization's Agency records that are not retired (each by its code, else its
+Nothing here reads the network. The agencies followed are the organization's Agency records that are not archived (each by its code, else its
 name), once it has any; the setting lists them only until then (a person makes a record for each)."""
 
 import re
@@ -100,9 +100,9 @@ def _words(raw, key: str) -> list[str]:
 
 def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
     """``(codes, skipped)``: the agencies asked for topics by the code the API is asked for, and the names of the ones left out because
-    they have no code (the API is asked for a code, never a full name). The organization's Agency records that are not retired and not part of another agency, in the
+    they have no code (the API is asked for a code, never a full name). The organization's Agency records that are not archived and not part of another agency, in the
     order of their names; the setting's ``listed`` while it has no Agency record at all. Raises ValueError, in words, when every
-    agency it has is retired, or none of the live ones has a code: there would be none to ask."""
+    agency it has is archived, or none of the live ones has a code: there would be none to ask."""
     try:
         rows = hub.records.search("Agency", limit=None)
     except Exception:  # noqa: BLE001 - no Agency type here: the setting is all there is
@@ -110,9 +110,9 @@ def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
     if not rows:
         return listed, []
     # an agency that is part of another (the Navy, of the Department of Defense) is not asked: SBIR.gov lists its topics under its parent
-    live = sorted((r for r in rows if not r.get("retired") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
+    live = sorted((r for r in rows if not hub.marked(r, "finished") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
     if not live:
-        raise ValueError("Every agency is retired, so there is none to ask for topics: add an agency, or take one off retirement")
+        raise ValueError("Every agency is archived, so there is none to ask for topics: add an agency, or bring one back")
     codes = [" ".join(str(r.get("identifier") or "").split()) for r in live]
     skipped = [" ".join(str(r.get("name") or "").split()) for r, c in zip(live, codes) if not c]
     kept = [c for c in codes if c]

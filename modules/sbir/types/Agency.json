@@ -4,7 +4,7 @@
     "A plain record type, not a kind of person or thing an organization's work is about (it needs no subjects); an agency",
     "has its own entry in the sidebar (shortcuts, in module.json) and its pages are the ones every record has.",
     "name: the agency as the solicitations name it; identifier: the short code the SBIR.gov API is asked for (DOE, NSF, NASA);",
-    "the agencies followed are these records, those not retired (a setting lists them only until there is one); responsible: the member who answers for the relationship (the SBIR lead).",
+    "the agencies followed are these records, those not archived (a setting lists them only until there is one); responsible: the member who answers for the relationship (the SBIR lead).",
     "A proposal links to its agency when the topic's agency matches one of these by name or code, and is left blank when none does."
   ],
   "id": "Agency",
@@ -46,12 +46,6 @@
       "rel": "part of",
       "back": "Its parts",
       "help": "the agency this one is a branch of (the Navy: the Department of Defense); an agency that is part of another is not asked for topics itself"
-    },
-    {
-      "name": "retired",
-      "label": "Retired",
-      "type": "boolean",
-      "help": "no longer asked for topics: the agency stays on record, and the proposals that link to it keep the link"
     },
     {
       "name": "notes",

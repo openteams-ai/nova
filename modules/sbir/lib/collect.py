@@ -351,7 +351,7 @@ def collect(hub, now) -> dict:
     try:
         cfg = _lb().config.settings(hub)
     except ValueError as exc:
-        # a batch is waiting for topics and the settings cannot ask for any (every agency retired, none with a code, a bad address):
+        # a batch is waiting for topics and the settings cannot ask for any (every agency archived, none with a code, a bad address):
         # the tick fails in words, and the engine (``Engine._tick_failed``) tells the escalation role once it has failed three times
         # running, until the settings are mended; never a silent skip that leaves the month's batch with no topics
         raise ValueError(f"The month's topics cannot be collected: {exc}") from None

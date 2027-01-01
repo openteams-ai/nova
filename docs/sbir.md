@@ -163,8 +163,9 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   template with those fields filled and a body saying no topics were reviewed (with no released template, a plain document holding the summary alone, and a note that says so).
   The analyst's own words are never copied into it. The batch closes whether or not the summary could be written, and a step tried again does not write it twice.
 - `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
-  followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the submissions
-  that link to it keep the link; with every agency retired, collecting says so in words and nothing is asked).
+  followed (each by its code, else its name), those not **archived** (Archive on the agency's page, Bring back to follow it again: it stays
+  on record and the submissions that link to it keep the link; with every agency archived, collecting says so in words and nothing is asked).
+  An agency that was marked as retired by an earlier version is archived when the module is upgraded.
 - `lead`: who keeps each month's review (a person holding `sbir-lead`). There is no setting for what the company has done:
   the analyst draws on the company's controlled documents (below).
 
@@ -175,7 +176,7 @@ are three ways in, in this order:
 
 1. **SBIR.gov's website.** The Download button of its topic search (`https://www.sbir.gov/topics`, a form posted through the hub's public
    outside client) gives every topic as one CSV, read the way an attached export is. Nova asks for the open topics of the agencies
-   followed (the Agency records not retired, or the setting's `agencies` while there is none), and of the program when exactly one is
+   followed (the Agency records not archived, or the setting's `agencies` while there is none), and of the program when exactly one is
    followed.
 2. **SBIR.gov's public API** (`/solicitations?open=1`, no key), in the same minute, when the website refuses or answers with something that is
    not a file of topics: one page for one agency at a time, until every agency is done.

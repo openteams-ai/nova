@@ -3412,7 +3412,7 @@ def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_li
     assert lib.assign.find_agency(h, "Some other agency") is None and lib.assign.find_agency(h, "") is None   # blank, never made up
 
 
-def test_the_agencies_asked_for_topics_are_the_agency_records_not_retired_and_one_may_be_retired(firm):
+def test_the_agencies_asked_for_topics_are_the_agency_records_not_archived(firm):
     h = firm
     cf = h._lib.config
     me = {"id": "pack:sbir-tests", "kind": "automation", "name": "Demo", "status": "active"}
@@ -3421,12 +3421,12 @@ def test_the_agencies_asked_for_topics_are_the_agency_records_not_retired_and_on
     nsf = h.create_record(me, "Agency", {"name": "National Science Foundation", "identifier": "NSF", "responsible": "priya"})
     assert cf.followed(h, ["NASA"]) == ["DOE", "NSF"]                              # the records lead, the setting is not read
     assert cf.settings(h)["agencies"] == ["DOE", "NSF"]
-    h.update_record(me, f"Agency/{nsf['id']}", {"retired": True})
-    assert cf.followed(h, []) == ["DOE"]                                           # a retired agency is not asked
-    h.update_record(me, f"Agency/{doe['id']}", {"retired": True})
+    h.move_record(h.member("priya"), f"Agency/{nsf['id']}", "archived", comment="Not followed")
+    assert cf.followed(h, []) == ["DOE"]                                           # an archived agency is not asked
+    h.move_record(h.member("priya"), f"Agency/{doe['id']}", "archived", comment="Not followed")
     with pytest.raises(ValueError) as e:
         cf.followed(h, [])
-    assert "Every agency is retired" in str(e.value)
+    assert "Every agency is archived" in str(e.value)
 
 
 def test_the_stand_in_makes_topics_only_for_the_agencies_followed(firm):
@@ -3775,15 +3775,16 @@ def test_the_batch_header_is_a_key_and_a_title_with_its_status_only_in_the_strip
 
 
 # ----------------------------------------------------------------------------- the collection says what it cannot do
-def test_the_clock_s_collection_fails_in_words_when_every_agency_is_retired_and_the_lead_is_still_the_one_the_settings_name(firm, monkeypatch):
+def test_the_clock_s_collection_fails_in_words_when_every_agency_is_archived_and_the_lead_is_still_the_one_the_settings_name(firm, monkeypatch):
     sbir_gov(firm, monkeypatch, FakeSbir({}), lead="daniel")
     firm.engine._now = NOON
     firm.engine.start(firm.member("priya"), "sbir-batch")                   # a batch waits for its topics
     me = {"id": "pack:sbir-tests", "kind": "automation", "name": "Demo", "status": "active"}
-    firm.create_record(me, "Agency", {"name": "Department of Energy", "identifier": "DOE", "responsible": "priya", "retired": True})
+    doe = firm.create_record(me, "Agency", {"name": "Department of Energy", "identifier": "DOE", "responsible": "priya"})
+    firm.move_record(firm.member("priya"), f"Agency/{doe['id']}", "archived", comment="Not followed")
     with pytest.raises(ValueError) as e:                                                 # not a silent skip: the engine counts it and tells the escalation role
         firm._lib.collect.collect(firm, NOON)
-    assert "The month's topics cannot be collected" in str(e.value) and "Every agency is retired" in str(e.value)
+    assert "The month's topics cannot be collected" in str(e.value) and "Every agency is archived" in str(e.value)
     assert firm._lib.tell.lead_ids(firm) == ["daniel"]                                   # the settings' lead, not every SBIR lead
     firm.engine._tick_failed("sbir.collect", str(e.value))                     # three in a row: the escalation role is told once
     for _ in range(2):

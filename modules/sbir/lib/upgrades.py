@@ -97,3 +97,29 @@ def upgrade_page_state(hub, actor):
         return {"pages_moved": moved, "more": True}
     named = hub.rename_field_in_own(actor, "SolicitationPage", "stage", "status", why=why)
     return {"pages_moved": moved, **named, "more": False}
+
+
+def upgrade_retired_agencies(hub, actor):
+    """sbir-8-archive-retired-agencies: an agency is not marked as retired any more, it is archived. A retired one is moved there, as one more
+    version; one that cannot be (the organization's own workflow is about agencies) is named. None until Nova has said what workflow an
+    agency follows."""
+    from nova import plain
+    rt = hub.record_type("Agency")
+    if rt is None:
+        return {"archived": 0}
+    if "Agency" not in (hub.db.get_setting(plain.GIVEN) or []):
+        return None
+    archived, left = 0, []
+    for rec in hub.records.search("Agency", limit=None):
+        if not rec.get("retired"):
+            continue
+        lent = hub.type_for(rt, rec)
+        if "archived" not in ((lent.lifecycle or {}).get("states") or ()):
+            left.append(hub.key_of(f"Agency/{rec['id']}") or rec["id"])
+            continue
+        new = {**rec, lent.lifecycle["path"]: "archived"}
+        if rt.field("retired") is None:
+            del new["retired"]
+        hub.rewrite_record(actor, new, why="It was marked as retired: it is archived now", changed=[lent.lifecycle["path"], "retired"])
+        archived += 1
+    return {"archived": archived, **({"retired_and_not_archived": ", ".join(left)} if left else {})}

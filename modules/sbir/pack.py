@@ -564,4 +564,5 @@ UPGRADES = {
     "sbir-5-analyst-lists": lib.upgrades.upgrade_analyst_lists,
     "sbir-6-batch-list": lib.upgrades.upgrade_batch_list,
     "sbir-7-page-state": lib.upgrades.upgrade_page_state,
+    "sbir-8-archive-retired-agencies": lib.upgrades.upgrade_retired_agencies,
 }

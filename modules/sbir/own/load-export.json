@@ -11,7 +11,7 @@
   "reads": ["export", "period", "run"],
   "organization": ["sbir.programs", "sbir.keywords", "sbir.max_topics"],
   "asks": {
-    "Agency": ["name", "identifier", "part_of", "retired"],
+    "Agency": ["name", "identifier", "part_of"],
     "SbirBatch": ["export", "topics"]
   },
   "writes": {

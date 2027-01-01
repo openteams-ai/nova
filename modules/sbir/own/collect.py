@@ -251,10 +251,10 @@ def settings(input, nova):
     if not 1 <= most <= MAX_TOPICS:
         raise ValueError(f"The SBIR settings: the most topics is a whole number from 1 to {MAX_TOPICS}")
     codes, skipped = [], []
-    if rows := [r["fields"] for r in every(nova, "Agency")]:
-        live = sorted((r for r in rows if not r.get("retired") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
+    if rows := every(nova, "Agency"):
+        live = sorted((r["fields"] for r in rows if not r["finished"] and not r["fields"].get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
         if not live:
-            raise ValueError("Every agency is retired, so there is none to ask for topics: add an agency, or take one off retirement")
+            raise ValueError("Every agency is archived, so there is none to ask for topics: add an agency, or bring one back")
         codes = [" ".join(str(r.get("identifier") or "").split()) for r in live]
         skipped = [" ".join(str(r.get("name") or "").split()) for r, c in zip(live, codes) if not c]
         codes = [c for c in codes if c]
