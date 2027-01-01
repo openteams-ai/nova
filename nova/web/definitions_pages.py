@@ -15,7 +15,7 @@ import unicodedata
 import urllib.parse
 from html import escape as e
 
-from .. import actions, approval_rules, blocks, remarks, permission_lines
+from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines
 from .. import schema
 from .. import decimals
 from .. import gates
@@ -761,7 +761,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
-            return (f'<div class="section" id="retire"><h2>{"Back to the default" if back else "Retire"}</h2><div class="card"><p><b>Waiting for '
+            again = agent_reads.whole_again(hub, did) if kind == "action" else ""
+            warned = f'<div class="flash warning"><p>Once approved, {e(again)}.</p></div>' if again else ""
+            return (f'<div class="section" id="retire"><h2>{"Back to the default" if back else "Retire"}</h2><div class="card">{warned}<p><b>Waiting for '
                     f'{"a second policy owner" if two else "a policy owner"}:</b> {self.who(asked["by"])} proposed stopping it: {e(asked["reason"])}</p>'
                     f'<div class="filters">{btns}</div></div></div>')
         if not owner:

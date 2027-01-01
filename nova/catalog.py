@@ -22,7 +22,7 @@ import pickle
 import re
 import threading
 
-from . import context_actions
+from . import agent_reads, context_actions
 from . import acting, agent_writes
 from . import agent_screens
 from . import any_record
@@ -3408,7 +3408,7 @@ class CatalogMixin:
         if kind == "skill" and d.check and (problems := self.check_problems(d.check, gates.ANSWER)):
             raise DefinitionError(problems)
         if kind == "type" and not legacy:
-            problems = self.unmarked_problems(d)
+            problems = self.unmarked_problems(d) + agent_reads.filled_problems(self, d)
             if problems:
                 raise DefinitionError(problems)
         return d
@@ -3506,6 +3506,8 @@ class CatalogMixin:
                 self._setup_flow_leaves(d, version)
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
+            if kind == "type":
+                self._refuse_filled([did])
             if kind == setup_flow.KIND and d.id == setup_flow.FLOW:
                 self._setup_flow_taken_up(was)
             broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
@@ -3520,6 +3522,12 @@ class CatalogMixin:
             self.keep_own_types()
             self._upgrades_after(actor)   # what waited for this type: a pack upgrade (records of a merged type become this one), a shipped record
         return {f"{kind}_id": did, "version": version}
+
+    def _refuse_filled(self, types: list[str]) -> None:
+        """Asked again with what is being approved in force: no field of these types is filled from a file an action stands for."""
+        from .hub import Invalid
+        if problems := [p for t in types if (rt := self.record_type(t)) is not None for p in agent_reads.filled_problems(self, rt)]:
+            raise Invalid("the record type has problems", problems)
 
     def keep_own_types(self, actor: dict | None = None) -> None:
         """What Nova makes itself where the organization's types ask for it: the type of the drawings where something is drawn with one,
@@ -4180,6 +4188,7 @@ class CatalogMixin:
                     moving += [(did, row["version"], going, chose)] if going else []
                 self._activate(kind, actor, did, row["version"], row, said, extra=extra or None, together=whole)
             self._defs_reset()
+            self._refuse_filled(types)
             for wid, cur in flows.items():
                 wf = self.workflow(wid)[0]
                 self._check_hand_over(wf, cur)
@@ -4419,6 +4428,7 @@ class CatalogMixin:
         who might start a workflow is left, for the module that does its work another way to carry over (``carry_exit_lists``)."""
         table, col = self.KINDS[kind]
         row = self._retirable(kind, did, in_flight=in_flight, by_module=by_module)
+        again = agent_reads.whole_again(self, did) if kind == "action" else ""
         with self.db:
             self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
             self.db.del_setting(f"retire_request:{kind}:{did}")
@@ -4429,7 +4439,7 @@ class CatalogMixin:
                               data={"version": row["version"], "reason": reason,
                                     **({"proposed_by": proposed_by} if proposed_by else {}), **(alone or {})},
                               signed={kind: did, "version": row["version"],
-                                      "meaning": (self._alone_meaning if alone else str)(f"I retire the {kind} {did}")})
+                                      "meaning": (self._alone_meaning if alone else str)(f"I retire the {kind} {did}" + (f", after which {again}" if again else ""))})
 
     def roll_back(self, actor: dict, kind: str, did: str, version: int, note: str = "") -> dict:
         """Propose an earlier version again, as a new version: going back is a change like any other."""

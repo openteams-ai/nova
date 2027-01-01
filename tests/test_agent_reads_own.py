@@ -1,6 +1,5 @@
 """An organization's own action may stand for a file where agents are concerned (``"agent_reads": "<file field>"``, ``nova/agent_reads.py``):
 wherever an agent would get the file, it gets what the action answers, and nothing where that cannot be told. People read the file whole."""
-import dataclasses
 import json
 
 import pytest
@@ -12,7 +11,9 @@ from nova.hub import Denied, Invalid
 from nova.mentions import mentions_of
 from nova.workflows import DefinitionError
 from test_file_in_a_steps_context import DOSSIER, READ, _install
-from test_filetext_office import small_xlsx
+from nova.web.server import App
+from test_action_pages import get
+from test_filetext_office import sheet, small_xlsx, workbook
 from test_own_actions import approved
 
 AGENT = "service-admin-agent"
@@ -70,8 +71,6 @@ def test_the_approver_reads_which_file_and_by_whom(typed):
     assert words in typed._signs("action", row, a, "")[0]
     assert any(words[1:] in n for n in typed.action_impact_of(None, a))
     typed.approve_action(M(typed, "rana"), "no-paint", version)
-    moved = typed.action("no-paint")[0]
-    assert any("Until now every agent" in n for n in typed.action_impact_of(moved, dataclasses.replace(moved, agent_reads="")))
 
 
 # ------------------------------------------------------------------------------------------ every road
@@ -250,3 +249,114 @@ def test_where_a_module_has_a_say_an_action_asking_for_an_agent_is_refused_as_be
     for what, given in (("text", {}), ("blocks", {}), ("table", {"n": 1})):
         with pytest.raises(sandbox.Refused, match="only in part"):
             shows(typed, ref, doer=AGENT)(what, **given)
+
+
+# ------------------------------------------------------------------------------------------ what a definition says, and what it costs
+def test_a_key_spelt_with_an_escape_is_the_same_key(typed, monkeypatch):
+    ref, att = dossier(typed)
+    monkeypatch.setattr(typed, "_written", lambda source: source)   # kept as it was written, as a text brought from elsewhere may be
+    source = rule().replace('"agent_reads"', '"agent_\\u0072eads"')
+    assert '"agent_reads"' not in source
+    approved(typed, source)
+    assert '"agent_reads"' not in typed.db.action_versions.find_one({"action_id": "no-paint"})["source"]
+    assert "Paint" not in read_by(typed, ref, att, AGENT)["text"]
+
+
+@pytest.mark.parametrize("code", ["def run(input):\n    return {'sheets': None}\n", CODE])
+@pytest.mark.parametrize("why", ["more rows than are read", "damaged"])
+def test_a_workbook_whose_sheets_cannot_be_read_is_given_to_no_agent_whatever_the_code_answers(typed, monkeypatch, code, why):
+    ref, att = dossier(typed)
+    approved(typed, rule(code))
+
+    def unreadable(data):
+        raise ValueError(why)
+    monkeypatch.setattr(filetext, "numbered_sheets", unreadable)
+    assert read_by(typed, ref, att, AGENT)["why"] == NONE_GIVEN
+
+
+def test_the_numbered_sheets_are_refused_where_one_cannot_be_read_or_is_cut(monkeypatch):
+    damaged = workbook([("Budget", "rId1", "")], {"rId1": ("worksheets/sheet1.xml", "<not xml")}, {})
+    with pytest.raises(ValueError, match="cannot be read"):
+        filetext.numbered_sheets(damaged)
+    monkeypatch.setattr(filetext, "MAX_SHEET_ROWS", 2)
+    with pytest.raises(ValueError, match="more than is read"):
+        filetext.numbered_sheets(BOOK)
+
+
+def test_an_answer_made_of_an_open_copy_is_not_the_one_of_the_kept_file(typed):
+    ref, att = dossier(typed)
+    approved(typed, rule())
+    agent = M(typed, AGENT)
+    rows = [(1, ["Item"]), (2, ["Brushes"])]
+    kept = agent_reads.of(typed, agent, ref, att)
+    other = workbook([("Budget", "rId1", "")], {"rId1": ("worksheets/sheet1.xml", sheet(
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Paint</t></is></c></row>'))}, {})
+    copied = agent_reads.of(typed, agent, ref, att, lambda: other)
+    assert [n for n, _ in copied.rows("Budget", rows)[0]] == [1] and copied.digest != kept.digest
+
+
+def test_a_search_over_thirty_files_looks_for_the_rules_as_often_as_one_over_three(typed, monkeypatch):
+    approved(typed, rule())
+    coll, reads = typed.db.action_versions, []
+    for name in ("find", "find_one", "get"):
+        real = getattr(coll, name)
+        monkeypatch.setattr(coll, name, lambda *a, real=real, **kw: (reads.append(1), real(*a, **kw))[1])
+
+    def searched(refs):
+        del reads[:]
+        specs = [sources.parse_source(f"files:{r}") for r in refs]
+        assert sources.search_specs(typed, M(typed, "amara"), specs, "Brushes", also=M(typed, AGENT))["documents"] == len(refs)
+        return len(reads)
+    refs = [dossier(typed)[0] for _ in range(30)]
+    few = searched(refs[:3])
+    assert few and searched(refs) == few
+
+
+# ------------------------------------------------------------------------------------------ a type changed afterwards
+FILLED = '[[field]]\nname = "text"\ntype = "text"\nfrom_file = "file"\n'
+
+
+def test_a_type_that_would_write_the_file_s_words_into_a_field_is_refused_when_proposed(typed):
+    approved(typed, rule())
+    with pytest.raises((DefinitionError, Invalid)) as e:
+        typed.propose("type", M(typed, "rana"), DOSSIER + FILLED, "its words")
+    assert "No paint for agents" in str(e.value.problems) and "from_file" in str(e.value.problems)
+
+
+def test_and_again_when_it_is_approved_after_the_action(typed):
+    version = typed.propose("type", M(typed, "rana"), DOSSIER + FILLED, "its words")["version"]
+    approved(typed, rule())
+    with pytest.raises(Invalid) as e:
+        typed.approve(M(typed, "amara"), "type", "Dossier", version)
+    assert "No paint for agents" in str(e.value.problems)
+    assert not typed.record_type("Dossier").field("text")
+
+
+# ------------------------------------------------------------------------------------------ agents given the file whole again
+WHOLE = "gents get File of dossiers whole again (today "
+
+
+def name_of(hub, who):
+    return M(hub, who)["name"]
+
+
+def test_a_version_without_the_key_says_first_that_agents_get_the_file_whole_again(typed):
+    dossier(typed)
+    approved(typed, rule())
+    assert not any(WHOLE in n for n in typed.action_impact_of(typed.action("no-paint")[0], actions.parse(rule())))
+    version = typed.propose_action(M(typed, "jo"), rule().replace('"agent_reads": "file", ', ""))["version"]
+    a, row = typed.action("no-paint", version)
+    first = typed.action_impact_of(typed.action("no-paint")[0], a)[0]
+    assert WHOLE in first and name_of(typed, AGENT) in first and "will read all of it" in first
+    assert typed._signs("action", row, a, "")[0].index(WHOLE) < typed._signs("action", row, a, "")[0].index("Python code")
+
+
+def test_retiring_it_says_the_same_to_whoever_approves_and_in_what_they_sign(typed):
+    ref, att = dossier(typed)
+    approved(typed, rule())
+    typed.retire(M(typed, "rana"), "action", "no-paint", "done with it")
+    assert WHOLE in agent_reads.whole_again(typed, "no-paint")
+    page = get(App(typed, dev=True), typed, "amara", "/actions/no-paint")[1]
+    assert WHOLE in page and page.index(WHOLE) < page.index("Approve and retire")
+    typed.approve_retirement(M(typed, "amara"), "action", "no-paint")
+    assert WHOLE in str(typed.db.events.find_one({"action": "action.retired", "subject": "action:no-paint"}))

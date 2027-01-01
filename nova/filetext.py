@@ -498,6 +498,11 @@ def table_of(data: bytes, name: str, n: int) -> list[list[str]] | None:
     return rows
 
 
+def is_workbook(name: str, content_type: str = "") -> bool:
+    """Whether the words of such a file are read as an Excel workbook's."""
+    return _kind_for_words(extension(name), (content_type or "").split(";", 1)[0].strip().lower()) == "xlsx"
+
+
 def numbered_sheets(data: bytes) -> list[tuple[str, list[tuple[int, list[str]]]]]:
     """``(name, [(row number, its cells' words)])`` of each visible sheet of an Excel file, as its words have them. ValueError, in words:
     one that cannot be read, or more than is read of one."""
@@ -515,7 +520,7 @@ def numbered_sheets(data: bytes) -> list[tuple[str, list[tuple[int, list[str]]]]
                 target = rels.get(sheet.get("{%s}id" % _R) or "")
                 root = _xml(zf, target[1]) if target else None
                 if root is None:
-                    continue
+                    raise ValueError("the file cannot be read")
                 rows, cut = _sheet_rows(root, shared, dated, start)
                 size += sum(len(c) for _, cells in rows for c in cells)
                 if cut or n >= MAX_SHEETS or size > MAX_OFFICE_CHARS:

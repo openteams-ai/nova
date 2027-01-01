@@ -59,7 +59,7 @@ def test_a_file_that_is_no_workbook_has_no_words_for_a_reader_given_a_part():
 
 def hub_with(**functions):
     pack = SimpleNamespace(agent_reads={f"desk.{k}": fn for k, fn in functions.items()})
-    return SimpleNamespace(pack=pack, db=SimpleNamespace(get_file=lambda blob: (b"bytes of " + blob.encode(), {}),
+    return SimpleNamespace(pack=pack, _row_once=lambda key, read: read(), db=SimpleNamespace(get_file=lambda blob: (b"bytes of " + blob.encode(), {}),
                                                          action_versions=SimpleNamespace(find=lambda query: [])),   # no own action says anything
                            file_words=lambda blob, data, name, ctype, read: read(data, name, ctype))
 

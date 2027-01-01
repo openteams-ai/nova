@@ -22,8 +22,8 @@ acting for one, reads the whole file as ever.
 **An organization's own rule** is an action whose definition says ``"agent_reads": "<file field>"`` of its ``record``
 (:func:`own_rules`), one for a type and a field. It only answers: ``run(input)`` is given ``file`` (``name``,
 ``content_type``), ``record`` (the fields its ``reads`` names), ``organization`` (the settings it names), and
-``sheets``, a visible sheet of an Excel file each ``{"name", "rows": [[row number, [cells]]]}`` (None for any other file
-and for one that cannot be read), and answers ``{"sheets": None}``, not its business, or ``{"sheets": {sheet: {"row":
+``sheets``, a visible sheet of an Excel file each ``{"name", "rows": [[row number, [cells]]]}`` (None for a file that is no Excel one; one
+whose sheets cannot be read is given to no agent, and the code is not asked), and answers ``{"sheets": None}``, not its business, or ``{"sheets": {sheet: {"row":
 {"column": words}}}}`` as above. It asks Nova nothing. Where it fails, answers anything else, or names a field the agent
 may not read, none of the file is given. A module's rule for the same file holds too, and its words for a cell win.
 An agent that may not open the file itself
@@ -75,21 +75,74 @@ CACHED = 256   # answers of own rules kept, each by all that it was made from
 
 def own_rules(hub) -> list[tuple]:
     """``(action id, record type, field, action or None, version)`` of each own action in force that stands for a file where agents are
-    concerned; ``action`` None: it cannot be read as it was approved, and agents are given none of such a file."""
+    concerned; ``action`` None: it cannot be read as it was approved, and agents are given none of such a file. Worked out once where
+    definitions are read once (a request, a walk over many files)."""
+    return hub._row_once(("own agent reads",), functools.partial(_own_rules, hub))
+
+
+def _own_rules(hub) -> list[tuple]:
     out = []
     for row in hub.db.action_versions.find({"status": "active"}):
-        if '"agent_reads"' not in str(row.get("source")):
-            continue
-        try:
-            a, sealed = hub.action(row["action_id"])
-            out.append((a.id, a.record, a.agent_reads, a, sealed["version"]))
-        except Exception:  # noqa: BLE001 - changed behind Nova, or no longer read: what it kept back stays kept back
+        source = row.get("source")
+        try:   # by what the definition says once read, never by how its text spells it
+            a = hub._worked_out(("parsed action", hub._sha(source)), functools.partial(actions.parse, source))
+        except Exception:  # noqa: BLE001 - no longer read as an action: what it kept back stays kept back
             try:
-                said = remarks.loads(row["source"])
-                out.append((row["action_id"], str(said["record"]), str(said["agent_reads"]), None, row.get("version")))
+                said = remarks.loads(source)
+                if said.get("agent_reads"):
+                    out.append((row["action_id"], str(said["record"]), str(said["agent_reads"]), None, row.get("version")))
             except Exception:  # noqa: BLE001
                 log.warning("the action %s cannot be read, and what it kept from agents cannot be told", row["action_id"])
-    return sorted((r for r in out if r[2]), key=lambda r: r[0])
+            continue
+        if not a.agent_reads:
+            continue
+        try:
+            hub._require_sealed("action", row)
+            out.append((a.id, a.record, a.agent_reads, a, row["version"]))
+        except Exception:  # noqa: BLE001 - changed behind Nova
+            out.append((a.id, a.record, a.agent_reads, None, row.get("version")))
+    return sorted(out, key=lambda r: r[0])
+
+
+def whole_again(hub, aid: str, new=None) -> str:
+    """For whoever approves ``new`` in place of the action ``aid`` in force (None: its retirement): that agents get its file whole again, and
+    which of them may open one today; "" where ``aid`` stands for no file, or ``new`` still stands for the same one."""
+    rule = next((r for r in own_rules(hub) if r[0] == aid), None)
+    if rule is None or (new is not None and (new.record, new.agent_reads) == (rule[1], rule[2])):
+        return ""
+    _, record, field, _, _ = rule
+    rt = hub.record_type(record)
+    f = rt.field(field) if rt is not None else None
+    if f is None:
+        return ""
+    asked = [hub.member(m["_id"]) for m in hub.db.members.find({"kind": "agent", "status": "active"}, sort="_id")]
+    may = []
+    for t in hub.record_types():
+        if not hub.is_a(t, record):
+            continue
+        for rec in hub.records.search(t, limit=None):
+            if not asked:
+                break
+            for a in [x for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]) if isinstance(x, dict) and x.get("blob")]:
+                got = [m for m in asked if hub.may_read_file(m, f"{t}/{rec['id']}", a["blob"])]
+                may += got
+                asked = [m for m in asked if m not in got]
+    who = ", ".join(sorted(m["name"] for m in may))
+    return (f"agents get {f['label']} of {schema.mid_sentence(rt.plural)} whole again"
+            + (", but for what a module's own rule keeps back of it" if getattr(hub.pack, "agent_reads", None) else "")
+            + (f" (today {who} may open one, and will read all of it there)" if may else " (no agent may open one today)"))
+
+
+def filled_problems(hub, rt) -> list[str]:
+    """Why a version of the type ``rt`` is refused: a text field of it, or of a type under it, would be filled with the words of a file that an
+    action stands for (``from_file``), and an agent would read them whole there."""
+    out = []
+    for aid, record, field, a, _ in own_rules(hub):
+        if not (rt.id == record or rt.is_a(record) or hub.is_a(record, rt.id)) or (f := rt.field(field)) is None:
+            continue
+        out += [f"field {g['name']}: from_file would write the words of {f['label']} here, and the action “{a.title if a else aid}” stands for "
+                f"that file where agents are concerned" for g in rt.fields if g.get("from_file") == field]
+    return out
 
 
 def any_rules(hub) -> bool:
@@ -124,16 +177,16 @@ def _own(hub, member: dict, ref: str, file: dict, data, rec: dict | None, rule: 
     given = {"record": actions.given_as(hub, rt, ref, rec, a.reads), "params": coerce(a.params, {}), "settings": coerce(a.settings, {}),
              "organization": actions.organization_values(hub, a) if a.organization else {},
              "file": {"name": file.get("name") or "", "content_type": file.get("contentType") or ""}}
-    key = hashlib.sha256(json.dumps([aid, version, file.get("blob"), given], sort_keys=True, default=str).encode()).hexdigest()
+    given_bytes = data() if data else None   # (an open copy: other bytes than the kept file's, and another answer)
+    key = hashlib.sha256(json.dumps([aid, version, hashlib.sha256(given_bytes).hexdigest() if data else file.get("blob"), given],
+                                    sort_keys=True, default=str).encode()).hexdigest()
     kept = hub.__dict__.setdefault("_agent_reads", {})
     if key not in kept:
         sheets = None
-        if filetext.extension(given["file"]["name"]) in filetext.XLSX:
-            try:
-                sheets = [{"name": name, "rows": [[n, cells] for n, cells in rows]}
-                          for name, rows in filetext.numbered_sheets(data() if data else hub.db.get_file(file["blob"])[0])]
-            except ValueError:
-                pass
+        if filetext.is_workbook(given["file"]["name"], given["file"]["content_type"]):
+            # (sheets that cannot be read raise: none of the file is given, whatever the code would answer)
+            sheets = [{"name": name, "rows": [[n, cells] for n, cells in rows]}
+                      for name, rows in filetext.numbered_sheets(given_bytes if data else hub.db.get_file(file["blob"])[0])]
         got = actions.run_sandboxed(a.code, {**given, "sheets": sheets})["output"]
         if not isinstance(got, dict) or set(got) != {"sheets"}:
             raise TypeError("an answer that is not {\"sheets\": ...}")

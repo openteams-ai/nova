@@ -14223,6 +14223,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         always these, and a ``meaning`` the approver gives is added to them as their own note."""
         whole = f", together with {others}" if others else ""
         name = f"I approve version {row['version']} of {self._together_name(kind, row)}"
+        if kind == "action" and (again := agent_reads.whole_again(self, d.id, d)):
+            name += f", after which {again}"
         if kind == "block":
             what = {"python": "its Python code", "prompt": "its prompt", "external": f"its call to {d.engine}"}[d.runtime]
             return (meaning or f"{name}, including {what}{whole}",
@@ -15493,6 +15495,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What an own action ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None for a new
         one), beside what it writes and where that flows, which its page says."""
         notes = []
+        if again := agent_reads.whole_again(self, new.id, new):   # (first: it gives agents more than they have)
+            notes.append(again[:1].upper() + again[1:] + ".")
         if old is None or old.code != new.code:
             notes.append("This version changes Python code. It will run on this organization's data in the sandbox: read every line.")
         if old is not None and set(old.reads) != set(new.reads):
@@ -15512,8 +15516,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Whose names it may ask for changes. Until now: {old.groups_in_words(self) or 'nobody'}.")
         if said := new.agent_reads_in_words(self):
             notes.append(said[:1].upper() + said[1:] + ".")
-        if old is not None and old.agent_reads and (old.record, old.agent_reads) != (new.record, new.agent_reads):   # (no longer the same file)
-            notes.append(f"What agents are given of a file changes. Until now {old.agent_reads_in_words(self)}.")
         if old is not None and old.active_in_words(self) != new.active_in_words(self):
             notes.append(f"Of whom it asks whether they can still take work changes. Until now it asked {old.active_in_words(self) or 'of nobody'}.")
         if old is not None and set(old.asks_agents) != set(new.asks_agents):

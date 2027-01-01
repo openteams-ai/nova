@@ -13,7 +13,7 @@ import json
 import re
 import textwrap
 
-from .. import actions as actionsmod
+from .. import agent_reads, actions as actionsmod
 from .. import remarks
 from .. import replaced
 from .. import schema
@@ -699,6 +699,8 @@ class ActionPages:
                     except wfmod.DefinitionError:
                         pact = None
                 body = "".join(f"<div class='error'>{e(p)}</div>" for p in refusals)
+                if pact and (again := agent_reads.whole_again(hub, aid, pact)):
+                    body += f'<div class="flash warning"><p>Once approved, {e(again)}.</p></div>'
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
                              f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')

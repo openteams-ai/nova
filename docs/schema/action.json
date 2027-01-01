@@ -3,6 +3,10 @@
   "$id": "action.json",
   "type": "object",
   "properties": {
+    "agent_reads": {
+      "type": "string",
+      "title": "The file field of its record it stands for where agents are concerned"
+    },
     "asks": {
       "type": "object",
       "additionalProperties": {
@@ -83,6 +87,7 @@
           "id": {
             "type": "string"
           },
+          "megabytes": {},
           "send": {},
           "values": {
             "type": "object"

@@ -1451,7 +1451,8 @@ its cells and pages, the comments in it, the file of a step, and a search of it,
 People open the file as before, and an agent that may not open the file is given none of it.
 
 `run(input)` takes no `nova`. `input` has `file` (`name`, `content_type`), `record` (the fields in `reads`), `organization` (the settings it names) and `sheets`: each
-visible sheet of an Excel file as `{"name", "rows": [[row number, [cells]]]}`, or `None` for any other file and one that cannot be read. It returns `{"sheets": None}` when
+visible sheet of an Excel file as `{"name", "rows": [[row number, [cells]]]}`, or `None` for a file that is no Excel one. A workbook whose sheets cannot be
+read (damaged, or more than is read of one) is given to no agent, whatever the code would answer. It returns `{"sheets": None}` when
 the file is not its business, else `{"sheets": {sheet: {"row number": {"column number": words}}}}`: a sheet named is given only in the rows named, a row's columns
 named have the words given in their place and the others their own, and **a sheet not named is given whole**. The agent is told which sheets it was given in part, and
 their rows are not numbered. An action that works for an agent is given the same part by `nova.text`, `nova.blocks` and `nova.table`, and none of the file's bytes, cells,
@@ -1459,7 +1460,8 @@ pages, fields or comments.
 
 Where it fails, answers anything else, or goes by a field the agent may not read, the agent gets none of the file. The action changes nothing and asks nothing: no `writes`,
 `asks`, `fetches`, `goes_on`, `groups` or required parameter. There is one such action for a type and a field, none for a file whose words are written into another field
-(`from_file`), and the version in force counts while a change or a retirement of it waits. Where a module keeps back a part of the same file too, an agent gets what both give.
+(`from_file`), and a version of the type that would write them into one is refused. The version in force counts while a change or a retirement of it waits, and whoever
+approves one that ends it reads that agents get the file whole again and which of them may open one today. Where a module keeps back a part of the same file too, an agent gets what both give.
 
 ### Where what an action reads may go
 

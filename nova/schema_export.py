@@ -218,7 +218,7 @@ def _action() -> dict:
                                           "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
                                           "move": {"type": "object", "additionalProperties": names}}, closed=True,
                     title="What the action may write")
-    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "asks_agents", "asks_shown", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code", "within", "gives"},
+    out = _table({"id", "title", "record", "summary", "params", "reads", "asks", "fetches", "organization", "groups", "asks_agents", "asks_shown", "limits_from", "goes_on", "writes", "output", "settings", "outside", "code", "within", "gives", "agent_reads"},
                  {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^(?!own\\.)({actions.ID.pattern}|{actions.BROUGHT.pattern})$"},
                   "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec),
                   "reads": {**names, "title": f"The fields of its record it is given; a file field is given as name, type and size, and its bytes by nova.file: at most "
@@ -230,6 +230,7 @@ def _action() -> dict:
                   "goes_on": {"type": "boolean", "title": "It may go on later: nova.later"},
                   "within": {"const": actions.OWN_SPACE, "title": "Of what it asks for, it is given only records of the space the work is in"},
                   "gives": {"enum": ["list"], "title": "It only gives a list: output says its columns"},
+                  "agent_reads": {"type": "string", "title": "The file field of its record it stands for where agents are concerned"},
                   "outside": {"type": "string", "maxLength": 200, "title": "Of one that shows a step: what its words from outside the organization are and who wrote them"},
                   "asks": {"type": "object", "additionalProperties": {"anyOf": [names, _table({"fields", "leaves_out"}, {"fields": names, "leaves_out": {"type": "boolean"}}, closed=True)]},
                            "title": "What it may ask Nova for while it runs: record types, each with the fields it reads; with leaves_out, records of it that may not be given are left out, unsaid"},

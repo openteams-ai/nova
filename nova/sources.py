@@ -36,6 +36,7 @@ and an agent's (:func:`as_read`), under one key: what is left out for an agent i
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
 import math
 import re
@@ -184,6 +185,15 @@ def passages(blocks: list[dict], title: str = "") -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------ sources
+def _rules_once(walk):
+    """``walk(hub, ...)`` over many documents, with each definition's row and what agents are given of files worked out once in it."""
+    @functools.wraps(walk)
+    def kept(hub, *args, **kwargs):
+        with hub._rows_for_a_walk():
+            return walk(hub, *args, **kwargs)
+    return kept
+
+
 class SourceError(ValueError):
     pass
 
@@ -529,6 +539,7 @@ def _now() -> str:
     return utcnow()
 
 
+@_rules_once
 def warm(hub, specs: list[dict], budget: float = 20.0, reader: dict | None = None) -> dict:
     """Index everything the sources name now (the hub's reading, not a person's), and say how it went in numbers only:
     ``{documents, passages, unreadable: how many had no words to read}``. Never a title, a ref or a word of a document:
@@ -589,6 +600,7 @@ def _fresh(hub, d: dict) -> dict | None:
     return row if row and row["hash"] == want and row["extractor"] == EXTRACTOR and "words" in row else None
 
 
+@_rules_once
 def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 6, *, also: dict | None = None,
                  budget: float | None = None, cut: list | None = None, within: str | None = None) -> dict:
     """The passages of a workflow step's sources that answer ``query`` and that ``person`` may be shown now. ``also``: a
@@ -694,6 +706,7 @@ def _only_one_of(hub, docs: list[dict], name: str, person: dict, also: dict | No
     return mine[0] if len(mine) == 1 else None
 
 
+@_rules_once
 def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, also: dict | None = None,
                count: int | None = None, room: int = WIDE_LIMIT - READ_FRAME) -> dict | None:
     """One document of the sources it is given, and the passages beside the one named; ``also`` as for :func:`search_specs`.
@@ -773,6 +786,7 @@ def _within(hub, person: dict, also: dict | None, within, docs: list[dict], mine
     return docs, mine, whole and not mine
 
 
+@_rules_once
 def list_specs(hub, person: dict, specs: list[dict], *, also: dict | None = None, folder: str | None = None, page: int = 1,
                budget: float | None = None, cut: list | None = None) -> dict:
     """The documents of a step's sources that ``person`` may be shown now and ``also`` (an agent working for them) too, as
@@ -1051,6 +1065,7 @@ def _shown(hub, member: dict, ref: str, memo: dict) -> tuple[dict, str, dict]:
     return rec, hub.title(face) or ref, {"key": hub.key_of(ref) or "", "number": number}
 
 
+@_rules_once
 def own_search(hub, member: dict, query: str, limit: int | None) -> dict:
     """``{"body", "hits", "documents", "late"}``: the passages that answer ``query`` among all the member may read.
     Each hit's ``text`` is framed as content, and first as ``keep.framed_for`` would where its record holds words
@@ -1082,6 +1097,7 @@ def own_search(hub, member: dict, query: str, limit: int | None) -> dict:
     return {"body": "\n\n".join([*notes, body]), "hits": hits, "documents": got["documents"], "late": got["late"]}
 
 
+@_rules_once
 def own_read(hub, member: dict, key: str, part: int) -> dict | None:
     """``{"body", "doc"}``: one passage of a document the member may read, with the ones beside it; None when there is
     no such document for them, whether it does not exist or they may not read it."""
