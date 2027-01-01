@@ -15026,10 +15026,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         One the version in force does already is not refused, only said to its approver (``agent_writes.apart_lines``)."""
         def copies(of) -> set[tuple]:
             return {(s.id, rt.id, f["name"], place) for s, rt, f, place, how, _ in agent_writes.apart_ahead(self, of) if how == "copied"}
-        try:
-            running = self.workflow(wf.id)[0]
-        except NotFound:
-            running = None
+        running = self._workflow_in_force(wf.id)
         if new := copies(wf) - (copies(running) if running else set()):
             said = []
             for sid, tid, name, place in sorted(new):
