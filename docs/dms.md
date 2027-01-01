@@ -571,7 +571,8 @@ anybody, with who answered said by Nova. Words that do not fit the field, a web 
 suggestion. A field somebody has only read, without editing it, is still the agent's: it may be written again, and is then unread again. A person who goes
 on without an answer changes nothing, and every suggestion stays open.
 
-`dms.leave-suggestions` takes nothing. It puts each suggestion still open, once, as a comment into its document, in the reviewer's name, drafts only.
+`dms.leave-suggestions` takes nothing. It puts each suggestion still open, once, as a comment into its document, in the reviewer's name, drafts only, and only where everybody who may open
+the document may read the package's suggestions.
 
 **A filled workbook is calculated once (version 94).** After `dms.fill-package` or `dms.fill-document` (and the SBIR module's fill, and its changes after a score) has written a workbook with formulas, the
 office editor calculates a copy of it, and the result says `checked` and `errors`: each formula that shows an error value, by its sheet and

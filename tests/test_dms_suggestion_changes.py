@@ -228,3 +228,20 @@ def test_a_field_for_a_person_is_not_shown_or_written_though_an_agent_filled_it(
         monkeypatch.setattr(dlib(h).package_fields, "definition_of", lambda defs, key: {"tag": key, "by": "person"})
     assert shown(h, run) == {"found": False}
     assert save_action(h, run, answered(h, pkg))["changed"] == 0 and words(h, pkg)["theme"] == THEME
+
+
+def test_a_comment_goes_only_where_everybody_who_may_open_the_document_may_read_what_is_kept_on_the_package(bid, monkeypatch):
+    h, pkg = bid
+    run = sent(h, pkg)
+    at, real, asked = doc(h, pkg), flows.lets, []
+
+    def lets(hub, sources, target, fields=(), **kw):
+        if list(sources) == [pkg] and target == at:
+            asked.append((sources[pkg], list(fields)))
+            return False
+        return real(hub, sources, target, fields, **kw)
+    monkeypatch.setattr(flows, "lets", lets)
+    before = file_of(h, at)
+    got = h.pack.actions["dms.leave-suggestions"](h.engine, run, None, {}, h.engine.automation_actor(run))
+    assert got["placed"] == 0 and "2 could not be placed" in got["summary"] and file_of(h, at) == before
+    assert asked == [(dlib(h).scores.WRITES_FIELDS, ["file"])] and "suggestions" in asked[0][0]

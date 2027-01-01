@@ -542,7 +542,8 @@ def comment_words(s: dict) -> str:
 def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None, may=None) -> dict:
     """Leave each open suggestion as a comment in its document, by the name of who made it (``by``), at its field or at the first field that
     stands under its heading; each is left once. Only a draft Word document or workbook takes one (:func:`package_fields.fill_document`).
-    ``may``: ``f(ref, record)``, which documents take one (all, when None).
+    ``may``: ``f(ref, record)``, which documents take one (all, when None). A document takes one only where everybody who may open it may read
+    the package's suggestions (``flows.lets``).
     ``{"placed": n, "unplaced": [the suggestions no comment could be left for]}``: those are still on the package's page."""
     pf = lib.package_fields   # noqa: F821
     got = assessment_of(_package(hub, pkg))
@@ -551,7 +552,9 @@ def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None, may=None
     placed, unplaced = 0, []
     for ref in dict.fromkeys(s["document"] for s in waiting):
         mine, doc = [s for s in waiting if s["document"] == ref], hub.records.read(*ref.split("/", 1))
-        file = pf.document_file(hub, doc) if doc and ref in documents and (may is None or may(ref, doc)) else None
+        # a comment is read with the document: the words are the package's, so whoever may open it has to be one who may read them
+        takes = doc and ref in documents and (may is None or may(ref, doc)) and flows.lets(hub, {pkg: WRITES_FIELDS}, ref, ["file"])
+        file = pf.document_file(hub, doc) if takes else None
         held = pf.held_words(*file) if file else {}
         notes = [{"keys": [s["field"]] if s.get("field") else fields_at(documents[ref], s, held), "text": comment_words(s)} for s in mine] if file else []
         made = pf.fill_document(hub, actor, ref, doc, {}, run_id=run_id, by=by, notes=notes) if any(n["keys"] for n in notes) else None
