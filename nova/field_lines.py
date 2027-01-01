@@ -121,7 +121,10 @@ def with_gone(hub, rt) -> list[dict]:
         here = {c["name"] for c in f.get("columns") or []}
         more = [c for name, c in columns.items() if name not in here] if f["type"] == "table" else []
         out.append({**f, "columns": [*f["columns"], *more]} if more else f)
-    return [*out, *gone(hub, rt)]
+    out += gone(hub, rt)
+    if "" in had:   # a version that can't be read may have said a column no other does: what a row holds under one is asked too
+        out = [{**f, "unread": True} if f["type"] == "table" else f for f in out]
+    return out
 
 
 def _versions(hub, tid: str) -> list[dict | None]:

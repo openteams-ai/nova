@@ -29,3 +29,18 @@ def test_a_version_that_cannot_be_read_stops_no_record_from_opening(yard):  # no
     hub.db.type_versions.set("Slip@1", {"source": "{ not a definition"})
     hub._defs_reset()
     assert _told(hub, "sam", slip)["lines"] and _told(hub, "jo", slip)["about"] is None
+
+
+def test_where_no_version_that_can_be_read_names_the_column_what_it_refers_to_is_still_asked(yard):  # noqa: F811
+    limited(yard)
+    hub, slip = yard.hub, yard.at["about"]
+    opened = {"item": link(yard.at["doc"]), "said": "Open to all"}
+    yard.by("sam", "update_record", slip, {"lines": [*_told(hub, "sam", slip)["lines"], opened]})
+    sam = _told(hub, "sam", slip)["lines"]
+    in_force(hub, BARE)
+    for row in hub.db.type_versions.find({"type_id": "Slip"}):
+        if '"item"' in row["source"]:
+            hub.db.type_versions.set(f"Slip@{row['version']}", {"source": "{ not a definition"})
+    hub._defs_reset()
+    # which column only linked and which said what the row is about is not known: a row naming such a record either way is left out
+    assert _told(hub, "jo", slip)["lines"] == [opened] and _told(hub, "sam", slip)["lines"] == sam

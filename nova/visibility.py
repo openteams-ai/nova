@@ -263,7 +263,11 @@ def _less(f: dict, value, shut):
 def _less_item(f: dict, x, shut):
     if f["type"] != "table" or not isinstance(x, dict):
         return _less(f, x, shut)
-    row = row_shown(f.get("columns") or [], x, shut)
+    cols = f.get("columns") or []
+    if f.get("unread"):   # a cell under no column that is known may be a reference, and of a column that said what its row is about
+        known = {c["name"] for c in cols}
+        cols = [*cols, *({"name": k, "path": k, "type": "reference"} for k in x if k not in known)]
+    row = row_shown(cols, x, shut)
     return _GONE if row is None else row
 
 
