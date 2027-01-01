@@ -105,11 +105,9 @@ def words(b: Bid, who: str) -> dict[str, tuple[int, str]]:
     """What ``who`` is told of the package beside its page: each panel of the module by itself, each warning of a dialog, and the refusal of a move."""
     h, me, out = b.hub, M(b.hub, who), {}
     rec = h.read_record(me, b.pkg)
-    S = dlib(h).scores
     for name, p in h.pack.panels.items():
         if h.is_a("DocumentPackage", p["of"]):
             out[f"panel {name}"] = (200, json.dumps(p["show"](h, me, b.pkg, rec), default=str))
-            out[f"panel {name} as it was"] = (200, json.dumps(p["show"](h, me, b.pkg, {k: v for k, v in read(h, b.pkg).items() if k not in S.SAID}), default=str))
     for name in ("dms-still-to-fill", "dms-package-left", "dms-left-blank", "dms-figures-drawn", "dms-package-score"):
         out[f"warning {name}"] = (200, "\n".join(h.pack.providers[name](h.engine, pkg_run(b), None, me)))
     out["panel beside the page"] = (200, cards(h, who, b.pkg))   # the cards its screen places
@@ -153,7 +151,7 @@ def test_a_package_says_nothing_of_a_document_under_a_limit_and_more_of_them_cha
     assert {what for what, (_, text) in before.items() if NAMED in text} <= only
     assert [what for what, (_, text) in before.items() if what.startswith(("panel", "warning")) and "you may not" in text] == []
     theirs = words(b, "sam")
-    silent = [what for what in ("panel beside the page", "panel dms.score as it was", "panel dms.suggestions as it was", "panel open changes", "warning dms-left-blank",
+    silent = [what for what in ("panel beside the page", "panel open changes", "warning dms-left-blank",
                                 "warning dms-package-score", "warning dms-still-to-fill") if WORD not in theirs[what][1]]
     assert silent == [], json.dumps(theirs, indent=1)
 

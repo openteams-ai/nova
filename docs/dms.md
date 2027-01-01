@@ -541,8 +541,11 @@ empty when it is marked, and the totals add up what is there:
 **A package's score is in its fields (version 103).** Where a workflow's reviewer agent scores a package (the SBIR module's does; no workflow of this module
 does), the package's page has the total (Score), what to know of it (About the score), and a table each of the criteria (Score by criterion), the
 Suggestions, What the score rests on, and the documents that were Not read in full. Only the workflow writes them, and no signature covers
-them. A row about a document the reader may not open is left out, and it is said that there are some. No other line names a document (its key or title). Before, two cards said this. They stay on a package's page until the changed type is approved, on one whose view screen
-has no place for all six fields, and until its fields are written. The upgrade writes the latest score of each package that has one, once, with no new version.
+them. A row about a document the reader may not open is left out, and it is said that there are some. No other line names a document (its key or title). The upgrade `dms-103-score-fields` wrote the fields of each package that had a score, once, with
+no new version. A package's page had two cards that said the same for those whose fields did not: they are gone. A page whose view screen has no place
+for a field shows nothing of it, and `dms-scores-in-fields` says once, in the track, which packages (their keys, up to 50, the rest and any under a limit
+counted) have fields that don't say what the assessment does: "its scores and suggestions are in its fields; what an earlier version of Nova kept beside
+them is still in the record". It writes nothing to them.
 
 **Scoring a package from a workflow of your own (version 144).** `dms.start-score` begins a round on the package its run is about, from `criteria`
 (`[{name, asks, weight}]`) and `checks` (`[{id, title, asks}]`; a check with `if_blank` is made only when a document of the package is left blank, and one with `counted` is shown what Nova

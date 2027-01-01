@@ -956,7 +956,6 @@ def answered_by(hub, ref: str, keys: list) -> dict:
 FILE_ANSWERS = {"dms.answers": answered_by}
 FILE_CHANGES = lib.openchanges.FILE_CHANGES   # noqa: F821 - lib/openchanges.py: the tracked changes still open in a file
 FILE_FILL = {"dms.fill": {"fields": lambda *a: lib.templates.fields_told(*a), "fill": lambda *a: lib.templates.fill_told(*a)}}   # noqa: F821
-PANELS = {**lib.scores.PANELS}   # noqa: F821 - lib/scores.py: a package's scores and suggestions
 TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 
 

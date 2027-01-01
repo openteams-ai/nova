@@ -10,7 +10,7 @@ A package may hold an **assessment** (its field ``assessment``, a workflow's not
      "left_out": n, "note": why there is no score}
 
 Its page says it in fields of its own (dms 103, :data:`SAID`): the total, what to know of it, and a table each of the criteria, the passages and the
-suggestions, written with every change of the assessment (:func:`as_fields`). Until its type in force has them, the page has two cards instead.
+suggestions, written with every change of the assessment (:func:`as_fields`).
 
 What the organization scores by, and who scores, is the caller's (an overlay's workflow): this module knows neither. What it holds to:
 
@@ -624,28 +624,11 @@ def agrees(rec: dict) -> bool:
     return main(rec) == main(as_fields(assessment_of(rec)))
 
 
-def _on_page(hub, rec: dict) -> bool:
-    """Whether the page of the package ``rec`` shows its score and suggestions as fields, so that the two cards are not needed: its type in
-    force has the fields, its view screen (when it has one) has a place for each, and they are written."""
-    if not _has_fields(hub, f"{rec['resourceType']}/{rec['id']}"):
-        return False
-    view = hub.screen_for(hub.record_type(rec["resourceType"]), "view", rec)
-    if view is not None and not set(SAID) <= set(view.fields):
-        return False
-    return agrees(_whole(hub, rec))
-
-
-def _whole(hub, rec: dict) -> dict:
-    """The package as it is kept, where ``rec`` was handed out without what is about documents its reader may not open: what a card draws of
-    it, it asks of each document itself, and counts the rest."""
-    return hub.records.read(rec["resourceType"], rec["id"]) if schema.rows_left_out(rec) else rec
-
-
 def upgrade_fields(hub, actor: dict) -> dict | None:
     """dms-103-score-fields: a package that was scored before its type had fields for it gets its score and suggestions in them, once, whatever state it
     is in: they are a workflow's note, which no signature covers. Written in place: no new version, no event, and no work set going. None until the
-    type in force has the fields; then a batch of packages a call. ``not_the_same``: how many have fields that do not say what the cards
-    did, and so keep the cards."""
+    type in force has the fields; then a batch of packages a call. ``not_the_same``: how many have fields that do not say what the
+    assessment does."""
     if not _has_fields(hub, "DocumentPackage/"):
         return None
     kinds = [t for t in hub.record_types() if hub.is_a(t, "DocumentPackage")]
@@ -668,75 +651,10 @@ def upgrade_fields(hub, actor: dict) -> dict | None:
     return {"packages": written, "not_the_same": wrong, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
-# ------------------------------------------------------------------------------------------------------------ the page
-# The two cards of a package's page: drawn until the type in force says the same in fields (:func:`_on_page`).
-def _short(text, most: int = 220) -> str:
-    return _one(text, most)
-
-
+# ------------------------------------------------------------------------------------------------------------ the warning
 def _may_read(hub, member, ref: str) -> bool:
     doc = hub.records.read(*ref.split("/", 1))
     return doc is not None and lib.folders.may_read_record(hub, member, ref, doc)   # noqa: F821
-
-
-def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a package's page with its scores: the total, then each criterion with the round before beside the latest, why it is not
-    higher and the first passage it rests on. None for a package that was never assessed, and where the page says it in fields."""
-    if _on_page(hub, rec):
-        return None
-    got = tidy(hub, assessment_of(_whole(hub, rec)))
-    before, after = compared(got)
-    if after is None:
-        lines = [w for w in (got.get("note"), "It is being scored." if open_round(rec) else "") if w]
-        return {"title": "Score", "lines": lines} if lines else None
-    then = {c["name"]: c.get("score") for c in (before or {}).get("criteria") or []}
-    rows, gone = [], _not_there(hub, member, (p["document"] for c in after["criteria"] for p in (c.get("passages") or [])[:1]))
-    for c in after["criteria"]:
-        now, was = c.get("score"), then.get(c["name"])
-        tag = "not scored" if now is None else f"{was} \u2192 {now} of 5" if was is not None else f"{now} of 5"
-        tone = "attention" if now is not None and was is not None and now < was else "done" if now is not None and was is not None and now > was else ""
-        first = next(iter(c.get("passages") or []), None)
-        rests = "" if first is None else f"Rests on \u201c{_short(first['quote'], 140)}\u201d ({hub.key_of(first['document']) or first['document']}" + (
-            f", {_short(first['heading'], 80)}" if first.get("heading") else "") + ")."
-        if now is not None and first is None:
-            rests = "No passage it quoted was found in the documents."
-        elif first is not None and not _may_read(hub, member, first["document"]):
-            rests = "What it rests on is in a document you may not read." if first["document"] not in gone else ""
-        rows.append({"text": f"{c['name']} (weight {c['weight']})", "tags": [{"text": tag, "tone": tone}],
-                     "detail": " ".join(x for x in (_short(c.get("why")), rests) if x)})
-    return {"title": "Score", "tags": [{"text": f"{_total_words(before)} \u2192 {_total_words(after)}" if before else _total_words(after)}],
-            "lines": ["Its latest round is still being worked on."] * bool(open_round(rec)) + went_down(got) + ([got["note"]] if got.get("note") else []), "rows": rows,
-            "note": [w for w in (ESTIMATE, f"{before['title']} \u2192 {after['title']}." if before else f"{after['title']}.", after.get("said"), after.get("note"), *cut_lines(after, hub, member)) if w]}
-
-
-def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a package's page with its suggestions: the open ones first, in order, each with a link to its document, its place there, what
-    to change and who can; then those that were acted on, with what was done. Of those on documents the reader may not read it is only said that there
-    are some, and one on a document that a limit keeps from them is not there. None where the page says them in a field."""
-    if _on_page(hub, rec):
-        return None
-    got = assessment_of(_whole(hub, rec))
-    if any(not s.get("n") for s in got["suggestions"]):   # a review under way: not yet put in order or cut to the ones kept
-        got["suggestions"] = [s for s in got["suggestions"] if s.get("n")]
-    rows, hidden, may, gone = [], False, {}, _not_there(hub, member, (s["document"] for s in got["suggestions"]))
-    for s in sorted(got["suggestions"], key=lambda s: (s["state"] != "open", s["n"])):
-        at = s["document"]
-        if at not in may:
-            may[at] = _may_read(hub, member, at)
-        if not may[at]:
-            hidden = hidden or at not in gone
-            continue
-        tags = [{"text": "Done", "tone": "done"}] if s["state"] == "done" else (
-            [{"text": "May be wrong", "tone": "attention"}] if s.get("wrong") else []) + [{"text": GAINS[s["gain"]][:1].upper() + GAINS[s["gain"]][1:]}]
-        who = "" if s["state"] == "done" else " An agent can change it." if s["who"] == "agent" else " For a person" + (f": {s['because']}." if s.get("because") else ".")
-        rows.append({"ref": at, "text": f"{s['n']}. {hub.key_of(at) or at}, {s['place']}", "tags": tags,
-                     "detail": f"{s['about']}: {s['change']}{who}" + (f" What was done: {s['done']}" if s.get("done") else "")})
-    if not rows and not hidden:
-        return None
-    notes = [f"{got['left_out']} more of less worth were left out." if got.get("left_out") else "",
-             "There are some on documents you may not read." if hidden else "",
-             IDEAS]
-    return {"title": "Suggestions", "rows": rows, "note": [n for n in notes if n]}
 
 
 def provide_summary(engine, run, step, member) -> list[str]:
@@ -746,9 +664,40 @@ def provide_summary(engine, run, step, member) -> list[str]:
     return summary_lines(tidy(engine.hub, assessment_of(rec)), engine.hub, member) if rec else []
 
 
-UPGRADES = {"dms-103-score-fields": upgrade_fields}
-PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
-          "dms.suggestions": {"of": "DocumentPackage", "show": panel_suggestions}}
+NOT_THE_SAME = ("its scores and suggestions are in its fields; what an earlier version of Nova kept beside them is "
+                "still in the record")
+NAMED_AT_MOST = 50
+
+
+def upgrade_cards(hub, actor: dict) -> dict | None:
+    """dms-scores-in-fields: the two cards a package's page had for its score and suggestions are gone, so whoever upgrades is told once of the
+    packages whose fields don't say what the assessment does: ``not_the_same``, their keys, the first 50, the rest counted. Nothing is written to
+    them. A limited package is counted, not named. After dms-103-score-fields, and like it None until the type in force has the fields."""
+    if not _has_fields(hub, "DocumentPackage/"):
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "DocumentPackage")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}}, sort="_id", limit=hub.UPGRADE_BATCH,
+                               fields=["_id", "data"])
+    named, rest = list(hub.upgrade_state.get("named") or []), hub.upgrade_state.get("rest") or 0
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        rec = hub.records.read(*row["_id"].split("/", 1)) if row["data"].get(FIELD) else None
+        if rec is None or agrees(rec):
+            continue
+        key = hub.key_of(row["_id"])
+        if key and len(named) < NAMED_AT_MOST and not hub.kept_closer([row["_id"]], "organization:main"):
+            named.append(key)
+        else:
+            rest += 1
+    hub.upgrade_state.update(named=named, rest=rest)
+    more = len(rows) == hub.UPGRADE_BATCH
+    if more or not (named or rest):
+        return {"more": more}
+    which = ", ".join(named) + (f" and {rest} more" if named and rest else "") if named else f"{rest} package{'' if rest == 1 else 's'}"
+    return {"not_the_same": f"{which}: {NOT_THE_SAME}", "more": False}
+
+
+UPGRADES = {"dms-103-score-fields": upgrade_fields, "dms-scores-in-fields": upgrade_cards}
 
 
 # ------------------------------------------------------------------------------------------- what a workflow's edge calls (dms 144)
