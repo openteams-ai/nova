@@ -121,6 +121,11 @@ def _meet(hub, reads: dict, held: dict) -> tuple[str, str, str] | None:
     return None
 
 
+def unsaid(hub, a, held: dict) -> tuple[str, str, str] | None:
+    """``(type, field, who wrote it)`` of a field the action reads that holds words from outside (``held``: :func:`outside_fields`)."""
+    return _meet(hub, _read(a), held)
+
+
 def outside_fields(hub) -> dict[str, dict[str, str]]:
     """``{type: {field or "*": who writes it}}``: what holds words from outside, or an agent's that read them. Written by an action of the
     organization's that fetches from the internet or says ``outside``, by one a workflow runs unread after an agent's work, by a workflow that
@@ -728,6 +733,8 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
     stands_for = provided.name_of(key) if version else ""   # a version of a module's provider: the one the run began with, in force or not
     got = None
     try:
+        if provided.name_of(key) and not version:   # (a version of a module's provider is given where the provider is named, never by hand)
+            raise _Bad("by hand")
         if stands_for:
             got = hub.action(key, version)[0], version
         else:

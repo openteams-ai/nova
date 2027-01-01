@@ -14,7 +14,7 @@ A run keeps the version it began with. The module's checks of the step's answer 
 
 from __future__ import annotations
 
-from . import actions as actionsmod, context_actions, visibility
+from . import actions as actionsmod, context_actions, schema, visibility
 
 PREFIX = "provider."
 
@@ -121,7 +121,7 @@ def problems(hub, name: str, a) -> list[str]:
 
 def step_problems(hub, wf) -> list[str]:
     """Why a step of the workflow cannot be given the version in force of a provider it names."""
-    out = []
+    out, held = [], None
     for s in wf.steps:
         for name in context_actions.providers_of(s):
             if not (got := context_actions.in_force(hub, aid(name))):
@@ -131,6 +131,12 @@ def step_problems(hub, wf) -> list[str]:
                 out.append(f"{where}, and this step {why}: go back to the module’s first")
             elif got[0].reads and not (wf.record and hub.is_a(wf.record, got[0].record)):
                 out.append(f"{where}, which reads fields of a {got[0].record}, and the workflow is about {wf.record or 'no record'}")
+            if not got[0].outside:   # as for an own action a step names: what holds words from outside is not passed on unsaid
+                held = context_actions.outside_fields(hub) if held is None else held
+                if met := context_actions.unsaid(hub, got[0], held):
+                    t, field, by = met
+                    out.append(f"{where}, which reads {field} of {t}, which holds words from outside the organization (written by {by}), "
+                               f'so its definition has to say "outside": what they are and who wrote them')
     return out
 
 
@@ -157,6 +163,20 @@ def for_checks(engine, view: dict, run: dict, step, member: dict) -> dict:
     return {**view, "context": {**view["context"], **added}}
 
 
+def in_use(hub, step) -> list:
+    """The versions, as ``actions.Action``, of the providers the step's context names that a run may be given now or is still to be
+    given: the one in force, and those runs under way began with."""
+    named = [aid(c[9:]) for c in step.context if c.startswith("provider:")]
+    if not named:
+        return []
+    rows = list(hub.db.action_versions.find({"action_id": {"$in": named}, "status": {"$in": ["active", "retired"]}}))
+    if any(r["status"] == "retired" for r in rows):
+        pinned = {(k, v) for run in hub.db.runs.find({"status": "running"}, fields=["ctx"])
+                  for k, v in visibility.own_pins(run).items() if k in named}
+        rows = [r for r in rows if r["status"] == "active" or (r["action_id"], r["version"]) in pinned]
+    return [actionsmod.parse(r["source"]) for r in rows]
+
+
 def versions(hub, step) -> list:
     """Every version ever approved, as ``actions.Action``, of the providers the step's context names: what any run may be given."""
     named = [aid(c[9:]) for c in step.context if c.startswith("provider:")]
@@ -166,8 +186,8 @@ def versions(hub, step) -> list:
     return [actionsmod.parse(r["source"]) for r in rows]
 
 
-def said_to_approver(hub, a, name: str) -> list[str]:
-    """What whoever approves the version ``a`` reads of it beside the module's."""
+def said_to_approver(hub, actor: dict, a, name: str) -> list[str]:
+    """What ``actor``, who approves the version ``a``, reads of it beside the module's. A workflow they may not open is not named."""
     if not (part := part_of(hub, name)) or not (said := hub.pack.provider_gives.get(name)):
         return []
     from . import web_access
@@ -179,8 +199,15 @@ def said_to_approver(hub, a, name: str) -> list[str]:
            f"Yours may give any field it lists of {types}, to whoever does the step and may open it."]
     if not said["asks"]:
         out.append("The module’s may give what whoever does the step may not open; yours won’t.")
-    if agents := [f"“{s.title or s.id}” of “{wf.title}”" for wf, s in uses(hub, name) if web_access.agent_may(s)]:
-        out.append(f"What it gives goes to the agent that does {', '.join(dict.fromkeys(agents))}.")
+    named, shut = [], []
+    for wf, s in uses(hub, name):
+        if web_access.agent_may(s):
+            (shut if hub.definition_shut(actor, "workflow", wf.id) else named).append((wf, s))
+    agents = list(dict.fromkeys(f"“{s.title or s.id}” of “{wf.title}”" for wf, s in named))
+    if shut:
+        agents.append(f"{schema.counted(len(shut), 'step')} of workflows you may not open")
+    if agents:
+        out.append(f"What it gives goes to the agent that does {', '.join(agents)}.")
     return out
 
 

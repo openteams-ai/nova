@@ -53,6 +53,8 @@ MORE_NAMES = (("groups", "Groups whose people it may ask the names of", "separat
 MORE_TICKS = (("within", "Of what it asks for, it is given only records of the space the work is in"),
               ("goes_on", "Its step may stay open and run it again later"),
               ("gives", "It only gives a list, and changes nothing"))
+# of "More about what it may do", what a version of a module's provider is refused for, and so is not asked of it
+NOT_OF_A_PROVIDER = ("groups", "asks_agents", "asks_shown", "goes_on", "gives")
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
 
@@ -499,6 +501,7 @@ class ActionPages:
         agent_note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"
                       if me["kind"] != "person" else "")
         aid = v["id"]
+        prov = bool(provided.name_of(aid))
         begun = self._begun(req, "action", aid)
 
         def text(name, label, help_=""):
@@ -509,7 +512,8 @@ class ActionPages:
             return f'<label><input type="checkbox" name="{name}"{" checked" if v.get(name) else ""}> {label}</label>'
         more = ('<input type="hidden" name="more" value="1">'
                 + f'<details{" open" if any(v.get(k) for k, *_ in (*MORE_NAMES, *MORE_TICKS)) else ""}><summary>More about what it may do</summary>'
-                + "".join(text(*x) for x in MORE_NAMES) + "".join(tick(*x) for x in MORE_TICKS) + "</details>"
+                + "".join(text(*x) for x in MORE_NAMES if not prov or x[0] not in NOT_OF_A_PROVIDER)
+                + "".join(tick(*x) for x in MORE_TICKS if not prov or x[0] not in NOT_OF_A_PROVIDER) + "</details>"
                 + f'<label>Notes kept in the definition (Nova does nothing with them)<textarea name="remark" rows="'
                 f'{3 if v.get("remark") else 1}">{e(v.get("remark") or "")}</textarea></label>')
         said = f'<div class="flash info" role="status"><p>{e(filled)}</p></div>' if filled else ""
@@ -525,32 +529,34 @@ class ActionPages:
                    + text("provider_gives", "What yours gives a step", "one line; its approver reads it beside the module’s")
                    if (name := provided.name_of(aid)) else "") +
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
-                f'{text("set", "Fields it may set", "separated by commas")}'
-                f'{text("organization", "Settings of the organization it is given", "each as group.field of a settings form, separated by commas")}'
-                f'{text("create", "Records it may create", "record types, separated by commas")}'
-                f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
-                f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
-                f'<label><input type="checkbox" name="notice"{" checked" if v.get("notice") else ""}> It may tell whoever has the record (a notice)</label>'
-                f'{text("comments", "Record types it may comment on", "separated by commas; the step that calls it names them in writes")}'
-                f'{text("tell_groups", "Groups it may tell", "separated by commas")}'
-                f'{text("tell_people", "Person fields whose people it may tell", "fields it reads, separated by commas")}'
-                f'<label>Records it may move (JSON): each type, with the states, as in <code>{{"Task": ["done"]}}</code>. The code answers with <code>moves</code>'
-                f'<textarea name="move" rows="2" class="code" spellcheck="false">{e(v.get("move") or "{}")}</textarea></label>'
-                f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
-                f'{e(v.get("params", "[]"))}</textarea></label>'
-                + action_rows.block("output", "Outputs", "What it gives back to the steps after it (the code returns them as <code>output</code>).",
-                                    "Add an output", v.get("output", "[]"))
-                + f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
-                f'<textarea name="settings" rows="2" class="code" spellcheck="false">{e(v.get("settings") or "[]")}</textarea></label>'
+                + ("" if prov else
+                   f'{text("set", "Fields it may set", "separated by commas")}'
+                   f'{text("organization", "Settings of the organization it is given", "each as group.field of a settings form, separated by commas")}'
+                   f'{text("create", "Records it may create", "record types, separated by commas")}'
+                   f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
+                   f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
+                   f'<label><input type="checkbox" name="notice"{" checked" if v.get("notice") else ""}> It may tell whoever has the record (a notice)</label>'
+                   f'{text("comments", "Record types it may comment on", "separated by commas; the step that calls it names them in writes")}'
+                   f'{text("tell_groups", "Groups it may tell", "separated by commas")}'
+                   f'{text("tell_people", "Person fields whose people it may tell", "fields it reads, separated by commas")}'
+                   f'<label>Records it may move (JSON): each type, with the states, as in <code>{{"Task": ["done"]}}</code>. The code answers with <code>moves</code>'
+                   f'<textarea name="move" rows="2" class="code" spellcheck="false">{e(v.get("move") or "{}")}</textarea></label>'
+                   f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
+                   f'{e(v.get("params", "[]"))}</textarea></label>'
+                   + action_rows.block("output", "Outputs", "What it gives back to the steps after it (the code returns them as <code>output</code>).",
+                                       "Add an output", v.get("output", "[]"))
+                   + f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
+                   f'<textarea name="settings" rows="2" class="code" spellcheck="false">{e(v.get("settings") or "[]")}</textarea></label>')
                 + action_rows.block("asks", "Records it may ask Nova for while it runs",
                                     "Each record type, and the fields it is given of it. The code asks through <code>run(input, nova)</code>.",
                                     "Add a record type", v.get("asks") or "{}")
-                + f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
-                f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
-                f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
-                f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
-                f'approved it under Settings, Where data goes<textarea name="fetches" rows="3" class="code" spellcheck="false">{e(v.get("fetches") or "[]")}</textarea></label>'
-                f'{more}'
+                + ("" if prov else
+                   f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
+                   f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
+                   f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
+                   f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
+                   f'approved it under Settings, Where data goes<textarea name="fetches" rows="3" class="code" spellcheck="false">{e(v.get("fetches") or "[]")}</textarea></label>')
+                + f'{more}'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -736,7 +742,7 @@ class ActionPages:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
                              f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')
                 if pact and (name := provided.name_of(aid)):
-                    body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, pact, name))
+                    body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, me, pact, name))
                 if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
                     body += (f'<h4>Once approved it runs in place of the module’s here</h4>{self.action_used(me, pact.key if pact else aid)}'
                              f'<p class="muted">Work under way keeps the one it began with.</p>')

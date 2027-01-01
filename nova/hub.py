@@ -13657,7 +13657,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             fetching = self._fetching_steps(wf)
         return (any(web_access.reads(step, sid) for sid in fetching)
                 or any(context_actions.outside_of(self, context_actions.key_in(c)) for c in context_actions.entries(step))
-                or any(a.outside for a in provided.versions(self, step)))   # (a version of a provider of its own says it)
+                or any(a.outside for a in provided.in_use(self, step)))   # (a version of a provider of its own says it)
 
     def _fetching_steps(self, wf: wfmod.Workflow) -> list[str]:
         """The ids of the automation steps of ``wf`` whose action fetches from the internet, in the versions in force now. Each action is

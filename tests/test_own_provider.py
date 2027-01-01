@@ -5,7 +5,7 @@ import copy
 import pytest
 
 from conftest import M, remove_module, set_access
-from nova import context_actions, remarks, visibility
+from nova import context_actions, provided, remarks, visibility
 from nova.hub import Invalid, ProviderMissing
 from nova.web.server import App
 from test_module_actions import AUTOMATION, hub  # noqa: F401 - hub is a fixture
@@ -235,3 +235,58 @@ def test_what_the_step_answers_counts_as_holding_what_a_version_asks_for(tmp_pat
     before = visibility.step_given(hub, wf())
     approve(hub, propose(hub, asks={"Person": ["name"]}, code=["def run(input, nova):", '    return {"sections": []}']))
     assert visibility.step_given(hub, wf()) != before
+
+
+def test_a_version_that_reads_words_from_outside_says_so_even_where_the_module_s_holds_none(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    version = propose(hub)
+    monkeypatch.setattr(context_actions, "outside_fields", lambda hub: {"Pump": {"name": "what a supplier sends"}})
+    for refused_to in (lambda: approve(hub, version), lambda: propose(hub)):
+        with pytest.raises(Invalid) as refused:
+            refused_to()
+        assert 'reads name of Pump, which holds words from outside the organization (written by what a supplier sends)' in " ".join(refused.value.problems)
+
+
+def test_a_version_named_by_hand_is_not_worked_out(tmp_path, mods):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    approve(hub, propose(hub))
+    run, _ = run_of(hub)
+    step = next(w["workflow"] for w in hub.workflows() if w["workflow"].id == "pump-greet").steps[0]
+    got = context_actions.shown(hub.engine, run, step, M(hub, "lee"), "action:provider.pump-facts")
+    assert got["sections"] == [] and "could not be worked out" in got["not_shown"]
+
+
+def test_outside_words_are_counted_while_the_version_is_in_force_or_a_run_holds_it(tmp_path, mods):  # noqa: F811
+    flow = copy.deepcopy(FLOW)
+    flow["state"][0]["work"][0]["persons_only"] = True   # (no agent does it, so the words need no person's decision after them)
+    hub = organization(tmp_path, mods, flow=flow)
+    wf = lambda: next(w["workflow"] for w in hub.workflows() if w["workflow"].id == "pump-greet")   # noqa: E731
+    approve(hub, propose(hub, outside="what a supplier wrote"))
+    _, item = run_of(hub)
+    hub.retire(M(hub, "lee"), "action", "provider.pump-facts", "back to the default")
+    hub.approve_retirement(M(hub, "kai"), "action", "provider.pump-facts")
+    assert hub.steps_reading_fetched(wf()) == ("look",)
+    given(hub, item)
+    hub.engine.complete(M(hub, "lee"), item["id"], {"seen": "yes"})
+    assert hub.steps_reading_fetched(wf()) == ()
+
+
+@pytest.mark.parametrize("shut", [False, True])
+def test_the_approver_reads_no_name_of_a_workflow_they_may_not_open(tmp_path, mods, monkeypatch, shut):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    version = hub.check_action(remarks.dumps(OURS))
+    if shut:
+        monkeypatch.setattr(hub, "definition_shut", lambda actor, kind, did: True)
+    said = " ".join(provided.said_to_approver(hub, M(hub, "kai"), version, "pump-facts"))
+    assert ("Greet a pump" in said) is not shut
+    assert ("1 step of workflows you may not open" in said) is shut
+
+
+def test_the_editor_of_a_version_asks_nothing_it_would_be_refused_for(tmp_path, mods):  # noqa: F811
+    hub = organization(tmp_path, mods)
+    editor = get(hub, "/actions/provider.pump-facts/edit", "lee")
+    for name in ("set", "organization", "create", "comment", "notice", "comments", "tell_groups", "tell_people", "move", "params",
+                 "settings", "change", "fetches", "groups", "asks_agents", "asks_shown", "goes_on", "gives"):
+        assert f'name="{name}"' not in editor, name
+    for name in ("provider_gives", "reads", "outside", "within", "code", "note"):
+        assert f'name="{name}"' in editor, name

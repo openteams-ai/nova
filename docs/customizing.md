@@ -1849,8 +1849,10 @@ that shows a step does, and says in `provider_gives`, in one line, what it gives
 
 - It reads as whoever does the step, never as the workflow, even where the module's gives what they may not open.
 - It reads and asks for the declared record types (and types under them) and nothing else: no organization setting, group or agent.
-  Where the module's holds words from outside, it says `outside` too. Any field of those types that the doer may open it may give.
-- The approver reads the module's sentence beside yours, and that what it gives goes to the agent where an agent does the step.
+  Where the module's holds words from outside, or a field it reads does, it says `outside` too. Any field of those types that the
+  doer may open it may give.
+- The approver reads the module's sentence beside yours, and that what it gives goes to the agent where an agent does the step
+  (of workflows they may not open, only how many steps).
 - A run keeps what it began with: the module's where it started before the approval, yours after **Back to the default**.
 - The module's code that checks the step's answer is still given the module's own.
 - An upgrade that declares less than your version reads stops it being worked out, and the review page says so.
