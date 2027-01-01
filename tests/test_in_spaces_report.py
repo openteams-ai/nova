@@ -10,7 +10,7 @@ from test_dms_templates import docx, document_xml, fake, para, sdt  # noqa: F401
 from test_by_space import space as spec_space, specification
 from test_web import token
 
-from nova import actions, approved, asks, limits, space_starts, state_moves, workflows
+from nova import actions, approved, asks, limits, space_starts, state_moves, workflow_says, workflows
 from nova.web.server import App
 
 CLOCK = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
@@ -187,7 +187,7 @@ def test_a_specification_and_a_type_that_bring_it_into_spaces_say_that_it_will_s
     hub = clocked[0]
     assert [w.id for w in space_starts.brings(hub, {"workflows": [{"type": "Report", "workflow": "report-monday"}]})] == ["report-monday"]
     now = hub.record_type("Report")
-    notes = hub._workflow_impact(type("Old", (), {"workflow": None, "id": "Report", "label": "Report", "plural": "Reports"})(), now)
+    notes = hub._workflow_impact(workflow_says._without(now), now)
     assert any("starts by the clock in each space that uses it" in n for n in notes)
 
 

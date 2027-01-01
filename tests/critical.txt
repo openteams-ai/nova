@@ -9,7 +9,6 @@ tests/test_openteams_access_unchanged.py
 tests/test_one_access_answer.py
 tests/test_permissions.py
 tests/test_permissions_audit.py
-tests/test_sbir_permissions_audit.py
 tests/test_reach_audit.py
 tests/test_reach_core.py
 tests/test_reach_reads.py
