@@ -406,6 +406,9 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   - Nothing above it moves. A finished record says on its page that an item right under it was pulled back. A workflow may listen for it,
     `"trigger": { "event": "record.transitioned:Task", "when": "event.pulled_back == true" }`, and take the one above up again
     (`record.update` on `{{record.owned_by.reference}}`). What a released package or template holds is locked, so that is taken up first.
+  - **From one finished state to another** (Released to Archived, and back) is no pull back. It is a way only where the edge says
+    `"by_hand": true`: taken by hand as any such way, by who may move the record and as its `gates` allow, with no reason asked, no
+    work and no automations (it takes no `do`). What the states lock stays locked in both.
 
   In the workflow editor a finished state offers **Add a pull back** in place of **Add a way out**. Leave it out where a record must not come back.
 - **Taking a record back.** Whoever sent a record on (did the work, decided, or moved it by hand) may take it back from its page

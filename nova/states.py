@@ -50,7 +50,8 @@ its own has the states of the workflow it follows (``catalog.takes_states``). A 
 not an edge leaves it; it holds no work for anyone, though a wait may stand in it. An edge out of one with no wait, to a state that is not
 terminal, **pulls the record back** (``shape["pull_backs"]``): no work takes it and no run makes it. Whoever may move the record does, by
 hand, says why and whom its work goes to, and the workflow takes the record up again in the state the edge leads to
-(``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. Three more marks say what a
+(``nova/pull_back.py``). It may have ``gates``, and has no ``when`` and no automations. An edge from one terminal state to another is
+a way only where it says ``by_hand`` itself: taken by hand as any such way, with no reason asked and no automations. Three more marks say what a
 state means (``MARK_KEYS``): ``in_force`` (the one people work from; one state of a workflow), ``locked`` (people change nothing but
 the state) and ``put_aside`` (left out of what lists the work; locked, and no way leads out of it). ``final`` says that nothing changes
 a record there any more, not a person, an automation or an upgrade: it is finished and locked, and no way leads out. A state may name
@@ -1141,13 +1142,19 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
     pull_backs = [(e, n) for e, n, back in zip(edges, edge_at, pulls) if back]
     edges, edge_at = [e for e, back in zip(edges, pulls) if not back], [n for n, back in zip(edge_at, pulls) if not back]
     # an edge out of a state that holds no work and isn't finished, or one that says ``by_hand``, is no outcome of any work:
-    # someone takes it by hand, on the record's page (``e["hand"]``)
+    # someone takes it by hand, on the record's page (``e["hand"]``). Between two finished states only one that says so itself
+    # is a way: it pulls nothing back, and no work or automation comes of it
     worked = {str(s.get("id", "")) for s in raw_states if s.get("work")}
     for i, e in enumerate(edges):
         if e.get("by_hand") and _task_move(e, raw_states, edges):
             e["offered"] = True   # the task's own way out, which its page's move takes: moving the record so does the task
         elif e["from"] in known and e["from"] not in over and (e.get("by_hand") or e["from"] not in worked):
             e["hand"] = True
+        elif e.get("by_hand") is True and e["from"] in over and e["to"] in over:
+            e["hand"] = True
+            if e["do"]:
+                problems.append(Problem(f"edge {e['id']}: it goes from one finished state to another, so it runs no automations: "
+                                        f"it takes no do", ("edge", edge_at[i])))
         elif e.get("sign") and (why := _not_one_task(e, raw_states, edges)):
             problems.append(Problem(f"edge {e['id']}: sign: {why}", ("edge", edge_at[i])))
         if not (e.get("hand") or e.get("offered")) and (said := [k for k in ("escalation", "writes", "asks", "only_by") if e.get(k)]):
@@ -1243,7 +1250,8 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         every = all_out.get(sid, [])
         if outs and not ws:   # (only a finished state has such edges left: the others are taken by hand)
             problems.append(f"{state_said(sid)}: the work is finished there (terminal), so a way out of it pulls the record back, to a state "
-                            f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is")
+                            f"where it is not: {', '.join(e['id'] for e in outs)} leads to one where it is (a way from one finished state to "
+                            f"another says \"by_hand\": true)")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
         if s.get("put_aside") is True and (every or kinds - {"wait"} or any(e["from"] == sid for e, _ in pull_backs)):
