@@ -305,18 +305,6 @@ def make_own(hub) -> None:
         _until_stuck({f"action {name}": (name, own_action(name).replace(f'"sbir.{name}"', f'"{name}"'))}, lambda x: _action(hub, x))
     _until_stuck({f"workflow {i}": ("workflow", i, t) for i, t in _workflows().items()},
                  lambda x: _through_chat(hub, [x]))
-    for tid, text in _files("types").items():   # a type whose workflow has gone in names it now, in a second change
-        doc = remarks.raw(text)
-        wid = (doc.get("workflow") or {}).get("id") if isinstance(doc.get("workflow"), dict) else None
-        key = f"type {tid}"
-        if "workflow" not in PARTIAL.get(key, ()) or not wid or not (MODULE / "workflows" / f"{wid}.json").is_file() or f"workflow {wid}" in REFUSED:
-            continue
-        kept, _ = _without_code_checks(doc)
-        for left in PARTIAL[key]:
-            if left != "workflow":
-                kept.pop(left, None)
-        _through_chat(hub, [("type", tid, remarks.dumps(kept))])
-        PARTIAL[key].remove("workflow")
     again = {f"workflow {i}": ("workflow", i, t) for i, t in _workflows().items() if f"workflow {i}" in REFUSED}
     _until_stuck(again, lambda x: _through_chat(hub, [x]))
     _until_stuck({f"view {i}": ("view", i, t) for i, t in _files("views").items()}, lambda x: _view(hub, x))
