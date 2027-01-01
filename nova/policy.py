@@ -308,6 +308,8 @@ class PolicyMixin:
             return self.member_name_of(v)
         if v and f.get("kind") == "group":
             return next((r.get("name") or v for r in self.roles() if r["id"] == v), v)
+        if self.held_in_file(f, v):
+            return "written in the organization's file"
         return self._setting_text(v)
 
     def _class_label(self, cid: str) -> str:
@@ -359,6 +361,12 @@ class PolicyMixin:
         return {n: {"by": "here" if n in here else "overlay" if said.get(n) not in (None, "", []) else "",
                     **({"overlay": said[n]} if n in here and said.get(n) not in (None, "", []) and not _same(said[n], here[n]) else {})}
                 for n in (f["name"] for f in self.declared_groups()[key]["fields"])}
+
+    @staticmethod
+    def held_in_file(f: dict, v) -> bool:
+        """Whether the value of a setting's field is more than the page's control for it can hold, a list or a table written in the
+        organization's file: the page shows it and sends nothing, so that saving the form does not write its words over it."""
+        return isinstance(v, dict) or isinstance(v, list) and (f["kind"] != "words" or not all(isinstance(x, str) for x in v))
 
     def clean_setting(self, key: str, given: dict) -> dict:
         """The values of a setting's fields as they are kept, checked (``{field: value}``). A field the form did not

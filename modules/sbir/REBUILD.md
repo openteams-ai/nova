@@ -483,3 +483,14 @@ with `own/facts-agent` standing for the bid workbook. It differs, beside what ea
 - The module's `test_sbir_submission.py` on the organization's own (2027-01-01): 44 of 89 pass as they are, 68 where the test says the
   drafts were read and passes over the note of no deep research. The other 21 fail on what is named above (gaps in the document, the
   notice step's words) or reach into the module's own actions, providers, guards and upgrade.
+
+## Module and own workflows side by side (the switch, #770)
+
+- With the module installed and the organization's own workflows approved beside it, the module's guards and its collecting
+  (`sbir.collect`) act only for a run on a version that runs the module's Python (`lib/config.py`: `by_module_code`,
+  `checked_otherwise`). A skill with a check of its own is asked that check alone on such a run. The panel and the pages are not
+  limited: they read every submission.
+- An organization's own other workflow that uses one of the module's skills keeps the module's guard unless its skill has a check.
+- Whoever proposes an own workflow over the module's says what becomes of the records that follow it (they stay), and another approves.
+- `research_areas` is on the module's settings form, as JSON. A list the organization's file holds is shown there as such and left alone.
+- `tests/builders/sbir_switch.py` takes the wide reading of who may view the agencies, profiles and pages. It is not decided.

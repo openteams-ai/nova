@@ -48,8 +48,6 @@ def made(monkeypatch, how, h=None):
     h = h or firm_of(monkeypatch)
     say_access(h, "sbir", {"view": ["everyone", *PROFILE_AGENTS]}, by="priya", approver=APPROVER)   # (REBUILD.md says the choice)
     if how == "own":
-        group = next(g for p in h.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
-        monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long", "help": ""}])
         monkeypatch.delitem(h.pack.agent_reads, "sbir.bid-workbook")
         own_in_force(h)   # (own/facts-agent is approved before there is a workbook for an agent to open)
         standins = {k: _as_the_module_shows(fn) for k, fn in h.pack.standins.items()}

@@ -29,8 +29,6 @@ THEIRS = {"provider:sbir-facts": "facts-shown", "provider:sbir-asks": "asks-show
 @pytest.fixture
 def team(firm, monkeypatch):  # noqa: F811
     h = dossier.team.__wrapped__(firm, monkeypatch)
-    group = next(g for p in h.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
-    monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long", "help": ""}])
     return h
 
 

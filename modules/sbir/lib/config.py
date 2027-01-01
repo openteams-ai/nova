@@ -211,3 +211,25 @@ def month_words(period: str) -> str:
         return str(period or "")
     year, month = str(period).split("-")
     return f"{calendar.month_name[int(month)]} {year}"
+
+
+def by_module_code(hub, workflow: str, version: int) -> bool:
+    """Whether that version of a workflow runs the module's own code: a step of it names one of the actions of pack.py (an action
+    the module or the organization has in a file is not one). The module's clock and checks act for runs of such a version."""
+    wf, _ = hub.workflow(workflow, version)
+    return any(str(s.action or "").startswith("sbir.") and s.action in hub.pack.actions for s in wf.steps)
+
+
+def checked_otherwise(hub, skill: str, ctx: dict) -> bool:
+    """Whether the guard pack.py has for ``skill`` is not asked of this answer: the run is on a version that runs none of the
+    module's code, and its skill, at the version the run has, names a check of its own. The lead's pick of a template has no such
+    check: the action that takes the answer refuses it."""
+    at = ctx.get("run") or {}
+    if not at.get("version") or by_module_code(hub, at["workflow"], at["version"]):
+        return False
+    if skill == "sbir-template" and at["workflow"] == "sbir-submission":
+        return True
+    run = hub.engine.run(at["id"])
+    step = hub.workflow_of(run)[0].step(ctx["step"]["id"])
+    pinned = hub.engine.skill_of(run, step)
+    return bool(pinned and pinned.check)

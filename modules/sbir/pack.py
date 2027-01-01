@@ -473,6 +473,20 @@ GUARDS = {"sbir-review": _review_guard, "sbir-research": _research_guard, "sbir-
           "sbir-solicitation": lib.solicitation.guard}
 
 
+def _unless_checked_otherwise(skill, guard):
+    """``guard``, but for a run that is on a version of its workflow that runs none of the module's code and whose skill has a check
+    of its own: that answer is asked only that check (``lib/config.py``, ``checked_otherwise``)."""
+    def run(values, ctx, hub=None):
+        if hub is not None and lib.config.checked_otherwise(hub, skill, ctx):   # noqa: F821
+            return []
+        return guard(values, ctx, hub=hub)
+    return run
+
+
+# (the two of a start are named by the version that names them, and by no other)
+GUARDS = {name: guard if name.startswith("sbir.") else _unless_checked_otherwise(name, guard) for name, guard in GUARDS.items()}
+
+
 # ----------------------------------------------------------------------------------------------------------- stand-ins
 def _review_standin(ctx):
     return lib.drafts.review_standin(ctx)   # noqa: F821

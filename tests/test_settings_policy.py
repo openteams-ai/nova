@@ -103,6 +103,22 @@ def test_words_that_are_ticked_from_a_list_and_who_says_what_holds(yard):  # noq
         packmod.settings_schema([{"key": "dock", "label": "x", "fields": [{"name": "a", "label": "A", "kind": "words", "choices": []}]}], "the organization yard")
 
 
+def test_saving_the_form_leaves_alone_a_list_the_organization_s_file_holds(yard):  # noqa: F811
+    hub, _ = yard
+    fields = [{"name": "rounds", "label": "Rounds", "kind": "long"}, {"name": "space", "label": "Space", "kind": "text"}]
+    hub.pack.settings = packmod.settings_schema([{"key": "dock", "label": "Dock work", "fields": fields}], "the organization yard")
+    rounds = [{"id": "dawn", "name": "Dawn round", "stops": ["slip"]}]
+    hub.db.set_setting("organization", {**hub.db.get_setting("organization"), "dock": {"rounds": rounds, "space": "Yard"}})
+    app, finn = _app(hub), M(hub, "finn")
+    page = app.handle("GET", "/settings/declared/dock", _as("una"), b"")[2].decode()
+    assert 'name="rounds"' not in page and "written in the organization&#x27;s file" in page and "dawn" not in page
+    code, _, _ = app.handle("POST", "/settings/declared/dock", _as("una"), b"space=Quay")
+    asked, = hub.policy_waiting("setting")
+    assert code == 200 and asked["payload"]["values"] == {"space": "Quay"}
+    hub.approve_policy(finn, "setting", "dock", asked["version"])
+    assert hub.organization["dock"] == {"rounds": rounds, "space": "Quay"}
+
+
 URL_SCHEMA = [{"key": "register", "label": "Public register", "description": "Where the register is read.",
                "fields": [{"name": "address", "label": "Search page", "kind": "url", "help": "An https address."},
                           {"name": "mirror", "label": "Mirror", "kind": "url", "required": True}]}]

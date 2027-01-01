@@ -250,9 +250,10 @@ def _waits(hub, batch: dict) -> bool:
 
 
 def _worked(hub, batch: dict) -> bool:
-    """Whether the batch's own work is going on. One whose work was cancelled stays a draft: topics written on it would be reviewed
-    by nobody and kept from every later batch."""
-    return any(r["workflow_id"] == "sbir-batch" for r in hub.engine.runs(record=f"SbirBatch/{batch['id']}", status="running"))
+    """Whether the batch's own work is going on, on a version of the workflow that leaves the collecting to this code. One whose work
+    was cancelled stays a draft: topics written on it would be reviewed by nobody and kept from every later batch."""
+    return any(r["workflow_id"] == "sbir-batch" and _lb().config.by_module_code(hub, r["workflow_id"], r["version"])
+               for r in hub.engine.runs(record=f"SbirBatch/{batch['id']}", status="running"))
 
 
 def _forget(hub, batch: dict) -> None:

@@ -247,7 +247,7 @@
       "key": "sbir",
       "label": "SBIR work",
       "description": "How the monthly SBIR review is run: who leads it, which topics it takes, where its documents are kept, and what each month's folders are called. The agencies it asks are records of their own (Agencies). A change is proposed by one policy owner and approved by another.",
-      "remark": "Only the keys named here are changed in the browser; the rest of organization.sbir (the API address, the research areas, the weights of the criteria) stays as the overlay writes it.",
+      "remark": "Only the keys named here are changed in the browser; the rest of organization.sbir (the API address, the weights of the criteria) stays as the overlay writes it; so do research areas written there as a list.",
       "fields": [
         {
           "name": "name",
@@ -311,6 +311,12 @@
           "label": "Title of the monthly summary template",
           "kind": "text",
           "help": "The controlled Word template a batch's Word document is made from: its latest released revision. SBIR monthly summary template when left empty."
+        },
+        {
+          "name": "research_areas",
+          "label": "Research areas",
+          "kind": "long",
+          "help": "What each submission is researched in, as JSON: a list of at most 12, each with an id, a name, questions to start from and words. No submission is researched when there are none. A list written in the organization's file is changed there."
         }
       ]
     }

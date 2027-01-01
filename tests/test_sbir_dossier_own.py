@@ -29,8 +29,6 @@ def swapped(node, count):
 def team(firm, monkeypatch):  # noqa: F811
     h = theirs.team.__wrapped__(firm, monkeypatch)
     boss = h.member(APPROVER)
-    group = next(g for p in h.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
-    monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long", "help": ""}])
     for name in SWAPPED:
         own_action(h, name)
     wf, count = json.loads((OWN.parent / "workflows" / f"{WF}.json").read_text(encoding="utf-8")), []

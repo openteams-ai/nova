@@ -171,8 +171,11 @@ class PolicyPages:
     def _declared_form(self, key: str, action: str, current: dict, me, kept: dict | None = None) -> str:
         hub = self.hub
         group = hub.declared_groups()[key]
-        controls = "".join(self._setting_control(f, (kept or {}).get(f["name"], current.get(f["name"])),
-                                                 settings_fields.declared(group, f).id) for f in hub.setting_fields(key))
+        controls = "".join(
+            f'<p class="muted">{e(f["label"])} is written in the organization\'s file and is changed there.</p>'
+            if hub.held_in_file(f, current.get(f["name"])) else
+            self._setting_control(f, (kept or {}).get(f["name"], current.get(f["name"])), settings_fields.declared(group, f).id)
+            for f in hub.setting_fields(key))
         if not self._owner(me):
             return ""
         return (f'<form method="post" action="{action}" class="card settings stack" style="max-width:760px">{controls}{NOTE}'
@@ -202,8 +205,9 @@ class PolicyPages:
         g = hub.declared_groups().get(key)
         if g is None:
             raise NotFound("this organization has no such settings")
+        now = hub.group_values(key)
         given = {x["name"]: ("1" if f.get(x["name"]) else "") if x["kind"] == "yes_no" else f.get(x["name"], "")
-                 for x in g["fields"]}
+                 for x in g["fields"] if not hub.held_in_file(x, now.get(x["name"]))}
         try:
             hub.propose_setting(req["me"], key, given, str(f.get("note", "")))
         except Invalid as exc:

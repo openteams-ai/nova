@@ -199,7 +199,8 @@ def decision(values, ctx, hub) -> list[str]:
         except ValueError as exc:
             return [str(exc)]
         return []
-    wf, _ = hub.workflow("sbir-batch")
+    at = ctx.get("run") or {}   # the version the run is on, which a newer one of the workflow need not be like
+    wf, _ = hub.workflow("sbir-batch", at.get("version") if at.get("workflow") == "sbir-batch" else None)
     read = next((s for s in wf.steps if s.action == "sbir.read-assignees"), None)
     if read is None:
         return []

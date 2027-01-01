@@ -76,6 +76,11 @@ def areas(hub) -> list[dict]:
     "questions": [...], "words": [...]}]`` in its order. An area taken out of the list is not researched. Raises ValueError, in words, for
     a list that cannot be used."""
     raw = ((hub.organization or {}).get("sbir") or {}).get("research_areas") or []
+    if isinstance(raw, str):   # said on the settings' page, which keeps words
+        try:
+            raw = json.loads(raw) if raw.strip() else []
+        except (ValueError, RecursionError):
+            pass   # refused below, in the same words
     if not isinstance(raw, list) or len(raw) > MAX_AREAS:
         raise ValueError(f"The SBIR settings: the research areas are a list of at most {MAX_AREAS}")
     out, seen = [], set()

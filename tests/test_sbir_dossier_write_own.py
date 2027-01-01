@@ -19,8 +19,6 @@ ANSWER = ("argument", "risks", "contradictions", "decisions")
 def team(firm, monkeypatch):  # noqa: F811
     h = theirs.team.__wrapped__(firm, monkeypatch)
     boss = h.member(APPROVER)
-    group = next(g for p in h.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
-    monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "research_areas", "label": "Research areas", "kind": "long", "help": ""}])
     own_action(h, "write-dossier")
     wf = json.loads((OWN.parent / "workflows" / f"{WF}.json").read_text(encoding="utf-8"))
     step = next(s for e in wf["edge"] for s in e.get("do", []) if s.get("action") == "sbir.write-dossier")
