@@ -244,7 +244,14 @@ from . import decimals
 # 1.388: the action a workflow names in ``start_note_check`` may declare ``asks``, and is answered as whoever opens the start form reads: it keeps
 #   nothing, is shown to that person alone, and is left out when it fails or nobody is at the start; no other check may ask. An approver's
 #   sentence names a field as ``field “Label”`` where its label cannot follow "the" or "its" (#770)
-CORE_CONTRACT = "1.388"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.389: a signature that a workflow's state says (``{"meaning","by","not_by"}``) may also say ``"covers": "contents"``: it is the one that covers
+#   what a package holds, one for a workflow. A package type that says no ``package.signed`` has what its usual workflow, or that of the
+#   nearest type above it, says, and keeps what an earlier module version of the type said; writers are counted from it as each package has
+#   it, and whoever approves reads when a signature starts or stops covering (#783). Definitions approved as one are asked what each is asked
+#   alone. What an agent wrote counts as read only where a person says so, or finishes work or moves the record, at a page: off a page the
+#   mark stays, and an unread record is not put into force (#770). Add on a type that its workflow makes from a template (a parameter
+#   ``from_template``) starts that workflow (#792)
+CORE_CONTRACT = "1.389"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
