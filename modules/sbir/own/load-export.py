@@ -277,7 +277,7 @@ def settings(input, nova):
         raise ValueError("The SBIR settings: the most topics is a whole number, from 1") from None
     if not 1 <= most <= MAX_TOPICS:
         raise ValueError(f"The SBIR settings: the most topics is a whole number from 1 to {MAX_TOPICS}")
-    codes, skipped = [], []
+    codes, skipped = words_of(raw, "agencies"), []   # the setting's list, while the organization has no Agency record; none: every agency
     if rows := every(nova, "Agency"):
         live = sorted((r["fields"] for r in rows if not r["finished"] and not r["fields"].get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
         if not live:

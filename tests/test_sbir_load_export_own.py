@@ -5,7 +5,7 @@ import json
 import pytest
 
 import test_sbir
-from builders.sbir_own import APPROVER
+from builders.sbir_own import APPROVER, agencies_field
 from conftest import M, say_access
 from test_sbir import csv_export, firm, standin_solicitations, to_load, topics_csv  # noqa: F401
 from test_sbir_export import website_csv
@@ -41,9 +41,10 @@ def agencies_as_records(monkeypatch):
     monkeypatch.setattr(test_sbir, "settings_with", settings_with)
 
 
-def own_in_force(h):
+def own_in_force(h, monkeypatch):
     boss = h.member(APPROVER)
     say_access(h, "sbir", {"view": ["everyone"]}, by="priya", approver=APPROVER)   # it reads Agency records and writes the batch
+    agencies_field(h, monkeypatch)
     own_action(h, "load-export")
     wf = json.loads((OWN.parent / "workflows" / "sbir-batch.json").read_text(encoding="utf-8"))
     (step,) = next(e for e in wf["edge"] if e["id"] == "loaded")["do"]
@@ -58,7 +59,7 @@ def own_in_force(h):
 
 @pytest.mark.parametrize("name", THEIRS)
 def test_the_module_s_tests_of_loading_hold_for_the_own_action(firm, monkeypatch, name):  # noqa: F811
-    own_in_force(firm)
+    own_in_force(firm, monkeypatch)
     agencies_as_records(monkeypatch)
     getattr(test_sbir, name)(firm, monkeypatch)
 

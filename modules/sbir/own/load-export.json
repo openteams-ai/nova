@@ -9,7 +9,7 @@
   "refuses": true,
   "record": "SbirBatch",
   "reads": ["export", "period", "run"],
-  "organization": ["sbir.programs", "sbir.keywords", "sbir.max_topics"],
+  "organization": ["sbir.agencies", "sbir.programs", "sbir.keywords", "sbir.max_topics"],
   "asks": {
     "Agency": ["name", "identifier", "part_of"],
     "SbirBatch": ["export", "topics"]

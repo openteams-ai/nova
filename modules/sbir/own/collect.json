@@ -9,7 +9,7 @@
   "summary": "Reads the open topics from SBIR.gov, and writes the new ones on the batch. An export attached meanwhile stops it.",
   "record": "SbirBatch",
   "reads": ["export", "period", "run", "snapshot", "fetch_error", "fetch_failures"],
-  "organization": ["sbir.programs", "sbir.keywords", "sbir.max_topics"],
+  "organization": ["sbir.agencies", "sbir.programs", "sbir.keywords", "sbir.max_topics"],
   "asks": {
     "Agency": ["name", "identifier", "part_of"],
     "SbirBatch": ["export", "topics"]

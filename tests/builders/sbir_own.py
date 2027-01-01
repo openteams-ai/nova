@@ -34,11 +34,21 @@ def overlay_dir() -> Path:
     pack["requires"] = [r for r in pack["requires"] if not r.startswith("sbir")]
     pack["schemes"] = module["schemes"]
     pack["settings"] = module["settings"]
+    for group in pack["settings"]:
+        if group["key"] == "sbir":   # the agencies asked, while the organization has no record of one: its own form says them
+            group["fields"] = [*group["fields"], {"name": "agencies", "label": "Agencies", "kind": "words",
+                                                  "help": "The agencies asked, by code, while there is no Agency record. Every agency when empty."}]
     for m in pack.get("members", []):
         m["profile"]["skills"] = []   # theirs once the skills are in
     d.mkdir(parents=True, exist_ok=True)
     (d / "pack.json").write_text(json.dumps(pack, indent=2) + "\n", encoding="utf-8")
     return d
+
+
+def agencies_field(hub, monkeypatch) -> None:
+    """The settings form's list of agencies on an organization of the module, whose form has none: own.collect and own.load-export read it."""
+    group = next(g for p in hub.pack.all_parts() for g in (getattr(p, "settings", None) or []) if g["key"] == "sbir")
+    monkeypatch.setitem(group, "fields", [*group["fields"], {"name": "agencies", "label": "Agencies", "kind": "words", "help": ""}])
 
 
 def _actions() -> dict[str, str]:

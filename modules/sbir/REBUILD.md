@@ -77,7 +77,7 @@ here plans to loosen it.
 - More than 59 new topics are refused in one accept; more than 200 records in a search refuse a step.
 - The agents are shown less where they may not open what the module read for them: the solicitation profile, a batch, the facts workbook.
 - The deep research has no addresses from earlier areas and no `again:` marks; a check reads a form's lines, not the template's definitions.
-- The collection asks SBIR.gov for every open topic and follows the Agency records, not the settings' list of agencies.
+- The collection asks SBIR.gov's website for every open topic; the agencies followed are the module's (records, else the settings' list).
 
 ## Gaps of Nova (what "needs" means below)
 
@@ -239,8 +239,7 @@ finished without them.
    - load-export is written as an organization's own (`own/load-export`) and the module's tests of loading run with it
      (`tests/test_sbir_load_export_own.py`); the module does not run it yet. The reading of a file is `source.py`'s and `build` written
      again, held together by a test. The step says no `refuses` (the action's definition does). It differs in this:
-     - it follows the organization's Agency records, and takes every agency where there is none: the settings' list of agencies is no
-       field of a settings form;
+     - the agencies are the module's: the Agency records, else the settings' list, else every agency (the form has a field for the list);
      - a topic is left out as held by another batch only where whoever loads may see that batch, and two loads at the same moment can
        both keep one;
      - a CSV file is read by Nova (`nova.table`), which goes by its name: CSV in a file named `.json` is not read, and a quote left open

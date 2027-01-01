@@ -35,6 +35,7 @@ def own(firm, monkeypatch):  # noqa: F811
         firm.create_record(firm.member("priya"), "Agency", {"name": name, "identifier": code, "responsible": "priya"})
     ob._own_standins(firm)
     monkeypatch.delitem(firm.pack.ticks, "sbir.collect")
+    sbir_own.agencies_field(firm, monkeypatch)
     own_action(firm, "collect")
     sbir_own._places(firm)
     got = firm.propose_workflow(firm.member(sbir_own.APPROVER), json.dumps(workflow()))
@@ -96,6 +97,16 @@ def test_three_goes_that_read_nothing_end_the_wait_in_words(own, monkeypatch):
     b = go(own, 40)
     assert b["fetch_failures"] == 3 and "has stopped asking" in b["fetch_error"] and "public API could not be read" in b["fetch_error"]
     assert stop(own, ref_of("SbirBatch", b)) == "to-load"
+
+
+@pytest.mark.parametrize("listed, asked, said", [(["NSF"], {"NSF"}, "Agencies: NSF ·"), ([], {None}, "Agencies: all ·")])
+def test_with_no_agency_record_the_setting_s_agencies_are_asked_and_every_one_where_it_names_none(own, monkeypatch, listed, asked, said):
+    for r in own.records.search("Agency", limit=None):
+        own.delete_record(own.member("priya"), f"Agency/{r['id']}", "not followed (invented)")
+    fake = sbir_gov(own, monkeypatch, agencies=listed)
+    start(own)
+    b = go(own, 2)
+    assert {p.get("agency") for _, p in fake.calls} == asked and b["narrowed_to"].startswith(said)
 
 
 def test_a_service_that_says_to_wait_is_not_asked_before_then_and_it_is_no_failure(own, monkeypatch):
