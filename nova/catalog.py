@@ -1120,7 +1120,9 @@ class CatalogMixin:
             named = {t: set() for t in left}
             for row in self.db.type_versions.find({"type_id": {"$in": left}, "status": {"$in": ["active", "retired"]}}):
                 try:
-                    self._require_sealed("type", row)
+                    if self._old_unsealed("type", row):
+                        named[row["type_id"]].add(None)
+                        continue
                     said = remarks.loads(row["source"]).get("workflow")
                     named[row["type_id"]].add(said.get("id") if isinstance(said, dict) else said or "")
                 except (DefinitionError, remarks.TextError):
@@ -1172,7 +1174,8 @@ class CatalogMixin:
         for tid in (rt.id, *rt.ancestors):
             for row in self._type_history().get(tid, []):
                 try:
-                    self._require_sealed("type", row)
+                    if self._old_unsealed("type", row):
+                        continue
                     w = remarks.loads(row["source"]).get("workflow")
                 except (DefinitionError, remarks.TextError):
                     continue
@@ -1185,6 +1188,19 @@ class CatalogMixin:
         if scoped is None and (said := workflow_says.begins_of(self, wid)) is not None:
             return said
         return scoped or {k: w[k] for k in ("when", "again") if isinstance((w := rt.workflow or {}).get(k), str)}
+
+    def _old_unsealed(self, kind: str, row: dict) -> bool:
+        """For what reads a definition's earlier versions: whether one is not as it was approved, so that it is left out, which the log
+        says. The version in force refuses, as wherever it is read."""
+        from .hub import Invalid
+        try:
+            self._require_sealed(kind, row)
+        except Invalid as exc:
+            if row.get("status") == "active":
+                raise
+            logging.getLogger(__name__).warning("%s is not readable, so it is left out: %s", row["_id"], exc)
+            return True
+        return False
 
     def _on_run_version(self, rt, rec: dict | None):
         """``rt`` with the moves of the version of its workflow that ``rec``'s run is on, when a run of it is under
