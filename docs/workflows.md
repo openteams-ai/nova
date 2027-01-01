@@ -2041,8 +2041,9 @@ somebody of a record they never could open. An action in a module's `pack.py` gi
 - **An agent may fill it in.** `to` names the agent and `skill` the skill it works by, one of its profile's. It is asked whoever is there, and is
   given the screen's fields and `say`, as in "A screen on a way out or on work". When it can't take it (switched off, or it may
   not edit the record), or passes it up, it goes to the people above. An agent that reads the internet is refused here.
-- `ref` names another record than the run's. For the run's own, a screen that one of its record types lacks is refused when the workflow is
-  approved.
+- `ref` names another record than the run's. For the run's own, a screen that one of its record types lacks is said to whoever approves
+  the workflow and is no refusal: nobody is asked to fill it in, whoever looks after late work gets a notice that says so, and what it
+  would have held is filled in on the record's own page.
 
 #### agent_edit: an agent edits the record's file
 

@@ -2940,8 +2940,8 @@ class CatalogMixin:
                 for held in [self._flow_screen_problems(wf)] for p in self._flow_screen_problems(wf, given) if p not in held]
 
     def screens_missing(self, wf) -> list[str]:
-        """The names ``wf`` asks a screen by that no screen has for a type it can be on, in words for whoever approves it: that way
-        asks only what it names itself, and what its gates need. Not a refusal (#766)."""
+        """The names ``wf`` asks or shows a screen by that no screen has for a type it can be on, in words for whoever approves it:
+        such a way asks only what it names itself, and what its gates need, and such an automation asks nobody. Not a refusal (#766)."""
         if not wf.record:
             return []
         out = []
@@ -2951,6 +2951,11 @@ class CatalogMixin:
                     if self.screen_for(rt, name) is None:
                         out.append(f"the screen “{name}” is missing for {schema.mid_sentence(rt.label)}: the way out {e['id']} asks only "
                                    f"what it names itself")
+        for s in [*wf.steps, *wf.on_cancel]:
+            name = str((s.params or {}).get("screen") or "").strip() if s.action == "screen.show" else ""
+            if name and "{{" not in name and not (s.params or {}).get("ref"):
+                out += [f"the screen “{name}” is missing for {schema.mid_sentence(rt.label)}: the step {s.id} asks nobody to fill it in, "
+                        f"and what it holds is filled in on the record's own page" for rt in self.types_walked(wf) if self.screen_for(rt, name) is None]
         return list(dict.fromkeys(out))
 
     def flow_screen_problems(self, wf) -> list[str]:

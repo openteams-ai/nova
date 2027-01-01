@@ -262,7 +262,6 @@ def test_it_ends_with_a_record_nobody_edits_any_more_and_does_not_keep_one_from_
 
 
 @pytest.mark.parametrize("does, on, says", [
-    (asks(screen="learned"), "finish", "Yard job has no screen 'learned' (it has"),
     ({**asks(), "params": {}}, "finish", "screen says which"),
     (asks(to="nobody-here"), "finish", "to names 'nobody-here', and this organization has no such person"),
     (asks(), "ask", "a yard job is not edited while it is checking, where this way out leads"),
@@ -272,9 +271,24 @@ def test_a_screen_that_could_not_be_shown_is_refused_at_approval(hub, does, on, 
     assert any(says in p for p in said), said
 
 
-def test_a_type_that_drops_a_screen_an_automation_shows_is_refused(hub):
-    said = refused(hub, "type", shared() | {"screens": {"sign-off": "yard-sign-off"}})
-    assert any("no screen 'lessons'" in p for p in said), said
+def missing(hub) -> list[str]:
+    return [w for row in hub.workflows() for w in hub.screens_missing(row["workflow"])]
+
+
+def test_a_screen_an_automation_shows_that_no_type_has_is_said_to_the_approver_and_refuses_nothing(hub):
+    use(hub, showing(asks(screen="learned", to="mel")))
+    assert any("the screen “learned” is missing for yard job" in w for w in missing(hub))
+    ref = to_working(hub)
+    finish(hub, "bo", ref)
+    assert stored(hub, ref)["stage"] == "done" and told(hub, ref) == []
+
+
+def test_a_type_may_drop_a_screen_an_automation_shows(hub):
+    hub.approve(M(hub, "finn"), "type", "Job", hub.propose("type", M(hub, "una"), json.dumps(shared() | {"screens": {"sign-off": "yard-sign-off"}}))["version"])
+    assert any("the screen “lessons” is missing" in w for w in missing(hub))
+
+
+def test_a_screen_with_nothing_to_change_left_on_it_is_still_refused(hub):
     said = refused(hub, "screen", {**LESSONS, "tab": [{"fields": ["slip_note"]}]})   # and a screen with nothing left on it to change
     assert any("nothing on it is a person's to change on Yard job by an edit" in p for p in said), said
 

@@ -88,7 +88,7 @@ def run_refusal(hub, member: dict, run: dict) -> str | None:
 
 
 def step_problems(hub, wf, look) -> list[str]:
-    """Why the screens a workflow's automations show cannot be: each type it can be on has a screen of the name, with something on it
+    """Why the screens a workflow's automations show cannot be: each screen of the name that a type it can be on has holds something
     a person changes by an edit; the record is open to editing where the way out leads; and whoever it names is a person here. ``look``:
     the screen a type has under a name (``CatalogMixin.screen_for``, or as a space gives it)."""
     out: list[str] = []
@@ -119,8 +119,8 @@ def step_problems(hub, wf, look) -> list[str]:
         for rt in hub.types_walked(wf):
             sc, label = look(rt, name), schema.mid_sentence(rt.label)
             if sc is None:
-                out.append(f"{where}: screen: {rt.label} has no screen {name!r}" + (f" (it has {', '.join(rt.screen_names)})" if rt.screen_names else ""))
-            elif not {f["name"] for f in schema.form_fields(rt)} & set(sc.fields):
+                continue   # (one that is missing asks nobody: ``CatalogMixin.screens_missing`` says so, and it is no refusal)
+            if not {f["name"] for f in schema.form_fields(rt)} & set(sc.fields):
                 out.append(f"{where}: screen: nothing on it is a person's to change on {rt.label} by an edit")
             elif lands and lands in ((rt.lifecycle or {}).get("locked") or ()):
                 out.append(f"{where}: {schema.a_an(label)} is not edited while it is {schema.mid_sentence(rt.state_label(lands))}, where this "
