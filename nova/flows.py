@@ -109,6 +109,16 @@ def between(hub, source, names, target, into=(), *, one_record: bool = False) ->
                for here in places(hub, source) for there in ([here] if one_record else places(hub, target)))
 
 
+def closer(hub, source, names, target, into=()) -> bool:
+    """Whether the lines of some specification keep the fields ``names`` of the type ``source`` from somebody who may read the fields ``into``
+    of the type ``target``. The name of an access class does not say it: a type under another has its class, and a line of its own may
+    give it other lists. Asked where some specification in force gives the two other lists."""
+    if source.id == target.id or source.abstract or target.abstract:
+        return False
+    same = all(hub.lists_in(source, here) == hub.lists_in(target, there) for here in places(hub, source) for there in places(hub, target))
+    return not same and not between(hub, source, names, target, into)
+
+
 def given_nobody(hub, rt) -> bool:
     """Whether no permission specification in force names the type, or one above it: who may read its records is not said yet."""
     if not permission_lines.written(hub):

@@ -234,7 +234,8 @@ class Asks:
             return True
         holding, follows = limits.holding(hub, ref), hub.reach(None).follows(ref)
         types = [face["resourceType"], self.ref.partition("/")[0]]
-        if not limits.missing(hub, holding, on=self.ref) and permission_lines.alike(hub, follows, self.block.follows, types):
+        if not limits.missing(hub, holding, on=self.ref) and permission_lines.alike(hub, follows, self.block.follows, types) \
+                and not flows.closer(hub, hub.record_type(types[0]), fields, hub.record_type(types[1])):
             return False
         then = {**({self.ref: self.block.follows} if self.block.follows else {}), ref: follows}
         return not flows.lets(hub, {ref: set(fields)}, self.ref, held=holding, then=then)

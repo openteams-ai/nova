@@ -3943,6 +3943,9 @@ class CatalogMixin:
                     (kind == "type" and wf.record in kin) or
                     # (one about a type above it, whose block takes a record of this one too)
                     (kind == "type" and wf.record and any(s.block for s in wf.steps) and self.is_a(did, wf.record)) or
+                    # (one whose own action works on a type above one that is changed; a new type is asked where it is used)
+                    (kind == "type" and wf.record and any(str(s.action or "").startswith(key_of("")) for s in wf.steps)
+                     and self.is_a(did, wf.record) and self.db.type_versions.exists({"type_id": did, "status": "retired"})) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
                     (kind == "action" and any(s.action == key_of(did) or context_actions.PREFIX + key_of(did) in s.context

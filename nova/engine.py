@@ -4970,6 +4970,12 @@ class Engine:
                     and flows.within(flows.of_record(hub, ref), flows.of_record(hub, r, names, certain=True)))
         block.quoted = {r: names for r, names in read.items() if not open_to_all(r, names)}
         block.beyond = block.beyond or bool(block.quoted)
+        block.said = self._own_said(step, params, rt)
+        if rt is not None and not block.beyond:
+            words = [(at, [f["name"] for f in at.fields]) for g in block.given if (at := hub.record_type(g.partition("/")[0])) is not None]
+            words += [(rt, block.said)] if block.said else []
+            block.beyond = (any(field_lines.guards(hub, rt, f) - {rt.scheme} for n in block.said if (f := rt.field(n)))
+                            or actionsmod.carries_closer(hub, a, rt, words))
         block.given_limits = limits.holding(hub, *block.given)
         block.given_under = {given: hub.reach(None).follows(given) for given in block.given}
         block.asks = asksmod.Asks(hub, block, step, ref, self.automation_actor(run), cause, run["workflow_id"], run["id"])
@@ -4993,6 +4999,12 @@ class Engine:
     def _reads_outside(self, run: dict, step) -> bool:
         """Whether the step reads what a step of this run answered that fetched from the internet, or was given what one fetched."""
         return step is not None and any(web_access.reads(step, sid) for sid in ((run.get("ctx") or {}).get("run") or {}).get("outside") or ())
+
+    def _own_said(self, step, params: dict, rt) -> list[str]:
+        """The fields of the run's record whose words a step's parameters give an own action."""
+        named = {m.group(1).split(".")[1] for k, v in (step.params or {}).items() if not visibility.only_names(params.get(k))
+                 for m in wfmod.TEMPLATE.finditer(json.dumps(v, default=decimals.jsonable)) if m.group(1).startswith("record.")}
+        return [f["name"] for f in (rt.fields if rt is not None else ()) if f["path"].split(".")[0] in named]
 
     def _own_given(self, run: dict, step, params: dict, read: dict | None = None) -> list[str]:
         """The records, besides its own, whose words an own action's parameters may hold: those named in what the steps they quote gave or were
@@ -5021,7 +5033,22 @@ class Engine:
     def _own_carries(self, run: dict, block, target: str, fields=()) -> bool:
         """Whether everybody who may open ``target`` (or read ``fields`` of it) may read all that the action was given, so that it may be
         written there (``nova/flows.py``): asked of the records themselves as they are now."""
-        hub = self.hub
+        return flows.lets(self.hub, self._own_sources(run, block), target, fields, **block.when_read(str(run["record"] or "")))
+
+    def _own_shut(self, run: dict, block, target: str, fields=()) -> str | None:
+        """What an own action is refused with where what it was given of a record of one type may not go into one of another, or of its
+        own: in words that name the types and quote nothing. None: no one record it was given stops it."""
+        hub, then = self.hub, block.when_read(str(run["record"] or ""))
+        into = schema.a_an(schema.mid_sentence(hub.record_type(target.partition("/")[0]).label))
+        for ref, names in self._own_sources(run, block).items():
+            if not flows.lets(hub, {ref: names}, target, fields, **then):
+                one = schema.a_an(schema.mid_sentence(hub.record_type(ref.partition("/")[0]).label))
+                return (f"not everybody who may read {into} may read all that the action was given of {one}: "
+                        f"nothing was written")
+        return None
+
+    def _own_sources(self, run: dict, block) -> dict:
+        """What the action was given, as ``flows.lets`` takes it: ``{record: field names, or None for any}``."""
         read = block.asks.read_for if block.asks is not None else {}
         recalled = block.asks.recalled if block.asks is not None else ()
         sources = {ref: None if ref in recalled else names for ref, names in read.items()}
@@ -5029,8 +5056,8 @@ class Engine:
         for ref, names in block.quoted.items():
             sources[ref] = None if sources.get(ref, ()) is None else {*sources.get(ref, ()), *names}
         if own := str(run["record"] or ""):
-            sources[own] = None if sources.get(own, ()) is None else {*sources.get(own, ()), *block.action.reads}
-        return flows.lets(hub, sources, target, fields, **block.when_read(own))
+            sources[own] = None if sources.get(own, ()) is None else {*sources.get(own, ()), *block.action.reads, *block.said}
+        return sources
 
     def _own_writes_kept(self, run: dict, block, before: set[str], moves: bool, fields=()) -> None:
         """What an own action wrote on the record it works on (a field, a comment, its answer) is read by whoever may see that record: it does not
@@ -5047,6 +5074,8 @@ class Engine:
             if under:
                 raise actionsmod.KeptApart("the action was given what another record says, which is limited to some people, and would write on the record it works "
                                            "on, which others may see: give it nothing from there, or have it make a record that is kept under the same limits")
+            if not elsewhere and (shut := self._own_shut(run, block, ref, fields)):
+                raise actionsmod.KeptApart(shut)
             raise actionsmod.KeptApart(f"the action was given a record {ELSEWHERE}, and would write on the one it works on, which others may see")
 
     def _own_change_kept(self, run: dict, block, ref: str, before: set[str], doing: str = "change", fields=()) -> None:
@@ -5065,6 +5094,8 @@ class Engine:
         given = [*filter(None, [run["record"]]), *block.given]
         under = limits.missing(hub, {*block.limits, *block.given_limits, *limits.holding(hub, *given)}, on=ref)
         if (elsewhere or under or block.beyond or block.asks.elsewhere) and not self._own_carries(run, block, ref, fields):
+            if not (under or elsewhere or block.asks.elsewhere) and (shut := self._own_shut(run, block, ref, fields)):
+                raise actionsmod.KeptApart(shut)
             raise actionsmod.KeptApart(limited if under else f"the action would {doing} {what} where another permission specification holds than for the record it works on")
 
     def _own_apart_made(self, block, creates: list[dict]) -> None:
@@ -5091,6 +5122,8 @@ class Engine:
         if under:
             raise actionsmod.KeptApart(f"the action would make {label} that people could see who may not see what "
                                        f"it read, which is limited to some people: what it makes must be kept under the same limits")
+        if not (elsewhere or unread) and (shut := self._own_shut(run, block, ref, fields)):
+            raise actionsmod.KeptApart(shut)
         raise actionsmod.KeptApart(f"the action would make {label} where another permission "
                                    f"specification holds than for the record it works on. Have it make that where the same one holds, or ask a "
                                    f"policy owner to give both spaces the same permission specification")

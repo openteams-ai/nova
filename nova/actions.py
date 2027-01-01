@@ -851,8 +851,20 @@ def organization_values(hub, a: Action) -> dict:
     return out
 
 
+def worked_on(hub, rt) -> list:
+    """The types of the records an action on ``rt`` may work on: ``rt`` and each type under it that has records of its own."""
+    found = (rt if t == rt.id else hub.record_type_for_reading(t) for t in hub.family(rt.id))
+    return [x for x in found if x is not None and not x.abstract]
+
+
+def _under(rt, at) -> str:
+    """What begins a sentence about ``at``, a type under ``rt``."""
+    return "" if at.id == rt.id else f"on {schema.mid_sentence(at.plural)}, "
+
+
 def class_flows(hub, a: Action, rt=None) -> dict:
-    """How the action moves data between access schemes, as ``{"refused": [...], "listed": [...]}``.
+    """How the action moves data between access schemes, as ``{"refused": [...], "listed": [...]}``, on a record of ``rt`` and of every
+    type under it (:func:`worked_on`).
 
     A scheme guards a value (a field's own, else its record type's: ``rt.field_class``). What the action may write is
     each field it sets, each type it creates (in that type's scheme), its comment and its declared output (the run's
@@ -860,26 +872,43 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     that scheme is refused (and a value kept apart from its record is never put in a record made, whatever its scheme): it would carry the value to people who may not read it. The one flow allowed is a value
     from the record's own scheme into a field the record type keeps in a scheme of its own (a narrower audience): it is
     listed, recorded on the approval and part of what the approver signs. A value a workflow step passes the action is
-    judged by the same rule (``param_flows``)."""
+    judged by the same rule (``param_flows``). Where two types have one class, the lines of the specifications still say who reads
+    each (``flows.closer``)."""
     rt = rt or hub.record_type(a.record)
     if rt is None:
         return {"refused": [], "listed": [], "carried": []}
-    refused, listed = _flows(rt, _sources(hub, a, rt), _targets(hub, a, rt), _scheme_words(hub))
     word = _scheme_words(hub)
-    kept, carried = [], {}
-    for said, source, (stype, name), (ttype, into) in refused:
-        if not (stype.abstract or ttype.abstract) and flowsmod.given_nobody(hub, stype):   # (nobody is told of yet: the write asks)
-            carried[flowsmod.not_said(stype, ttype)] = None
-        elif flowsmod.between(hub, stype, [name] if name else [], ttype, into):   # (who may read the target may read the source)
-            carried[flowsmod.in_words(stype, ttype)] = None
-        else:
-            kept.append(f"reads/writes: it {said}: a value kept in scheme {word(source)} goes only to {word(source)}")
+    kept, listed, carried = {}, {}, {}   # each sentence, with what it begins with
+    for at in worked_on(hub, rt):
+        on, judged = _under(rt, at), set()
+        refused, narrowed = _flows(at, _sources(hub, a, at), _targets(hub, a, at), word)
+        for said, source, (stype, name), (ttype, into) in refused:
+            judged.add((stype.id, name, ttype.id))
+            if not (stype.abstract or ttype.abstract) and flowsmod.given_nobody(hub, stype):   # (nobody is told of yet: the write asks)
+                carried[flowsmod.not_said(stype, ttype)] = None
+            elif flowsmod.between(hub, stype, [name] if name else [], ttype, into):   # (who may read the target may read the source)
+                carried[flowsmod.in_words(stype, ttype)] = None
+            else:
+                kept.setdefault(f"it {said}: a value kept in scheme {word(source)} goes only to {word(source)}", on)
+        for stype, name, ttype, into, one in _pairs_on(hub, a, at):
+            if one or stype is None or ttype is None or (stype.id, name, ttype.id) in judged:
+                continue
+            if not flowsmod.closer(hub, stype, [name] if name else [], ttype, into):
+                continue
+            if flowsmod.given_nobody(hub, stype):
+                carried[flowsmod.not_said(stype, ttype)] = None
+            else:
+                kept.setdefault(f"what it is given of {schema.a_an(schema.mid_sentence(stype.label))} would go into {schema.a_an(schema.mid_sentence(ttype.label))}, "
+                                f"which more people may read", on)
+        for said, *_ in narrowed:
+            listed.setdefault(f"it {said}", on)
     pairs = [(s, t) for s, _, t, *_ in flow_pairs(hub, a, rt) if not (s.abstract or t.abstract) and s.id != t.id]
     if len({there for pair in pairs for x in pair for there in flowsmod.places(hub, x)}) > 1:
         listed_too = [ASKED_AT_EACH_WRITE]
     else:
         listed_too = []
-    return {"refused": kept, "listed": [f"it {said}" for said, *_ in listed] + list(carried) + listed_too + _out_of_scope(hub, a, rt),
+    return {"refused": [f"reads/writes: {on}{said}" for said, on in kept.items()],
+            "listed": [f"{on}{said}" for said, on in listed.items()] + list(carried) + listed_too + _out_of_scope(hub, a, rt),
             "carried": list(carried)}
 
 
@@ -901,8 +930,17 @@ OTHER_RECORDS = ("create ", "change ", "comment on ", "move ")   # the targets (
 
 
 def flow_pairs(hub, a: Action, rt) -> list[tuple]:
-    """Every way the action may carry something, as ``(source type, field or "", target type, fields, one record)``. One record: from the
-    record it works on into that same record."""
+    """Every way the action may carry something, as ``(source type, field or "", target type, fields, one record)``, on a record of ``rt``
+    and of every type under it. One record: from the record it works on into that same record."""
+    out = {}
+    for at in worked_on(hub, rt):
+        out.update({(getattr(s, "id", None), name, getattr(t, "id", None), into, one): (s, name, t, into, one)
+                    for s, name, t, into, one in _pairs_on(hub, a, at)})
+    return list(out.values())
+
+
+def _pairs_on(hub, a: Action, rt) -> list[tuple]:
+    """:func:`flow_pairs` on a record of ``rt`` alone."""
     out = {}
     for sources, own in ((_reads(hub, a, rt), True), (_asked(hub, a), False)):
         for *_, stype, name in sources:
@@ -952,16 +990,43 @@ def _out_of_scope(hub, a: Action, rt) -> list[str]:
 def param_flows(hub, a: Action, wf, step, rt) -> list[str]:
     """What is wrong with what a workflow step passes the action, by the rule for what the action reads itself
     (``class_flows``): a parameter filled from a value of one scheme, given to an action that would write it outside that
-    scheme. ``rt``: the type of the workflow's record. A value of the record's own scheme that would go into a field kept
-    in a narrower one is allowed, and not said."""
+    scheme. ``rt``: the type of the workflow's record; each type under it is asked too. A value of the record's own scheme that would go into
+    a field kept in a narrower one is allowed, and not said."""
+    out = {}
+    for at in worked_on(hub, rt) or [rt]:
+        for said in _param_flows_on(hub, a, wf, step, at):
+            out.setdefault(said, _under(rt, at))
+    return [f"{on}{said}" for said, on in out.items()]
+
+
+def _param_flows_on(hub, a: Action, wf, step, rt) -> list[str]:
     from . import visibility
     reads, unknown = visibility.param_reads(wf, step, rt, visibility.input_classes(hub, wf), hub)
     problems = [f"{{{{{p}}}}} names no field of {schema.a_an(rt.label)}: name the field the action is to be given"
                 for p in dict.fromkeys(unknown)]
+    targets = _targets(hub, a, rt)
     refused, _ = _flows(rt, [(f"is given {name} from {{{{{path}}}}}", c, None, rt, "") for name, path, classes in reads
-                             for c in sorted(classes)], _targets(hub, a, rt), _scheme_words(hub))
+                             for c in sorted(classes)], targets, _scheme_words(hub))
     word = _scheme_words(hub)
-    return problems + [f"it {said}: a value kept in scheme {word(source)} goes only to {word(source)}" for said, source, *_ in refused]
+    problems += [f"it {said}: a value kept in scheme {word(source)} goes only to {word(source)}" for said, source, *_ in refused]
+    judged = {said for said, *_ in refused}
+    for name, path, _ in reads:
+        head, _, rest = path.partition(".")
+        if head != "record" or any(x.startswith(f"is given {name} from {{{{{path}}}}}") for x in judged):
+            continue
+        fields = [f["name"] for f in rt.fields if f["path"].split(".")[0] == rest.split(".")[0] and f["type"] not in ("reference", "member")]
+        if not fields:   # (an address or a person says nothing of the record)
+            continue
+        problems += [f"it is given {name} from {{{{{path}}}}} and would put it into {schema.a_an(schema.mid_sentence(t.label))}, which more "
+                     f"people may read than {schema.a_an(schema.mid_sentence(rt.label))}"
+                     for *_, t, into in targets.values() if flowsmod.closer(hub, rt, fields, t, into)]
+    return list(dict.fromkeys(problems))
+
+
+def carries_closer(hub, a: Action, rt, words: list[tuple]) -> bool:
+    """Whether the lines keep something of ``words`` (``(record type, field names)``), which parameters give the action, from somebody who may
+    read what it writes on a record of ``rt``: each write asks then (``flows.lets``)."""
+    return any(flowsmod.closer(hub, at, names, t, into) for *_, t, into in _targets(hub, a, rt).values() for at, names in words)
 
 
 def _scheme_words(hub):
@@ -1055,6 +1120,7 @@ class OwnBlock:
         self.from_run = True  # whether a parameter takes anything from the run but who set it going (``Asks.given_nothing``)
         self.quoted: dict[str, set[str]] = {}   # what the steps it quotes read that not everybody reads who reads the run's record
         self.beyond = False  # it carries a value out of its access scheme: each write asks who may read what (``flows.lets``)
+        self.said: list[str] = []   # the fields of the run's record whose words its parameters give it
         self.files = 0    # the bytes of files that may pass between it and Nova, for one that names a file field
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 

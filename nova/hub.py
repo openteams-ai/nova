@@ -15227,6 +15227,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             elif not wf.record:
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
             elif (rt := self.record_type(wf.record)) is not None:
+                # (what the action reads itself, on this workflow's records and those of every type under its type)
+                if self.is_a(wf.record, a.record):
+                    problems += [f"{where}: {s.action}: {p}" for p in actionsmod.class_flows(self, a, rt)["refused"]]
                 problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
                 if any(s is x for x in wf.steps):   # (an action gone through is asked with its step, below)
                     problems += agent_writes.kept_problems(self, wf, s, a)
