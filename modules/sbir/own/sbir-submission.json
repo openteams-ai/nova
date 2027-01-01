@@ -675,7 +675,7 @@
           "title": "Begin the second score",
           "kind": "automation",
           "action": "dms.start-score",
-          "when": "begin-again-look.start == true",
+          "when": "pick-changes.improve == true and begin-again-look.start == true",
           "params": {
             "title": "{{begin-again-look.title}}",
             "criteria": "{{begin-again-look.criteria}}",
@@ -783,11 +783,17 @@
           ],
           "fields": [
             {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw"]
+            },
+            {
               "name": "comment",
               "label": "Note",
               "type": "text",
-              "outcomes": ["to-management"],
-              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
+              "outcomes": ["to-management"]
             }
           ]
         }
@@ -819,8 +825,11 @@
           "signer": "person",
           "meaning": "I approve this submission for the agency",
           "unsigned": ["send-back"],
-          "say_why": ["send-back"],
-          "warn": ["dms-left-blank", "dms-package-score", "dms-figures-drawn"]
+          "say_why": ["send-back", "withdraw-review"],
+          "warn": ["dms-left-blank", "dms-package-score", "dms-figures-drawn"],
+          "meanings": {
+            "withdraw-review": "I withdraw this submission"
+          }
         }
       ],
       "contents": "locked",
@@ -857,7 +866,7 @@
           ],
           "meaning": "I approve these documents for release",
           "unsigned": ["return"],
-          "say_why": ["return"],
+          "say_why": ["return", "withdraw-control"],
           "context": ["record:documents"],
           "warn": "dms-still-to-fill",
           "due": "3d",
@@ -866,7 +875,10 @@
             "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return the package to",
             "its SME with what to change (your comment is required and is written on it as the reason). A return is not signed: it is kept in the history,",
             "with your name and your comment. Or withdraw the submission, and say why in your comment: your decision signs the withdrawal."
-          ]
+          ],
+          "meanings": {
+            "withdraw-control": "I withdraw this submission"
+          }
         }
       ],
       "within": "review"
@@ -1380,6 +1392,43 @@
       ]
     },
     {
+      "id": "withdraw",
+      "label": "Withdraw the submission",
+      "from": "drafting",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{finish.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{finish.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{finish.reason}}"
+          }
+        }
+      ]
+    },
+    {
       "id": "approve",
       "label": "Approve it for the agency",
       "from": "review",
@@ -1432,6 +1481,44 @@
       ]
     },
     {
+      "id": "withdraw-review",
+      "label": "Withdraw the submission",
+      "from": "review",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-review-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{manage.comment}}",
+              "manager": "{{manage.by}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-review-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{manage.comment}}"
+          }
+        },
+        {
+          "id": "withdraw-review-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{manage.comment}}"
+          }
+        }
+      ]
+    },
+    {
       "id": "approve-release",
       "label": "Approve the documents for release",
       "from": "controller",
@@ -1474,6 +1561,43 @@
       ]
     },
     {
+      "id": "withdraw-control",
+      "label": "Withdraw the submission",
+      "from": "controller",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-control-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{control.comment}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-control-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{control.comment}}"
+          }
+        },
+        {
+          "id": "withdraw-control-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{control.comment}}"
+          }
+        }
+      ]
+    },
+    {
       "id": "release-ok",
       "gates": [
         {
@@ -1499,6 +1623,19 @@
               "returned_because": ""
             }
           }
+        }
+      ]
+    },
+    {
+      "id": "pull-back",
+      "label": "Pull back",
+      "from": "withdrawn",
+      "to": "drafting",
+      "gates": [
+        {
+          "gate": "field-value",
+          "field": "made_from",
+          "is": "filled"
         }
       ]
     },

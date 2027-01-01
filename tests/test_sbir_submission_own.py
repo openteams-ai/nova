@@ -184,13 +184,19 @@ def test_with_web_research_and_a_reviewer_it_is_researched_scored_changed_and_sc
             only_rows_that_may_be_cited(seen)
             run = run_of(h, ref, WF)
             card = dms(h).scores.assessment_of(read(h, ref))
-            got[how] = {"stage": stage(h, ref), "ran": sorted(k for k in ("dossier", "score", "verify", "improve", "rescore") if run["steps"][k]["state"] == "done"),
+            before = stage(h, ref)
+            first = asked(h, ref)
+            decide(h, h.member(read(h, ref)["sme"])["id"], ref, WF, "finish", "score-again")
+            run_all_local(h, log=quiet)
+            again = (stage(h, ref), len(dms(h).scores.assessment_of(read(h, ref))["rounds"]))
+            got[how] = {"stage": before, "again": again, "ran": sorted(k for k in ("dossier", "score", "verify", "improve", "rescore") if run["steps"][k]["state"] == "done"),
                         "research": sorted(line for line in research_of(h, ref).splitlines() if line),
                         "rounds": [([(c["name"], c.get("score")) for c in r.get("criteria") or []], [c.get("title") for c in r.get("checks") or []])
                                    for r in card["rounds"]],
                         "suggestions": [(x.get("n"), x.get("state"), x.get("who")) for x in card["suggestions"]],
-                        "asked": asked(h, ref)}
+                        "asked": first}
     module, own = got["module"], got["own"]
+    assert module["again"] == ("drafting", 3)
     assert module["ran"] == ["dossier", "improve", "rescore", "score", "verify"] and len(module["rounds"]) == 2
     # What the module checks of the company's statements, document control's score does not (REBUILD.md): one check and its work fewer.
     for rounds in module["rounds"]:
@@ -260,3 +266,91 @@ def test_a_submission_whose_template_is_released_is_made_and_filled_as_the_modul
             made_from = read(h, schema.ref_of(read(h, ref)["made_from"]))["title"]
             got[how] = (stage(h, ref), made_from, sorted(package_docs(h, ref)), lead_work(h, ref)[:1])
     assert got["own"] == got["module"] and got["own"][:2] == ("filling", "NASA Phase I")
+
+
+WHY = "The topic no longer fits our plan."
+EVERYONE = ("ethan", "priya", "daniel", "sophie", "chloe")
+
+
+def may_not(h, who, ref, step, outcome, **answer):
+    """That ``who`` is refused, in the words they are given."""
+    return refused(lambda: decide(h, who, ref, WF, step, outcome, **answer), Exception)[0]
+
+
+def as_it_stands(h, ref):
+    p = read(h, ref)
+    docs = [read(h, d) for d in package_docs(h, ref).values()]
+    run = run_of(h, ref, WF)
+    return {"stage": stage(h, ref), "status": p.get("status"), "manager": p.get("manager"), "returned": p.get("returned_because") or "",
+            "withdrawn": (p.get("withdrawn_reason"), p.get("withdrawn_because")), "documents": sorted((d["title"], d.get("status")) for d in docs),
+            "open": sorted((x["step_id"], x.get("assignee")) for x in h.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"},
+                           "status": {"$in": ["open", "claimed", "held", "waiting"]}})),
+            "told": notices(h, ref), "signed": signed_meanings(h, ref),
+            "people": sorted((c.get("by"), c.get("body")) for c in comments_on(h, ref) if str(c.get("body")).startswith(("Sent back", "Returned")))}
+
+
+def who_may_move(h, ref):
+    return {who: sorted(str(m.get("to")) for m in h.transition_screen(h.member(who), ref)["may"]) for who in EVERYONE}
+
+
+def test_it_is_sent_back_returned_withdrawn_pulled_back_and_its_review_cancelled_as_the_module_s_is(monkeypatch, fake):
+    fake()
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how)
+            ref = walk(h)
+            if how == "own":
+                said_read(h, ref)
+            seen = []
+
+            def note():
+                seen.append(as_it_stands(h, ref))
+
+            def withdrawn(who, step, outcome):
+                refused_to = [may_not(h, x, ref, step, outcome, reason=WHY) is not None for x in ("sophie", "chloe")]
+                decide(h, who, ref, WF, step, outcome, reason=WHY)
+                note()
+                seen.append(who_may_move(h, ref))
+                return refused_to
+
+            def pulled_back():
+                refused(lambda: h.move_record(h.member("ethan"), ref, "drafting", assign={f"{WF}/finish": "ethan"}), Exception)   # it says why
+                h.move_record(h.member("ethan"), ref, "drafting", comment="The topic was opened again", assign={f"{WF}/finish": "ethan"}, assign_required=True)
+                note()
+
+            # with no reviewer agent, Score again is refused: the module refuses the click, an own action leaves the work open again
+            if how == "module":
+                why = may_not(h, "ethan", ref, "finish", "score-again")
+            else:
+                decide(h, "ethan", ref, WF, "finish", "score-again")
+                why = run_of(h, ref, WF)["steps"]["finish"]["again"]
+            assert "review" in why.lower() or "score" in why.lower(), why
+            note()
+            withdrawn("ethan", "finish", "withdraw")
+            pulled_back()
+            to_review(h, ref, manager="daniel")
+            note()
+            may_not(h, "ethan", ref, "manage", "send-back", comment="Mine to send back?")
+            decide(h, "daniel", ref, WF, "manage", "send-back", comment="Shorten the summary.")
+            note()
+            to_review(h, ref, manager="daniel")
+            decide(h, "daniel", ref, WF, "manage", "approve", assign={"control": "priya"}, comment="Fine.")
+            may_not(h, "daniel", ref, "control", "approve-release", comment="My own.")
+            decide(h, "priya", ref, WF, "control", "return", comment="The budget page is wrong.")
+            note()
+            to_review(h, ref, manager="daniel")
+            withdrawn("daniel", "manage", "withdraw-review")
+            pulled_back()
+            to_review(h, ref, manager="daniel")
+            decide(h, "daniel", ref, WF, "manage", "approve", assign={"control": "priya"}, comment="Fine.")
+            withdrawn("priya", "control", "withdraw-control")
+            pulled_back()
+            to_review(h, ref, manager="daniel")
+            refused(lambda: h.engine.cancel(h.member("chloe"), run_of(h, ref, WF)["id"], "Not mine to cancel."), Exception)
+            h.engine.cancel(h.member(APPROVER), run_of(h, ref, WF)["id"], "Started by mistake.")
+            seen.append((stage(h, ref), read(h, ref).get("status")))
+            got[how] = seen
+    for one, two in zip(got["module"], got["own"], strict=True):
+        assert two == one
+    assert got["own"][-1] == ("drafting", "drafting")

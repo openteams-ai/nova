@@ -439,7 +439,8 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 
 The module does not run it. On it so far: the forward road, from a submission made to its release, with the deep research, the fill,
 the score, the round of changes and the second score, and the two ways a gate or the SME needs beside it (send back, return, score
-again), and a template that is missing or being made. Not yet: withdrawing outside those two, and what follows the release.
+again), a template that is missing or being made, withdrawing before the release, pulling back and cancelling. Not yet: what follows
+the release.
 `tests/test_sbir_submission_own.py` compares it with the module's on one invented submission and bid workbook,
 with `own/facts-agent` standing for the bid workbook. It differs, beside what each action's line above says:
 
@@ -460,3 +461,8 @@ with `own/facts-agent` standing for the bid workbook. It differs, beside what ea
   overdue: a proposed workflow may not name an escalation for work no group may take over, and naming one would let every holder of it
   answer where the module lets the lead alone. The lead and managers are told of a withdrawal by `own/tell`, every lead where the
   module tells the one the settings name.
+- **Sent back, returned, scored again, withdrawn, pulled back, cancelled:** who may, what is signed, and what becomes of open work and
+  documents are the module's. Score again with no agent to score is refused a moment after the click: the work opens again with the
+  words. `own/tell` reads no field of the submission, so the reason it says is the one the step gives it (an own action that reads of
+  a record an agent wrote on may write only into a draft, which a withdrawn submission is not). A later run of a step must be asked for
+  in its condition: an own action that a condition skips leaves its earlier answer (`begin-again` asks `pick-changes.improve` again).
