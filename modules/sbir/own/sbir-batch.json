@@ -986,20 +986,6 @@
           ]
         },
         {
-          "id": "table-forget",
-          "title": "Take the draft review off the batch",
-          "action": "record.update",
-          "params": {
-            "ref": "{{run.record}}",
-            "set": {
-              "draft_review": null
-            }
-          },
-          "after": [
-            "table-read"
-          ]
-        },
-        {
           "id": "table-anew",
           "title": "Make the batch's Word document again",
           "action": "dms.write-words",
@@ -1012,7 +998,21 @@
             "places": "{{table-read.places}}"
           },
           "after": [
-            "table-forget"
+            "table-read"
+          ]
+        },
+        {
+          "id": "table-forget",
+          "title": "Take the draft review off the batch",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "draft_review": null
+            }
+          },
+          "after": [
+            "table-anew"
           ]
         },
         {
@@ -1024,7 +1024,7 @@
             "words": "{{table-read.note}}"
           },
           "after": [
-            "table-anew"
+            "table-forget"
           ]
         },
         {
@@ -1296,20 +1296,6 @@
           ]
         },
         {
-          "id": "table-again-forget",
-          "title": "Take the draft review off the batch",
-          "action": "record.update",
-          "params": {
-            "ref": "{{run.record}}",
-            "set": {
-              "draft_review": null
-            }
-          },
-          "after": [
-            "table-again-read"
-          ]
-        },
-        {
           "id": "table-again-anew",
           "title": "Make the batch's Word document again",
           "action": "dms.write-words",
@@ -1322,7 +1308,21 @@
             "places": "{{table-again-read.places}}"
           },
           "after": [
-            "table-again-forget"
+            "table-again-read"
+          ]
+        },
+        {
+          "id": "table-again-forget",
+          "title": "Take the draft review off the batch",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "draft_review": null
+            }
+          },
+          "after": [
+            "table-again-anew"
           ]
         },
         {
@@ -1334,7 +1334,7 @@
             "words": "{{table-again-read.note}}"
           },
           "after": [
-            "table-again-anew"
+            "table-again-forget"
           ]
         },
         {

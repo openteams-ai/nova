@@ -39,13 +39,14 @@ def keep_steps(s, work):
     after, when = own, None
     if blank:
         anew.update(template_named=TEMPLATE, values=f"{{{{{own}.values}}}}", places=f"{{{{{own}.places}}}}")
-        # the draft kept as written is taken off the batch with the review that is dropped
-        out.append(step(f"{sid}-forget", "record.update", {"ref": "{{run.record}}", "set": {"draft_review": None}}, after=[own]))
-        after = f"{sid}-forget"
     else:   # only where the draft's own write left the batch with no file
         when = f"{own}.missing"
     out.append(step(f"{sid}-anew", "dms.write-words", anew, after=[after], **({"when": when} if when else {})))
-    out.append(step(sid, "dms.write-words", {"how": "note", "words": f"{{{{{own}.note}}}}"}, after=[f"{sid}-anew"], title=s["title"]))
+    after = f"{sid}-anew"
+    if blank:   # the draft kept as written is taken off the batch once the document without it is made
+        out.append(step(f"{sid}-forget", "record.update", {"ref": "{{run.record}}", "set": {"draft_review": None}}, after=[after]))
+        after = f"{sid}-forget"
+    out.append(step(sid, "dms.write-words", {"how": "note", "words": f"{{{{{own}.note}}}}"}, after=[after], title=s["title"]))
     return out
 
 
@@ -184,6 +185,18 @@ def test_dropping_the_review_leaves_the_topics_alone(monkeypatch):
                 "table": batch["topics"][0]["topic_number"] in words}
     module, own = both(monkeypatch, act)
     assert own == module and own["dropped"] and own["table"] and not own["analyst"]
+
+
+def test_where_the_document_cannot_be_made_again_dropping_loses_nothing(monkeypatch):
+    h = made(monkeypatch, "own")   # the organization's own only: this limit is its write's, not the module's
+    company_documents(h)
+    ref = drafted(h)
+    before = words_of(h, ref)
+    with monkeypatch.context() as m:
+        m.setattr(word_lib(h).words, "MAX_WORDS", 1)
+        decide(h, "priya", ref, BATCH, "look", "drop")
+    assert run_of(h, ref, BATCH)["steps"]["table-anew"]["state"] == "failed"
+    assert read(h, ref).get("draft_review") and words_of(h, ref) == before
 
 
 def test_accepting_writes_the_keys_into_the_table_and_the_summary(monkeypatch):
