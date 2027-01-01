@@ -1,0 +1,18 @@
+{
+  "remark": [
+    "The provider sbir-kept-review as an action of an organization's own (#770): a submission's steps name it, context: [\"action:own.kept-review\"]. The module does not run",
+    "it yet."
+  ],
+  "id": "sbir.kept-review",
+  "title": "What the month's review says of the topic",
+  "summary": "The kept review's words on the submission's own topic, and what was found about it on the web.",
+  "record": "SbirPackage",
+  "reads": ["topic_number", "solicitation_number", "batch"],
+  "asks": {
+    "SbirBatch": {
+      "fields": ["title", "topics", "file", "research"],
+      "leaves_out": true
+    }
+  },
+  "outside": "the batch's kept review of a month's topics, made of words from outside, and what an agent found on the web about one of them"
+}

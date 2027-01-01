@@ -104,3 +104,95 @@ def test_the_submission_s_topic_is_given_as_the_module_gives_it_and_says_when_it
     want = theirs(firm, "sbir-topic", ref, "fill", WF)
     got = mine(firm, "topic", ref, "fill", wf=WF)["sections"][0]["text"]
     assert not want["found"] and framed(got) == want["topic"]
+
+
+def sections(h, ref):
+    return {s["title"]: s["text"] for s in mine(h, "kept-review", ref, "fill", wf=WF)["sections"]}
+
+
+def unframed(text):
+    return text.split("\n", 1)[1].rsplit("\n", 1)[0] if text.startswith("[UNTRUSTED") else text
+
+
+def same_review(h, ref, want):
+    got = sections(h, ref)
+    assert got.pop("the month's review") == f"{want['key']} {want['title']}"
+    keys = {k for k in want if k not in ("key", "title", "found", "whole")}
+    assert set(got) == {k for k in keys if want[k]}
+    for k, v in got.items():
+        theirs_words = unframed(want[k])
+        # (the module's whole review is the file's words as read, the own one the same words with each heading marked)
+        assert [x for x in v.replace("#", "").split()] == [x for x in theirs_words.replace("#", "").split()], k
+
+
+@pytest.mark.parametrize("markdown", ["plain", "no number"])
+def test_a_submission_is_given_of_the_kept_review_what_the_module_gives(firm, markdown):  # noqa: F811
+    words = sub_tests.REVIEW.format(pad="")
+    if markdown == "no number":
+        words = words.replace("DEMO-C01-01: Lantern tools", "Lantern tools (no number here)")
+    want = sub_tests.own_review(firm, words, ("DEMO-C01-01", "DEMO-N02-01"))
+    own_action(firm, "kept-review")
+    for number, answer in want.items():
+        ref = f"SbirPackage/{research.submission(firm, number)['id']}"
+        same_review(firm, ref, answer)
+    ref = f"SbirPackage/{research.submission(firm, 'DEMO-N02-01')['id']}"
+    said = json.dumps(sections(firm, ref))
+    assert "pelican" in said and (markdown == "no number" or ("heron" not in said and "walrus" not in said))
+    agent = mine(firm, "kept-review", ref, "fill", AGENT, WF)["sections"]
+    assert all(s["text"].startswith("[UNTRUSTED CONTENT FROM THE WEB") for s in agent) and "pelican" in json.dumps(agent)
+
+
+def test_a_dropped_review_gives_nothing_and_so_does_one_that_rated_no_topic(firm):  # noqa: F811
+    """It differs in the second: the module still gives a review that was kept with no topic rated."""
+    want = sub_tests.own_review(firm, sub_tests.REVIEW.format(pad=""), bare=True)["DEMO-C01-01"]
+    own_action(firm, "kept-review")
+    ref = f"SbirPackage/{research.submission(firm, 'DEMO-C01-01')['id']}"
+    assert want["found"] and sections(firm, ref) == {}
+
+
+def test_a_batch_kept_closer_than_the_submission_gives_nothing(firm, monkeypatch):  # noqa: F811
+    from test_sbir_limits import Firm
+    subs = sub_tests.accepted(firm, ("DEMO-C01-01",))
+    own_action(firm, "kept-review")
+    ref = subs["DEMO-C01-01"]
+    assert mine(firm, "kept-review", ref, "fill", AGENT, WF)["sections"]
+    with acting.at_a_page(firm.member("priya")):
+        Firm(firm, open=ref).keep("batch", read(firm, ref)["batch"]["reference"])
+    assert mine(firm, "kept-review", ref, "fill", AGENT, WF)["sections"] == []
+    assert sections(firm, ref) == {}   # nor is a person who is on the limit, whose answer is read by whoever opens the submission
+
+
+def reword(h, ref, old, new):
+    """The lead changes words in the batch's Word document."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(file_of(h, ref))) as was, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for item in was.infolist():
+            data = was.read(item.filename)
+            if item.filename == "word/document.xml":
+                assert old.encode() in data
+                data = data.replace(old.encode(), new.encode())
+            zf.writestr(item, data)
+    put_file(h, ref, out.getvalue())
+
+
+@pytest.mark.parametrize("lead", ["as written", "reworded", "gone"])
+def test_a_submission_is_given_its_topic_s_research_as_it_stands_in_the_document(team, lead):  # noqa: F811
+    ref = research.researched(team)
+    picked = research.rated(team, ref)
+    if lead == "reworded":
+        reword(team, ref, "Not established by the stand-in.", "The lead wrote this.")
+    if lead == "gone":
+        reword(team, ref, "Research from the web", "Notes")
+    research.assign_topics(team, ref, {picked[0]: "ethan"})
+    decide(team, "priya", ref, BATCH, "assign", "accept")
+    sref = f"SbirPackage/{research.submission(team, picked[0])['id']}"
+    own_action(team, "kept-review")
+    want = research.brief(team, picked[0])
+    got = sections(team, sref)
+    assert ("research" in want) == (lead != "gone") == ("research" in got)
+    assert ("The lead wrote this." in got.get("research", "")) == (lead == "reworded")
+    if "research" in got:
+        assert "NEVER evidence of what the company has done" in got["research"]
+        assert "The questions it set itself" not in got["research"]
+        theirs_words = unframed(want["research"]).replace("#", "").split()
+        assert got["research"].replace("#", "").split() == theirs_words
