@@ -32,7 +32,6 @@
   "plural": "Controlled documents",
   "scheme": "documents",
   "date": "effective",
-  "flag": "status",
   "version": "revision",
   "order": 10,
   "unique": [

@@ -23,7 +23,6 @@
   "plural": "Document packages",
   "scheme": "documents",
   "title": "{title}",
-  "flag": "status",
   "order": 13,
   "layout": "record",
   "summary": "A folder of documents worked on together, approved once and released together.",

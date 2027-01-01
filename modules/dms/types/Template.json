@@ -30,7 +30,6 @@
   "scheme": "documents",
   "title": "{title}",
   "date": "effective",
-  "flag": "status",
   "version": "revision",
   "order": 12,
   "layout": "record",

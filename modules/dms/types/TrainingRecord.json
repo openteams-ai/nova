@@ -18,7 +18,6 @@
   "plural": "Training records",
   "scheme": "documents",
   "date": "due_on",
-  "flag": "status",
   "order": 20,
   "title": "{document_title}[, revision {revision}][: {trainee_name}]",
   "unique": [
