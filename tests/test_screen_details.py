@@ -47,7 +47,7 @@ def test_a_placed_tab_reads_a_block_where_it_stands():
 
 
 @pytest.mark.parametrize("entry, says", [
-    ({"widget": "chart", "fields": ["name"]}, "there is no widget 'chart' (a screen has: details, list, board, number)"),
+    ({"widget": "chart", "fields": ["name"]}, "there is no widget 'chart' (a screen has: details, list, board, number, picture)"),
     ({"widget": "details"}, "shows at least one field"),
     (details(), "shows at least one field"),
     (details("name", "name"), "has name twice"),

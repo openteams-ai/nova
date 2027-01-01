@@ -4170,6 +4170,7 @@ class CatalogMixin:
         for x in items:
             self._check_writer(x["kind"], actor, x["id"], x["source"])
             self._setup_sends(actor, x["kind"], x["id"], note)
+        items = [{**x, "source": screen_widgets.kept(self, actor, x["id"], x["source"])} if x["kind"] == "screen" else x for x in items]
         with self.db:
             got = self._fit_together(items, "the definitions have problems together: nothing was proposed", actor)
             built_on = {(x["kind"], f"{x['id']}@{x['based_on']}") for x in items if x.get("based_on") is not None}

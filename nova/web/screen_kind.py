@@ -20,7 +20,7 @@ import re
 import urllib.parse
 from html import escape as e
 
-from .. import hooks, remarks, schema, screen_widgets, specifications, views_query, visibility
+from .. import hooks, pictures, remarks, schema, screen_widgets, specifications, views_query, visibility
 from .. import screens as screensmod
 from .. import specification_effects as effects
 from ..workflows import DefinitionError
@@ -371,7 +371,8 @@ class ScreenKind(CanvasKind):
         problems: list[str] = []
         try:
             problems += self.taken(real)
-            self.hub.check_definition("screen", real)
+            made = self.hub.check_definition("screen", real)
+            screen_widgets.kept(self.hub, self.me, made.id, real)   # a picture they may name
         except Exception as exc:  # noqa: BLE001 - every problem, in plain words
             problems += getattr(exc, "problems", None) or [str(exc)]
         try:
@@ -461,6 +462,18 @@ class ScreenKind(CanvasKind):
         drawn = details_widget({"title": str(block.get("title") or "")}, cells)
         return {"html": said + (drawn or '<p class="muted">No field in it yet: tick some in its settings.</p>'), "bad": bool(about or gone)}
 
+    def _picture_block(self, block: dict) -> dict:
+        """A picture as the canvas shows it: drawn as on a view's canvas, with no frame."""
+        said, me = block.get("said") or {}, self.me
+        if said.get("closed"):
+            return {"html": f'<p class="muted">{pictures.NOT_OPEN.capitalize()}. It stays as it is.</p>'}
+        ref, version = str(said.get("picture") or ""), said.get("version")
+        rec = pictures.at_version(self.hub, me, ref, version) if version is None or type(version) is int else None
+        if rec is None:
+            return {"html": '<p class="muted">There is no picture that you may open here: choose one in its settings.</p>', "bad": True}
+        one = {"picture": ref, "title": str(block.get("title") or "").strip() or self.hub.title(rec), "rec": rec}
+        return {"html": self.app.picture_tile(me, one, "Picture", live=False)}
+
     def _listing(self, req, block: dict, sid: str) -> dict:
         """A list, a board or a number as the page of an example record draws it: the first record of the type that the person
         may open."""
@@ -468,6 +481,8 @@ class ScreenKind(CanvasKind):
         about = [p for p in self.said if f"{name} widget" in p]
         if about:
             return {"html": "".join(f'<ul class="dz-wp"><li>{e(p)}</li></ul>' for p in about), "bad": True}
+        if name == "picture":
+            return self._picture_block(block)
         if self.hub.may_read(me, self.rt.id) and (found := self.hub.search_records(me, self.rt.id, limit=1)):
             example = found[0]
             said = dict(block.get("said") or {})
@@ -608,6 +623,7 @@ class ScreenPages:
         drafts = self.hub.drafts("screen", did)
         mine = next((v for v in drafts if v["author"] == req["me"]["id"]), None) or next((v for v in drafts if v["version"] == begun), None)
         row = mine or next((v for v in rows if v["status"] == "active"), None) or max(rows, key=lambda v: v["version"])
+        [row] = screen_widgets.rows_told(self.hub, req["me"], [row])
         return schema.own_text(row["source"]), (mine or {}).get("note", ""), row
 
     def _screen_kind(self, req, sid: str, tid: str, use: str, begun: int | None) -> ScreenKind:
@@ -659,7 +675,7 @@ class ScreenPages:
                 "page": kind.is_page(held["screen"]), "draft": "/api/define/screen-draft",
                 "extra": {"screen": did, "for": tid, "use": use, "begun_from": begun},
                 "lists": kind.lists(), "subject": tid in self.hub.subject_types(), "gives": list_actions.offered(self.hub, tid),
-                "viewers": kind.viewers()}
+                "viewers": kind.viewers(), "pictures": self._pictures(me, None)}
         probs = ('<div class="flash error" role="alert"><p>It was not saved. Fix these first:</p><ul>'
                  + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         name = self._name_of("screen", did, self.hub.definition_versions("screen", did)) if did else ""

@@ -15,7 +15,7 @@ a proposal built on another does, so whoever wrote either text is no second pers
 
 from __future__ import annotations
 
-from . import actions, agent_writes, blocks, gates, remarks, schema, settings_forms
+from . import actions, agent_writes, blocks, gates, remarks, schema, screen_widgets, settings_forms
 from .catalog import DEFINITIONS
 from .db import utcnow
 from .definition_records import type_of
@@ -79,6 +79,8 @@ class DefinitionDraftsMixin:
             raise Invalid("a draft is kept once it has an id", [f"id: give the {self._called_kind(kind)} an id of its own, of "
                                                                 f"{'' if kind == 'type' else 'lower-case '}letters, digits and dashes"])
         self._check_writer(kind, actor, did, source)
+        if kind == "screen":
+            source = screen_widgets.kept(self, actor, did, source)
         table, col = self.KINDS[kind]
         with self.db:
             row = self._draft_row(actor, kind, did, version) if version is not None else None

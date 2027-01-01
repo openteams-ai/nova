@@ -1136,6 +1136,19 @@ its `email` field is narrowed here: write only what changes):
   20 lines at most (a board: 20 in each column), then **All of them** where a list's filters can say which they are. A reader
   sees only the records they may open and the fields they may read, in the counts and totals too.
   A `list` may instead name [an action that gives a list](#an-action-that-gives-a-list).
+- **Picture**, on a page only: [a picture of data](#a-picture-of-your-data-and-the-drawing-it-is-drawn-with), said as a view's
+  widget says it. Pick **Picture** under *Pictures*, then which one; in the text it is its address, and `version` keeps it as it
+  was then:
+
+  ```json
+  {"widget": "picture", "picture": "SpacePicture/9f2c41d07a1b", "version": 3, "width": 6}
+  ```
+
+  It draws what it draws in its own space, whatever record the page is of. Whoever may not open it sees nothing in its place,
+  and wherever they read the screen (its page, its text and history, the editor, the chat) it is *a picture that is not open to
+  you*, without its address or title. They may move it, say when it shows or take it off, and change nothing else of it.
+  Somebody who changes a screen names only pictures that they may open. A screen beside the page can hold one too; a screen for
+  any type of record cannot.
 - **Document viewer**, on a page only: a file of the record, shown where the screen puts it and not at the top of the page. The
   palette offers it while a connector that shows files is installed (Collabora) and the record type has a field that holds a
   file; its settings are a title (or none) and which field. In the text it is the connector's name with `.viewer`, and `of`, the

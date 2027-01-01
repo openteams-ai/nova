@@ -14089,6 +14089,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         approval is not passed over this way: it would be left behind. ``shortcut=False`` never takes that way: a change
         a model wrote (from the chat) always waits for a second policy owner, whoever made it."""
         self._check_writer(kind, actor, did, source)
+        if kind == "screen":
+            source = screen_widgets.kept(self, actor, did, source)
         row = self._active_row(kind, did)
         written = self._written(source)
         table, col = self.KINDS[kind]

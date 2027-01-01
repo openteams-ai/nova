@@ -17,7 +17,7 @@ import dataclasses
 import difflib
 import urllib.parse
 
-from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, mcp_shapes, remarks, schema, schema_export, setup_flow, specification_set, specifications
+from . import acting, approved, blocks, chat_asks, config_ops, gates, mcp, mcp_names, mcp_shapes, remarks, schema, schema_export, screen_widgets, setup_flow, specification_set, specifications
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound, _and
 from .view_records import OUTSIDE_ITS_SPACE, data_of, groups_of
@@ -184,6 +184,19 @@ class Kind:
         """The versions this member wrote, the newest first."""
         table, col = self.table(hub)
         return [{**r, "id": r[col]} for r in hub.db[table].find({"author": member["id"]}, sort=[("created_at", -1)])]
+
+
+class ScreenKind(Kind):
+    """A screen's text is told as its pages tell it: a picture on it that the member may not open is not named (``screen_widgets.told``)."""
+    def row(self, hub, member: dict, did: str, version: int | None = None) -> dict | None:
+        row = super().row(hub, member, did, version)
+        return row and {**row, "source": screen_widgets.told(hub, member, did, row["source"])}
+
+    def checked(self, hub, member: dict, got: dict) -> None:
+        try:
+            screen_widgets.kept(hub, member, got["id"], got["text"])
+        except Invalid as exc:
+            got["problems"] += exc.problems
 
 
 class WorkflowKind(Kind):
@@ -545,7 +558,7 @@ class SpecificationKind(Kind):
 
 KINDS = {k.id: k for k in (Kind("type", "record type", "/define/types/{}#v{}"), WorkflowKind("workflow", "workflow", "/workflows/{}#v{}"),
                            ViewKind("view", "view", "/define/views/{}#v{}"),
-                           Kind("screen", "screen", "/define/screens/{}#v{}", ops=False),
+                           ScreenKind("screen", "screen", "/define/screens/{}#v{}", ops=False),
                            Kind("skill", "skill", "/define/skills/{}#v{}", ops=False),
                            GateKind("gate", "gate", "/define/gates/{}#v{}", ops=False),
                            Kind("settings", "settings page", "/define/settings/{}#v{}", ops=False),

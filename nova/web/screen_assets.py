@@ -139,6 +139,23 @@ window.PH.canvas(root, (c) => {
       } }), " ", label)));
     panel.append(el("fieldset", { class: "dz-fields" }, el("legend", {}, "Shown beside the name"), el("ul", {}, rows)));
   }
+  // a picture: which one; it draws what it draws in its own space, whatever record the page is of
+  const pictureOf = (ref) => boot.pictures.find((p) => p.ref === ref);
+  function picturePanel(panel, w) {
+    const said = w.said;
+    if (said.closed) { panel.append(note("A picture that is not open to you. It stays as it is.")); return; }
+    const redraw = () => { c.drawCanvas(); c.drawPanel(); c.changed(true); };
+    const now = pictureOf(said.picture), known = boot.pictures.map((p) => [p.ref, p.label]);
+    if (said.picture && !now) known.unshift([said.picture, said.picture]);
+    panel.append(title("Title", "dz-w-title", w.title, (v) => { w.title = v; c.drawCanvas(); c.changed(); }));
+    if (!known.length) { panel.append(note("There is no picture that you may open yet.")); return; }
+    const s = c.choose(known, said.picture, (v) => { const p = pictureOf(v); if (p) { said.picture = p.ref; said.version = p.version; redraw(); } });
+    s.id = "dz-w-picture";
+    panel.append(field("Picture", s, "Its own title is used unless you give one. Whoever may not open it sees nothing here."));
+    if (said.version) panel.append(note(`The page shows version ${said.version}: a later change to the picture is not shown until the screen is changed.`));
+    if (now && said.version && now.version !== said.version) panel.append(el("button", { type: "button", class: "secondary", id: "dz-newest",
+      onclick: () => { said.version = now.version; redraw(); } }, `Show version ${now.version}, the newest`));
+  }
   // when a widget is there: a condition as a view's is, asked of the record of the page
   function whenPanel(panel, w) {
     const s = input(w.when || "", (v) => { if (v) w.when = v; else delete w.when; c.changed(); }, { id: "dz-w-when", spellcheck: "false" });
@@ -164,6 +181,7 @@ window.PH.canvas(root, (c) => {
     palette: () => [...(page() ? [...Object.entries(LISTS).map(([k, [label, about, glyph]]) => ({ id: "widget:" + k, label, about, glyph,
       group: "Lists and numbers" })), ...(files().length ? (boot.viewers || []).map((v) => ({ id: "widget:" + v.id, label: v.label,
         about: "A file of the record, to read or edit", glyph: "⎙", group: "Files" })) : []),
+      { id: "widget:picture", label: "Picture", about: "A picture of data", glyph: "▨", group: "Pictures" },
       { id: "widget:details", label: "Details", about: "Many fields in little room", glyph: "▤", group: "Fields" }] : []),
       ...Object.entries(F).filter(([n, f]) => f.offered && !placed().has(n))
         .map(([n, f]) => ({ id: n, label: f.label, about: f.kind, glyph: f.glyph, group: page() ? "Fields" : undefined }))],
@@ -171,13 +189,17 @@ window.PH.canvas(root, (c) => {
       if (!id.startsWith("widget:")) return { field: id, is: id };
       const k = id.slice(7);
       if (k === "details") return { widget: k, title: "", fields: [], names: {} };
+      if (k === "picture") {
+        const p = boot.pictures[0];
+        return { widget: k, title: "", said: p ? { picture: p.ref, version: p.version } : {} };
+      }
       if ((boot.viewers || []).some((v) => v.id === k)) return { widget: k, title: "", of: files()[0][0], shows: files()[0][0] };
       const first = boot.lists.find((t) => t.points) || null;
       return { widget: k, title: "", said: fresh(k, first && first.id) };
     },
     of: (w) => (w.widget ? "widget" : of(w) ? of(w).type : "unknown"),
-    label: (w) => (isViewer(w) ? viewerName(w) : LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
-    title: (w) => (isViewer(w) ? w.title || shownOf(w) : LISTS[w.widget] ? w.title || (given(w.said.action) || ofType(w.said.type) || { title: LISTS[w.widget][0] })[w.said.action ? "title" : "label"] || LISTS[w.widget][0]
+    label: (w) => (isViewer(w) ? viewerName(w) : w.widget === "picture" ? "Picture" : LISTS[w.widget] ? LISTS[w.widget][0] : w.widget ? "Details" : of(w) ? of(w).kind : "Field"),
+    title: (w) => (isViewer(w) ? w.title || shownOf(w) : w.widget === "picture" ? w.title || (pictureOf(w.said.picture) || { label: "Picture" }).label : LISTS[w.widget] ? w.title || (given(w.said.action) || ofType(w.said.type) || { title: LISTS[w.widget][0] })[w.said.action ? "title" : "label"] || LISTS[w.widget][0]
       : w.widget ? w.title || `${w.fields.length} field${w.fields.length === 1 ? "" : "s"}`
       : of(w) ? of(w).label : String(w.field).startsWith("~") ? "A field you can't see" : w.field),
     panelWhole: (panel) => {
@@ -195,7 +217,7 @@ window.PH.canvas(root, (c) => {
     },
     panelBlock: (panel, w) => {
       if (w.widget) {
-        if (isViewer(w)) viewerPanel(panel, w); else if (LISTS[w.widget]) listPanel(panel, w); else detailsPanel(panel, w);
+        if (isViewer(w)) viewerPanel(panel, w); else if (w.widget === "picture") picturePanel(panel, w); else if (LISTS[w.widget]) listPanel(panel, w); else detailsPanel(panel, w);
         if (!w.locked) whenPanel(panel, w);
         return;
       }

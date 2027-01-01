@@ -8,7 +8,7 @@ import difflib
 from html import escape as e
 from typing import NamedTuple
 
-from .. import remarks, schema, text_files
+from .. import remarks, schema, screen_widgets, text_files
 from ..catalog import DEFINITIONS
 from ..definition_drafts import DRAFTED
 
@@ -74,6 +74,8 @@ class DraftPages:
         """The text an editor opens with, its note and its version: the reader's own draft, else the one they begin from; none, and it
         opens with what is in force."""
         rows = self.hub.drafts(kind, did) if did else []
+        if kind == "screen":
+            rows = screen_widgets.rows_told(self.hub, req["me"], rows)
         mine = next((v for v in rows if v["author"] == req["me"]["id"]), None)
         if mine:
             return _own(kind, mine["source"]), mine["note"], mine["version"]

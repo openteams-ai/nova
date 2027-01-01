@@ -15,7 +15,7 @@ import unicodedata
 import urllib.parse
 from html import escape as e
 
-from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines, screen_rows
+from .. import agent_reads, actions, approval_rules, blocks, remarks, permission_lines, screen_rows, screen_widgets
 from .. import schema
 from .. import screens as screensmod
 from .. import decimals
@@ -257,6 +257,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         kind, title, _ = KINDS[kinds]
         hub, me = self.hub, req["me"]
         versions = hub.definition_versions(kind, did)
+        if kind == "screen":
+            versions = screen_widgets.rows_told(hub, me, versions)
         active = next((v for v in versions if v["status"] == "active"), None)
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
@@ -574,6 +576,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         in force, by the store's counters of them (any write to one raises it); the members, whose agents a graph names; and the
         records its types are checked against, by how many there are and the last one written. None when it cannot be told."""
         db = self.hub.db
+        # a screen with a picture reads otherwise for whoever may not open it (``screen_widgets.told``): never kept for the next reader
+        if any(kind == "screen" and any("picture" in r["source"] for r in self.hub.definition_versions(kind, did)) for kind, did, _ in parts):
+            return None
         if (written := db.written()) is None:
             return None
         texts = [(kind, did, row["version"], hashlib.sha256(row["source"].encode()).hexdigest()) for kind, did, row in parts]
@@ -590,6 +595,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         """One definition of the change, drawn while all of them stand as if in force. ``got``: what ``Hub.check_together`` said
         of it; ``unfit``: something is wrong with one of them, so what this one changes may not have been worked out;
         ``versions`` and ``was``: its versions, and the record type in force, from before; ``said``: its own note is said here."""
+        if kind == "screen":
+            [row], versions = (screen_widgets.rows_told(self.hub, self._local.me, x) for x in ([row], versions))
         active = next((x for x in versions if x["status"] == "active"), None)
         wrong = [*got["problems"], *got["broken"]]
         if row.get("named_in"):   # it is named with this change, as said below
@@ -1051,6 +1058,8 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             in_force = now.source if now else None
         else:
             in_force = self._in_force(kind, did)
+            if kind == "screen" and in_force:
+                in_force = screen_widgets.told(self.hub, req["me"], did, in_force)
         additions = schema.module_additions(in_force or "")
         begun = self._begun(req, kind, did)
         written, said, _ = self._draft_opened(req, kind, did) if source is None else (None, "", None)
@@ -1178,7 +1187,12 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
 
     def _check_text(self, kind: str, source: str, space: str | None = None, member: dict | None = None) -> None:
         """DefinitionError with every problem of a text, a view's as it stands in its ``space``."""
-        self.hub.check_view_text(source, space, member) if kind == "view" else self.hub.check_definition(kind, source)
+        if kind == "view":
+            self.hub.check_view_text(source, space, member)
+            return
+        made = self.hub.check_definition(kind, source)
+        if kind == "screen" and member:
+            screen_widgets.kept(self.hub, member, made.id, source)   # a picture they may name
 
     def _check_status(self, kind, source, space: str | None = None, member: dict | None = None) -> str:
         """The check's verdict on the text as the page opens, rendered here so the page never depends on a

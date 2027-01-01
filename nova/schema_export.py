@@ -134,7 +134,9 @@ def _entry(widgets: bool = False) -> dict:
         "widget": {"enum": ["details"]}, "fields": _list({"type": "string"}), **said}}
     listed = [{"type": "object", "required": ["widget", "type"], "additionalProperties": False, "properties": {
         "widget": {"enum": [name]}, **{k: {"type": "array"} if k == "columns" else {"type": "boolean"} if k == "descending" else
-                                        {"type": "string"} for k in keys if k != "action"}, **said}} for name, keys in screen_widgets.SAYS.items()]
+                                        {"type": "string"} for k in keys if k != "action"}, **said}} for name, keys in screen_widgets.SAYS.items() if name != "picture"]
+    listed += [{"type": "object", "required": ["widget"], "additionalProperties": False, "properties": {   # (``closed``: as one is told)
+        "widget": {"enum": ["picture"]}, "picture": {"type": "string"}, "version": n, "closed": {"type": "string"}, **said}}]
     listed += [{"type": "object", "required": ["widget", "of"], "additionalProperties": False, "properties": {
         "widget": {"type": "string", "pattern": f"^{schema.VIEWER_WIDGET.pattern}$"}, "of": {"type": "string"}, **said}}]
     listed += [{"type": "object", "required": ["widget", "action"], "additionalProperties": False, "properties": {

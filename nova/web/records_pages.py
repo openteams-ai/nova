@@ -1020,6 +1020,11 @@ class RecordPages:
             return f'<div class="scr-listed">{self.listed_later(widget["title"], key, self.listed_screen_address(sid, key, ref))}</div>'
         try:
             _, ctx, w = screen_widgets.drawn(self.hub, me, widget, sid, rt.id, ref)
+            if w["kind"] == "picture":   # in its own space, whatever the page is of; one they may not open leaves nothing
+                if w["absent"]:
+                    return ""
+                req["_pictured"] = True   # the page needs what draws it (``pictured``)
+                return f'<div class="scr-listed">{self.view_widget(req, me, w)}</div>'
             self.widget_locks(me, [w], ref)
             if quiet and w["kind"] != "count" and w.get("total") == 0 and not w.get("note"):
                 return ""
@@ -4647,6 +4652,8 @@ class RecordPages:
             if f["path"] in above and not twice and not req["query"].get("edit"):
                 return ""  # the header says it; "All values" has it
             return self.wide_row(self._kv_row(f, face))
+        # a page shown again after a refusal starts no frame: asked before its screen draws a picture
+        again = req["_again"] = bool(error or kept or (req.get("_work") or {}).get("error"))
         listed: list = []   # the lists, boards and numbers drawn on the tab read
         # a file the screen shows in a viewer widget is there and not at the top of the page
         placed = set() if view is None or gone_whole or req["query"].get("edit") else schema.viewed(view.tabs)
@@ -4663,8 +4670,10 @@ class RecordPages:
                 attachable = may_write and not locked and held is None and not someone
                 return self._viewer_widget(me, rt, widget, face, unseen,
                                            attach_below=(on_screen[0]["label"] if on_screen else "Details") if attachable else "")
-            listed.append(self._listing_block(req, me, rt, widget, ref, view.id))
-            return listed[-1]
+            drawn = self._listing_block(req, me, rt, widget, ref, view.id)
+            if widget["widget"] != "picture":   # (a picture says itself that some records may not be shown)
+                listed.append(drawn)
+            return drawn
         if view is not None:  # its view screen, in its order: the first tab (the others are tabs of the page: ``_screen_tab``), else all of it
             on = on_screen[:1] or view.tabs
             groups = [(t["label"], laid_rows(t, [rt.field(n) for n in t["fields"]], row, lambda w: block(w, True))) for t in on]
@@ -4903,10 +4912,9 @@ class RecordPages:
         content.append(graphs)
         if not editing and not gone_whole and not retired:
             content.append(self._clock_said(rt, rec))
-        # a picture of data; a page shown again after a refusal has its data alone, and starts no frame
-        again = error or kept or (req.get("_work") or {}).get("error")
+        # a picture of data (``again``, above: a page shown again after a refusal has its data alone, and starts no frame)
         pictured = rt.is_a(pictures.PICTURE) and not gone_whole and not retired
-        req["_again"], req["_pictured"] = bool(again), pictured   # (a view of pictures on one of its tabs says so too)
+        req["_pictured"] = pictured or bool(req.get("_pictured"))   # (a picture on its screen, or on a view on one of its tabs)
         if pictured:
             content.append(self.picture_html(me, rt, face, ref, live=not again))
         # a record with no file yet gets a box saying so (a page's text is its content); who it waits for is said once,

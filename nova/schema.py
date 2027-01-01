@@ -3418,7 +3418,7 @@ SCREEN_COLUMNS, SCREEN_ROWS, SCREEN_HEIGHT = 12, 200, 24   # a screen's grid: th
 ENTRY = 'a name, or {"field": "client", "width": 6}'
 # what a page may hold beside single fields: {"widget": "details", "title": "At a glance", "fields": ["client", "due"], "width": 12}
 # and a list, a board or a number of other records, said as a view's widget says it (``nova/screen_widgets.py``)
-SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number"}   # name -> what it is called
+SCREEN_WIDGETS = {"details": "Details", "list": "List", "board": "Board", "number": "Number", "picture": "Picture"}   # name -> what it is called
 WIDGET_KEYS = {"widget", "title", "width", "at", "remark", "when"}   # of every widget; ``details`` has ``fields``, the others what they say
 # and a file of the record in a part's own viewer (#771): {"widget": "<connector>.viewer", "of": "file"}. The name is that of the connector
 # whose viewer it is, installed here or not, so that a screen outlives the connector it names
