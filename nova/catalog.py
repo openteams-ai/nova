@@ -4162,12 +4162,14 @@ class CatalogMixin:
                 before[kind, did], new)
         types = [did for kind, did in given if kind == "type"]
         flows = {did for kind, did in given if kind == "workflow"}
-        before = {n: in_force(*n) for n in given}
-        held = {n: self._workflows_broken_by(*n, flows) for n in given}
+        with self._rows_for_a_walk():   # (also where this request has changed a definition, or tried some, before)
+            before = {n: in_force(*n) for n in given}
+            held = {n: self._workflows_broken_by(*n, flows) for n in given}
         trial = self.__dict__.setdefault("_trial", threading.local())
         # (who may sign is compared with what it is before any of these are in force: ``workflow_says.signing_changes``)
         signed_before = workflow_says.signers_now(self, tuple(flows)) if flows or types else None
-        with self._as_if_in_force([(*n, out[n]["source"]) for n in given]):
+        # (nothing below writes a definition, so each row is read once: with many of them a check reads the same few thousands of times)
+        with self._as_if_in_force([(*n, out[n]["source"]) for n in given]), self._rows_for_a_walk():
             trial.signers = signed_before
             unread = {did: ps for did in types if (ps := problems_of(lambda: self._def_get("type", did)))}
             unread.update({did: got["problems"] for (kind, did), got in out.items() if kind == "type" and got["problems"]})
@@ -4432,10 +4434,11 @@ class CatalogMixin:
                 self.give_workflows(did)
             moving = []
             # read before any is in force, as all of them will be: one may name what only another brings, such as a state
-            with self._as_if_in_force([(kind, did, row["source"]) for kind, did, row in rows]):
+            with self._as_if_in_force([(kind, did, row["source"]) for kind, did, row in rows]), self._rows_for_a_walk():
                 read = {(kind, did): self._read_to_sign(kind, row["source"]) for kind, did, row in rows}
             for kind, did, row in rows:
-                said, extra = self._signs(kind, row, read[kind, did], meaning, self._others_together(kind, row), actor=actor)
+                with self._rows_for_a_walk():   # (each one put in force forgets what was read)
+                    said, extra = self._signs(kind, row, read[kind, did], meaning, self._others_together(kind, row), actor=actor)
                 if kind == "workflow":
                     going, chose = state_moves.before_version(self, actor, did, row, read[kind, did],
                                                               (records_seen or {}).get(did))

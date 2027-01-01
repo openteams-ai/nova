@@ -15139,8 +15139,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not name:
             return False
         if name in (self.pack.actions if self.pack else {}):
-            return self.db.action_versions.exists({"action_id": name, "status": "active"})
-        return name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and self.db.action_versions.exists({"action_id": name})
+            return self._row_once(("action in force", name), lambda: self.db.action_versions.exists({"action_id": name, "status": "active"}))
+        return name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and \
+            self._row_once(("action ever", name), lambda: self.db.action_versions.exists({"action_id": name}))
 
     def refuses_late(self, wf) -> list[str]:
         """The ways out of ``wf`` on which an action that may refuse stands after one that writes: a refusal there is a failed step, not
@@ -15570,12 +15571,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def action(self, aid: str, version: int | None = None) -> tuple[actionsmod.Action, dict]:
         """An own action, as approved: its active version, or ``version``. Fails closed (``_require_sealed``).
 
-        The row is read, and its seal asked for, each time. What its text says is worked out once a text and shared by
-        whoever asks: nothing changes an ``Action`` it is handed (a changed one is a copy, ``dataclasses.replace``)."""
+        The row is read once a request, as a workflow's is (``_row_once``), and its seal asked for each time. What its text says is worked
+        out once a text and shared by whoever asks: nothing changes an ``Action`` it is handed (a changed one is a copy, ``dataclasses.replace``)."""
         if version is None:
-            row = self.db.action_versions.find_one({"action_id": aid, "status": "active"})
+            row = self._row_once(("row", "action", aid), lambda: self.db.action_versions.find_one({"action_id": aid, "status": "active"}))
         else:
-            row = self.db.action_versions.get(f"{aid}@{version}")
+            row = self._row_once(("row", "action", aid, version), lambda: self.db.action_versions.get(f"{aid}@{version}"))
         if not row:
             raise NotFound(f"there is no action {aid!r}" + (f" version {version}" if version else ""))
         if row["status"] in ("active", "retired"):
