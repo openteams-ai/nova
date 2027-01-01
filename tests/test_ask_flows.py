@@ -389,7 +389,7 @@ def test_who_approves_a_setting_as_before(yard):  # noqa: F811
     settle(yard, "rana", v, "nobody else is in today")
 
 
-KINDS_OF_ACCESS = ["access", "own_access", "space_permissions", "group", "sign_in", "setting", "overlay"]
+KINDS_OF_ACCESS = ["access", "space_permissions", "group", "sign_in", "setting", "overlay"]
 
 
 def waiting_row(hub, kind: str) -> dict:

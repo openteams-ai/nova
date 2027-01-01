@@ -10701,14 +10701,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         decided = schema.decided_by_move(rt)
         if not decided or self._by_workflow(member, run_id) or getattr(self, "_upgrading", False):
             return
-        old = schema.first(before, rt.lifecycle["path"]) if before else None
-        new = schema.first(after, rt.lifecycle["path"])
+        at = (rt.lifecycle or {}).get("path")   # (none: a kind whose own workflow has no states, and what its family's moves ask nothing gives)
+        old, new = (schema.first(rec, at) if rec and at else None for rec in (before, after))
         t = rt.transition(old, new) if before and old != new else None
         said = lambda rec, path: [v for v in schema.get(rec, path) if v not in (None, "", [], {})]
         for n, moves in decided.items():
             f = rt.field(n)
             if said(before, f["path"]) != said(after, f["path"]) and not (t and n in t["asks"]) and n not in screen:
-                raise Invalid(f"{f['label']} is given by the move that asks for it ({' or '.join(moves)}), not "
+                raise Invalid(f"{f['label']} is given by the move that asks for it{f" ({' or '.join(moves)})" if moves else ""}, not "
                               f"written by hand")
 
     def _check_number_kept(self, rt, before: dict | None, after: dict) -> None:

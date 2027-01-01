@@ -52,7 +52,7 @@ def test_a_released_or_superseded_document_keeps_its_number_and_the_refusal_says
 FORM_FILED = json.dumps({"id": "form-filed", "title": "File a form", "record": "Document",
                          "start": {"label": "Filed", "do": [{"id": "note", "action": "context.set"}]}})
 FORM = {"id": "Form", "extends": "Document", "key": "FRM", "label": "Form", "plural": "Forms",
-        "workflow": {"id": "form-filed", "when": "record.status == 'draft'"}}
+        "workflow": {"id": "form-filed"}}   # (which has no states: nor has a Form)
 
 
 def _forms(h) -> int:
@@ -76,6 +76,8 @@ def test_a_document_made_again_from_a_template_or_a_folder_starts_its_kind_s_own
     where = space(h, "Forms")
     h.create_record(sam, "Form", {"title": "A loose form", "owned_by": link(ref(where)), "keeper": "sam"})
     assert _forms(h) == 1                                  # made by hand outside a package
+    with pytest.raises(Invalid, match="given by the move that asks for it, not written by hand"):   # a Form has no such move
+        h.create_record(sam, "Form", {"title": "A torn form", "owned_by": link(ref(where)), "keeper": "sam", "discarded_because": "Torn"})
     t = template(h, "sam", "Forms pack", space(h, "Templates"))
     h.create_record(sam, "Form", {"title": "Intake form", "owned_by": link(ref(t)), "parent": link(ref(t)), "keeper": "sam"})
     assert _forms(h) == 2                                  # and in a template
