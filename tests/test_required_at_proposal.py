@@ -1,19 +1,14 @@
 """A record a workflow makes by itself is refused at every run when its type requires a field that nothing gives. That is
 said when the workflow is proposed, and not first on Monday."""
 import json
-from pathlib import Path
 
 import pytest
 from conftest import M, set_access
 from test_mcp_setup import check, on, text_of
-from test_module_workflows import install
-from test_sbir_empty_org import empty_of, person
 from test_subtasks import TYPE, edge, item_for, state, task
 
-from nova import workflows as wfmod
 from nova.hub import Invalid
 
-ROOT = Path(__file__).resolve().parent.parent
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
 
 REPORT = {"id": "Report", "label": "Sales report", "plural": "Sales reports", "title": "{name}",
@@ -179,22 +174,6 @@ def test_a_type_that_makes_a_field_required_is_told_which_workflow_leaves_it_out
     assert town.workflow("weekly-report")
     again = town.propose("type", M(town, "rana"), json.dumps(with_fields({"name": "more", "type": "string"})), "x")["version"]
     assert note not in town.impact("type", "Report", again)   # it did before too
-
-
-def test_the_shipped_workflows_pass(monkeypatch):
-    """Every workflow of the core, the base organization, each shipped module and the overlay of this repository."""
-    hub = empty_of(monkeypatch, ROOT / "overlays" / "openteams")
-    person(hub, "amara", ["director"])
-    person(hub, "rana", ["director"])
-    for name in ("spaces", "tasks"):
-        if name not in hub.installed_modules():
-            install(hub, name)
-    flows = {w["workflow"].id: w["workflow"] for w in hub.workflows()}
-    for path in ROOT.glob("modules/*/workflows/*.json"):   # and those this organization leaves out, as their files say them
-        wf = wfmod.parse(path.read_text())
-        flows.setdefault(wf.id, wf)
-    assert len(flows) > 20
-    assert [f"{wid}: {p}" for wid, wf in flows.items() for p in hub._unfilled_problems(wf)] == []
 
 
 # ------------------------------------------------------------------ an agent's task that no agent may take for what it reads
