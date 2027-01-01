@@ -8,7 +8,7 @@ import pytest
 from builders import sbir_switch
 from builders.sbir import sbir_code
 from conftest import quiet
-from nova import acting
+from nova import acting, list_actions
 from nova.hub import Invalid
 from nova.agents.runner import run_all_local
 from test_dms_templates import fake  # noqa: F401 - fake is a fixture
@@ -136,9 +136,10 @@ def test_a_batch_begun_before_finishes_on_its_version_and_its_submission_is_aske
     assert run_of(h, batch, "sbir-batch")["version"] == 1 and read(h, batch)["status"] == "released"
     (sub,) = [f"SbirPackage/{p['id']}" for p in h.records.search("SbirPackage", limit=None)]
     assert run_of(h, sub, WF)["version"] == 2
-    def card(point):   # what the module reads of what is still open reads the new run too
-        if point == "drafting":
-            assert sbir_code(h).screen.look(h, h.member("priya"), sub, read(h, sub))["at"]["state"] == "drafting"
+    def card(point):   # the module's list of what is still open reads the new run too
+        if point in ("filling", "drafting"):
+            rows = list_actions.worked_out(h, h.member("priya"), "sbir.still-open", sub)["rows"]
+            assert [r["cells"][1] for r in rows] == (["Fields still to fill"] if point == "filling" else []), (point, rows)
     to_the_end(h, sub, card)
     assert all(skipped == (version > 1) for _, version, skipped in seen), seen
     assert {v for _, v, _ in seen} == {1, 2}, seen
