@@ -1,0 +1,55 @@
+{
+  "remark": "sbir.write-dossier as an action of an organization's own (#770): it only works out the document's words, and document control's own write (dms.write-words, through it) puts them into the submission's dossier field. The module does not run it yet.",
+  "id": "sbir.write-dossier",
+  "title": "Work out the deep research",
+  "summary": "Puts what the analyst kept on each research area into one text, under fixed headings. It writes nothing.",
+  "record": "SbirPackage",
+  "reads": ["title"],
+  "organization": ["sbir.research_areas"],
+  "params": [
+    {
+      "name": "argument",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "risks",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "contradictions",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "decisions",
+      "type": "text",
+      "max_length": 500000
+    },
+    {
+      "name": "agent",
+      "type": "string"
+    },
+    {
+      "name": "by_kind",
+      "type": "string"
+    },
+    {
+      "name": "kept",
+      "type": "text",
+      "max_length": 500000
+    }
+  ],
+  "output": [
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "words",
+      "type": "text",
+      "max_length": 500000
+    }
+  ]
+}

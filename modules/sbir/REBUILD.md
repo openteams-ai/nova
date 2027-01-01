@@ -83,7 +83,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | fill-document | 113/660 | action + `dms.fill-document` | G1, G5, G8, G15 |
 | close-fill | 8/83 | action | reads the live comments of files |
 | check-dossier | 15/60 | action | G3, G15 |
-| write-dossier | 44/636 | action | G1, G5, G8, what the agent opened on the web (G6) |
+| write-dossier | 44/636 | `own/write-dossier` through `dms.write-words` into `dossier` (built) | differs, below |
 | without-dossier | 8/16 | action | the history's own comment (`update_record(comment=)`) |
 | pick-changes | 15/54 | action | G15 |
 | save-changes | 53/414 | action | G1, G5, G8 |
@@ -92,6 +92,19 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | scoring-next | 11/53 | action | only old runs need it |
 | leave-suggestions | 12/38 | action | G1 (comments in files) |
 
+- `own/write-dossier` through `dms.write-words` (`into: dossier`; `tests/test_sbir_dossier_write_own.py`) saves the research under
+  the module's headings, so the fill reads it as it reads the module's. It differs:
+  - `dossier_note` is not set, so neither the submission's page nor the fill says beside the research who made it or what was not
+    finished (the document says both);
+  - an area in which every search failed is not named, and what a person wrote sending the work back is not read: which areas they
+    asked for is seen from the sections the agent kept, and a name that is no area is not said;
+  - an address or document the agent did not have is taken out as `dms.write-words` takes it (a document stays as its name in
+    words, and no area says how many were taken out); an address that only the topic or the brief gave, and that the agent did not
+    open, is taken out too;
+  - the note under the title is document control's, the file is named after the title alone, and the submission says nobody has
+    read it until a person signs or presses **I have read it**, where the module marks it as made from outside words;
+  - a person finishing the agent's work has none of its notes written: nothing is saved, so the submission goes to
+    "could not be saved" and they go on without it, and their Note is not on the submission.
 - check-dossier and without-dossier are written as an organization's own (`own/`) and held to the module's tests
   (`tests/test_sbir_dossier_own.py`); the module does not run them yet. Whether an agent here can do the research is asked
   of Nova (`nova.agent_for`, yes or no). They differ: the research areas are read from a setting the organization's own SBIR
@@ -118,7 +131,7 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
   - a cell of a new row under a column whose heading signs or certifies is not left out (an own action is not told the headings).
 
 With G5 and G8 built, and G1 to G3 and G6, what the table above still waits for on write-draft, write-research, write-profile,
-write-dossier, save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an
+save-changes and save-score is there. None has been moved or tried yet. To check when one is: an action that is passed an
 agent's answer and asks for records outside the run's own tree is refused. fill-document also waits for G15.
 
 ## The other tables of pack.py
