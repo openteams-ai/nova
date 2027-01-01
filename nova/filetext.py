@@ -498,6 +498,34 @@ def table_of(data: bytes, name: str, n: int) -> list[list[str]] | None:
     return rows
 
 
+def numbered_sheets(data: bytes) -> list[tuple[str, list[tuple[int, list[str]]]]]:
+    """``(name, [(row number, its cells' words)])`` of each visible sheet of an Excel file, as its words have them. ValueError, in words:
+    one that cannot be read, or more than is read of one."""
+    S = "{%s}" % _S
+    out, size = [], 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            book = _xml(zf, "xl/workbook.xml")
+            if book is None:
+                raise ValueError("the file cannot be read")
+            rels = _rels(zf, "xl/workbook.xml")
+            shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")), "xl/sharedStrings.xml"))
+            dated, start = _date_styles(zf)
+            for n, sheet in enumerate(s for s in book.iter(S + "sheet") if (s.get("state") or "visible") == "visible"):
+                target = rels.get(sheet.get("{%s}id" % _R) or "")
+                root = _xml(zf, target[1]) if target else None
+                if root is None:
+                    continue
+                rows, cut = _sheet_rows(root, shared, dated, start)
+                size += sum(len(c) for _, cells in rows for c in cells)
+                if cut or n >= MAX_SHEETS or size > MAX_OFFICE_CHARS:
+                    raise ValueError("the workbook is more than is read of one")
+                out.append((sheet.get("name") or f"Sheet {n + 1}", rows))
+    except (zipfile.BadZipFile, KeyError, NotImplementedError, OSError, zlib.error, RuntimeError):
+        raise ValueError("the file cannot be read") from None
+    return out
+
+
 _NAMED_AT = re.compile(r"(?:'((?:[^']|'')+)'|([^'!]+))!\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?")   # 'Cost sheet'!$B$12
 MAX_NAMED = 2000   # the names of one workbook read
 
