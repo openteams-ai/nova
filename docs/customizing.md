@@ -1509,7 +1509,7 @@ action that isn't there, or leaves out a type the action needs, is refused when 
   record into force or signs a move of it themselves. No agent, automation or chat takes it off.
 - **I have read it** is there while the record is locked too, by its own state or by a package in review that holds it: reading changes
   nothing in the record. It is not there on one a withdrawn package keeps as it was. A package's release refuses while one of its
-  documents is unread, naming it by key, and whoever is about to approve the package is told so first.
+  documents is unread, naming by key what every reader of the package may open, and whoever is about to approve it is told so first.
 - While it is there, only a person's own move puts the record into force, and they are told first.
 - An automation that copies what nobody has read (your own action, or `record.update`, `record.create` and `record.comment` quoting
   `{{record...}}`) writes only into a draft, and what it writes into is marked too.

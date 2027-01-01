@@ -384,34 +384,43 @@ def _unread_documents(hub, docs: list) -> list[str]:
 
 def unread_lines(hub, pkg: str, member: dict) -> list[str]:
     """What whoever decides on a package is told of the documents in it nobody has read, before they sign: a release is refused for
-    them. One line: how many, naming by key those they may open (``package_fields.told_to``). [] when there is none."""
-    unread = _unread_documents(hub, lib.package_fields.package_documents(hub, pkg))   # noqa: F821
+    them. One line: how many of those they may be told of, by key (``package_fields.told_to``). The others are as in the fields still
+    to fill (``package_fields.said_too``): what a limit keeps from them is said only when there is nothing else, with no name and no
+    number. [] when there is nothing to say."""
+    pf = lib.package_fields   # noqa: F821
+    unread = _unread_documents(hub, pf.package_documents(hub, pkg))
     if not unread:
         return []
-    told = lib.package_fields.told_to(hub, member)   # noqa: F821
-    it = "it" if len(unread) == 1 else "them"
-    return [f"{len(unread)} document{'' if len(unread) == 1 else 's'} {'holds' if len(unread) == 1 else 'hold'} what an agent wrote "
-            f"and nobody has read: {_keys_and_others(hub, unread, lambda r: told(r))}. Releasing is refused until somebody who may "
-            f"edit {it} has said “I have read it”, which they can do now, before the package is approved."]
+    told = pf.told_to(hub, member)
+    named = [r for r in unread if told(r)]
+    others = pf.said_too(hub, member, pkg, set(unread) - set(named), not named)
+    if not named:
+        return [f"Releasing is refused: what an agent wrote has not been read, in {pf.UNNAMED}. Somebody who may open it has to say "
+                f"“I have read it”, which they can do now, before the package is approved."] if others else []
+    n, keys = len(named), _in_a_row([hub.key_of(r) for r in named])
+    it = "it" if n == 1 else "them"
+    return [f"{n} document{'' if n == 1 else 's'} {'holds' if n == 1 else 'hold'} what an agent wrote and nobody has read: {keys}. "
+            + (f"Others do too, in {pf.UNNAMED}. " if others else "")
+            + f"Releasing is refused until somebody who may edit {it} has said “I have read it”, which they can do now, before the "
+              f"package is approved."]
 
 
-def _keys_and_others(hub, refs: list[str], may_name) -> str:
-    """``DOC-1, DOC-2 and 1 other document``: by key those ``may_name`` answers for, and how many the others are."""
-    named = [hub.key_of(r) for r in refs if may_name(r) and hub.key_of(r)]
-    if others := len(refs) - len(named):
-        named.append(f"{others} {'other ' if named else ''}document{'' if others == 1 else 's'}")
-    return ", ".join(named[:-1]) + (" and " if len(named) > 1 else "") + named[-1]
+def _in_a_row(keys: list[str]) -> str:
+    return ", ".join(keys[:-1]) + (" and " if len(keys) > 1 else "") + keys[-1]
 
 
 def _refuse_unread(hub, docs: list, closer: set) -> None:
     """Nothing is released while a document holds what an agent wrote and nobody has read. The words are the package's history, so
-    they name by key the documents everybody who opens it may open, and only count the others (``closer``)."""
+    they name by key the documents everybody who opens it may open. Of one fewer may open (``closer``) they say nothing, and when
+    there is no other, that something has to be read, with no name and no number."""
     unread = _unread_documents(hub, docs)
     if not unread:
         return
-    said = _keys_and_others(hub, unread, lambda r: r not in closer)
-    raise ValueError(f"Nothing was released: an agent wrote into {said} and nobody has read that yet. A person opens "
-                     f"{'it' if len(unread) == 1 else 'each'} and says “I have read it”, and then a policy owner retries the release")
+    named = [hub.key_of(r) for r in unread if r not in closer]
+    said = f"an agent wrote into {_in_a_row(named)} and nobody has read that yet. A person opens {'it' if len(named) == 1 else 'each'}" \
+        if named else (f"what an agent wrote has not been read, in {lib.package_fields.UNNAMED}. "   # noqa: F821
+                       f"Somebody who may open it opens it")
+    raise ValueError(f"Nothing was released: {said} and says “I have read it”, and then a policy owner retries the release")
 
 
 def act_release_package(engine, run, step, params, actor):

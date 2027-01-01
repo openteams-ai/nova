@@ -4,7 +4,7 @@ import pytest
 
 from conftest import M, item_for, off_the_list
 from dmstree import decide, read, ref, take_off_gate
-from nova import acting, agent_writes
+from nova import acting, agent_writes, visibility
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_dms_packages import a_package, dms, status  # noqa: F401 - dms is a fixture
@@ -105,12 +105,34 @@ def test_a_release_names_what_is_unread_and_goes_through_once_it_is_read(dms):
     assert status(h, p["package"]) == status(h, p["one"]) == status(h, p["two"]) == "released"
 
 
-def test_a_release_only_counts_an_unread_document_fewer_may_open_than_the_package(dms, monkeypatch):
+def fewer_may_open(h, monkeypatch, *docs: str) -> None:
+    """``docs`` are limited: fewer may open them than the package, and amara, who approves it, is not one of those."""
+    closer, may, unsaid = h.kept_closer, h.may_know_of, visibility.unsaid
+    monkeypatch.setattr(h, "kept_closer", lambda refs, than: {*closer(refs, than), *(set(docs) & set(refs))})
+    monkeypatch.setattr(h, "may_know_of", lambda member, r, reach=None: not (member["id"] == "amara" and r in docs) and may(member, r, reach))
+    monkeypatch.setattr(visibility, "unsaid", lambda hub, member, refs, than: {*unsaid(hub, member, refs, than), *(
+        set(refs) & set(docs) if member["id"] == "amara" else ())})
+
+
+NO_NAME = "what an agent wrote has not been read, in documents it holds that are not named here, as they may not be open to you"
+
+
+def test_a_release_says_nothing_of_a_document_fewer_may_open_while_there_is_another(dms, monkeypatch):
     h = dms
     p = in_review(h)
-    monkeypatch.setattr(h, "kept_closer", lambda refs, than: {p["two"]} & set(refs))
+    fewer_may_open(h, monkeypatch, p["two"])
     said = approve(h, p)["steps"]["release"]["error"]
-    assert f"{h.key_of(p['one'])} and 1 other document " in said and h.key_of(p["two"]) not in said, said
+    assert f"an agent wrote into {h.key_of(p['one'])} and nobody has read that yet" in said, said
+    assert h.key_of(p["two"]) not in said and "other" not in said and "not named" not in said, said
+
+
+def test_a_release_refused_only_for_a_document_fewer_may_open_gives_no_name_and_no_number(dms, monkeypatch):
+    h = dms
+    p = in_review(h)
+    fewer_may_open(h, monkeypatch, p["two"])
+    h.mark_read(M(h, "sam"), p["one"])
+    said = approve(h, p)["steps"]["release"]["error"]
+    assert NO_NAME in said and h.key_of(p["two"]) not in said and "1 " not in said, said
 
 
 def warned(h, p, who: str = "amara") -> list:
@@ -118,19 +140,37 @@ def warned(h, p, who: str = "amara") -> list:
     return h.engine.warnings(M(h, who), run, h.workflow_of(run)[0].step("approve"))
 
 
-def test_the_approval_says_before_it_is_signed_which_documents_nobody_has_read(dms, monkeypatch):
+def unread_said(h, p, who: str = "amara") -> list:
+    return [x for x in warned(h, p, who) if "Releasing is refused" in x]
+
+
+def test_the_approval_says_before_it_is_signed_which_documents_nobody_has_read(dms):
+    h = dms
+    p = in_review(h)
+    said = unread_said(h, p)
+    assert len(said) == 1 and said[0].startswith("2 documents hold") and h.key_of(p["one"]) in said[0] and h.key_of(p["two"]) in said[0], said
+    h.mark_read(M(h, "sam"), p["one"])
+    h.mark_read(M(h, "sam"), p["two"])
+    assert not unread_said(h, p)
+    assert approve(h, p)["steps"]["release"]["state"] == "done"
+
+
+def test_the_approval_neither_names_nor_counts_what_fewer_may_open_while_there_is_another(dms, monkeypatch):
     h = dms
     p = in_review(h)
     one, two = h.key_of(p["one"]), h.key_of(p["two"])
-    said = [x for x in warned(h, p) if "nobody has read" in x]
-    assert len(said) == 1 and "2 documents hold" in said[0] and one in said[0] and two in said[0] and "Releasing is refused" in said[0], said
-    may = h.may_know_of
-    monkeypatch.setattr(h, "may_know_of", lambda member, r, reach=None: r != p["two"] and may(member, r, reach))
-    said = warned(h, p)[0]
-    assert "2 documents hold" in said and f"{one} and 1 other document." in said and two not in said, said
+    fewer_may_open(h, monkeypatch, p["two"])
+    said = unread_said(h, p)[0]
+    assert said.startswith("1 document holds") and f": {one}. Releasing" in said and two not in said and "not named" not in said, said
+    theirs = unread_said(h, p, "sam")[0]                                # sam may open it
+    assert theirs.startswith("2 documents hold") and two in theirs, theirs
+
+
+def test_the_approval_says_of_a_document_fewer_may_open_alone_that_something_is_unread_with_no_name_and_no_number(dms, monkeypatch):
+    h = dms
+    p = in_review(h)
+    one, two = h.key_of(p["one"]), h.key_of(p["two"])
+    fewer_may_open(h, monkeypatch, p["two"])
     h.mark_read(M(h, "sam"), p["one"])
-    said = warned(h, p)[0]
-    assert "1 document holds" in said and ": 1 document." in said and one not in said and two not in said, said
-    h.mark_read(M(h, "sam"), p["two"])
-    assert not [x for x in warned(h, p) if "nobody has read" in x]
-    assert approve(h, p)["steps"]["release"]["state"] == "done"
+    said = unread_said(h, p)[0]
+    assert NO_NAME in said and one not in said and two not in said and not any(c.isdigit() for c in said), said

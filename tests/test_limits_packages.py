@@ -3,10 +3,11 @@ exports and what an agent or an automation writes on it. A package is still judg
 makes the move is told that something does, in the same words however much it is. In a bid everybody reads, with a volume that Jo is kept out of
 (all invented)."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import M, give_workflow_to, tree_org
+from conftest import M, give_workflow_to, off_the_list, tree_org
 from dmstree import NOVA, decide, doc, folder, from_folder, office, output_of, package, read, ref, release, release_contents, space, template, use
 from nova.hub import HubError
 from nova.limits import SEE
@@ -220,6 +221,23 @@ def test_an_agent_that_works_on_a_package_is_given_no_document_that_fewer_may_se
     assert (lead(b.docs["Cover letter"]), lead(b.kept["doc 1"])) == (True, False)      # and nothing is filled in there
     b.by("sam", "lift_limit", b.kept["volume"], SEE, "Agreed")
     assert set(tells(b, given(b))) == {"scored", "chunk", "chunks", "left", "over"}
+
+
+def test_a_reviewer_s_visit_is_given_what_the_one_who_does_it_may_open_and_nothing_under_a_limit(org, monkeypatch):
+    b = Bid(org, True)
+    b.limited()
+    start(org, b.pkg, ("Merit", 1), title="Second score")
+    work = SimpleNamespace(instructions="", fields=[], context=[])
+    monkeypatch.setattr(org.engine, "skill_of", lambda run, step: None)
+    monkeypatch.setattr(org.engine, "agents_that_could", lambda step: [])
+    visit = lambda who: org.pack.providers["dms-scoring"](org.engine, pkg_run(b), work, M(org, who))   # noqa: E731
+    mine, sam = visit("jo"), visit("sam")                                          # sam is on the limit; jo is not
+    for got in (mine, sam):                                                        # for everybody who opens the package: neither is given it
+        assert tells(b, {"visit": (200, json.dumps(got, default=str))}) == {} and got["criterion"] == "Merit"
+    assert "Cover letter" in str(mine["documents"])
+    off_the_list(org, monkeypatch, ("Document",), "jo")
+    assert visit("jo")["documents"] == [] and visit("jo")["not_shown"] == ["A document you may not open was not shown."]
+    assert "Cover letter" in str(visit("sam")["documents"])
 
 
 def test_a_limit_on_the_package_itself_leaves_nothing_out_of_it(org):
