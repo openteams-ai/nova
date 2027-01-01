@@ -54,6 +54,7 @@ def packs():
 @pytest.mark.parametrize("mid", MODULES)
 def test_every_python_action_of_a_module_says_what_it_gives(packs, mid):
     assert sorted(set(packs[mid].actions) - set(packs[mid].action_outputs)) == []
+    assert [a for a, out in packs[mid].action_outputs.items() if not out] == []   # (each of them gives at least its words)
 
 
 def test_a_shipped_workflow_reads_of_a_modules_action_only_what_it_says_it_gives(packs):

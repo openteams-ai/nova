@@ -1808,8 +1808,8 @@ own page lists what was changed here.
   to be compared.
 
 A module declares, in `pack.py` beside `ACTION_PARAMS`, a literal table of what each action gives back, field specs as an own action's
-`output` (`[]`: nothing). The modules that come with Nova declare it for every action; a nest of values is `"type": "json"`, and one
-that no step reads anything of may be declared `[]`:
+`output` (`[]`: nothing). The modules that come with Nova declare it for every action, everything the action gives whether or not a step
+reads it; a nest of values is `"type": "json"`:
 
 ```python
 ACTION_OUTPUT = {"visitors.sign-out": [{"name": "summary", "type": "text"}]}
