@@ -30,14 +30,14 @@ WHERE = {   # a table of ``schema.KEYS`` -> a place -> the keys that go there
         "workflow": "lifecycle check signature agent_drafts made_by instead_of change_kind_by package keep "
                     "active",
         "space": "access members space",
-        "screen": "screen screens layout order flag flag_tones navigator hidden date totals alert adds adds_when",
-        "goes": "part_of unique pattern_field due assignee workflow",
+        "screen": "screen screens layout order flag flag_tones navigator hidden totals alert adds adds_when",
+        "goes": "part_of unique pattern_field due assignee date workflow",
         "decide": "subject contact followers also offered_in",
     },
     "field": {
         "stays": "name path type label required help target rel choices choices_from labels max_length format min max above "
                  "with scale unit min_rows max_rows from_file identifier agents people key_code made_from rank same "
-                 "default back row_key accept language match unique pattern assignee due",
+                 "default back row_key accept language match unique pattern assignee due date",
         "workflow": "by note attach",
         "space": "scheme roles change_by self_change",
         "screen": "list show advanced tones fact graph empty",
@@ -90,6 +90,8 @@ GOES = {
                      "the key",
     "assignee": "a member field says \"assignee\": true in its place. shipped types say the mark; tests and older types say the key",
     "due": "a date field says \"due\": true in its place. shipped types say the mark; tests and older types say the key",
+    "date": "a date field says \"date\": true in its place. shipped types say the mark; tests and older types say the key, which "
+            "also names a date inside an object or a list",
     "workflow": "the workflow says it is the usual one of its type (\"usual\"), and which records start a run (start.when). "
                 "shipped types name none; tests, and organizations' own types, say the key",
     "unique": "a field says \"unique\": true in its place; keys of several fields together have nothing yet. code: schema, the "

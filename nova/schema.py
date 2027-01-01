@@ -79,7 +79,9 @@ answer that becomes a record, an engine calling the API.
     strict = true                 # refuse top-level keys no field declares (one a record already holds, unchanged, still saves)
     # object_references = true    # its references are held as {"reference": "Type/id"} whoever wrote them (a form
                                   #   sends the plain text); a placeholder's {{record.client.reference}} reads one shape
-    date = "effectiveDateTime"    # the path that dates a record (charts and lists sort by it, newest first)
+    date = "effectiveDateTime"    # the path that dates a record (charts and lists sort by it, newest first). A date
+                                  #   or date and time field says the same itself ("date": true), which is how shipped
+                                  #   types say it; the key is for a date inside an object or a list
     flag = "interpretation.0.text"  # a path whose value is shown as a flag beside a record in a list (abnormal,
                                   #   high, overdue...): a choice in the tone its field's ``tones`` give it
     flag_tones = { critical = ["HH"], normal = ["N"] }   # how a flag's own codes read (a flag that is not a choice):
@@ -1011,7 +1013,7 @@ KEYS = {
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "made_from", "rank", "section", "same", "default", "change_by",
-              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search", "unique", "pattern", "assignee", "due"},
+              "back", "row_key", "row_link", "office", "attach", "accept", "language", "self_change", "search", "unique", "pattern", "assignee", "due", "date"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "terminal", "gone", "abandoned", "in_use",
                   "labels", "tones", "progress", "uncounted", "edit_by", "comment_by", "obsolete", "drop_revision"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
@@ -1032,7 +1034,7 @@ KEYS = {
 }
 FIELD_BOOLS = ("required", "list", "show", "advanced", "fact", "match", "live", "pin", "identifier", "agents",
                "people", "note", "key_code", "rank", "section", "row_key", "row_link", "office", "attach", "self_change",
-               "search", "unique", "pattern", "assignee", "due")
+               "search", "unique", "pattern", "assignee", "due", "date")
 # A key that is another table's word for what this one calls something else, and is nowhere near it in spelling: a
 # screen lists its ``fields``; a move ``asks`` for them.
 OTHER_WORD = {"transition": {"fields": "asks"}}
@@ -1159,7 +1161,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "scheme", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "made_from", "rank", "section", "same",
-                      "default", "change_by", "back", "office", "attach", "accept", "self_change", "search", "pattern", "assignee", "due")
+                      "default", "change_by", "back", "office", "attach", "accept", "self_change", "search", "pattern", "assignee", "due", "date")
                      if k in raw]
         if "unique" in raw:
             problems.append(f"{where}: unique is for a field with one value per record, not for a column of a table")
@@ -1390,6 +1392,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
                         f"with no access scheme of its own: who has a record is said to whoever may open it")
     if raw.get("due") is True and (typ not in ("date", "datetime") or table is not None or raw.get("list")):
         problems.append(f"{where}: due (the record is due then) is for a date or a date and time of one value")
+    if raw.get("date") is True and (typ not in ("date", "datetime") or table is not None or raw.get("list")):
+        problems.append(f"{where}: date (the record is dated by it) is for a date or a date and time of one value")
     if raw.get("self_change") is True and (typ == "member" or by != "anyone" or raw.get("change_by") is not None):
         problems.append(f"{where}: self_change (the person a record is about may change the field themselves) is not for a "
                         f"field that names a member, nor for one with by or change_by of its own")
@@ -1447,6 +1451,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "pattern": raw.get("pattern") is True and typ == "boolean" and table is None,
          "assignee": raw.get("assignee") is True and typ == "member" and table is None and not raw.get("list") and not raw.get("scheme"),
          "due": raw.get("due") is True and typ in ("date", "datetime") and table is None and not raw.get("list"),
+         "date": raw.get("date") is True and typ in ("date", "datetime") and table is None and not raw.get("list"),
          "back": back.strip() if isinstance(back, str) and back.strip() else None,
          "change_by": ({"fields": list(raw["change_by"].get("fields") or []), "roles": list(raw["change_by"].get("roles") or [])}
                        if _change_by_shape(raw.get("change_by")) else None)}
@@ -2128,6 +2133,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                  if f.get("made_from") and not any(x["name"] == f["made_from"] and x["type"] == "string" and not x.get("list") for x in fields)]
     if len(codes) > 1:
         problems.append(f"field {codes[1]}: key_code: {codes[0]} is the code already; a type has one")
+    said, why = _said_of_field(rt, doc, own, "date", "date")   # (a key may be a path into the record, which no field is)
+    problems += why
+    rt.date = said if isinstance(said, str) else None
     if base is not None:
         rt.date = rt.date or base.date
         rt.subject = doc.get("subject", base.id == "Subject") is True
@@ -3312,10 +3320,10 @@ def _said_of_field(rt: RecordType, doc: dict, own: dict, mark: str, key: str) ->
     mine = {x.get("name") for x in own.get("field") or [] if isinstance(x, dict) and x.get(mark) is True}
     own_marked = next((f for f in marked if f["name"] in mine), None)
     if own.get(key) is not None:
-        named = rt.field(doc[key]) if isinstance(doc[key], str) else None
+        named = rt.field(doc[key]) if isinstance(doc.get(key), str) else None
         if own_marked is not None and named is not None and own_marked["path"] != named["path"]:
             return None, [f"{mark}: one field of a type says it, and {key} names {named['name']} while {own_marked['name']} is marked"]
-        return doc[key], []
+        return doc.get(key), []   # (None: refused above as its parent's)
     if own_marked is not None:
         return own_marked["path"], []
     if doc.get(key) is not None:
@@ -4154,6 +4162,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             out[k] = {**pdoc[k], **v}  # its parent's holds, and when what is below them is worked on by itself
         elif k == "base" and pdoc.get("extends") == MEMBER_BASE and isinstance(v, dict) and not any(x is not False for x in v.values()):
             out[k] = {**(pdoc.get(k) or {}), **v}  # what a kind of member has nothing of (a person: no owner): ``nova/people.py``
+        elif k == "date" and v == parent.date:   # its parent's, which may say it on the field
+            out[k] = v
         elif k in FIXED_KEYS:
             if v != pdoc.get(k) \
                     and not (k in ("subject", "strict") and v == getattr(parent, k)) \

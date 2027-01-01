@@ -1469,8 +1469,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
 # unchanged, in hidden inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
 TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "field")
 FIELD_FORM = ("name", "label", "type", "required", "unique", "choices", "target", "help", "scale", "unit", "default", "identifier",
-              "column", "min_rows", "max_rows", "assignee", "due")
-MARKS = {"assignee": ("member", "This person has the record"), "due": ("date datetime", "The record is due then")}
+              "column", "min_rows", "max_rows", "assignee", "due", "date")
+MARKS = {"assignee": ("member", "This person has the record"), "due": ("date datetime", "The record is due then"),
+         "date": ("date datetime", "The record is dated by this")}
 SEVERAL = ("member", "reference", "choice")  # the kinds of field the form asks "May hold several" of
 COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
 
@@ -1813,6 +1814,7 @@ def locate(problem: str, doc: dict) -> str | None:
                "scale" if "scale" in rest else "unit" if rest.strip().startswith("unit")
                else "identifier" if rest.strip().startswith("identifier")
                else "assignee" if rest.strip().startswith("assignee") else "due" if rest.strip().startswith("due")
+               else "date" if rest.strip().startswith("date (")
                else {"choice": "default-choice", "boolean": "default-bool", "member": "default-me"}.get(
                    str(fields[i].get("type", "string")), "default") if rest.strip().startswith("default")
                else "min_rows" if "min_rows" in rest else "max_rows" if "max_rows" in rest else "")
@@ -1864,7 +1866,8 @@ SAID_IN = {"workflow": ("the workflow", "/workflows"), "gate": ("a gate of the w
            "permission": ("a permission specification", "/records/PermissionSpecification"),
            "space": ("a specification of the space", "/records/RecordSpecification"),
            "screen": ("a screen", "/define/screens"), "text": ("", None),
-           "mark-assignee": ("This person has the record", None), "mark-due": ("The record is due then", None)}
+           "mark-assignee": ("This person has the record", None), "mark-due": ("The record is due then", None),
+           "mark-date": ("The record is dated by this", None)}
 SAID_OF = {"check": "gate", "workflow": "workflow", "scheme": "permission", "access": "permission", "members": "permission"}
 KEY_WORDS = {"short_title": "How a record is named for short", "link": "Links to other records",
              "links": "Links to other records", "number": "How its records are numbered", "signature": "Signatures",
@@ -1921,7 +1924,7 @@ def also_written(doc: dict, parent, field_words, classes) -> list[tuple[str, str
                          + " and ".join(field_words(str(n)) for n in (x if isinstance(x, list) else [x])) + " together", "text", of)
                         for x in keys_ if not _single_keys([x]) & alone]
                 continue
-            place = f"mark-{k}" if k in ("assignee", "due") else SAID_OF.get(k) or type_keys.places("").get(k)
+            place = f"mark-{k}" if k in MARKS else SAID_OF.get(k) or type_keys.places("").get(k)
             out.append((words(k, src[k], src), place if place in SAID_IN else "text", of))
         return out
 
@@ -2188,7 +2191,7 @@ def render_builder(doc: dict, *, froms=None, did, types, classes, module_fields,
                  f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}identifier" value="1"'
                  f'{at(f"{a}-identifier")}{" checked" if fd.get("identifier") else ""}> What people name a record by '
                  f'(a number or a code)</label>') if asks("identifier") else "",
-            mark("assignee"), mark("due"),
+            mark("assignee"), mark("due"), mark("date"),
             when("date datetime", typ in ("date", "datetime") or dflt == "today",
                  starts("d.today", "today", "A new record starts at today's date", f"{a}-default")),
             when("member", typ == "member" or dflt == "me",

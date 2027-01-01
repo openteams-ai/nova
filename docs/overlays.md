@@ -1568,6 +1568,12 @@ A type says which of its dates a record is due by:
 It is a date or a time. Past it (a date: the end of that day) the record is in the Urgent band of whoever has it, and in the
 red count beside **Your work**. A type under another inherits it.
 
+A record is also **dated**: lists of its type sort by that day, newest first, its page says it as the record's date, a
+numbered type reads its year and month from it, and an export has it in its `date` column. A date or date-and-time field
+says so itself, `"date": true`, one field of a type; a type under another is dated as it is and names no other date. The
+type's key `"date": "<path>"`, which said it before, is read as it was: it is still the way to name a date inside an object
+(`period.start`). A record with no such date goes by when it last changed.
+
 ### Who asked for a record: its reporter
 
 Every record has a reporter beside its assignee: the person who asked for it. It is kept the same way, on every type:
