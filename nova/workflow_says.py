@@ -33,22 +33,24 @@ def _rows(hub) -> list[dict]:
         {"status": {"$in": ["active", "retired"]}}, fields=["workflow_id", "version", "status", "source"])))
 
 
+def _said_by(rows) -> tuple[dict, frozenset]:
+    read, ever = {}, set()
+    for row in rows:
+        wid, said = row["workflow_id"], _said_in(row, "only_makes")
+        ever |= {(wid, t) for t in said}
+        rank = (row["status"] == "active", row["version"])
+        if wid not in read or rank > read[wid][0]:
+            read[wid] = (rank, said)
+    now = {}
+    for wid, (_, said) in sorted(read.items(), key=lambda x: (x[1][0][0], x[0])):   # (one in force over one that was)
+        now.update({t: {"workflow": wid, "says": str(words)} for t, words in said.items()})
+    return now, frozenset(ever)
+
+
 def _only_makes(hub) -> tuple[dict, frozenset]:
     """``({type id: {"workflow", "says"}}, {(workflow id, type id) ever said})``. Of each workflow the version in force says it;
     of one that was retired, its last, so that taking the workflow away lets nobody make by hand what only it made."""
-    def work():
-        read, ever = {}, set()
-        for row in _rows(hub):
-            wid, said = row["workflow_id"], _said_in(row, "only_makes")
-            ever |= {(wid, t) for t in said}
-            rank = (row["status"] == "active", row["version"])
-            if wid not in read or rank > read[wid][0]:
-                read[wid] = (rank, said)
-        now = {}
-        for wid, (_, said) in sorted(read.items(), key=lambda x: (x[1][0][0], x[0])):   # (one in force over one that was)
-            now.update({t: {"workflow": wid, "says": str(words)} for t, words in said.items()})
-        return now, frozenset(ever)
-    return hub._worked_out(("only makes",), work)
+    return hub._worked_out(("only makes",), lambda: _said_by(_rows(hub)))
 
 
 def _stands_in(hub) -> tuple[dict, frozenset]:
@@ -137,15 +139,47 @@ def with_it(hub, rt: schema.RecordType) -> schema.RecordType:
     return hub._worked_out(("workflow says of", id(rt), repr((said, instead, own, alone))), work)[1]
 
 
-def problems(hub, wf) -> list[str]:
-    """Why a workflow cannot say what its ``only_makes`` and ``stands_in`` say."""
-    return _only_makes_problems(hub, wf) + _stands_in_problems(hub, wf)
+def problems(hub, wf, before=None) -> list[str]:
+    """Why a workflow cannot say what its ``only_makes`` and ``stands_in`` say. ``before``: the version in force, at an
+    approval: only what this one newly says is asked, so nothing in force is refused."""
+    old_makes, old_stands = (before.only_makes, before.stands_in) if before is not None else ({}, {})
+    return (_only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
+            + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o}))
 
 
-def _only_makes_problems(hub, wf) -> list[str]:
+def told(hub, old, new) -> list[str]:
+    """What approving ``new`` in place of ``old`` (the version in force, or None) does to who makes records by hand, for the
+    approver to read."""
+    was, says = old.only_makes if old is not None else {}, new.only_makes
+    changed = [t for t in says if t not in was] + [t for t in was if t not in says]
+    if not changed:
+        return []
+    rows = _rows(hub)
+    others = _said_by(r for r in rows if r["workflow_id"] != new.id)[0]
+    gone = {t for r in rows if r["workflow_id"] == new.id and r["status"] == "retired" for t in _said_in(r, "only_makes")}
+    ever = {t for r in rows if r["workflow_id"] != new.id for t in _said_in(r, "only_makes")} | gone | set(was)
+    added, freed = [], []
+    for rt in sorted(hub.record_types().values(), key=lambda r: (r.id not in changed, r.id)):
+        chain = _chain(rt)
+        if rt.abstract or not set(chain) & set(changed):
+            continue
+        elsewise = bool(rt.doc.get("made_by")) or any(t in others for t in chain)
+        before = elsewise or any(t in was for t in chain) or (
+            not ever & set(chain) and any(_former(hub, t, "made_by") for t in chain))
+        after = elsewise or any(t in says for t in chain) or (before and not any(t in was for t in chain))
+        name = schema.mid_sentence(rt.plural)
+        if after and not before:
+            added.append(name)
+        elif before and not after:
+            freed.append(name)
+    return ([f"Nobody makes {n} by hand any more: only this workflow does." for n in dict.fromkeys(added)]
+            + [f"People may make {n} by hand again." for n in dict.fromkeys(freed)])
+
+
+def _only_makes_problems(hub, wf, said) -> list[str]:
     out = []
     now = _only_makes(hub)[0]
-    for tid in wf.only_makes:
+    for tid in said:
         rt = hub.record_type(tid)
         if rt is None:
             out.append(f"only_makes: there is no record type {tid!r}")
@@ -159,10 +193,10 @@ def _only_makes_problems(hub, wf) -> list[str]:
     return out
 
 
-def _stands_in_problems(hub, wf) -> list[str]:
+def _stands_in_problems(hub, wf, said) -> list[str]:
     out = []
     now = _stands_in(hub)[0]
-    for tid, old in wf.stands_in.items():
+    for tid, old in said.items():
         rt = hub.record_type(tid)
         if rt is None:
             out.append(f"stands_in: there is no record type {tid!r}")

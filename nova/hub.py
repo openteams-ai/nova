@@ -14334,8 +14334,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
         problems += [p for p in self._notice_problems(wf) if p not in problems]
         problems += [p for p in self._stand_in_problems(wf) if p not in problems]
-        if not (approving or legacy):
-            problems += [p for p in workflow_says.problems(self, wf) if p not in problems]
+        if not legacy:   # (at an approval too: two drafts may say the same of one type)
+            before = self._active_workflow(wf.id) if approving else None
+            problems += [p for p in workflow_says.problems(self, wf, before) if p not in problems]
         problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
@@ -15466,7 +15467,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
         """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
         force, or None): ``agent_impact`` is this over stored versions."""
-        notes = [*changes_signed(new), *self.after_gate_notes(new), *self.agent_read_notes(new)]
+        notes = [*changes_signed(new), *workflow_says.told(self, old, new), *self.after_gate_notes(new), *self.agent_read_notes(new)]
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:
             o = old_steps.get(s.id)

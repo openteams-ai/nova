@@ -5,6 +5,7 @@ import pytest
 from conftest import M, give_workflow_to
 from nova import schema
 from nova.hub import Denied, Invalid
+from nova.web.server import App
 from test_declared_by_an_organization import COUNT, COUNT_FLOW, _counts, _declare
 
 TYPE = COUNT.replace('made_by = { workflow = "count-flow", says = "the monthly count makes each count" }\n', "")
@@ -56,3 +57,38 @@ def test_one_workflow_says_it_of_a_type_and_of_one_that_is_there(hub):
         with pytest.raises(Invalid) as refused:
             hub.propose_workflow(M(hub, "rana"), text, "a second")
         assert why in " ".join(refused.value.problems), refused.value.problems
+
+
+def _proposed(hub, text: str, wid="count-flow"):
+    return hub.propose_workflow(M(hub, "rana"), text, "a change")["version"]
+
+
+def _told(hub, version: int) -> list[str]:
+    return [x for x in hub.agent_impact("count-flow", version) if "by hand" in x]
+
+
+def test_whoever_approves_it_reads_what_it_does_to_people(hub):
+    kind = 'id = "Tally"\nextends = "Count"\nlabel = "Tally"\nplural = "Tallies"\n'
+    _org(hub, FLOW)
+    _declare(hub, "type", "Tally", kind)
+    added = _proposed(hub, SAYING)
+    assert _told(hub, added) == [f"Nobody makes {p} by hand any more: only this workflow does." for p in ("counts", "tallies")]
+    page = App(hub, dev=True).handle("GET", "/workflows/count-flow", {"cookie": "nova_as=amara", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+    people = page[page.index("What changes for people"):page.index("What changes for agents")]
+    assert "Nobody makes counts by hand any more" in people and page.count("Nobody makes counts by hand") == 1
+    hub.approve_workflow(M(hub, "amara"), "count-flow", added)
+    again = _proposed(hub, SAYING.replace("the monthly count", "each monthly count"))
+    assert _told(hub, again) == []
+    gone = _proposed(hub, FLOW)
+    assert _told(hub, gone) == [f"People may make {p} by hand again." for p in ("counts", "tallies")]
+
+
+def test_of_two_drafts_that_say_it_only_one_is_approved(hub):
+    _org(hub, FLOW)
+    other = FLOW.replace("count-flow", "other-flow")
+    _declare(hub, "workflow", "other-flow", other)
+    first, second = _proposed(hub, SAYING), _proposed(hub, SAYING.replace("count-flow", "other-flow"))
+    hub.approve_workflow(M(hub, "amara"), "count-flow", first)
+    with pytest.raises(Invalid) as refused:
+        hub.approve_workflow(M(hub, "amara"), "other-flow", second)
+    assert "the count-flow workflow already says" in " ".join(refused.value.problems)

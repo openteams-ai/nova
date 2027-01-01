@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import context_actions
+from .. import workflow_says
 from .. import acting
 from .. import agent_screens
 from .. import clock
@@ -5351,7 +5352,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             elif v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set("workflow", v))
             elif v["status"] == "proposed":
-                impact = specifications.told(hub, hub.agent_impact(wid, v["version"]), me) + hub.action_check_notes(wid, v["version"], me)
+                people = self._hand_words(v)   # said above, not among what changes for agents
+                impact = specifications.told(hub, [n for n in hub.agent_impact(wid, v["version"]) if n not in people], me) \
+                    + hub.action_check_notes(wid, v["version"], me)
                 if (then := hub.workflow(wid, v["version"])[0]).in_spaces:
                     impact = [self.clock_words(me, then), *impact]
                 buttons = self.decision(me, "workflow", v, f"/workflows/{e(wid)}/{v['version']}")
@@ -5420,7 +5423,20 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 if pwf.shape else self._flow(pwf, legend=False))
         except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
             pflow = ""
-        return f'{words}{self.checked_note("workflow", v["source"])}<h3>What changes for agents</h3>{impact}{pflow}'
+        return f'{words}{self.checked_note("workflow", v["source"])}{self._people_impact(v)}<h3>What changes for agents</h3>{impact}{pflow}'
+
+    def _hand_words(self, v: dict) -> list[str]:
+        """What the proposed version ``v`` does to who makes records by hand."""
+        try:
+            new, _ = self.hub.workflow_of(v)
+            old = self.hub._active_workflow(new.id)
+        except (NotFound, Invalid):
+            return []
+        return workflow_says.told(self.hub, old, new)
+
+    def _people_impact(self, v: dict) -> str:
+        said = self._hand_words(v)
+        return "<h3>What changes for people</h3><ul>" + "".join(f"<li>{e(n)}</li>" for n in said) + "</ul>" if said else ""
 
     @staticmethod
     def _stale_note(newer: int) -> str:
