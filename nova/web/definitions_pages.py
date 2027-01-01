@@ -738,12 +738,14 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return ""
         asked = hub.retire_request(kind, did)
         if asked:
+            back = kind == "action" and hub.replaced(did)
             btns = ""
             two, may = hub.second_person_asked({"rule": asked.get("rule")})
             refused = two and bool(hub.no_second_person(me["id"], asked["by"]))
             if owner and not refused:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/approve-retire" class="inline">'
-                         f'<button class="danger" data-confirm="Retire {e(did)}?">Approve and retire</button></form>')
+                         f'<button class="danger" data-confirm="{"Put the module’s own back" if back else f"Retire {e(did)}"}?">'
+                         f'{"Approve the default" if back else "Approve and retire"}</button></form>')
             elif owner and may and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/define/{kinds}/{e(did)}/approve-retire")
             if owner and two and (held := hub.held_words(me["id"], asked["by"])):
@@ -751,7 +753,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
-            return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for '
+            return (f'<div class="section" id="retire"><h2>{"Back to the default" if back else "Retire"}</h2><div class="card"><p><b>Waiting for '
                     f'{"a second policy owner" if two else "a policy owner"}:</b> {self.who(asked["by"])} proposed stopping it: {e(asked["reason"])}</p>'
                     f'<div class="filters">{btns}</div></div></div>')
         if not owner:
@@ -760,6 +762,11 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         mine = hub.db[table].find_one({col: did, "status": "active"}) or {}
         if kind == "workflow" and hub.workflow_module(did, mine):
             return self.not_used_section(req, kind, did)   # a workflow found by the module that ships it, whatever the row says
+        if kind == "action" and hub.replaced(did):   # stopping a version of a module's action is going back to the module's
+            return (f'<div class="section" id="retire"><h2>Back to the default</h2><p class="muted">The module’s own action runs again. '
+                    f'Work already under way finishes with the version it began with. Another policy owner approves it before it counts.</p>'
+                    f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
+                    f'<input name="reason" required></label><button class="secondary">Propose the default</button></form></div>')
         blockers = hub.retire_blockers(kind, did)
         if blockers:
             items = self.told_uses(blockers)

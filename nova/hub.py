@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in, through
+from . import acting, agent_writes, brought_in, replaced, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -431,6 +431,9 @@ class _OutsideCalls:
                         **({"via_proxy": True} if self.service.via_proxy else {})}
                 self.hub.db.surviving(lambda: self.hub.track.append(
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
+
+
+NOT_IN_PLACE = "this version cannot stand in for the module's action in every workflow that runs it"
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin, OrderMixin, PanelMixin,
@@ -14840,10 +14843,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def action_is_written(self, name: str | None) -> bool:
         """Whether a step that names this action names one that is a record, in force or not any more, and not one in the code of the core or of a
-        part of the organization."""
+        part of the organization. A part's Python is a record where the organization's version of it is in force (``nova/replaced.py``)."""
         from .engine import CORE_ACTIONS
-        return bool(name) and (name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and name not in (self.pack.actions if self.pack else {})
-                               and self.db.action_versions.exists({"action_id": name}))
+        if not name:
+            return False
+        if name in (self.pack.actions if self.pack else {}):
+            return self.db.action_versions.exists({"action_id": name, "status": "active"})
+        return name.startswith(actionsmod.PREFIX) or name not in CORE_ACTIONS and self.db.action_versions.exists({"action_id": name})
 
     def refuses_late(self, wf) -> list[str]:
         """The ways out of ``wf`` on which an action that may refuse stands after one that writes: a refusal there is a failed step, not
@@ -14907,7 +14913,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if a.gives:
                 problems.append(f"{where}: {s.action} gives a list, which a screen or a view shows: no step runs it")
             problems += [f"{where}: reads: there is no record type {t!r}" for t in s.reads if self.record_type(t) is None]
-            problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
+            theirs = replaced.of_module(self, s.action) is not None   # (a version of a module's action: its step was written for the module's)
+            problems += [f"{where}: {s.action} asks for {self.records_words(t)} while it runs, and this step gives it nothing to ask Nova "
+                         f"for them with: the step would have to name {t} in its reads" if theirs and not s.reads else
+                         f"{where}: {s.action} asks for {self.records_words(t)} while it runs: name {t} in the step's reads"
                          for t in a.asks if not any(self.is_a(t, named) for named in s.reads)]
             problems += [f"{where}: writes: there is no record type {t!r}" for t in s.writes if self.record_type(t) is None]
             outer = next((o for o in wf.steps if o.through is s), None)
@@ -15306,6 +15315,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("an inactive member cannot propose changes")
         self._check_writer("action", actor, "", source)   # before its code is read
         a = self.check_action(source)
+        if replaced.of_module(self, a.id) is not None:
+            held = self._workflows_broken_by("action", a.id)
+            with self._as_if_in_force([("action", a.id, self._written(source))]):
+                broken = [(wf, p) for wf, p in self._workflows_broken_by("action", a.id, by_workflow=True) if p not in held]
+            if broken:
+                raise Invalid(NOT_IN_PLACE, self._told_of_workflows(actor, broken))
         return self._propose_edit("action", actor, a.id, source, note, extra=extra, based_on=based_on, shortcut=shortcut)
 
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "", comment: str = "") -> dict:
@@ -15322,11 +15337,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("approving this action would break gates the organization has", broken)
         said, extra = self._signs("action", row, a, meaning, actor=actor)
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
+        stands_in = replaced.of_module(self, aid) is not None
         with self._definitions_change():
             self._activate("action", actor, aid, version, row, said, extra=extra)
-            if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:
-                raise Invalid("approving this action would break workflows the organization runs", broken)
+            if broken := [(wf, p) for wf, p in self._workflows_broken_by("action", aid, by_workflow=True) if p not in held]:
+                raise Invalid(NOT_IN_PLACE if stands_in else "approving this action would break workflows the organization runs",
+                              self._told_of_workflows(actor, broken))
         return {"action_id": aid, "version": version}
+
+    def replaced(self, aid: str) -> bool:
+        """Whether the action ``aid`` is a module's Python, so that a version of it here is the organization's own."""
+        return bool(self.pack) and aid in self.pack.actions
+
+    def definition_shut(self, actor: dict, kind: str, did: str) -> bool:
+        """Whether a definition is not ``actor``'s to open, so that nothing told to them names it."""
+        ref = self.definition_ref(kind, did)
+        return bool(self.definition_types()) if ref is None else not self.may(actor, "view", ref)
+
+    def _told_of_workflows(self, actor: dict, broken: list) -> list[str]:
+        """What is wrong with workflows, ``(workflow, words)``, as ``actor`` is told it: those they may not open only counted."""
+        shut = {wf.id for wf, _ in broken if self.definition_shut(actor, "workflow", wf.id)}
+        said = [p for wf, p in broken if wf.id not in shut]
+        return said + ([f"{schema.counted(len(shut), 'workflow')} you may not open would not pass"] if shut else [])
 
     def withdraw_action(self, actor: dict, aid: str, version: int, reason: str = "") -> None:
         self._withdraw("action", actor, aid, version, reason)

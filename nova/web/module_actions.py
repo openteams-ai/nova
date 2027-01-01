@@ -12,7 +12,7 @@ import inspect
 import re
 
 from .. import pack as packmod
-from .. import schema
+from .. import replaced, schema
 from ..hub import NotFound
 from ..setup_space import SETUP_REF
 
@@ -57,10 +57,10 @@ class ModuleActionPages:
             return f'<a href="{e(self.record_href(ref))}">{name}</a>'
         return f'<a href="/modules/{e(part.id)}">{name}</a>' if self._owner(me) else name
 
-    def _action_uses(self, me) -> dict[str, tuple[list, bool]]:
+    def _action_uses(self, me) -> dict[str, tuple[list, set]]:
         """For each action a step of a workflow in force names: ``([(workflow, step, on cancel)], shut)``, of the workflows ``me``
-        may open; ``shut``: one they may not open names it too."""
-        out: dict[str, tuple[list, bool]] = {}
+        may open; ``shut``: the ids of those they may not open that name it too."""
+        out: dict[str, tuple[list, set]] = {}
         closed: dict[str, bool] = {}
         for w in self.hub.workflows():
             wf = w["workflow"]
@@ -70,10 +70,10 @@ class ModuleActionPages:
                         continue
                     if wf.id not in closed:
                         closed[wf.id] = self._shut_definition(me, "workflow", wf.id)
-                    uses, shut = out.get(step.action, ([], False))
+                    uses, shut = out.get(step.action, ([], set()))
                     if not closed[wf.id]:
                         uses.append((wf, step, cancel))
-                    out[step.action] = (uses, shut or closed[wf.id])
+                    out[step.action] = (uses, shut | {wf.id} if closed[wf.id] else shut)
         return out
 
     def python_actions_table(self, me) -> str:
@@ -82,7 +82,7 @@ class ModuleActionPages:
             return ""
         uses, rows = self._action_uses(me), ""
         for key in sorted(actions):
-            found, shut = uses.get(key, ([], False))
+            found, shut = uses.get(key, ([], set()))
             used = (schema.counted(len(found), "step") + (f", and {SOME}" if shut else "") if found
                     else SOME.capitalize() if shut else "No step")
             does = re.split(r"(?<=\.)\s", said_by(actions[key], key))[0]
@@ -112,19 +112,56 @@ class ModuleActionPages:
             given = (('<div class="tablewrap"><table><thead><tr><th scope="col">Parameter</th><th scope="col">Kind</th>'
                       f'<th scope="col">Needed</th><th scope="col">What it is</th></tr></thead><tbody>{rows}</tbody></table></div>'
                       if specs else '<p>It takes no parameters.</p>') + ("<p>It keeps any other name it is given.</p>" if is_open else ""))
-        found, shut = self._action_uses(me).get(key, ([], False))
-        lines = "".join(f'<li><a href="/workflows/{e(wf.id)}">{e(wf.title)}: {e(step.title or step.id)}</a>'
-                        f'{" <span class=muted>(when the work is cancelled)</span>" if cancel else ""}</li>' for wf, step, cancel in found)
-        used = (f'<ul class="plain">{lines}</ul>' if lines else "") + (
-            f'<p class="muted">{"Also " + SOME if lines else SOME.capitalize()}.</p>' if shut else
-            "" if lines else '<p class="muted">No step uses it.</p>')
+        used = self.action_used(me, key)
         code = packmod.code_of(fn)
         shown = f'<pre class="code">{e(code.rstrip())}</pre>' if code else '<p class="muted">Nova cannot show this one\'s code.</p>'
         does = said_by(fn, key)
         body = (f'<p>{e(does) if does else "<span class=muted>Its code says nothing of what it does.</span>"}</p>'
-                f'<p class="muted">From: {self._action_from(me, key)}. In a step: <code>{e(key)}</code>. It is read here, and not changed.</p>'
+                f'<p class="muted">From: {self._action_from(me, key)}. In a step: <code>{e(key)}</code>.</p>'
+                f'{self.own_version_offer(me, key)}'
                 f'<div class="section"><h2>What it is given</h2>{given}</div>'
-                '<div class="section"><h2>What it gives back</h2><p class="muted">Its package does not declare what it gives back.</p></div>'
+                f'<div class="section"><h2>What it gives back</h2>{self._given_back(key)}</div>'
                 f'<div class="section"><h2>Where it is used</h2>{used}</div>'
                 f'<div class="section"><h2>Code</h2>{shown}</div>')
         return self.layout(req, key, body, crumbs=[("/actions", "Actions")])
+
+    def _given_back(self, key: str) -> str:
+        outputs = self.hub.pack.action_outputs.get(key)
+        if outputs is None:
+            return '<p class="muted">Its package does not declare what it gives back.</p>'
+        if not outputs:
+            return "<p>It gives nothing back to the steps after it.</p>"
+        rows = "".join(f'<tr><td>{e(f.get("label") or f["name"])} <code>{e(f["name"])}</code></td>'
+                       f'<td>{e(schema.field_type_words({"type": "string", **f}))}</td></tr>' for f in outputs)
+        return f'<div class="tablewrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody>{rows}</tbody></table></div>'
+
+    def action_used(self, me, key: str) -> str:
+        """The steps that name an action, as HTML: those of workflows ``me`` may open by name, the others only counted."""
+        found, shut = self._action_uses(me).get(key, ([], set()))
+        lines = ""
+        for wf, step, cancel in found:
+            way = next((x.get("label") for x in (wf.shape or {}).get("edges", []) if x.get("id") == step.on_edge), None) if step.on_edge else None
+            said = "when the work is cancelled" if cancel else f"on the way “{way}”" if way else ""
+            lines += (f'<li><a href="/workflows/{e(wf.id)}">{e(wf.title)}: {e(step.title or step.id)}</a>'
+                      f'{f" <span class=muted>({e(said)})</span>" if said else ""}</li>')
+        more = f"{schema.counted(len(shut), 'workflow')} you may not open"
+        return (f'<ul class="plain">{lines}</ul>' if lines else "") + (
+            f'<p class="muted">{"Also in " + more if lines else "In " + more}.</p>' if shut else
+            "" if lines else '<p class="muted">No step uses it.</p>')
+
+    def own_version_offer(self, me, key: str) -> str:
+        """On the page of a module's Python action: making a version of it that stands in for it, or why there is none to make."""
+        if not self.hub.replaced(key) or me["kind"] != "person":
+            return ""
+        why = replaced.cannot(self.hub, key)
+        bars = [f"“{wf.title if not self._shut_definition(me, 'workflow', wf.id) else 'a workflow you may not open'}” {said}"
+                for wf, step, cancel in replaced.uses(self.hub, key) if (said := replaced.barred(step, cancel))]
+        if why is None and bars:
+            why = f"No version of yours can stand in for it while {'; '.join(dict.fromkeys(bars))}."
+        if why is None and not replaced.uses(self.hub, key):
+            why = "No step uses it, so a version of yours would change nothing."
+        if why is not None:
+            return f'<div class="section"><h2>Your own version</h2><p>{e(why.rstrip("."))}.</p></div>'
+        return (f'<div class="section"><h2>Your own version</h2><p>You can write your own, which runs in its place everywhere a step '
+                f'names it once another policy owner has approved it. It does only what its definition names.</p>'
+                f'<a class="btn" href="/actions/{e(key)}/edit">Make your own version</a></div>')

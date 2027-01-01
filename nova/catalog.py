@@ -3659,9 +3659,10 @@ class CatalogMixin:
         return notes + (who_changes.of_records(
             old, new, self.group_words, lambda t: rt.label if (rt := self.record_type(t)) else t) if old is not None else [])
 
-    def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
+    def _workflows_broken_by(self, kind: str, did: str, apart=(), *, by_workflow: bool = False) -> list:
         """Active workflows that no longer validate after a change to a skill, record type, screen, block, gate or own action they depend on
-        (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
+        (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere. ``by_workflow``: each as
+        ``(the workflow, the words)``."""
         if kind not in ("skill", "type", "block", "action", "gate", "screen"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
@@ -3677,13 +3678,15 @@ class CatalogMixin:
                     (kind == "type" and wf.record and any(s.block for s in wf.steps) and self.is_a(did, wf.record)) or
                     (kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "gate" and did in gates.named_in(wf)) or
-                    (kind == "action" and any(s.action == key_of(did) or context_actions.PREFIX + key_of(did) in s.context for s in wf.steps)))
+                    (kind == "action" and any(s.action == key_of(did) or context_actions.PREFIX + key_of(did) in s.context
+                                              for s in (*wf.steps, *wf.on_cancel))))
             if not uses:
                 continue
             try:
                 self.check_workflow(w["row"]["source"], approving=True)
             except DefinitionError as exc:
-                problems += [specifications.reason(f"{wf.title}: ", p) for p in exc.problems]
+                found = [specifications.reason(f"{wf.title}: ", p) for p in exc.problems]
+                problems += [(wf, p) for p in found] if by_workflow else found
         return problems
 
     def broken_by_text(self, kind: str, did: str, source: str) -> list[str]:
@@ -4246,7 +4249,8 @@ class CatalogMixin:
             users += self._follow_notes(did, own=not by_module)
         elif kind == "workflow":   # what follows it already goes on as it is; a space would still start new records on it
             users += self._given_notes(did)
-        users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
+        if not (kind == "action" and self.replaced(did)):   # (retiring a version of a module's action puts the module's back under them)
+            users += [(wf.title, f"/workflows/{wf.id}") for wf in self.workflows_using(kind, did)]
         if kind == settings_forms.KIND and not any(g["key"] == did for p in self.pack.all_parts() for g in getattr(p, "settings", None) or []):
             users += [(f"the action {title} is given {name}", f"/actions/{aid}") for title, aid, name in self.setting_named_by(did)]
         if kind == "action":

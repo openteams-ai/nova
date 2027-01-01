@@ -547,9 +547,10 @@ def read_actions(code) -> set | None:
     return got
 
 
-def read_action_params(code) -> tuple[dict, bool]:
+def read_action_params(code, name: str = "ACTION_PARAMS") -> tuple[dict, bool]:
     """``(table, built)``: the ``ACTION_PARAMS`` a pack.py declares as a literal (action id -> its parameters, a list of
-    field specs, ``nova/fields.py``), read from its bytes with ``ast`` and never run. ``built`` is True when the table is
+    field specs, ``nova/fields.py``), read from its bytes with ``ast`` and never run (``name``: or another table of that shape,
+    ``ACTION_OUTPUT``, what each action gives back). ``built`` is True when the table is
     there but is not a literal (built in code, or the file does not parse): it is then empty here."""
     import ast
     src = (code or {}).get("pack.py")
@@ -562,7 +563,7 @@ def read_action_params(code) -> tuple[dict, bool]:
     table, built = {}, False
     for node in tree.body:
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
-        if any(isinstance(t, ast.Name) and t.id == "ACTION_PARAMS" for t in targets) and getattr(node, "value", None) is not None:
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets) and getattr(node, "value", None) is not None:
             try:
                 got = ast.literal_eval(node.value)
             except ValueError:
@@ -571,25 +572,26 @@ def read_action_params(code) -> tuple[dict, bool]:
     return table, built
 
 
-def check_action_params(table: dict, own: set | None, where: str) -> None:
+def check_action_params(table: dict, own: set | None, where: str, name: str = "ACTION_PARAMS") -> None:
     """Refuse (``ValueError``, in words) an ``ACTION_PARAMS`` that names an action its own part does not give (one of the
     core's, another part's, or an ``own.`` action: those are people's, written in the web), or whose parameters do not
     read. ``own``: the part's own action ids (None: not known here, so only the core's and ``own.`` are refused)."""
     from .engine import CORE_ACTIONS
-    from .fields import check_param_spec
+    from .fields import check_param_spec, check_spec
     bad = sorted(a for a in table if a in CORE_ACTIONS or str(a).startswith("own.")
                  or (own is not None and a not in own))
     if bad:
-        raise ValueError(f"{where}: ACTION_PARAMS names {', '.join(map(str, bad))}, which this part does not give: it may "
-                         f"declare the parameters of its own actions (ACTIONS), never those of Nova's, another part's "
+        raise ValueError(f"{where}: {name} names {', '.join(map(str, bad))}, which this part does not give: it may "
+                         f"declare what its own actions (ACTIONS) take and give, never Nova's, another part's "
                          f"or an own. action")
+    check = check_param_spec if name == "ACTION_PARAMS" else lambda spec: check_spec(spec) if isinstance(spec, dict) else ["a table with a name"]
     for action, specs in table.items():
         problems = [f"{action}: a list of parameters"] if not isinstance(specs, list) else \
-            [f"{action}: {p}" for spec in specs for p in check_param_spec(spec)]
+            [f"{action}: {p}" for spec in specs for p in check(spec)]
         names = [s.get("name") for s in specs if isinstance(s, dict)] if isinstance(specs, list) else []
         problems += [f"{action}: parameter {n!r} twice" for n in sorted({n for n in names if names.count(n) > 1})]
         if problems:
-            raise ValueError(f"{where}: ACTION_PARAMS {'; '.join(problems)}")
+            raise ValueError(f"{where}: {name} {'; '.join(problems)}")
 
 
 def unread_not_own(table: dict, own: set | None, where: str) -> None:

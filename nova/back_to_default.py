@@ -17,7 +17,7 @@ NOTE = "Back to the default"
 class BackToDefaultMixin:
     def default_text(self, kind: str, did: str) -> tuple[str, str] | None:
         """The text a definition came with, and what brought it, in words; or None: the organization wrote it."""
-        if not isinstance(self.pack, packmod.Pack) or kind not in self.KINDS or kind == "action":   # (an own action is the organization's)
+        if not isinstance(self.pack, packmod.Pack) or kind not in self.KINDS:   # (an action the organization wrote has no text in any part)
             return None
         for part, mid in ((self.pack, ""), *((m, m.id) for m in (*self.pack.modules, *self.pack.connectors))):
             if (src := self._module_text_of(part, kind, did)) is not None:

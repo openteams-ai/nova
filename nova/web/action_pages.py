@@ -15,13 +15,16 @@ import textwrap
 
 from .. import actions as actionsmod
 from .. import remarks
+from .. import replaced
 from .. import schema
+from .. import pack as packmod
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 from ..people import names_all
 from . import action_rows
 from .draft_pages import Says
 from .picker import picker
+from .module_actions import said_by
 from .records_pages import multipart
 
 e = html.escape
@@ -396,7 +399,23 @@ class ActionPages:
         return self._action_editor(seen, v, new=not aid, problems=problems, filled=filled)
 
     # ------------------------------------------------------------------------------------------ the editor
+    def _own_version_start(self, me, aid: str) -> dict:
+        """What the editor opens with for a first version of a module's Python action: what the module says goes in and comes out."""
+        used = replaced.uses(self.hub, aid)
+        if not (self.may_read_actions(me) and self.hub.replaced(aid) and used and replaced.cannot(self.hub, aid) is None):
+            raise NotFound(f"there is no action {aid!r} to make a version of")
+        outputs = self.hub.pack.action_outputs[aid]
+        back = ", ".join(f'"{f["name"]}": None' for f in outputs)
+        code = (f"# Your version of {aid}. It stands in for the module's once approved.\n"
+                f"def run(input):\n"
+                f'    return {{"output": {{{back}}}}}\n')
+        return {"id": aid, "title": self.human(aid.split(".")[-1]), "record": used[0][0].record or "", "reads": "", "set": "", "create": "",
+                "summary": said_by(self.hub.pack.actions[aid], aid), "params": json.dumps(self.hub.pack.action_params[aid]),
+                "output": json.dumps(outputs), "comment": False, "code": code}
+
     def page_action_edit(self, req, aid):
+        if self.hub.replaced(aid) and not self.hub.action_versions(aid):
+            return self._action_editor(req, self._own_version_start(req["me"], aid), new=True)
         v, note = self._opened(req, aid)
         return self._action_editor(req, v, note=note)
 
@@ -583,7 +602,7 @@ class ActionPages:
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 
     def page_action(self, req, aid):
-        if aid in self.python_actions():   # Python in a package (``module_actions.py``): that is what a step runs
+        if aid in self.python_actions() and not self.hub.action_versions(aid):   # Python in a package, and no version of it here
             return self.page_python_action(req, aid)
         if not self.hub.action_versions(aid):
             raise NotFound(f"there is no action {aid!r}")
@@ -598,7 +617,14 @@ class ActionPages:
             act, active = None, None
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
-        if act is None and any(v["status"] == "retired" for v in versions):
+        theirs = hub.replaced(aid)   # a module's Python, of which these are the organization's versions
+        if theirs:
+            module = hub.pack.actions[aid]
+            main.append(f'<p>A version of yours of the module’s action <code>{e(aid)}</code>. {"It runs in its place." if act else "The module’s own is what runs."}</p>'
+                        f'<details class="section"><summary>The module’s own code</summary><pre class="code">{e((packmod.code_of(module) or "").rstrip())}</pre></details>')
+        if act is None and theirs and any(v["status"] == "retired" for v in versions):
+            main.append('<p class="muted">Work that began with a version of yours finishes with it.</p>')
+        elif act is None and any(v["status"] == "retired" for v in versions):
             main.append('<div class="flash warning" role="status"><p>This action was retired: no workflow can use it now. '
                         'Work that began with it finishes with the version it began with. A policy owner can bring it back '
                         'from its versions below.</p></div>')
@@ -626,6 +652,9 @@ class ActionPages:
                 if pact:
                     body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
                              f'{self._action_body(pact, me)}{self._impact_notes(hub.action_impact_of(act, pact))}')
+                if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
+                    body += (f'<h4>Once approved it runs in place of the module’s here</h4>{self.action_used(me, pact.key if pact else aid)}'
+                             f'<p class="muted">Work under way keeps the one it began with.</p>')
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")

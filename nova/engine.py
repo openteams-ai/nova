@@ -294,7 +294,7 @@ def act_record_create(engine, run, step, params, actor):
     if not rtype:
         raise ValueError("record.create: no type")
     # the record an own action makes for its run to be about is walked by that run, not by one its type would start
-    start = not (str(getattr(step, "action", None) or "").startswith("own.") and engine._makes(run, step) and engine.hub.is_a(rtype, engine.hub.workflow_of(run)[0].record))
+    start = not (getattr(step, "action", None) and engine._organizations_own(run, step) and engine._makes(run, step) and engine.hub.is_a(rtype, engine.hub.workflow_of(run)[0].record))
     rec = engine.hub.create_record(actor, rtype, data, run_id=run["id"], origin=_origin(step), start_workflow=start,
                                    sent_about=portal.sent_about(engine.hub, run))
     ref = f"{rtype}/{rec['id']}"
@@ -1764,7 +1764,12 @@ class Engine:
                     pass
         action_pins = {}
         for s in wfmod.acting(wf):  # and the versions of the actions that are records
-            if s.action not in action_pins and self._is_own(s):
+            if s.action in (hub.pack.actions if hub.pack else {}):
+                # the organization's version of it, where one stands in (``nova/replaced.py``): the row, so that one that cannot be
+                # read fails the step, and never runs the module's code in its place
+                if ours := hub.db.action_versions.find_one({"action_id": s.action, "status": "active"}):
+                    action_pins[s.action] = ours["version"]
+            elif s.action not in action_pins and hub.action_is_written(s.action):
                 try:
                     action_pins[s.action] = hub.action(actionsmod.id_of(s.action))[1]["version"]
                 except Exception:  # noqa: BLE001 - reported when the step runs
@@ -3147,7 +3152,7 @@ class Engine:
         why = f": the reason is on {self._shown_on(run)}"
         if not visibility.given_classes(wf, step, visibility.input_classes(self.hub, wf)):
             version = ((run.get("steps") or {}).get(step.id) or {}).get("action_version")
-            given = visibility.own_action_classes(self.hub, run, wf, step, version) if self._is_own(step) else ()
+            given = visibility.own_action_classes(self.hub, run, wf, step, version) if self._is_own(run, step) else ()
             if given is not None and len(given) <= 1:  # the record's own scheme is always one of them
                 why = f": {exc}".rstrip(". ")
         return self._why_told(run, why, step)
@@ -3298,7 +3303,7 @@ class Engine:
             held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **read}.items()}
         if extra.get("outside") and step.id not in (said := run["ctx"].setdefault("run", {}).setdefault("outside", [])):
             said.append(step.id)   # (``_reads_outside``, ``_build_step_view``)
-        harmless = not step.action or (self._is_own(step) and "later" not in extra and not any((extra.get("writes") or {}).values())
+        harmless = not step.action or (self._is_own(run, step) and "later" not in extra and not any((extra.get("writes") or {}).values())
                                        and not ((a := self.hub.written_action(step.action)) and a.fetches))
         run["steps"][step.id] = {"state": "done", "by": actor["id"], **({"moved": True} if step.state else {}),
                                  **({} if harmless else {"wrote": True}), **(more or {})}
@@ -3399,15 +3404,15 @@ class Engine:
         finally:
             self._local.inline -= 1
 
-    def _in_background(self, step) -> bool:
-        return (bool(step.block) or bool(step.through) or self._is_own(step)) and bool(getattr(self.hub, "jobs_async", False)) \
+    def _in_background(self, run: dict, step) -> bool:
+        return (bool(step.block) or bool(step.through) or self._is_own(run, step)) and bool(getattr(self.hub, "jobs_async", False)) \
             and not getattr(self._local, "inline", 0)
 
     def _queue_job(self, run: dict, wf, step, actor: dict, cause) -> None:
         hub = self.hub
         st = run["steps"][step.id]
         try:
-            own = step.through or (step if self._is_own(step) else None)
+            own = step.through or (step if self._is_own(run, step) else None)
             block = self._own_block(run, own) if own else self.block_of(run, step)
             engine = actionsmod.OwnEngine.name if own else backend_for(block).name
         except Exception as exc:  # no such block, no engine for it: it fails where it stands
@@ -3750,7 +3755,7 @@ class Engine:
                     actor = self.automation_actor(run)
                     later = st.get("later") or {}
                     mine = later.get("cause", cause)   # a later go is set going by whoever set the first going
-                    if self._in_background(step):  # a block: a worker runs it, outside this request
+                    if self._in_background(run, step):  # a block: a worker runs it, outside this request
                         with acting.caused_by(later.get("model")):
                             self._queue_job(run, wf, step, actor, mine)
                         break
@@ -3761,7 +3766,7 @@ class Engine:
                         with hub.db, acting.caused_by(later.get("model")):  # a savepoint: an automation that fails halfway leaves nothing behind
                             if step.block:
                                 output, extra = self._run_block(run, step, params)
-                            elif self._is_own(step):
+                            elif self._is_own(run, step):
                                 output, extra = self._run_block(run, step, params, actor=actor, cause=mine)
                                 if step.id == wf.makes and "later" not in extra:
                                     self._take_made(run, wf, step, output)
@@ -4807,8 +4812,20 @@ class Engine:
                                       cause=cause)
 
     # ------------------------------------------------------------------ actions that are records: the organization's own, and a module's
-    def _is_own(self, step) -> bool:
+    def _is_own(self, run: dict, step) -> bool:
+        """Whether the step runs an action that is a record. Where a module's Python has that name, the run does if it took up the
+        organization's version as it started: work under way finishes on what it began with."""
+        if step.action in (self.hub.pack.actions if self.hub.pack else {}):
+            return step.action in visibility.own_pins(run)
         return self.hub.action_is_written(step.action)
+
+    def _organizations_own(self, run: dict, step) -> bool:
+        """Whether what the step runs is the organization's writing: an action of its own, or its version of a module's."""
+        if not step.action or not self._is_own(run, step):
+            return False
+        aid, version = actionsmod.id_of(step.action), visibility.own_pins(run).get(step.action)
+        row = self.hub.db.action_versions.get(f"{aid}@{version}") if version else None
+        return step.action.startswith(actionsmod.PREFIX) or bool(row) and not row["module"]
 
     def _own_block(self, run: dict, step):
         """The action a step names, at the version pinned when the run started (as the track sealed it)."""
@@ -5155,7 +5172,7 @@ class Engine:
             mine = self.hub.workflow_of(run)[0].record
             output["reference"] = next((r for r in made_refs if self.hub.is_a(r.partition("/")[0], mine)), None)
         said = output.get("reference")
-        if a.key.startswith(actionsmod.PREFIX) and self._makes(run, step) and said and output.get("made", True) \
+        if self._organizations_own(run, step) and self._makes(run, step) and said and output.get("made", True) \
                 and (schema.ref_of(said) or str(said)) not in made:
             raise ValueError("the action answered with a record it did not make, for its run to be about: a run takes up only what the "
                              "action made, or nothing (made: false)")
@@ -5266,7 +5283,7 @@ class Engine:
     def _block_call(self, run: dict, step, params: dict, cause=None) -> tuple:
         """What a block is run with: the block, its engine, its inputs (checked) and what the engine is told of the
         call. Nothing is run."""
-        if self._is_own(step):
+        if self._is_own(run, step):
             return self._own_call(run, step, params, cause)
         block = self.block_of(run, step)
         inputs = self._block_inputs(block, step, params)

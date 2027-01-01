@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import fetches, field_lines, flows as flowsmod, file_forms, office_write, protocols, reach, remarks, sandbox, schema, specifications
-from .fields import FieldError, check_spec, coerce, normalize
+from .fields import FieldError, check_param_spec, check_spec, coerce, normalize
 from .people import names_all
 from .sandbox import check_code
 from .workflows import DefinitionError
@@ -320,7 +320,9 @@ def parse(source: str) -> Action:
             continue
         for spec in specs:
             try:
-                problems += [f"{key}: {p}" for p in check_spec(spec)]
+                # (a version of a module's action takes its parameters as the module declares them, ``nova/replaced.py``)
+                checked = check_param_spec if key == "params" and BROUGHT.fullmatch(aid) else check_spec
+                problems += [f"{key}: {p}" for p in checked(spec)]
                 if isinstance(spec.get("name"), str) and spec["name"]:
                     io[key].append(normalize(spec))
             except (TypeError, AttributeError, ValueError, KeyError):
@@ -646,9 +648,10 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     """Parse an action and check it against this organization: its record type, the fields it reads and sets, the types
     it creates, a ``by`` parameter if it comments, and how data flows between access schemes. Raises DefinitionError
     with every problem. ``brought``: a module (or a connector) brings it now, so its id may be one that is not here yet."""
+    from . import replaced
     a = parse(source)
     problems: list[str] = []
-    if "." in a.id and not brought and not hub.action_versions(a.id):
+    if "." in a.id and not brought and not hub.action_versions(a.id) and replaced.of_module(hub, a.id) is None:
         problems.append(f"id: an id with a dot in it is a module's, and no module brought {a.id}: give yours one of lower-case letters, "
                         f"digits and dashes")
     rt = hub.record_type(a.record)
@@ -730,6 +733,8 @@ def check_definition(hub, source: str, *, brought: bool = False) -> Action:
     problems += [f"groups: there is no group {g!r}" for g in a.groups if g not in there]
     flows = class_flows(hub, a, rt)
     problems += flows["refused"]
+    if not brought:
+        problems += replaced.problems(hub, a)
     if problems:
         raise DefinitionError(problems)
     return a

@@ -156,6 +156,7 @@ class Pack:
     unread_read: dict = field(default_factory=dict)
     built: list = field(default_factory=list)
     action_params: dict = field(default_factory=dict)  # ACTION_PARAMS: action id -> its parameters (field specs), read from the pack.py's bytes
+    action_outputs: dict = field(default_factory=dict)  # ACTION_OUTPUT: action id -> what it gives back (field specs), read the same way
     block_sources: dict = field(default_factory=dict)
     action_sources: dict = field(default_factory=dict)   # actions/<name>.json with its Python in <name>.py: id -> the two as one text (``_action_sources``)
     type_sources: dict = field(default_factory=dict)
@@ -372,8 +373,7 @@ class Pack:
         """Whether a step that names this action names one that is a record (``nova/actions.py``), not one in the code of the core or of a part:
         the organization's own by how it begins, a module's by its being in force. (``Hub.action_is_written``: or having been.)"""
         from .engine import CORE_ACTIONS
-        return bool(name) and (name.startswith("own.") or name not in CORE_ACTIONS and name not in self.actions
-                               and bool(self.actions_fn) and name in self.actions_fn())
+        return bool(name) and (name.startswith("own.") or name not in CORE_ACTIONS and bool(self.actions_fn) and name in self.actions_fn())
 
     def knows_provider(self, name: str) -> bool:
         """Whether a step may read or warn with this data provider: a core one or a part's."""
@@ -405,9 +405,12 @@ class Pack:
         from .engine import CORE_ACTION_OPEN, CORE_ACTION_PARAMS
         if action in CORE_ACTION_PARAMS:
             return CORE_ACTION_PARAMS[action], action in CORE_ACTION_OPEN
-        if self.own_params_fn and self.is_written(action):
-            return self.own_params_fn(action), False
         got = self.action_params.get(action)
+        if self.own_params_fn and self.is_written(action):
+            own = self.own_params_fn(action)
+            if isinstance(got, list):   # a version of a module's action: what the module declares of its parameters holds, with any it adds
+                return [*got, *(f for f in own or () if f["name"] not in {g.get("name") for g in got})], False
+            return own, False
         return (got, False) if isinstance(got, list) else (None, False)
 
     def _param_problems(self, step, where: str, wf=None) -> list[str]:
@@ -416,7 +419,7 @@ class Pack:
         and passes. An action that declares nothing is not checked."""
         from .fields import given_problem, param_literal_problem
         from .workflows import answering_work
-        literal_problem = given_problem if self.is_written(step.action) else param_literal_problem
+        literal_problem = given_problem if self.is_written(step.action) and step.action not in self.action_params else param_literal_problem
         specs, is_open = self.action_param_specs(step.action) if step.action else (None, False)
         if specs is None:
             return []
@@ -1632,20 +1635,26 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     from .web_access import agree, check_action_params, read_action_params, read_actions, read_tables, unread_not_own
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
     params_read, params_built = read_action_params(code)
+    outputs_read, outputs_built = read_action_params(code, "ACTION_OUTPUT")
     # (not read_actions: a pack.py also adds actions to ACTIONS in code, from lib/, so its literal is not all of them; with
     # the code not run, the actions it names are checked once it runs, here and in add_module)
     check_action_params(params_read, set(getattr(mod, "ACTIONS", {})) if mod is not None else None,
                         f"the {kind} {pack_dir.name}")
+    check_action_params(outputs_read, set(getattr(mod, "ACTIONS", {})) if mod is not None else None,
+                        f"the {kind} {pack_dir.name}", "ACTION_OUTPUT")
     unread_not_own(declared["UNREAD"], set(getattr(mod, "ACTIONS", {})) if mod is not None else read_actions(code),
                    f"the {kind} {pack_dir.name}")
     pack.outside_read, pack.unread_read = declared["OUTSIDE"], declared["UNREAD"]
-    pack.action_params = params_read
+    pack.action_params, pack.action_outputs = params_read, outputs_read
     if mod is not None and getattr(mod, "ACTION_PARAMS", {}) != params_read:
         raise ValueError(f"the {kind} {pack_dir.name}: ACTION_PARAMS as pack.py runs it is not the literal table it declares. "
                          f"Write it out as a literal table and change it nowhere else, so what the editor and the checks "
                          f"read is what runs")
+    if mod is not None and getattr(mod, "ACTION_OUTPUT", {}) != outputs_read:
+        raise ValueError(f"the {kind} {pack_dir.name}: ACTION_OUTPUT as pack.py runs it is not the literal table it declares. "
+                         f"Write it out as a literal table and change it nowhere else")
     if mod is None:
-        pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else [])]]
+        pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else []), *(["ACTION_OUTPUT"] if outputs_built else [])]]
     if mod is not None:
         pack.actions = dict(getattr(mod, "ACTIONS", {}))
         sneaky = sorted(a for a in pack.actions if str(a).startswith("own."))
@@ -2516,7 +2525,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "provider_words", "standins", "guards", "offers", "action_checks", "action_said", "checks", "gates", "writes", "ticks", "outside", "unread", "panels", "pages",
                "upgrades", "routes", "viewers", "editing", "agent_reads", "file_fields", "file_answers", "file_fill", "selfchecks", "env")
-READ_TABLES = ("outside_read", "unread_read", "action_params")  # declared in a pack.py and read, not run: never what is dispatched
+READ_TABLES = ("outside_read", "unread_read", "action_params", "action_outputs")  # declared in a pack.py and read, not run: never what is dispatched
 
 
 def add_module(pack: Pack, m: Pack) -> None:
@@ -2547,6 +2556,7 @@ def add_module(pack: Pack, m: Pack) -> None:
         raise ValueError(f"module {m.id}: own is reserved for the actions people write in the web (own.<name>)")
     from .web_access import check_action_params, same_server
     check_action_params(m.action_params, set(m.actions) if m.module is not None else None, f"module {m.id}")
+    check_action_params(m.action_outputs, set(m.actions) if m.module is not None else None, f"module {m.id}", "ACTION_OUTPUT")
     for s in m.asks.get("mcp") or ():   # one id is one place: what the organization approved for one module is not another's
         if other := next((x.id for x in pack.modules if x.id != m.id for y in x.asks.get("mcp") or ()
                           if y["id"] == s["id"] and not same_server(s, y)), None):

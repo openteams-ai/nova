@@ -1,0 +1,200 @@
+"""An organization's own version of a module's action, which stands in for the module's everywhere it is used (#769). The
+organization is test_module_kept.py's: "harbour", with the module pump beside it; lee and kai are its policy owners."""
+import html
+
+import pytest
+
+from conftest import M, set_access
+from nova import actions, remarks
+from nova.hub import Invalid
+from nova.web.server import App
+from test_module_actions import CODE, FLOW, HELLO, greeted, hub  # noqa: F401 - hub is a fixture
+from test_module_kept import AUTOMATION, _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
+
+OURS = 'def run(input):\n    return {"set": {"name": "ours"}, "output": {"said": "ours"}}\n'
+
+
+def version(code=OURS, **over):
+    return remarks.dumps({**HELLO, "code": code, **over})
+
+
+def stand_in(hub, source, aid="pump.hello"):
+    n = hub.propose_action(M(hub, "lee"), source, "ours")["version"]
+    hub.approve_action(M(hub, "kai"), aid, n)
+    return n
+
+
+def refused(hub, source) -> list[str]:
+    with pytest.raises(Invalid) as e:
+        hub.propose_action(M(hub, "lee"), source, "ours")
+    return [str(e.value), *e.value.problems]
+
+
+def said(run) -> str:
+    return run["ctx"]["greet"]["said"]
+
+
+# ------------------------------------------------------------------------------------------------ an action in two files
+def test_a_version_stands_in_and_the_module_s_goes_back(hub):
+    assert said(greeted(hub)[1]) == "hello Bilge"
+    stand_in(hub, version())
+    assert said(greeted(hub)[1]) == "ours"
+    assert hub.default_differs("action", "pump.hello") == "the pump module"
+    n = hub.propose_default(M(hub, "lee"), "action", "pump.hello")["version"]
+    hub.approve_action(M(hub, "kai"), "pump.hello", n)
+    assert said(greeted(hub)[1]) == "hello Bilge"
+
+
+@pytest.mark.parametrize("output, says", [
+    ([], "output: the module's action gives back said"),
+    ([{"name": "said", "type": "number"}], "output: the module's action gives back said"),
+    ([{"name": "told", "type": "string"}], "output: the module's action gives back said")])
+def test_a_version_that_gives_back_something_else_is_refused(hub, output, says):
+    assert any(says in p for p in refused(hub, version(output=output)))
+
+
+def test_a_version_may_give_back_more(hub):
+    stand_in(hub, version(output=[*HELLO["output"], {"name": "more", "type": "string"}]))
+    assert said(greeted(hub)[1]) == "ours"
+
+
+# ------------------------------------------------------------------------------------------------ an action in the module's Python
+TABLES = '''
+ACTION_PARAMS = {{"{mid}.hello": [{{"name": "to", "type": "json"}}]}}
+ACTION_OUTPUT = {{"{mid}.hello": [{{"name": "said", "type": "string"}}]}}
+'''
+GREET = '''
+def act_hello(engine, run, step, params, actor):
+    return {{"said": "theirs"}}
+
+
+ACTIONS = {{"{mid}.hello": act_hello}}
+'''
+TO = [{"name": "to", "type": "json"}]
+PY = {"id": "pump.hello", "title": "Greet a pump", "record": "Pump", "reads": ["name"], "params": TO,
+      "output": [{"name": "said", "type": "string"}], "code": 'def run(input):\n    return {"output": {"said": "ours"}}\n'}
+
+
+def python_module(tmp_path, mods, code=GREET + TABLES, flow=FLOW):
+    """harbour, with the module pump whose one action is Python in its pack.py, and its workflow."""
+    _, hub = _organization(tmp_path, mods)
+    d = _pump(mods, "2")
+    (d / "pack.py").write_text(code.format(mid="pump"))
+    (d / "workflows").mkdir(exist_ok=True)
+    (d / "workflows" / f"{flow['id']}.json").write_text(remarks.dumps(flow))
+    _put_in(hub, "pump")
+    return hub
+
+
+def waiting(flow=FLOW):
+    """The module's workflow with a person's task before the action, so that a run is under way."""
+    do = [{"id": "greet", "title": "Greet it", "action": "pump.hello"}]
+    return {"id": "pump-greet", "title": "Greet a pump", "record": "Pump", "start": {"to": "open"},
+            "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": "task", "signer": "person",
+                                                                 "fields": [{"name": "seen"}], "persons_only": True}]},
+                      {"id": "done", "label": "Done", "terminal": True}],
+            "edge": [{"id": "on", "label": "On", "from": "open", "to": "done", "do": do}]}
+
+
+def finish(hub, run):
+    """The person's task is done, by lee."""
+    item = hub.db.items.find_one({"run_id": run["id"], "status": "open"})
+    hub.engine.claim(M(hub, "lee"), item["id"])
+    hub.engine.complete(M(hub, "lee"), item["id"], {"seen": "yes"})
+    return hub.engine.run(run["id"])
+
+
+def test_it_stands_in_for_new_work_and_work_under_way_keeps_what_it_began_with(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods, flow=waiting())
+    set_access(hub, "pump-greet", exits={"on": ["kit-lead"]}, by="lee", approved_by="kai")
+    before = greeted(hub)[1]
+    stand_in(hub, remarks.dumps(PY))
+    during = greeted(hub)[1]
+    assert said(finish(hub, before)) == "theirs"
+    after = greeted(hub)[1]
+    hub.retire(M(hub, "lee"), "action", "pump.hello", "back to the default")
+    hub.approve_retirement(M(hub, "kai"), "action", "pump.hello")
+    assert said(finish(hub, during)) == "ours"
+    assert said(finish(hub, after)) == "ours"
+    assert said(finish(hub, greeted(hub)[1])) == "theirs"
+
+
+def test_an_action_whose_module_does_not_say_what_it_gives_back_cannot_be_replaced(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods, code=GREET)
+    assert any("does not say what parameters this action takes" in p for p in refused(hub, remarks.dumps(PY)))
+
+
+def test_a_version_takes_each_parameter_the_module_s_does(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    assert any("params: the module's action is given to" in p for p in refused(hub, remarks.dumps({**PY, "params": []})))
+
+
+def test_a_version_that_asks_where_the_step_gives_nothing_to_ask_with_is_refused_by_name(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    got = refused(hub, remarks.dumps({**PY, "asks": {"Pump": ["name"]}, "code": 'def run(input, nova):\n    return {}\n'}))
+    assert any("Greet a pump: step greet: pump.hello asks for pumps" in p and "gives it nothing to ask Nova" in p for p in got), got
+
+
+def test_a_version_an_action_cannot_be_run_as_is_refused_where_a_workflow_runs_it_so(tmp_path, mods):  # noqa: F811
+    flow = {"id": "pump-greet", "title": "Greet a pump", "record": "Pump", "start": {"to": "done"},
+            "state": [{"id": "done", "label": "Done", "terminal": True}],
+            "on_cancel": [{"id": "greet", "action": "pump.hello"}]}
+    hub = python_module(tmp_path, mods, flow=flow)
+    assert any("on_cancel greet: pump.hello does not run when a run is cancelled" in p for p in refused(hub, remarks.dumps(PY)))
+
+
+def test_the_approval_is_refused_too_when_a_workflow_since_runs_it_another_way(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    n = hub.propose_action(M(hub, "lee"), remarks.dumps({**PY, "reads": [], "params": TO}), "ours")["version"]
+    source = hub.db.workflow_versions.find_one({"workflow_id": "pump-greet", "status": "active"})["source"]
+    changed = remarks.loads(source)
+    changed["start"]["do"][0]["for_each"] = "{{input.list}}"
+    m = hub.propose_workflow(M(hub, "lee"), remarks.dumps(changed), "each")["version"]
+    hub.approve_workflow(M(hub, "kai"), "pump-greet", m)
+    with pytest.raises(Invalid) as e:
+        hub.approve_action(M(hub, "kai"), "pump.hello", n)
+    assert any("does not run once per item" in p for p in e.value.problems), e.value.problems
+
+
+def test_a_workflow_the_approver_may_not_open_is_only_counted(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    monkeypatch.setattr(hub, "definition_shut", lambda actor, kind, did: True)
+    got = refused(hub, remarks.dumps({**PY, "asks": {"Pump": ["name"]}, "code": 'def run(input, nova):\n    return {}\n'}))
+    assert got[1:] == ["1 workflow you may not open would not pass"]
+
+
+def test_the_code_of_a_version_proposed_runs_nowhere_until_approved(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    hub.propose_action(M(hub, "lee"), remarks.dumps(PY), "ours")
+    assert said(greeted(hub)[1]) == "theirs"
+    assert actions.key_of("pump.hello") not in hub.own_action_keys()
+
+
+# ------------------------------------------------------------------------------------------------ on the pages
+def get(hub, path: str, who: str = "lee") -> str:
+    code, head, body = App(hub, dev=True).handle("GET", path, {"cookie": f"nova_as={who}"}, b"")
+    assert code == 200, (code, path, body[:400])
+    return html.unescape(body.decode())
+
+
+def test_the_module_s_action_offers_a_version_that_starts_from_what_goes_in_and_comes_out(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    page = get(hub, "/actions/pump.hello")
+    assert "Make your own version" in page and "<code>said</code>" in page
+    editor = get(hub, "/actions/pump.hello/edit")
+    assert 'return {"output": {"said": None}}' in editor and '"name": "to"' in editor
+
+
+def test_its_approver_reads_every_workflow_it_will_run_in_and_the_way_back_says_so(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    n = hub.propose_action(M(hub, "lee"), remarks.dumps(PY), "ours")["version"]
+    page = get(hub, "/actions/pump.hello", "kai")
+    assert "Once approved it runs in place of the module’s here" in page and "Greet a pump: Greet it" in page
+    hub.approve_action(M(hub, "kai"), "pump.hello", n)
+    page = get(hub, "/actions/pump.hello", "kai")
+    assert "Back to the default" in page and "It runs in its place." in page and 'return {"said": "theirs"}' in page
+
+
+def test_a_page_says_why_an_action_cannot_be_replaced(tmp_path, mods):  # noqa: F811
+    page = get(python_module(tmp_path, mods, code=GREET), "/actions/pump.hello")
+    assert "does not say what parameters this action takes" in page and "Make your own version" not in page
