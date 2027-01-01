@@ -127,7 +127,7 @@ def choices_for(hub, group: str, none: str) -> list[tuple[str, str]]:
 
 
 def write(engine, run, params, actor, ref: str, rec: dict):
-    """The rows of a table field of ``rec`` (``ref``) written into its Word file: what ``dms.write-table`` does (and ``sbir.write-table``).
+    """The rows of a table field of ``rec`` (``ref``) written into its Word file: what ``dms.write-table`` does.
     Never fails for a record with no Word file, or a file whose table cannot be written: it says what it did not do."""
     hub = engine.hub
     ww, wc, flat = lib.word_write, lib.word_controls, lib.office_flip
