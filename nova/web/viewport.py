@@ -7,16 +7,20 @@ inside a frame, inside a page of Nova's, and each has its part:
   loops, which a frame cannot: a loop in a frame freezes the page around it, its Stop button too. ``WORKER_JS`` also takes
   away all the browser gives a worker (``fetch``, ``Worker``, ``indexedDB``) before the code runs, and leaves it JavaScript
   itself (``KEEP``).
-- **The frame** runs only ``FRAME_JS``. It starts the worker, and draws what the code returns part by part, from a list of
-  shapes (``TAGS``, ``ATTRS``), so no address is ever taken from it. ``frame`` sends it with the policy the worker inherits:
-  nothing loads, nothing connects, and it has no origin, so no cookie or storage of Nova's.
+- **The frame** runs only ``FRAME_JS``. It keeps in its window only what it uses (``USED``), starts the worker, and draws
+  what the code returns part by part, from a list of shapes (``TAGS``, ``ATTRS``), so no address is ever taken from it. ``frame``
+  sends it with the policy the worker inherits: nothing loads, nothing connects, and it has no origin, so no cookie or storage of
+  Nova's.
 - **The page** has a policy too (``around``): its frames stay on Nova's own address. ``PAGE_JS`` puts the frame in the
   page, gives it the rows, and hears four things only: "ready", a height, an error's kind and line, and "open row N".
 
 A Content-Security-Policy alone does not hold in the frame's own document: Chrome still looks up a ``dns-prefetch``, opens
 a ``preconnect``, fetches a ``prerender`` and lets WebRTC out. ``Connection-Allowlist`` closes those where the browser knows
 it; the worker has nothing to ask for them with, so it does not rest on that header. ``tests/test_sealed_frame.py`` tries each
-way out, in Chrome only: Firefox and Safari are not tried.
+way out, in Chrome.
+
+Tried in Chrome and in Firefox 162: a picture's code reaches nothing there. The frame's second wall, for a fault in the first, is
+fullest in Chrome. Safari is not tried.
 
 The code defines ``draw({rows, data, width, rowOf})`` and returns the picture as ``{tag: "svg", attrs, children}``. It is given the rows of
 the first request as ``rows``, those of each by its name in ``data``, the room in px, and ``rowOf(r)``: the number of a row, which a shape
@@ -54,6 +58,9 @@ KEEP = ("AggregateError Array ArrayBuffer BigInt BigInt64Array BigUint64Array Bo
         "Object Promise Proxy RangeError ReferenceError Reflect RegExp Set String Symbol SyntaxError TypeError URIError "
         "Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap WeakSet decodeURI decodeURIComponent encodeURI "
         "encodeURIComponent globalThis isFinite isNaN parseFloat parseInt self undefined").split()
+
+# The names left in the frame's own window: those, and what ``FRAME_JS`` draws with.
+USED = [*KEEP, "Blob", "URL", "Worker", "document", "window"]
 
 # The shapes a picture is made of. None loads anything, and none takes an address: no a, image, use, style or script.
 TAGS = ("svg g path rect circle ellipse line polyline polygon text tspan title desc defs linearGradient radialGradient stop "
@@ -102,6 +109,10 @@ FRAME_JS = r"""
   var TAGS = new Set(@TAGS@), ATTRS = new Set(@ATTRS@), KINDS = new Set(@KINDS@);
   var place = document.getElementById("picture"), page = window.parent;
   var worker = null, begun = false, lines = 0, rows = 0, parts = 0, height = 0;
+
+  // before anything else runs here: the frame's document keeps nothing it has no use for
+  var USED = new Set(@USED@);
+  Object.getOwnPropertyNames(window).forEach(function (name) { if (!USED.has(name)) Reflect.deleteProperty(window, name); });
 
   // "*": this document has no origin to name the page by, and its policy lets only a page of Nova's frame it
   function say(what) { what.nova = "viewport"; page.postMessage(what, "*"); }
@@ -271,7 +282,7 @@ PAGE_JS = r"""// The page's side of the sealed frame (nova/web/viewport.py). Nov
 def _filled(script: str) -> str:
     """A script with the lists and limits above in it (``@NAME@``), as JSON that cannot end a ``<script>``."""
     before = " ".join(line.strip() for line in WORKER_JS.replace("@KEEP@", json.dumps(KEEP)).splitlines())
-    for name, value in (("WORKER", before), ("TAGS", TAGS), ("ATTRS", ATTRS), ("KINDS", KINDS), ("MAX_ROWS", MAX_ROWS),
+    for name, value in (("WORKER", before), ("USED", USED), ("TAGS", TAGS), ("ATTRS", ATTRS), ("KINDS", KINDS), ("MAX_ROWS", MAX_ROWS),
                         ("MAX_HEIGHT", MAX_HEIGHT), ("MAX_TEXT", MAX_TEXT), ("MAX_PARTS", MAX_PARTS), ("MAX_DEPTH", MAX_DEPTH)):
         script = script.replace(f"@{name}@", json.dumps(value).replace("<", "\\u003c"))
     return script.replace("@FRAME_PATH@", FRAME_PATH)

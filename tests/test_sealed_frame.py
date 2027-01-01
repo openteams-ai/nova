@@ -170,6 +170,15 @@ def test_neither_the_frame_nor_the_page_goes_to_another_address(way, script, gua
 
 
 @pytest.mark.integration   # a browser
+def test_the_frames_document_keeps_nothing_it_has_no_use_for():
+    probe = ("top.postMessage(Object.getOwnPropertyNames(window)"
+             ".filter((n) => Object.getOwnPropertyDescriptor(window, n).configurable), '*');")
+    with sealed_page(frame_js=lambda world: viewport.FRAME_JS + probe) as (_, _, _, run):
+        left = set(run("draw('', []), until(() => posted.length).then(() => posted[0])"))
+    assert {"Blob", "Worker"} <= left <= set(viewport.USED)
+
+
+@pytest.mark.integration   # a browser
 def test_a_page_ends_a_frame_that_tries_to_go_elsewhere():
     """In a browser that knows no ``Connection-Allowlist`` it is the page's policy that stops the frame: the browser shows an
     error of its own there, and the page sees the frame load a second time."""
