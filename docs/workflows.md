@@ -3006,6 +3006,12 @@ A `context` or `in_parts.over` may also name an earlier automation's answer (`lo
 own made it of records or fields that somebody who takes the step may not open, whoever approves the workflow reads what the answer
 holds and what it was made from.
 
+**A key the step never gives is refused** when a workflow is proposed: `{{load.sumary}}`, or `load.sumary` in a condition, where
+`load` declares what it answers and `sumary` is not among it. Judged are a task's `fields`, a block's outputs, an own action's
+`output` and a module's `ACTION_OUTPUT`, with what Nova puts beside every answer (`by`, `outcome`, `summary` and the like).
+Left alone are a step whose answer nothing declares (Nova's own actions, a task with no fields, a screen, `fields_from`) and a
+workflow approved or in force already.
+
 ## Risk
 
 An agent may take work only if its `risk` is within the agent's `max_risk`.

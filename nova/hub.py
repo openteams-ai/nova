@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
-from . import acting, agent_writes, brought_in, limited_values, module_says, provided, replaced, through
+from . import acting, agent_writes, brought_in, limited_values, module_says, named_keys, provided, replaced, through
 from . import actions as actionsmod
 from . import agent_reads
 from . import approved
@@ -14374,6 +14374,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in context_actions.problems(self, wf) if p not in problems]
         problems += self.setup_use_problems(wf)
         problems += space_starts.definition_problems(self, wf)
+        if not (approving or legacy):   # (a text approved or in force before is not refused for it)
+            problems += named_keys.problems(self, wf, source)
         if not legacy:
             problems += [p for p in leads_back(wf.shape or {}) if p not in problems]
             problems += self._own_id_problems(wf.id)
