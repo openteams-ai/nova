@@ -64,8 +64,11 @@ def _read(name: str, text: str):
         return None, did, PERSON
     if "members" in has and "name" in has:
         return None, did, GROUP
-    if "name" in has and not has & {"title", "label", "message"}:   # a specification, which says a name and no title
-        kind = (specifications.SPACE if has & {specifications.NAMES[k] for k in specification_set.ORDER[1:]} else
+    names = {specifications.NAMES[k] for k in specification_set.ORDER[1:]}
+    if not has & {"title", "label", "message", "plural", "instructions"} and has & {"name", "workflows", "screens", "panel", "offers", "types",
+                                                                                   specifications.NAMES[specifications.PERMISSIONS], *names}:
+        # a specification, which says a name and no title; a change of one may leave even the name out
+        kind = (specifications.SPACE if has & {specifications.NAMES[specifications.PERMISSIONS], *names} else
                 specifications.WORKFLOWS if has & {"workflows", "moves"} else specifications.SCREENS if has & {"screens", "panel"} else
                 specifications.RECORDS if has & {"offers", "types"} else None)
         if kind:
@@ -315,7 +318,11 @@ class FilesInPages:
                 rows += "<li>A specification you may not open.</li>"
                 continue
             rec = hub.records.read(kind, rid)
-            if kind == specifications.SPACE:
+            if specifications.says(hub, ref) is not None:   # a change of one in force: what its own page says it does
+                seen, shut_too = self.spaces_told(me, specifications.spaces_using(hub, ref))
+                words = (f"<h4>Spaces it changes</h4><p>{e(specifications.reach_in_words(hub, ref, len(seen), shut_too))}</p>"
+                         f"{self.spaces_coming(me, ref, rec)}<h4>What it does</h4>{self.changes_said(me, hub.record_type(kind), ref, rec)}")
+            elif kind == specifications.SPACE:
                 named = specification_set.named(hub, ref)
                 words = self._set_names(me, named) + self._set_who(me, named) + self._set_flows(me, named)
             else:

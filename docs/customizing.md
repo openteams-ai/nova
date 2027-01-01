@@ -424,6 +424,8 @@ is stored until **Propose all**, which proposes all of them as one change or non
 set approval (nobody approves what they wrote). One that is refused is taken out first, by its tick. One that says what is in force already
 is left out. A workflow that records follow is proposed on its own, since its approval asks what becomes of them, and what needs it waits.
 Permission specifications, groups, people, agents, spaces, views, gates, blocks and the values of settings are made on their own pages.
+A space specification that spaces use may be given another name and words from a file, not other specifications, and no file changes
+one in a way that asks what becomes of records: both are made on its own page.
 Where a set brings new record types and also what needs people to work with them, it comes in two rounds: the types first, then, once the
 permission specification names them, all the files again.
 

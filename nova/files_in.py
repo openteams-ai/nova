@@ -198,6 +198,11 @@ def _spec_alone(hub, actor: dict, item: Item) -> None:
         item.version = int(stored["meta"]["versionId"])
         if all(v == said.get(k) for k, v in doc.items() if k not in ("id", "remark")):
             item.state = SAME
+        elif item.kind == specifications.SPACE and specifications.spaces_using(hub, f"{item.kind}/{item.did}") and \
+                any(k in doc and schema.ref_of(doc[k]) != schema.ref_of(stored.get(k)) for k in specifications.NAMES.values()):
+            # one line of a file among many would change who may see and do what in those spaces
+            item.refuse("spaces use this space specification, so which specifications it names is not changed from a file: change that "
+                        "on its own page. A file may change its name and what it is for")
 
 
 def _write(hub, actor: dict, specs: list[Item]) -> dict[str, str]:
@@ -221,6 +226,8 @@ def _write(hub, actor: dict, specs: list[Item]) -> dict[str, str]:
                     rec = of._record(hub, actor, item.did)
                     ref = f"{item.kind}/{item.did}"
                     data = {k: v for k, v in data.items() if v != of._said(hub, item.did, rec).get(k)}
+                    if state_moves.of_specification(hub, ref, {**rec, **data}):
+                        raise Invalid("it asks what becomes of the records that are there: change it on its own page")
                     state = rec.get(approved.STATUS) or approved.DRAFT
                     if state == approved.IN_FORCE:
                         hub.move_record(actor, ref, of._move(hub, rec, state, approved.DRAFT))

@@ -4,11 +4,14 @@ import re
 
 import pytest
 
+import specs
 from conftest import M
-from nova import files_in, specifications
+from nova import files_in, permission_lines, specifications
 from nova.hub import Denied, Invalid
 from nova.web.files_in_pages import items_of
 from nova.web.server import App
+from specs import lending
+from test_carried_workflow import POSTED
 from test_check_together import FLOW, LOAN
 from test_set_asks_as_one_alone import ACTION, SKILL
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -205,3 +208,37 @@ def test_new_types_with_something_refused_offer_the_first_round(hub):
 def test_setup_offers_it_to_a_person_who_may_make_definitions(hub):
     app = App(hub, dev=True)
     assert "/define/files" in [x["href"] for x in app.setup_adds(M(hub, "rana"))]
+
+
+def test_a_file_does_not_change_which_specifications_a_used_space_specification_names(hub):
+    lending(hub)
+    records = specs.draft(hub, specs.RECORDS, who="amara", types=specs.offers("EquipmentLoan"))
+    specs.approve(hub, records, who="rana", by="amara")
+    perm = specs.written_for(hub, records)
+    ref = specs.space_specification(hub, permission_specification=permission_lines.STANDARD, record_specification="RecordSpecification/standard")
+    specs.space(hub, record_specification="RecordSpecification/standard", permission_specification=permission_lines.STANDARD)
+    assert specifications.spaces_using(hub, ref)
+    rid = ref.partition("/")[2]
+    other = {"id": rid, "permission_specification": {"reference": perm}}
+    found = looked(hub, who="amara", files=[("space.json", json.dumps(other))])
+    assert found["space.json"].state == "refused" and "change that on its own page" in "; ".join(found["space.json"].said), states(found)
+    print("WORDS", found["space.json"].said)
+    named = looked(hub, who="amara", files=[("space.json", json.dumps({"id": rid, "name": "Set up for the yard", "permission_specification": {"reference": permission_lines.STANDARD}}))])
+    assert named["space.json"].state == "ready", states(named)
+    out = files_in.propose(hub, M(hub, "amara"), list(looked(hub, who="amara", files=[("space.json", json.dumps({"id": rid, "name": "Set up for the yard", "permission_specification": {"reference": permission_lines.STANDARD}}))]).values()))
+    page = App(hub, dev=True).handle("GET", f"/define/together/{out['together']}", {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin"}, b"")[2].decode()
+    said = " ".join(re.sub("<[^>]+>", " ", page[page.index('id="specifications"'):page.index('id="decide"')]).split())
+    print("WORDS", said)
+    assert "Spaces it changes" in said and "Nothing a space follows: its name, or what it is for." in said
+
+
+def test_a_change_that_asks_what_becomes_of_records_is_made_on_its_own_page(hub):
+    lending(hub)
+    flows = specs.draft(hub, specs.WORKFLOWS, workflows=specs.follows(EquipmentLoan="equipment-loan"))
+    specs.approve(hub, flows)
+    at = specs.space(hub, workflow_specification=flows)
+    hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "Ladder", "owned_by": {"reference": at}})
+    posted = {"id": flows.partition("/")[2], "workflows": specs.follows(EquipmentLoan=POSTED["id"])}
+    found = looked(hub, who="liam", files=[("flows.json", json.dumps(posted))])
+    print("WORDS", found["flows.json"].said)
+    assert found["flows.json"].state == "refused" and "change it on its own page" in "; ".join(found["flows.json"].said), states(found)
