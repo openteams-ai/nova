@@ -2806,6 +2806,11 @@ one it does not have (in the workflow editor, removing a start field takes it ou
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
 
+What a workflow writes afterwards is another matter. A value that came from a field not everyone who reads the record
+may read, carried by `context.set`, an action's answer or an input, is written only where the same people read it, as a
+direct copy is; an agent's answer is held so for what its step quotes and for the fields a permission specification limits,
+and a person's own answer is theirs.
+
 On run pages and in the track, a member who cannot read a piece of work's classes sees who did it, when and why, but
 not the content. An automation given such an input is still shown, without what it was given, gave or said went wrong; the
 input itself is shown to who may read the field and to whoever typed it. An input with no such tie is shown to whoever

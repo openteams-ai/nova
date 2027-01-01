@@ -33,7 +33,7 @@ import time
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-from . import agent_writes, field_lines, flows, through
+from . import agent_writes, field_lines, flows, limited_values, through
 from . import action_says as actionsays
 from . import actions as actionsmod
 from . import asks as asksmod
@@ -491,7 +491,7 @@ def act_workflow_start(engine, run, step, params, actor):
     child = engine.start(actor, wid, record=schema.record_named(named, "workflow.start", "record")
                          if named else run["record"],
                          inputs=params.get("input") or {}, via_automation=True, parent=run["id"],
-                         origin=_origin(step))
+                         origin=_origin(step), came_from=engine.inputs_came_from(run, step))
     return {"run_id": child["id"]}
 
 
@@ -1660,8 +1660,10 @@ class Engine:
               cause: int | None = None, via_automation: bool = False, parent: str | None = None,
               allow_duplicate: bool = False, on_create: bool = False, previous: str | None = None,
               origin: dict | None = None, at_state: str | None = None, before: dict | None = None,
-              carry: dict | None = None, began: str | None = None, along: str | None = None, space: str | None = None) -> dict:
-        """``space``: the space a run of a workflow that starts in each space that uses it (``trigger.in_spaces``) is set in, until it has
+              carry: dict | None = None, began: str | None = None, along: str | None = None, space: str | None = None,
+              came_from: dict | None = None) -> dict:
+        """``came_from``: the limited fields behind each input another run gave (``limited_values``).
+        ``space``: the space a run of a workflow that starts in each space that uses it (``trigger.in_spaces``) is set in, until it has
         its record; refused where that space does not use it, and by hand where the starter may not make its record there.
         ``began``: whose work it is that this run goes on with (a record that comes from another workflow): who is kept off a step
         for having started it (``not_by``) is them, not ``actor``, who only moved the record.
@@ -1789,7 +1791,7 @@ class Engine:
                        "start_state": start_state, **({"previous": previous} if previous else {}),
                        "workflow": wid, "parent": parent, **({"origin": origin} if origin else {}),
                        **({"before": before} if before else {}), **({"space": space} if space else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
-                       "today": self.now().date().isoformat()},
+                       "today": self.now().date().isoformat(), **({"carried": {"input": came_from}} if came_from else {})},
                "input": values}
         with hub.db:  # checked in the transaction that starts it: two people pressing at once start one
             self._refuse_second_owner_run(wf, record)
@@ -2444,6 +2446,10 @@ class Engine:
         ``run`` and ``input``), about the subject. Written by the workflow (its own run), never started again by it."""
         hub = self.hub
         rt = hub.record_type(wf.record)
+        if why := agent_writes.kept_apart(hub, {"data": dict(wf.new_record)}, {}, wf.record,
+                                          lambda words: limited_values.of(self, {"ctx": ctx, "record": None}, wf, words)):
+            from .hub import Invalid
+            raise Invalid(why)
         values = self._render(dict(wf.new_record), {"run": ctx["run"], "input": ctx["input"]})
         rec = self._by_field_names(rt, [(subject_field["name"], subject), *values.items()], "new_record")
         actor = self.automation_actor({"workflow_id": wf.id, "version": row["version"], "title": wf.title})
@@ -2518,11 +2524,12 @@ class Engine:
         # the parent's own history says what was made from it (with or without a workflow of its own)
         seq = hub.track.append(actor, "record.child", parent, run_id=run["id"], cause=ev["seq"] if ev else None,
                                data={"child": ref, "type": rt.id})
-        child = self._start_child_run(rt, ref, run, params.get("input") or {}, seq, origin=_origin(step))
+        child = self._start_child_run(rt, ref, run, params.get("input") or {}, seq, origin=_origin(step),
+                                      came_from=self.inputs_came_from(run, step))
         return {"id": made["id"], "reference": ref, **({"run_id": child["id"]} if child else {})}
 
     def _start_child_run(self, rt, ref: str, parent_run: dict, inputs: dict, cause,
-                         origin: dict | None = None) -> dict | None:
+                         origin: dict | None = None, came_from: dict | None = None) -> dict | None:
         """The sub-record's own workflow (its type's), started on it as a child run of ``parent_run``."""
         rec = self.hub.records.read(*ref.split("/", 1))
         rt = self.hub.type_for(rt, rec)  # with the workflow it follows
@@ -2531,7 +2538,7 @@ class Engine:
             return None
         starter = {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
         return self.start(starter, wid, record=ref, inputs=inputs, cause=cause, via_automation=True,
-                          on_create=True, parent=parent_run["id"], origin=origin)
+                          on_create=True, parent=parent_run["id"], origin=origin, came_from=came_from)
 
     def _subject_field(self, rt, subject_type: str) -> dict | None:
         return next((f for f in rt.fields if f["type"] == "reference" and f.get("rel") == "subject"
@@ -3278,6 +3285,11 @@ class Engine:
         the track says so. Returns the event's number: what it caused follows from it."""
         run = self.run(run_id)  # the action may have changed the run (e.g. started a child)
         run["ctx"][step.id] = output
+        came_from = self._local.__dict__.get("carried", {}).pop((run["id"], step.id), None) or limited_values.of_output(self, run, step, extra)
+        if came_from:
+            run["ctx"].setdefault("run", {}).setdefault("carried", {})[step.id] = came_from
+        elif (kept := (run["ctx"].get("run") or {}).get("carried")) is not None:
+            kept.pop(step.id, None)
         if (given := extra.pop("read_for", None)) is not None:   # (kept with the run, never on the track: it names records)
             held = run["ctx"].setdefault("run", {}).setdefault("read_for", {})
             held[step.id] = {ref: sorted({*held.get(step.id, {}).get(ref, ()), *names}) for ref, names in {**held.get(step.id, {}), **given}.items()}
@@ -4508,15 +4520,29 @@ class Engine:
             with self.hub.reading_as(None), acting.at_a_page(None):
                 if step.action in agent_writes.KEEPS_WORDS:   # (a field limited since the workflow was approved)
                     refs = {"record": str(run.get("record") or ""), "each_record": str(self.each_now() or "")}
-                    if why := agent_writes.kept_apart(self.hub, step.params, refs,
-                                                      agent_writes.written_type(step, run.get("record"), params or {})):
+                    wf = self.hub.workflow_of(run)[0]
+                    if why := agent_writes.kept_apart(
+                            self.hub, step.params, refs, agent_writes.written_type(step, run.get("record"), params or {}),
+                            lambda words: limited_values.of(self, run, wf, words, refs["each_record"], step.for_each)):
                         raise ValueError(why)
+                if step.action == "context.set":   # kept beside the value for whatever quotes it
+                    found_each = limited_values.of_params(self, run, self.hub.workflow_of(run)[0], step.params,
+                                                          str(self.each_now() or ""), step.for_each)
+                    kept = self._local.__dict__.setdefault("carried", {}).setdefault((run["id"], step.id), {})
+                    for key, names in found_each.items():
+                        kept[key] = sorted({*kept.get(key, ()), *names})
                 if found := agent_writes.copying(self, run, step, params):
                     with self.hub.db:
                         return agent_writes.copy_on(self, run, step, params, found, lambda: fn(self, run, step, params, actor) or {})
                 return fn(self, run, step, params, actor) or {}
         finally:
             self._via, self._local.quoting = before, quoting
+
+    def inputs_came_from(self, run: dict, step) -> dict:
+        """The limited fields behind each input a step gives to the run it starts."""
+        given = (step.params or {}).get("input")
+        wf = self.hub.workflow_of(run)[0]
+        return limited_values.of_params(self, run, wf, given, str(self.each_now() or ""), step.for_each) if isinstance(given, dict) else {}
 
     def each_now(self):
         """What a step that is done for each of several (``for_each``) is doing now, or None."""

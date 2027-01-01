@@ -357,7 +357,7 @@ def signed(engine, member: dict, item: dict, run: dict, cause=None) -> None:
 # ------------------------------------------------------------------------------------- what is copied on by another automation
 _QUOTED = re.compile(r"(?<![\w.])(each_record|record)(?:\.(\w+))?")
 _WRITES_WORDS = ("record.update", "record.create", "record.child", "record.comment")
-KEEPS_WORDS = (*_WRITES_WORDS, "notice.send")   # what of a record a step quotes stays here for people to read (``kept_apart``)
+KEEPS_WORDS = (*_WRITES_WORDS, "notice.send", "booking.book")   # what of a record a step quotes stays here for people to read (``kept_apart``)
 
 
 def quoted(params: dict) -> dict[str, set[str]]:
@@ -377,11 +377,11 @@ def names_of(hub, ref: str, paths: set[str]) -> list[str]:
     return [f["name"] for f in rt.fields if "*" in paths or f["path"].split(".")[0] in paths] if rt is not None else []
 
 
-def kept_apart(hub, params: dict, refs: dict, writes: str | None) -> str | None:
+def kept_apart(hub, params: dict, refs: dict, writes: str | None, carried=None) -> str | None:
     """Why one of Nova's own automations may not write what its parameters quote: a field that not everyone who reads the record may read
     goes only where the same people read it (``field_lines.guards``, as for an own action: ``actions.param_flows``). ``refs``: the records
     quoted, by how a parameter names them. ``writes``: the type whose fields ``set``, ``append`` or ``data`` say, None where the words go to
-    no field. The words name the field and never what it holds."""
+    no field. ``carried``: the limited fields (``Type.field``) behind words that quote them at second hand (``limited_values``). The words name the field and never what it holds."""
     into = hub.record_type(writes) if writes else None
     said = {k: v for k, v in (params or {}).items() if k not in ("ref", "by", "type")}
     places = [(None, {k: v for k, v in said.items() if k not in ("set", "append", "data")})]
@@ -390,15 +390,15 @@ def kept_apart(hub, params: dict, refs: dict, writes: str | None) -> str | None:
     places += [(None, {k: said[k]}) for k in ("set", "append", "data") if k in said and not isinstance(said[k], dict)]
     for target, words in places:
         goes = field_lines.guards(hub, into, target) if target is not None else set()
-        for head, paths in quoted(words).items():
-            rt = hub.record_type_for_reading(str(refs.get(head) or "").partition("/")[0])
-            if rt is None:
-                continue
-            for name in names_of(hub, refs[head], paths):
-                f = rt.field(name)
-                if field_lines.guards(hub, rt, f) - {rt.scheme} - goes:
-                    return (f"only some may see the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}, and what is "
-                            "written here is read by more people: nothing was written")
+        named = [(str(refs[head]).partition("/")[0], name) for head, paths in quoted(words).items() if refs.get(head)
+                 for name in names_of(hub, refs[head], paths)]
+        named += [tuple(found.split(".", 1)) for found in sorted(carried(words) if carried else ())]
+        for tid, name in named:
+            rt = hub.record_type_for_reading(tid)
+            f = rt.field(name) if rt is not None else None
+            if f is not None and field_lines.guards(hub, rt, f) - {rt.scheme} - goes:
+                return (f"only some may see the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}, and what is "
+                        "written here is read by more people: nothing was written")
     return None
 
 
