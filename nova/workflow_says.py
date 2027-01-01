@@ -371,12 +371,20 @@ def _usual_problems(hub, wf, before) -> list[str]:
                 return [f"usual: the {other} workflow is already the usual one of {wf.record}"]
         return []
     if was and was not in now:
-        return [f"usual: the {rt.label} record type names it: change the type first" for rt in left_by(hub, wf.id)]
+        return [f"usual: {kept_words(rt)}" for rt in left_by(hub, wf.id)]
     return []
 
 
 def _of_module(hub, wf) -> bool:
-    return bool(hub.db.workflow_versions.count({"workflow_id": wf.id, "status": "proposed", "module": {"$ne": None}}))
+    """Whether the text at hand is a version a module brought that waits (an organization's own version of the same workflow,
+    proposed beside it, is none)."""
+    return bool(hub.db.workflow_versions.count({"workflow_id": wf.id, "status": "proposed", "module": {"$nin": [None, ""]},
+                                                "source": wf.source}))
+
+
+def kept_words(rt) -> str:
+    """Why the usual workflow of ``rt`` stays, where no text of a type names it."""
+    return f"it is the usual workflow of {schema.mid_sentence(rt.plural)}, and no other says it is: let another say so in the same change"
 
 
 def left_by(hub, wid: str) -> list:

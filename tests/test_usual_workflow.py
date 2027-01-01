@@ -7,6 +7,7 @@ import pytest
 
 from conftest import M
 from nova import pack as packmod, workflow_says
+from nova.workflows import DefinitionError
 from nova.hub import Invalid, member_ref
 from nova.web.server import App
 
@@ -28,6 +29,9 @@ def approved(hub, doc):
         raise AssertionError(exc.problems) from None
     hub.approve_workflow(M(hub, "amara"), doc["id"], version)
     return version
+
+
+KEPT = "it is the usual workflow of loans, and no other says it is: let another say so in the same change"
 
 
 @pytest.fixture
@@ -58,10 +62,10 @@ def test_a_type_has_one_usual_workflow_and_keeps_one(loans):
     assert no.value.problems == ["usual: the loan-by-hand workflow is already the usual one of Loan"]
     with pytest.raises(Invalid) as no:
         loans.propose_workflow(M(loans, "rana"), json.dumps({**BY_HAND, "usual": False}))
-    assert no.value.problems == ["usual: the Loan record type names it: change the type first"]
+    assert no.value.problems == [f"usual: {KEPT}"]
     with pytest.raises(Invalid) as no:
         loans.retire(M(loans, "rana"), "workflow", "loan-by-hand")
-    assert "the Loan record type names it: change the type first" in str(no.value)
+    assert KEPT in str(no.value)
 
 
 def test_a_types_own_text_is_read_first(loans):
@@ -159,3 +163,15 @@ def test_a_workflow_that_says_no_when_goes_on_with_what_the_type_said_of_it(loan
 
 def approved_type(hub, doc):
     hub.approve(M(hub, "amara"), "type", doc["id"], hub.propose("type", M(hub, "rana"), json.dumps(doc))["version"])
+
+
+def test_an_organizations_own_version_is_no_modules_while_a_modules_waits(loans):
+    row = {"_id": "loan-by-post@9", "workflow_id": "loan-by-post", "version": 9, "status": "proposed", "module": "lending",
+           "source": "another text"}
+    loans.db.workflow_versions.insert(row)
+    with pytest.raises(DefinitionError) as no:
+        loans.check_workflow(json.dumps({**BY_POST, "usual": True}), approving=True)
+    assert no.value.problems == ["usual: the loan-by-hand workflow is already the usual one of Loan"]
+    loans.db.workflow_versions.set(row["_id"], {"source": json.dumps({**BY_POST, "usual": True})})
+    loans._defs_reset()
+    loans.check_workflow(json.dumps({**BY_POST, "usual": True}), approving=True)   # the module's own text: the organization's stays

@@ -450,6 +450,19 @@ def test_rolling_back_an_upgrade_proposes_the_earlier_versions_and_the_newer_run
     assert _versions(hub, "dms-document", _document(hub, "Interim")) == [got[("workflow", "dms-document")]]
 
 
+def test_the_review_says_that_new_records_of_a_type_the_organization_changed_follow_the_modules_usual_workflow(hub, earlier_dms):
+    """A copy of the type that names no workflow gets the module's usual one by the upgrade, which whoever reviews it reads."""
+    ours = json.loads(hub._active_row("type", "Document")["source"])
+    ours["field"].append({"name": "shelf", "label": "Shelf"})
+    hub.approve(M(hub, "amara"), "type", "Document", hub.propose("type", M(hub, "rana"), json.dumps(ours))["version"])
+    said = []
+    earlier_dms(lambda: said.extend(hub.upgrade_impact(hub.module_looked_at("dms"), ["workflow dms-document"])["workflow dms-document"]))
+    assert [x for x in said if x.startswith("From then on new controlled documents")] == [
+        "From then on new controlled documents, in every space whose workflow specification says nothing of them and in no space, "
+        "follow this one; records that are there keep theirs."]
+    assert hub.record_type("Document").workflow["id"] == "dms-document"
+
+
 def test_what_the_organization_changed_itself_stays_and_rolling_back_withdraws_what_was_proposed_beside_it(hub, earlier_dms):
     """Rule: a type the organization changed itself stays as it is, the module's is proposed, and so is the workflow that only
     fits with it. Rolling back the upgrade withdraws both and proposes nothing: the versions in force stay in force, and work

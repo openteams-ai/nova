@@ -772,7 +772,9 @@ class CatalogMixin:
         return parse_skill(source)
 
     def _written_type(self, tid: str) -> schema.RecordType | None:
-        """The type ``tid`` as written, without any workflow's moves, with the workflow it follows (``workflow_says.applied``)."""
+        """The type ``tid`` as written, without any workflow's moves, with the workflow it follows. This is the one way to ask
+        which workflow a type as written has: its text may name none and the usual one be its own (``workflow_says.applied``,
+        which does the same for a text read elsewhere)."""
         rt = self._def_get("type", tid)
         return workflow_says.applied(self, rt) if rt is not None else None
 
@@ -4458,9 +4460,11 @@ class CatalogMixin:
         or finish on is not retired."""
         out: list[tuple[str, str | None]] = []
         if own:
+            usual = workflow_says.left_by(self, wid)
             for rt in self.record_types().values():
                 if (rt.workflow or {}).get("id") == wid and not rt.workflow.get("from") and not workflow_says.usual_elsewhere(self, rt, wid):
-                    out.append((f"the {rt.label} record type names it: change the type first", f"/define/types/{rt.id}"))
+                    out.append((workflow_says.kept_words(rt) if rt in usual else f"the {rt.label} record type names it: change the type first",
+                                f"/define/types/{rt.id}"))
             out += [(f"it runs in place of {old} for the {rt.label} record type: change the type first", f"/define/types/{rt.id}")
                     for rt, old in self.stands_in_for(wid)]
         for rt in self.from_types():
