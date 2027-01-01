@@ -241,7 +241,10 @@ from . import decimals
 #   changed by a later version; where a space of that name is there, it is left alone. ``limits_from`` in a module's or a connector's action
 #   names only such a space of the same part, as ``Type/<id>``, and the action fails in words when it is gone or open to everyone. A settings
 #   form leaves a list that the organization's file holds as it is. An agent's work whose action fails goes back, and after a few tries to people (#770)
-CORE_CONTRACT = "1.387"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.388: the action a workflow names in ``start_note_check`` may declare ``asks``, and is answered as whoever opens the start form reads: it keeps
+#   nothing, is shown to that person alone, and is left out when it fails or nobody is at the start; no other check may ask. An approver's
+#   sentence names a field as ``field “Label”`` where its label cannot follow "the" or "its" (#770)
+CORE_CONTRACT = "1.388"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
