@@ -211,6 +211,9 @@ def _action() -> dict:
     spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
                               "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
                               "help": TEXT, "choices": {"type": "array"}}, closed=False)
+    gives = {**spec, "properties": {**spec["properties"], "type": {"enum": sorted({*fields.TYPES, "table"})},
+                                    "columns": {**_list({**spec, "properties": {**spec["properties"], "type": {"enum": sorted(fields.TABLE_COLUMNS)}}}),
+                                                "maxItems": fields.TABLE_MAX_COLUMNS, "title": "The columns of a table"}}}
     writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "creates": {"type": "integer", "minimum": 1, "maximum": actions.MOST_CREATES}, "comment": {"type": "boolean"}, "notice": {"type": "boolean"}, "change": {"type": "object", "additionalProperties": names},
                                           "comments": names, "tells": _table({"groups", "people"}, {"groups": names, "people": names}, closed=True),
                                           "move": {"type": "object", "additionalProperties": names}}, closed=True,
@@ -234,7 +237,7 @@ def _action() -> dict:
                                                                       "why": {"type": "string"}}, closed=True)),
                   "organization": {**_list({"type": "string", "pattern": f"^{actions.ORGANIZATION_NAME.pattern}$"}), "maxItems": actions.MAX_ORGANIZATION,
                                    "title": "The organization's settings it is given, each group.field of a settings form"},
-                  "writes": writes, "output": _list(spec), "settings": _list(spec)}, closed=False, top=True, title="A Nova action")
+                  "writes": writes, "output": _list(gives), "settings": _list(spec)}, closed=False, top=True, title="A Nova action")
     out["required"] = ["id", "title", "record"]
     return out
 

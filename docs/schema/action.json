@@ -204,6 +204,7 @@
               "number",
               "reference",
               "string",
+              "table",
               "text"
             ]
           },
@@ -220,6 +221,83 @@
                 }
               }
             ]
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "active": {},
+                "agents": {},
+                "choices": {
+                  "type": "array"
+                },
+                "choices_from": {},
+                "default": {},
+                "empty": {},
+                "help": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "hidden": {},
+                "label": {
+                  "type": "string"
+                },
+                "labels": {},
+                "lines_for": {},
+                "makes": {},
+                "max": {},
+                "max_length": {},
+                "min": {},
+                "name": {
+                  "type": "string"
+                },
+                "of_record": {},
+                "outcomes": {},
+                "required": {
+                  "type": "boolean"
+                },
+                "roles": {},
+                "same": {},
+                "scale": {},
+                "target": {},
+                "type": {
+                  "enum": [
+                    "boolean",
+                    "choice",
+                    "date",
+                    "number",
+                    "string",
+                    "text"
+                  ]
+                },
+                "unit": {},
+                "remark": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "maxItems": 20,
+            "title": "The columns of a table"
           }
         }
       }
