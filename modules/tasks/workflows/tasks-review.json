@@ -9,6 +9,7 @@
   "title": "Task with review",
   "summary": "To do, in progress, in review, done: someone other than whoever did the work approves it.",
   "record": "Task",
+  "agent_drafts": true,
   "start": {
     "to": "to-do"
   },
