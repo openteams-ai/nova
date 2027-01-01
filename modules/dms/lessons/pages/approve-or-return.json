@@ -267,7 +267,16 @@
         "<div class=\"rec-page\" id=\"content\">",
         "<section class=\"rec-files\" aria-label=\"Its file\"><figure class=\"rec-file rec-file-box\">",
         "<p class=\"rec-file-head\"><span><b>Closing up at night.docx</b> <span class=\"muted\">1 KB</span></span><span>A controlled document that is <b>in review</b> is not edited. It is edited again only if the work on it sends it back.</span><span class=\"rec-file-ways\"> <a href=\"/records/Document/6f9a48800d2f3095e8a3/files/cb9c516219d810e40ea790fec76dff75e4c0679b5557328100c5be8ba32169cb\" download>Download</a></span></p>",
-        "<p class=\"muted\">The live view of an office document comes with Collabora. Until it is set up, download the file to read it.</p></figure></section></div><span id=\"work\"></span>",
+        "<p class=\"muted\">The live view of an office document comes with Collabora. Until it is set up, download the file to read it.</p></figure></section>",
+        "<div class=\"rec-cards\">",
+        "<section class=\"side-block\" data-later hidden>",
+        "<div class=\"scr-listed\">",
+        "<div class='section' data-listed>",
+        "<h2>Fields still to fill</h2>",
+        "<div data-listed-rows>",
+        "<p class='muted' role='status'>Working it out.</p>",
+        "<p>",
+        "<a href=\"/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&amp;part=first\">Show it</a></p></div></div></div></section></div></div><span id=\"work\"></span>",
         "<nav class=\"tabs\" id=\"tabs\" aria-label=\"Sections\">",
         "<a href=\"?tab=details#tabs\">Details</a>",
         "<a href=\"?tab=links#tabs\">Linked 1</a>",
@@ -300,6 +309,16 @@
         "<div class=\"filters\">",
         "<button class=\"secondary\">Comment</button></div></form></section></main></div></body></html>"
       ]
+    },
+    {
+      "step": 1,
+      "method": "GET",
+      "path": "/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&part=first",
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "lines": ["<span data-hide hidden></span>"]
     },
     {
       "step": 1,
@@ -525,7 +544,16 @@
         "<div class=\"rec-page\" id=\"content\">",
         "<section class=\"rec-files\" aria-label=\"Its file\"><figure class=\"rec-file rec-file-box\">",
         "<p class=\"rec-file-head\"><span><b>Closing up at night.docx</b> <span class=\"muted\">1 KB</span></span><span>A controlled document that is <b>released</b> is not edited. Revise to change it.</span><span class=\"rec-file-ways\"> <a href=\"/records/Document/6f9a48800d2f3095e8a3/files/cb9c516219d810e40ea790fec76dff75e4c0679b5557328100c5be8ba32169cb\" download>Download</a></span></p>",
-        "<p class=\"muted\">The live view of an office document comes with Collabora. Until it is set up, download the file to read it.</p></figure></section></div><span id=\"work\"></span>",
+        "<p class=\"muted\">The live view of an office document comes with Collabora. Until it is set up, download the file to read it.</p></figure></section>",
+        "<div class=\"rec-cards\">",
+        "<section class=\"side-block\" data-later hidden>",
+        "<div class=\"scr-listed\">",
+        "<div class='section' data-listed>",
+        "<h2>Fields still to fill</h2>",
+        "<div data-listed-rows>",
+        "<p class='muted' role='status'>Working it out.</p>",
+        "<p>",
+        "<a href=\"/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&amp;part=first\">Show it</a></p></div></div></div></section></div></div><span id=\"work\"></span>",
         "<nav class=\"tabs\" id=\"tabs\" aria-label=\"Sections\">",
         "<a href=\"?tab=details#tabs\">Details</a>",
         "<a href=\"?tab=revisions#tabs\">Revisions 1</a>",
@@ -556,6 +584,16 @@
         "<div class=\"filters\">",
         "<button class=\"secondary\">Comment</button></div></form></section></main></div></body></html>"
       ]
+    },
+    {
+      "step": 6,
+      "method": "GET",
+      "path": "/listed/screen/dms-document-beside/dms.fields-to-fill?of=Document%2F6f9a48800d2f3095e8a3&part=first",
+      "status": 200,
+      "headers": {
+        "Content-Type": "text/html; charset=utf-8"
+      },
+      "lines": ["<span data-hide hidden></span>"]
     }
   ]
 }
