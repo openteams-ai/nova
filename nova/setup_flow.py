@@ -435,7 +435,7 @@ def changes(hub, was: Flow | None, now: Flow) -> list[str]:
                 out.append(f"{name}: a second person is no longer asked. Whoever asks for it may approve it.")
             elif two and not was_two:
                 out.append(f"{name}: a second person is asked from now on.")
-            if two and was_alone and not alone:
+            if two and not alone and (was_alone or not was_two):   # (with no second person asked, the owner did too)
                 out.append(f"{name}: the organization's owner may no longer approve alone.")
     out += [f"{m['label']} ({was.label(m['from'])} to {was.label(m['to'])}) goes." for m in was.moves if now.move(m["from"], m["to"]) is None]
     return out

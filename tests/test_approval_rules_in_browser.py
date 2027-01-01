@@ -55,6 +55,8 @@ class Hands:
         self.send(f'{MOVE} [name="op"][value="set_move"] ~ button')
         now = "a second person is asked from now on" if on else "a second person is no longer asked. Whoever asks for it may approve it"
         assert now in self.main("#draft")
+        # the box beside it was let go with this one and doesn't come back with it: that the owner stands alone no more is said
+        assert ("the organization's owner may no longer approve alone" in self.main("#draft").replace("\u2019", "'")) is on
         self.write('#draft [name="note"]', why)
         self.send('#draft form[action$="/send"] button')
         assert now in self.main()   # the page it is approved on says it too
