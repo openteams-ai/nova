@@ -124,7 +124,11 @@ def provide_topics(engine, run, step, member) -> dict:
 
 # ------------------------------------------------------------------------------------------------ addresses it opened
 # What holds an agent's words to the pages it opened is Nova's (``nova/cited.py``); these are the names this module calls it by.
-known, cited, without_addresses, for_word, _escaped = cites.known, cites.cited, cites.without_addresses, cites.for_word, cites.escaped
+known, cited, without_addresses, for_word = cites.known, cites.cited, cites.without_addresses, cites.for_word
+
+
+def _escaped(text: str) -> str:
+    return cites.escaped(text)
 
 
 def opened_in(engine, run: dict, step: str = STEP) -> dict[str, str]:
