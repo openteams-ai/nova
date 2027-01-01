@@ -124,7 +124,13 @@ def kept_section(doc: dict, *, did, parent, spaces, homes, labels, above, select
     now = owner_of(doc) if _readable(doc) else None
     if doc.get("space") is True or parent is not None and parent.space:
         out.append('<p class="fb-note"><b>Kept in:</b> nothing. It is a space itself.</p>')
-    elif doc.get("part_of") or not _readable(doc):
+    elif doc.get("part_of"):
+        name = str(doc["part_of"])
+        called = next((label for n, label, _ in _fields(doc, above) if n == name), name)
+        out.append(f'<p class="fb-note"><b>Kept in:</b> the record its field “{e(str(called))}” names. Its records are reached only '
+                   'through that record. The type’s text says this the older way. It works as before and is kept as written: '
+                   'change it in the text view.</p>')
+    elif not _readable(doc):
         out.append('<p class="fb-note"><b>Kept in:</b> said in its text in a way the form cannot show. It is kept as written: '
                    'change it in the text view.</p>')
     else:

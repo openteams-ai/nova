@@ -120,3 +120,11 @@ def test_the_structure_page_keeps_a_type_in_another_without_part_of(yard):
     rt = yard.record_type("Tin")
     assert rt.part_of == {"field": "owned_by", "path": "owned_by", "target": ["Box"]}
     assert (rt.field("owned_by")["label"], rt.field("owned_by")["required"]) == ("Box", True)
+
+
+def test_the_form_says_in_plain_words_how_an_older_type_is_kept(yard):
+    head = {"cookie": "nova_as=rana", "sec-fetch-site": "same-origin"}
+    code, _, body = App(yard, dev=True).handle("GET", "/define/types/Old/edit", head, b"")
+    assert code == 200
+    page = body.decode()
+    assert "the record its field “Box” names" in page and "says this the older way" in page
