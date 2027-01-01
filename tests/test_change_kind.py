@@ -128,10 +128,11 @@ def test_a_plain_record_does_not_change_to_a_kind_with_its_own_workflow_nor_back
     assert [k["id"] for k in hub.kinds_for_change(amara, f"Tale/{rec['id']}")] == ["Glitch"]
 
 
-def test_the_states_a_space_gives_a_type_are_asked_of_both_kinds(hub, server, family):
+def test_the_states_a_space_gives_a_type_are_asked_of_both_kinds(hub, server):
     """Types with no states of their own: what a space's specification gives each is what is compared and carried."""
-    hub, amara, _ = family
-    tree_org(hub)
+    tree_org(hub)   # (first: it lays a ready organization over the hub, and what was made before is gone)
+    amara = M(hub, "amara")
+    _in_force(hub, ISSUE)
     for tid in ("Yarn", "Bite"):
         _in_force(hub, f'id = "{tid}"\nextends = "Thing"\nowner = ["Space"]\n')
     in_force(hub, ("workflow", flow("threads", "Thing", "spun", "wound")))
