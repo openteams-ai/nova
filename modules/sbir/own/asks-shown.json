@@ -1,0 +1,16 @@
+{
+  "remark": [
+    "The provider sbir-asks as an action of an organization's own (#770): a step's context names it, action:own.asks-shown. The module does not run it yet.",
+    "Whoever does the step reads the solicitation's profile only if they may: where an agent may not, nothing is said of what it asks."
+  ],
+  "id": "sbir.asks-shown",
+  "title": "What the solicitation asks",
+  "summary": "What the solicitation's approved profile asks of this phase, while a document that is needed only at times is filled.",
+  "record": "SbirPackage",
+  "reads": ["solicitation_number", "phase"],
+  "asks": {
+    "Document": ["needed_when", "left_blank", "file", "owned_by"],
+    "SbirSolicitation": ["solicitation_number", "sections", "portal_parts", "options", "page_limits"]
+  },
+  "outside": "what the agency's solicitation asks, as its approved profile says it, written by an agent from the agency's file"
+}
