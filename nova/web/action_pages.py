@@ -249,7 +249,8 @@ class ActionPages:
             return {"words": words(type("T", (), {"label": "the record"}), [], []), "fields": []}
         fields = self._readable_fields(me, rt)
         params = [p for p in q.get("params", "").split(",") if re.fullmatch(r"\w+", p)]
-        return {"words": words(rt, fields, params), "fields": fields, "asked": self._asked_fields(me, rt)}
+        return {"words": words(rt, fields, params), "fields": fields, "asked": self._asked_fields(me, rt),
+                "states": [[st, rt.state_label(st)] for st in (rt.states() if rt.lifecycle else ())]}
 
     def api_action_check(self, req):
         """Parse and check an action, as it would be proposed; nothing is run. ``marks`` are the lines the code's problems name."""
@@ -554,23 +555,26 @@ class ActionPages:
                    f'{text("comments", "Record types it may comment on", "separated by commas; the step that calls it names them in writes")}'
                    f'{text("tell_groups", "Groups it may tell", "separated by commas")}'
                    f'{text("tell_people", "Person fields whose people it may tell", "fields it reads, separated by commas")}'
-                   f'<label>Records it may move (JSON): each type, with the states, as in <code>{{"Task": ["done"]}}</code>. The code answers with <code>moves</code>'
-                   f'<textarea name="move" rows="2" class="code" spellcheck="false">{e(v.get("move") or "{}")}</textarea></label>'
-                   f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
-                   f'{e(v.get("params", "[]"))}</textarea></label>'
+                   + action_rows.block("settings", "Settings", 'What it is set to, which the code reads as <code>input["settings"]</code>.',
+                                       "Add a setting", v.get("settings") or "[]")
+                   + action_rows.block("move", "Records it may move",
+                                       "Each record type, and the states it is moved to. The code answers with <code>moves</code>.",
+                                       "Add a record type", v.get("move") or "{}")
+                   + action_rows.block("params", "Parameters", "What the step that calls it gives it, which the code reads as <code>input[\"params\"]</code>.",
+                                       "Add a parameter", v.get("params", "[]"), brought="." in aid)
                    + action_rows.block("output", "Outputs", "What it gives back to the steps after it (the code returns them as <code>output</code>).",
-                                       "Add an output", v.get("output", "[]"))
-                   + f'<label>Settings (JSON): what it is set to, which the code reads as <code>input["settings"]</code>: each with its name, its type and its value (<code>default</code>)'
-                   f'<textarea name="settings" rows="2" class="code" spellcheck="false">{e(v.get("settings") or "[]")}</textarea></label>')
+                                       "Add an output", v.get("output", "[]")))
                 + action_rows.block("asks", "Records it may ask Nova for while it runs",
                                     "Each record type, and the fields it is given of it. The code asks through <code>run(input, nova)</code>.",
                                     "Add a record type", v.get("asks") or "{}")
                 + ("" if prov else
-                   f'<label>Records it may change while it runs (JSON): each type, with the fields it changes. The code changes one with <code>nova.change(ref, values)</code>'
-                   f'<textarea name="change" rows="2" class="code" spellcheck="false">{e(v.get("change") or "{}")}</textarea></label>'
-                   f'<label>Places it may fetch from (JSON): each with its <code>id</code>, its <code>address</code> (https, a <code>{{value}}</code> only after '
-                   f'the host), what each value may be and <code>why</code>. The code fetches one with <code>nova.fetch(id)</code>, once a policy owner has '
-                   f'approved it under Settings, Where data goes<textarea name="fetches" rows="3" class="code" spellcheck="false">{e(v.get("fetches") or "[]")}</textarea></label>')
+                   action_rows.block("change", "Records it may change while it runs",
+                                     "Each record type, and the fields it changes. The code changes one with <code>nova.change(ref, values)</code>.",
+                                     "Add a record type", v.get("change") or "{}")
+                   + action_rows.block("fetches", "Places it may fetch from",
+                                       'Each with its address (https, a <code>{value}</code> only after the host) and why. The code fetches one with '
+                                       '<code>nova.fetch(id)</code>, once a policy owner has approved it under Settings, Where data goes.',
+                                       "Add a place", v.get("fetches") or "[]"))
                 + f'{more}'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'

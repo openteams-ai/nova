@@ -1320,9 +1320,11 @@ person proposes what they see there, and it is approved as any action is. A new 
 name (with `id`, `title`, `summary`, `gives`, `outside`, `code` and `remark`) is refused: who wrote and approved an action, and its
 version, are Nova's to record.
 
-**Outputs and what it may ask for** are rows on the form: an output has a name, a label, a kind and whether it is required; a record type it
-may ask Nova for has the fields it is given. What a row has no control for is kept and said on the row. Each change has its **Undo**, and
-**Edit as text** shows the JSON.
+**What it may do** is rows on the form: its settings (name, label, kind and value), the records it may move (a record type and the states),
+its parameters (name, label, kind, whether required, and for one record, of which types), its outputs (name, label, kind, whether required),
+the record types it may ask Nova for or change (each with its fields), and the places it may fetch from (name, address, why, and what each
+`{value}` in the address may be). Only record types you may name are offered. What a row has no control for is kept and said on the row, and
+a type, field or state that is not offered is kept as written. Each change has its **Undo**, and **Edit as text** shows the JSON.
 
 ```json
 {
