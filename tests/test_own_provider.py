@@ -135,7 +135,7 @@ def test_a_step_that_takes_a_part_of_it_has_no_version(tmp_path, mods):  # noqa:
 def test_no_step_runs_it_and_no_step_names_it_by_hand(tmp_path, mods):  # noqa: F811
     hub = organization(tmp_path, mods)
     approve(hub, propose(hub))
-    for change, said in (({"context": ["action:provider.pump-facts"]}, "is one of the organization's own"),):
+    for change, said in (({"context": ["action:provider.pump-facts"]}, "an action that shows a step is named"),):
         flow = copy.deepcopy(FLOW)
         flow["state"][0]["work"][0].update(change)
         with pytest.raises(Exception) as refused:
