@@ -221,3 +221,59 @@ def test_a_module_ships_one_in_its_settings_folder(loans_hub, mods):  # noqa: F8
     _put_in(loans_hub, "loans")
     assert loans_hub.declared_groups()["loans"]["label"] == "Lending"
     assert loans_hub._owner_of("settings", "loans") == "loans"
+
+
+LISTS = {"id": "hunting", "title": "What we look for", "field": [
+    {"name": "keywords", "label": "Words a topic names", "kind": "words", "default": ["buoy", "tide"]},
+    {"name": "programs", "label": "Programs", "kind": "words", "choices": ["SBIR", "STTR"], "required": True},
+    {"name": "most", "label": "Most topics", "kind": "number", "min": 1, "max": 20, "default": 10}]}
+
+
+def test_a_list_of_short_texts_and_a_number_with_its_bounds_are_held_as_a_modules_settings_are(hub):
+    form = settings_forms.parse(json.dumps(LISTS), hub)
+    assert [f.get("choices") for f in form.fields] == [None, ["SBIR", "STTR"], None]
+    assert form.fields[0]["default"] == ["buoy", "tide"] and (form.fields[2]["min"], form.fields[2]["max"]) == (1, 20)
+    kept = {f["name"]: f for f in form.fields}
+    assert hub.clean_field(kept["keywords"], "a b, c\n\nd  e") == ["a b", "c", "d e"]
+    for field, value, said in ((kept["programs"], ["OTHER"], "is not one of SBIR, STTR"), (kept["programs"], [], "give at least one"),
+                               (kept["most"], "21", "a number from 1 to 20"), (kept["most"], "0", "a number from 1 to 20")):
+        with pytest.raises(Invalid, match=said):
+            hub.clean_field(field, value)
+
+
+@pytest.mark.parametrize("field, said", [
+    ({"name": "a", "label": "A", "kind": "text", "min": 1}, "only a number says min"),
+    ({"name": "a", "label": "A", "kind": "number", "max": "ten"}, "max is a number"),
+    ({"name": "a", "label": "A", "kind": "number", "min": 5, "max": 4}, "min is no more than max"),
+    ({"name": "a", "label": "A", "kind": "number", "min": 5, "default": 4}, "a number from 5 to any"),
+    ({"name": "a", "label": "A", "kind": "words", "default": "one"}, "give a list of words"),
+    ({"name": "a", "label": "A", "kind": "words", "choices": []}, "a choice names its choices"),
+    ({"name": "a", "label": "A", "kind": "words", "choices": ["x"], "default": ["y"]}, "is not one of x"),
+])
+def test_what_a_list_or_a_bound_may_not_say(hub, field, said):
+    with pytest.raises(DefinitionError) as no:
+        settings_forms.parse(json.dumps({"id": "hunting", "title": "What we look for", "field": [field]}), hub)
+    assert said in " ".join(no.value.problems)
+
+
+def test_the_form_makes_a_list_and_a_bounded_number_and_their_values_are_changed_on_their_page(hub):
+    app = App(hub, dev=True)
+    pairs = [("title", "Hunting"), ("f.0.label", "Keywords"), ("f.0.kind", "words"), ("f.0.default_words", "buoy\r\ntide"),
+             ("f.1.label", "Most"), ("f.1.kind", "number"), ("f.1.min", "1"), ("f.1.max", "20"), ("f.1.choices", "not of this kind")]
+    status, _, body = post(app, "rana", "/define/settings/build", [*pairs, ("op", "add")])
+    assert status == 200 and b'name="f.1.max" type="number" step="any" value="20"' in body and b">buoy\ntide</textarea>" in body
+    status, _, body = post(app, "rana", "/define/settings/propose", [*pairs, ("note", "what we look for")])
+    assert status == 303, body[:600]
+    row = hub.db.settings_versions.find_one({"settings_id": "hunting"})
+    assert json.loads(row["source"])["field"] == [{"name": "keywords", "label": "Keywords", "kind": "words", "default": ["buoy", "tide"]},
+                                                  {"name": "most", "label": "Most", "kind": "number", "min": 1, "max": 20}]
+    hub.approve(M(hub, "amara"), "settings", "hunting", row["version"])
+    assert hub.group_values("hunting") == {"keywords": ["buoy", "tide"]}
+    seen = page(app, "rana", "/settings/declared/hunting")
+    assert "one on each line" in seen and 'min="1" max="20"' in seen
+    status, _, body = post(app, "rana", "/settings/declared/hunting", [("keywords", "quay\r\nlamp"), ("most", "21")])
+    assert status == 422 and b"a number from 1 to 20" in body
+    assert post(app, "rana", "/settings/declared/hunting", [("keywords", "quay\r\nlamp"), ("most", "5")])[0] == 200
+    waiting = hub.policy_pending("setting", "hunting")
+    hub.approve_policy(M(hub, "amara"), "setting", "hunting", waiting["version"])
+    assert hub.organization["hunting"] == {"keywords": ["quay", "lamp"], "most": 5}

@@ -21,10 +21,10 @@ from .workflows import DefinitionError
 KIND = "settings"
 ID = re.compile(r"[a-z][a-z0-9_]{0,59}")
 KEYS = {"id", "title", "summary", "field", "remark"}
-FIELD_KEYS = {"name", "label", "kind", "help", "required", "choices", "default", "remark"}
+FIELD_KEYS = {"name", "label", "kind", "help", "required", "choices", "default", "min", "max", "remark"}
 # the kinds a field is made of, in the order the form offers them, each with its words
 KINDS = {"text": "Short text", "long": "Long text", "number": "Number", "amount": "Amount", "date": "Date", "yes_no": "Yes or no",
-         "choice": "One of a list", "person": "Person", "group": "Group", "url": "Link"}
+         "choice": "One of a list", "words": "List of short texts", "person": "Person", "group": "Group", "url": "Link"}
 NOT_KEPT = "A password or a key isn't kept in settings: everybody here can read them."
 _SECRET = re.compile(r"\b(passwords?|passwds?|pwd|passphrases?|passcodes?|secrets?|tokens?|credentials?|api ?keys?|private ?keys?|"
                      r"secret ?keys?|access ?keys?)\b")
@@ -109,14 +109,25 @@ def parse(source: str, catalog=None) -> SettingsForm:
         if not isinstance(f.get("required", False), bool):
             problems.append(f"{at}: required is true or false")
         row = {"name": name, "label": label, "kind": kind, "help": str(f.get("help") or "").strip(), "required": f.get("required") is True}
-        if kind == "choice":
+        if kind == "choice" or kind == "words" and f.get("choices") is not None:   # one of them, or any number of them
             ch = f.get("choices")
             if not isinstance(ch, list) or not ch or not all(isinstance(c, str) and c.strip() for c in ch):
                 problems.append(f"{at}: a choice names its choices (a list of words)")
                 continue
             row["choices"] = list(dict.fromkeys(c.strip() for c in ch))
         elif "choices" in f:
-            problems.append(f"{at}: only a choice names choices")
+            problems.append(f"{at}: only a choice, or a list of short texts that is ticked from, names choices")
+        for k in ("min", "max"):
+            if f.get(k) is None:
+                continue
+            if kind != "number":
+                problems.append(f"{at}: only a number says {k}")
+            elif isinstance(f[k], bool) or not isinstance(f[k], (int, float)):
+                problems.append(f"{at}: {k} is a number")
+            else:
+                row[k] = f[k]
+        if "min" in row and "max" in row and row["min"] > row["max"]:
+            problems.append(f"{at}: min is no more than max")
         if (value := f.get("default")) not in (None, ""):
             if kind in ("number", "amount"):   # as a value that was changed is kept
                 if not _NUMBER.fullmatch(str(value).strip()):
@@ -126,6 +137,9 @@ def parse(source: str, catalog=None) -> SettingsForm:
                     value = f"{Decimal(str(value).strip()):.2f}"
                 else:
                     value = float(value) if "." in str(value) else int(value)
+            elif kind == "words" and not (isinstance(value, list) and all(isinstance(x, str) for x in value)):
+                problems.append(f"{at}, value to begin with: give a list of words")
+                value = None
             if catalog is not None and value is not None:
                 try:
                     value = catalog.clean_field(row, value)

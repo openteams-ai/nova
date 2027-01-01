@@ -10,9 +10,18 @@ from ..policy import RULES
 
 READ_BY = "Everybody here can read these settings."
 _DEFAULT_OF = {"text": "text", "url": "url", "long": "long", "number": "number", "amount": "amount", "date": "date", "yes_no": "yes_no",
-               "choice": "choice", "person": "person", "group": "group"}
+               "choice": "choice", "words": "words", "person": "person", "group": "group"}
 _INPUT = {"text": 'maxlength="300"', "url": 'type="url" maxlength="300" placeholder="https://"', "number": 'type="number" step="any"',
           "amount": 'type="number" step="0.01"', "date": 'type="date"', "choice": 'maxlength="300"'}
+
+
+def _number(said: str):
+    """What was typed in Smallest or Largest; left as typed where it is no number, which the check says."""
+    try:
+        n = float(said)
+    except ValueError:
+        return said
+    return int(n) if abs(n) < 10 ** 15 and n == int(n) else n
 
 
 class SettingsFormPages:
@@ -64,7 +73,9 @@ class SettingsFormPages:
                 now = ("yes" if v else "no") if k == "yes_no" and isinstance(v, bool) else v
                 ctl = (f'<select name="{name}"><option value="">None</option>'
                        + "".join(f'<option value="{e(o)}"{" selected" if o == now else ""}>{e(t)}</option>' for o, t in opts) + "</select>")
-            elif k == "long":
+            elif k in ("long", "words"):
+                if k == "words":
+                    words, v = words + ", one on each line", "\n".join(str(x) for x in v) if isinstance(v, list) else v
                 ctl = f'<textarea name="{name}" rows="3">{e(str(v or ""))}</textarea>'
             else:
                 ctl = f'<input name="{name}" {_INPUT[k]} value="{e("" if v is None else str(v))}">'
@@ -82,8 +93,12 @@ class SettingsFormPages:
                 f'<div class="field fb-req"><label class="switch-row"><input type="checkbox" class="switch" name="{p}required" value="1"'
                 f'{" checked" if f.get("required") else ""}> Required</label></div></div>'
                 f'<div class="field"><label>Help<input name="{p}help" value="{e(str(f.get("help") or ""))}" maxlength="300"></label></div>'
-                + box("choice", kind == "choice", f'<div class="field"><label>Choices, one on each line<textarea name="{p}choices" rows="3">'
-                                                  f'{e(choices)}</textarea></label></div>')
+                + box("choice words", kind in ("choice", "words"),
+                      f'<div class="field"><label>Choices, one on each line<textarea name="{p}choices" rows="3">{e(choices)}</textarea>'
+                      '<small class="help">A list of short texts with no choices holds whatever is written in it.</small></label></div>')
+                + box("number", kind == "number", '<div class="fb-grid">' + "".join(
+                    f'<div class="field"><label>{w}<input name="{p}{k}" type="number" step="any" value="{e(str(f.get(k, "")))}"></label></div>'
+                    for k, w in (("min", "Smallest"), ("max", "Largest"))) + "</div>")
                 + "".join(begins(k) for k in dict.fromkeys(_DEFAULT_OF.values()))
                 + '<div class="actions fb-row-actions">' + (button("up", "Move up", f"Move {said} up") if i else "")
                 + (button("down", "Move down", f"Move {said} down") if i < n - 1 else "")
@@ -108,10 +123,15 @@ class SettingsFormPages:
                 row["help"] = one(p + "help")
             if one(p + "required"):
                 row["required"] = True
-            if kind == "choice":
-                row["choices"] = [c.strip() for c in one(p + "choices").splitlines() if c.strip()]
+            choices = [c.strip() for c in one(p + "choices").splitlines() if c.strip()]
+            if kind == "choice" or kind == "words" and choices:
+                row["choices"] = choices
+            for k in ("min", "max") if kind == "number" else ():
+                if said := one(p + k):
+                    row[k] = _number(said)
             if value := one(f"{p}default_{_DEFAULT_OF.get(kind, 'text')}"):
-                row["default"] = value == "yes" if kind == "yes_no" else value
+                row["default"] = (value == "yes" if kind == "yes_no" else
+                                  [x.strip() for x in value.splitlines() if x.strip()] if kind == "words" else value)
             if one(p + "remark"):
                 row["remark"] = one(p + "remark")
             fields.append(row)

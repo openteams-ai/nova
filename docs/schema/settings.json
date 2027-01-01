@@ -37,6 +37,7 @@
               "date",
               "yes_no",
               "choice",
+              "words",
               "person",
               "group",
               "url"
@@ -44,6 +45,12 @@
           },
           "label": {
             "type": "string"
+          },
+          "max": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
           },
           "name": {
             "type": "string",

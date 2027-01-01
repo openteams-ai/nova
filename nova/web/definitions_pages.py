@@ -99,8 +99,9 @@ HELP = {
              '<li>A workflow names it on a way out: <code>"gates": [{"gate": "&lt;id&gt;"}]</code>.</li>'),
     "setup": setup_flow_pages.HELP,
     "settings": ('<li><code>id</code>, <code>title</code> and <code>summary</code> (what they are for).</li><li><code>"field"</code>, a list: each '
-                 'has a <code>name</code>, a <code>label</code>, a <code>kind</code> (text, long, number, amount, date, yes_no, choice with its '
-                 '<code>choices</code>, person, group, url), <code>help</code>, <code>required</code> and <code>default</code> (the value to begin '
+                 'has a <code>name</code>, a <code>label</code>, a <code>kind</code> (text, long, number with its '
+                 '<code>min</code> and <code>max</code>, amount, date, yes_no, choice with its <code>choices</code>, words: a list of '
+                 'short texts, ticked where it names <code>choices</code>, person, group, url), <code>help</code>, <code>required</code> and <code>default</code> (the value to begin '
                  'with).</li><li>Everybody here reads settings: none holds a password or a key.</li>'),
 }
 

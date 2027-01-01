@@ -115,7 +115,7 @@ GATE = (
 SETTINGS = (
     ["A settings page is a form of the organization's own choices, read by everybody: nothing secret goes in it.",
      f"id: lower-case letters, digits and underscores. field [{{name, label, kind ({', '.join(settings_forms.KINDS)}), help, required, "
-     "default; choice: choices [..]}]."],
+     "default; choice: choices [..]; words (a list of short texts): choices [..] where they are ticked; number: min, max}]."],
     {"id": "item_rules", "title": "Item rules", "field": [{"name": "days", "label": "Days to do an item", "kind": "number", "default": 7}]})
 
 SCREEN = (

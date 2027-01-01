@@ -185,7 +185,8 @@ def _gate() -> dict:
 def _settings() -> dict:
     row = _table(settings_forms.FIELD_KEYS, {**_prose("help"), "name": {"type": "string", "pattern": f"^{settings_forms.ID.pattern}$"},
                                              "label": {"type": "string"}, "kind": {"enum": list(settings_forms.KINDS)},
-                                             "required": {"type": "boolean"}, "choices": _list({"type": "string"})}, closed=True)
+                                             "required": {"type": "boolean"}, "choices": _list({"type": "string"}),
+                                             "min": {"type": "number"}, "max": {"type": "number"}}, closed=True)
     row["required"] = ["name", "label"]
     out = _table(settings_forms.KEYS, {**_prose("summary"), "id": {"type": "string", "pattern": f"^{settings_forms.ID.pattern}$"},
                                        "title": {"type": "string"}, "field": _list(row)}, closed=True, top=True,
