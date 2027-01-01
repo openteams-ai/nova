@@ -403,6 +403,10 @@ FUNCTIONS = {
     ("nova/specification_link.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is all that is told of it",
     ("nova/specification_link.py", "_write"): "Nova's own, at its start: which ids of space specifications are taken; nothing comes back to anybody",
     ("nova/specification_link.py", "name_of"): "Nova's own, at its start: the name a space specification is given after what it names, none of them kept to some people",
+    ("nova/plain.py", "_change_lines"): "Nova's own: the lines of Standard, which say a workflow for a type; put back with lines added or taken out",
+    ("nova/plain.py", "_take_up"): "Nova's own, where a type gets a workflow: each record loses its state and nothing of it is told; the track names "
+                                   "keys and states of those that stay, as the other upgrade entries do",
+    ("nova/plain.py", "_move_as_edit"): "Nova's own, once at an upgrade: the lines of the permission specifications; nothing is shown",
     ("nova/specification_join.py", "cannot"): "Nova's own, at its start: which specifications are limited, so the upgrade is not tried; the history is "
                                               "told how many of which type, never which (``without_refs``)",
     ("nova/specification_join.py", "_spaces"): "Nova's own, at its start: every space, to compare what each follows before and after; nobody is shown one",
