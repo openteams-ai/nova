@@ -907,8 +907,113 @@
       "id": "released",
       "label": "Released, to submit",
       "tone": "attention",
-      "contents": "let_go",
-      "terminal": true
+      "work": [
+        {
+          "id": "submit",
+          "title": "Submit it to the agency and write down the confirmation",
+          "kind": "task",
+          "assign_to": "{{record.lead}}",
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
+          "instructions": [
+            "The submission's documents are released; the ones that are intentionally left blank are not part of what is sent. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
+            "submission, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "confirmation",
+              "label": "Agency's confirmation",
+              "type": "string",
+              "required": true,
+              "max_length": 200,
+              "outcomes": ["submitted"],
+              "help": "the confirmation number or note the agency's portal gave"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-submitted"]
+            }
+          ],
+          "warn": "dms-left-blank"
+        }
+      ],
+      "contents": "let_go"
+    },
+    {
+      "id": "with-agency",
+      "phase": "Agency's answer",
+      "label": "With the agency",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Record the result when the agency tells you",
+          "kind": "task",
+          "assign_to": "{{record.lead}}",
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
+          "instructions": [
+            "The submission is with the agency. When they answer, record it: selected for award or not selected, the day you heard, and what they said.",
+            "Or withdraw the submission, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "result_on",
+              "label": "Answer received on",
+              "type": "date",
+              "required": true,
+              "default": "{{run.today}}",
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "result_note",
+              "label": "What the agency said",
+              "type": "text",
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-agency"]
+            }
+          ]
+        }
+      ],
+      "within": "released"
+    },
+    {
+      "id": "selected",
+      "phase": "Agency's answer",
+      "label": "Selected for award",
+      "tone": "done",
+      "terminal": true,
+      "within": "released"
+    },
+    {
+      "id": "not-selected",
+      "phase": "Agency's answer",
+      "label": "Not selected",
+      "tone": "done",
+      "terminal": true,
+      "within": "released"
+    },
+    {
+      "id": "withdrawn-after",
+      "label": "Withdrawn after it was submitted",
+      "tone": "done",
+      "terminal": true,
+      "within": "released"
     },
     {
       "id": "withdrawn",
@@ -1622,6 +1727,150 @@
             "set": {
               "returned_because": ""
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitted",
+      "label": "Submitted to the agency",
+      "from": "released",
+      "to": "with-agency",
+      "screen": [
+        {
+          "when": "record.portal_checklist != null and record.portal_checklist != []",
+          "screen": "submit"
+        }
+      ],
+      "do": [
+        {
+          "id": "submitted-said",
+          "title": "Write down the portal's confirmation and the day it was submitted",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "confirmation": "{{submit.confirmation}}",
+              "submitted_on": "{{run.today}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-submitted",
+      "label": "Withdraw the submission",
+      "from": "released",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-submitted-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{submit.reason}}",
+              "result": "withdrawn"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-submitted-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{submit.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "accept",
+      "label": "Selected for award",
+      "from": "with-agency",
+      "to": "selected",
+      "do": [
+        {
+          "id": "accepted-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}",
+              "result": "selected"
+            }
+          }
+        },
+        {
+          "id": "accepted-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "answer": "Selected for award"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject",
+      "label": "Not selected",
+      "from": "with-agency",
+      "to": "not-selected",
+      "do": [
+        {
+          "id": "rejected-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}",
+              "result": "not-selected"
+            }
+          }
+        },
+        {
+          "id": "rejected-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "answer": "Not selected"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-agency",
+      "label": "Withdraw the submission",
+      "from": "with-agency",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-agency-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{answer.reason}}",
+              "result": "withdrawn"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-agency-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{answer.reason}}"
           }
         }
       ]

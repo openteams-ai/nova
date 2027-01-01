@@ -439,8 +439,8 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 
 The module does not run it. On it so far: the forward road, from a submission made to its release, with the deep research, the fill,
 the score, the round of changes and the second score, and the two ways a gate or the SME needs beside it (send back, return, score
-again), a template that is missing or being made, withdrawing before the release, pulling back and cancelling. Not yet: what follows
-the release.
+again), a template that is missing or being made, withdrawing before the release, pulling back and cancelling, and what follows the release: the submission to the agency, its answer and a
+withdrawal after the release. Every state and way of the module's workflow is on it.
 `tests/test_sbir_submission_own.py` compares it with the module's on one invented submission and bid workbook,
 with `own/facts-agent` standing for the bid workbook. It differs, beside what each action's line above says:
 
@@ -466,3 +466,5 @@ with `own/facts-agent` standing for the bid workbook. It differs, beside what ea
   words. `own/tell` reads no field of the submission, so the reason it says is the one the step gives it (an own action that reads of
   a record an agent wrote on may write only into a draft, which a withdrawn submission is not). A later run of a step must be asked for
   in its condition: an own action that a condition skips leaves its earlier answer (`begin-again` asks `pick-changes.improve` again).
+- **Submitted, the agency's answer, withdrawn after the release:** the module's work, fields and order. `own/tell` says the answer as
+  the module's does.

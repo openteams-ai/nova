@@ -16,7 +16,7 @@ from test_sbir_agency_templates import A, B, agency, batch_of, navy  # noqa: F40
 from test_sbir_dossier import team, words_of as research_of  # noqa: F401 - team is a fixture
 from test_sbir_rw_fill import facts_workbook
 from test_sbir_scores import REVIEWER, _build, dms
-from test_sbir_setup_own import ALONE, NASA, OWN, accept_only, mine, notices, own_action
+from test_sbir_setup_own import ALONE, NASA, OWN, accept_only, mine, own_action
 from test_sbir_template_missing import agency_template
 from test_sbir_submission import WF, accepted, comments_on, decide, fill_loop, signed_meanings, stage, to_review
 
@@ -24,6 +24,12 @@ NUMBER = "DEMO-C01-01"
 STATEMENTS = "What the submission says of the company"
 NOTES = ("An agent wrote it after reading words", "Drafted by SBIR analyst agent", "Researched by SBIR analyst agent")
 NO_RESEARCH = "No deep research was made: web search is not set up."
+
+
+def notices(h, ref):
+    """Who was told by the steps that tell, in the words each reads."""
+    rows = h.db.items.find({"run_id": run_of(h, ref, WF)["id"], "kind": "notice"})
+    return sorted((i["assignee"], i["step_id"], h.engine.item_told(h.member(i["assignee"]), i)["title"]) for i in rows if i["step_id"].endswith("told"))
 
 
 def own_in_force(h):
@@ -141,19 +147,32 @@ def test_an_accepted_topic_is_researched_filled_and_released_as_the_module_relea
             drafted = asked(h, ref)
             only_rows_that_may_be_cited(seen)
             to_release(h, ref, how)
-            got[how] = {"to the SME": drafted, "in all": asked(h, ref), "left": left(h, ref), "signed": signed_meanings(h, ref), "history": happened(h, ref), "said": [(c.get("by"), c.get("body")) for c in comments_on(h, ref)]}
+            released = (stage(h, ref), asked(h, ref)[0][-1])
+            may_not(h, "ethan", ref, "submit", "submitted", confirmation="CONF-DEMO-1")
+            decide(h, "priya", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-1")
+            submitted_ = after_release(h, ref)
+            may_not(h, "daniel", ref, "answer", "reject", result_on="2027-02-10", result_note="An invented reason.")
+            decide(h, "priya", ref, WF, "answer", "reject", result_on="2027-02-10", result_note="An invented reason.")
+            got[how] = {"released": released, "submitted": submitted_, "answered": after_release(h, ref),"to the SME": drafted, "in all": asked(h, ref), "left": left(h, ref), "signed": signed_meanings(h, ref), "history": happened(h, ref), "said": [(c.get("by"), c.get("body")) for c in comments_on(h, ref)]}
     module, own = got["module"], got["own"]
-    # the road stops at the release: the module's task for what follows (the portal, the agency's answer) is not on it yet
-    assert module["in all"][0][-2:] == [("submit", "task", "priya", ""), ("now", "submit", "priya", "open")]
-    assert own["in all"][0][:-1] == module["in all"][0][:-2] and own["in all"][1:] == module["in all"][1:]
-    assert own["to the SME"] == module["to the SME"]
+    assert own["released"] == module["released"] == ("released", ("now", "submit", "priya", "open"))
+    assert own["submitted"] == module["submitted"] and own["answered"] == module["answered"]
+    assert own["answered"]["stage"] == "not-selected" and own["answered"]["status"] == "released"
+    assert own["in all"] == module["in all"] and own["to the SME"] == module["to the SME"]
     assert own["signed"] == module["signed"] and own["left"] == module["left"]
-    assert own["left"]["stage"] == "released" and [s[0] for s in own["signed"]] == ["daniel", "priya"]
+    assert own["left"]["stage"] == "not-selected" and [s[0] for s in own["signed"]] == ["daniel", "priya"]
     # the same writes and moves in the same order; the comments differ as REBUILD.md says
     writes = lambda x: [e for e in x["history"] if e[1] != "comment.added"]  # noqa: E731
     assert writes(own) == writes(module)
     assert [body for _, body in own["said"] if body != NO_RESEARCH] == [body for _, body in module["said"]]
     assert {by for by, _ in own["said"]} == {"priya"}   # written as the lead's, where the module's are Nova's
+
+
+def after_release(h, ref):
+    """What the submission says once it is released: where it is, what was written of the agency, and who was told."""
+    p = read(h, ref)
+    return {"stage": stage(h, ref), "status": p.get("status"), "told": notices(h, ref),
+            **{k: p.get(k) for k in ("confirmation", "submitted_on", "result", "result_on", "result_note", "withdrawn_reason")}}
 
 
 def suggesting_a_change(h, ref, monkeypatch):
@@ -189,14 +208,18 @@ def test_with_web_research_and_a_reviewer_it_is_researched_scored_changed_and_sc
             decide(h, h.member(read(h, ref)["sme"])["id"], ref, WF, "finish", "score-again")
             run_all_local(h, log=quiet)
             again = (stage(h, ref), len(dms(h).scores.assessment_of(read(h, ref))["rounds"]))
-            got[how] = {"stage": before, "again": again, "ran": sorted(k for k in ("dossier", "score", "verify", "improve", "rescore") if run["steps"][k]["state"] == "done"),
+            to_release(h, ref, how)
+            decide(h, "priya", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-2")
+            decide(h, "priya", ref, WF, "answer", "accept", result_on="2027-02-10", result_note="")
+            got[how] = {"stage": before, "again": again, "selected": after_release(h, ref), "ran": sorted(k for k in ("dossier", "score", "verify", "improve", "rescore") if run["steps"][k]["state"] == "done"),
                         "research": sorted(line for line in research_of(h, ref).splitlines() if line),
                         "rounds": [([(c["name"], c.get("score")) for c in r.get("criteria") or []], [c.get("title") for c in r.get("checks") or []])
                                    for r in card["rounds"]],
                         "suggestions": [(x.get("n"), x.get("state"), x.get("who")) for x in card["suggestions"]],
                         "asked": first}
     module, own = got["module"], got["own"]
-    assert module["again"] == ("drafting", 3)
+    assert module["again"] == ("drafting", 3) and module["selected"]["stage"] == "selected"
+    assert [x[2].endswith("Selected for award") for x in module["selected"]["told"]] == [True] * 3
     assert module["ran"] == ["dossier", "improve", "rescore", "score", "verify"] and len(module["rounds"]) == 2
     # What the module checks of the company's statements, document control's score does not (REBUILD.md): one check and its work fewer.
     for rounds in module["rounds"]:
@@ -354,3 +377,26 @@ def test_it_is_sent_back_returned_withdrawn_pulled_back_and_its_review_cancelled
     for one, two in zip(got["module"], got["own"], strict=True):
         assert two == one
     assert got["own"][-1] == ("drafting", "drafting")
+
+
+def test_it_is_withdrawn_after_the_release_and_while_with_the_agency_as_the_module_s_is(monkeypatch, fake):
+    fake()
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how)
+            subs = accepted(h, (NUMBER, "DEMO-N02-01"), fielded=True)
+            seen = []
+            for number, stop in ((NUMBER, "submit"), ("DEMO-N02-01", "answer")):
+                ref = subs[number]
+                fill_loop(h, ref)
+                to_release(h, ref, how)
+                if stop == "answer":
+                    decide(h, "priya", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-3")
+                outcome = "withdraw-submitted" if stop == "submit" else "withdraw-agency"
+                may_not(h, "sophie", ref, stop, outcome, reason=WHY)
+                decide(h, "priya", ref, WF, stop, outcome, reason=WHY)
+                seen.append((after_release(h, ref), who_may_move(h, ref), [read(h, d).get("status") for d in package_docs(h, ref).values()], run_of(h, ref, WF)["status"]))
+            got[how] = seen
+    assert got["own"] == got["module"]
+    assert [x[0]["stage"] for x in got["own"]] == ["withdrawn-after", "withdrawn-after"] and {x[-1] for x in got["own"]} == {"completed"}
