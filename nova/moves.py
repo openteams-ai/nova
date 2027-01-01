@@ -980,6 +980,17 @@ class MovesMixin:
             return False
         return own.state_of(rec) == own.lifecycle.get("initial")
 
+    def shown_stage(self, member: dict, rec: dict | None) -> str | None:
+        """The stage of its workflow a record is at as ``member``'s page says it: the id of the inner stop its own work keeps it at, else of its
+        state. ``rec``: the revision they are shown, so a reader of the version in force is told nothing of a draft. None where it follows no
+        workflow."""
+        rt = self.record_type_for_reading(rec.get("resourceType")) if rec else None
+        own = self.type_for(rt, rec) if rt is not None else None
+        if own is None or not own.workflow or not own.lifecycle or not own.stages:
+            return None
+        stop = self.stops_of(member, [rec]).get(f"{rec['resourceType']}/{rec['id']}")
+        return stop["at"] if stop and not stop["ended"] else own.state_of(rec)
+
     def finished(self, recs) -> set[str]:
         """Which of ``recs`` the work is finished on, by reference: ``RecordType.is_terminal`` asked of each where it is, by the
         workflow and the version it follows. A record at a stop its status has no value for is asked by that stop (``stops_of``): one

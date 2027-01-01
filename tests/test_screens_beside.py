@@ -123,6 +123,13 @@ def test_a_when_that_cannot_be_asked_is_refused(hub, mods, when, words):  # noqa
     assert words in str(getattr(no.value, "problems", no.value)) + str(no.value)
 
 
+def test_a_when_may_ask_the_stage_of_a_record_s_workflow(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[LENT], screens=[beside("loans-beside", "Loan", {"widget": "details", "fields": ["borrower"], "when": "record.stage == 'out'"})])
+    put_in(hub)
+    assert ("Loan", "beside", "loans-beside") in rows(hub)
+
+
 def test_a_field_given_another_name_is_called_by_it_in_a_when():
     sc = {"tab": [{"fields": [{"widget": "details", "fields": ["note"], "when": "record.note == 'out' and record.at_start"}]}]}
     [one] = screen_kind._renamed(sc, {"note": "remarks"})["tab"][0]["fields"]

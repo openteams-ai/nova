@@ -412,7 +412,7 @@ The card links to the view **What is still open in each submission** (`/views/sb
 
 | Line | Where it is read from |
 |---|---|
-| Fields still to fill | the documents' files, by the rule that stops a submission from being sent on; a field the template says may stay empty is counted apart. While the analyst agent is still filling, its own fields wait for it. A field that is marked `{REQUIRES INPUT}`, that signs, or that the template says a person answers waits for the SME, or for anyone in the group when no SME is named |
+| Fields still to fill | the documents' files, by the rule that stops a submission from being sent on; a field the template says may stay empty is counted apart. While the analyst agent is still filling, the card says its own fields wait for it (the view, which is not told where each submission's workflow has it, names a person). A field that is marked `{REQUIRES INPUT}`, that signs, or that the template says a person answers waits for the SME, or for anyone in the group when no SME is named |
 | Price against the cap | two cells of the submission's cost workbook, by their names: `total_price` and `price_cap` |
 | Pages against the limit | the limits the submission was made with, and the page count of the check that stops it. Counting makes the office editor lay the document out, which takes seconds, so at most six documents are counted at a time; a document over the count says so on the submission's own page |
 

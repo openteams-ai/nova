@@ -123,9 +123,9 @@ def test_the_card_names_only_what_is_open_or_over_at_each_stage_and_is_gone_when
     assert at() == ("with-agency", None)
 
 
-def test_the_card_counts_every_open_field_while_the_agent_fills_the_documents(filling):
+def test_the_card_says_what_waits_for_the_agent_while_it_fills_the_documents(filling):
     h = filling
-    assert stage(h, h.ref) == "filling" and sorted(card(h)) == [OPEN, PRICE] and card(h)[OPEN][0] == "7 open"
+    assert stage(h, h.ref) == "filling" and sorted(card(h)) == [OPEN, PRICE] and "the SBIR analyst agent (3)" in card(h)[OPEN][2]
 
 
 # ======================================================================================================================= its details
@@ -184,16 +184,17 @@ def test_all_eight_tabs_of_a_submission_fit_a_phone(drafting):
 
 
 # =========================================================================================================== what is still to fill
-def test_what_is_open_is_said_by_document_and_by_who_must_answer(filling):
+def test_what_is_open_is_said_by_document_and_by_who_must_answer_while_the_agent_fills_it(filling):
     h = filling
     tag, tone, detail = card(h)[OPEN]
     left = pf(h).still_to_fill(h, h.ref, required_only=True)                                        # what stops it from being sent on
     n = sum(len(f) for _, _, f in left)
     assert (tag, tone) == (f"{n} open", "attention") and n == 7
-    assert detail == f"In {len(left)} documents, for Ethan Bouchard (7). 1 more field may stay empty."
+    assert detail == f"In {len(left)} documents, for Ethan Bouchard (4) and the SBIR analyst agent (3). 1 more field may stay empty."
     shown = documents(h)
     assert {r["cells"][0]["ref"] for r in listed(h, DOCUMENTS)["rows"]} == {r for r, _, _ in left}
-    assert shown[named(h, "Cover sheet")] == ("2 open", "Ethan Bouchard: Technical abstract, Principal investigator")
+    assert shown[named(h, "Cover sheet")] == ("2 open", "The SBIR analyst agent: Technical abstract; Ethan Bouchard: Principal investigator")
+    assert shown[named(h, "Cost workbook")] == ("2 open", "The SBIR analyst agent: Rate, Start")
     assert shown[named(h, "Certifications")][1] == "Ethan Bouchard: Eligibility claim, Signer"
 
 
@@ -208,10 +209,16 @@ def test_once_the_agent_has_filled_what_it_can_the_rest_is_its_smes_and_nothing_
     assert card(h)[OPEN] == ("3 open", "attention", "In 1 document, for Ethan Bouchard (3).")
 
 
+def test_only_an_agents_fields_open_asks_nothing_of_a_person_yet(filling):
+    h = filling
+    fill_by_hand(h, h.ref, PERSONS)
+    assert card(h)[OPEN][:2] == ("3 open", "waiting")
+
+
 def test_with_no_person_named_the_fields_wait_for_the_group(filling):
     h = filling
     patch(h, sme=None)
-    assert "for anyone in SBIR SME (7)" in card(h)[OPEN][2]
+    assert "for anyone in SBIR SME (4) and the SBIR analyst agent (3)" in card(h)[OPEN][2]
 
 
 def test_a_document_whose_file_cannot_be_read_is_never_said_to_be_filled(drafting):

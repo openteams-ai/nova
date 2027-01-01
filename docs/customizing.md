@@ -1380,7 +1380,8 @@ while it runs:
 
 Any widget may say `when`: a condition in the words of a view's, asked of the record of the page as the person is shown it, as in
 `"when": "record.at_start and not record.left_blank"`. The widget is there only while it holds, and a list's action is then not asked at
-all. `record.at_start` says the record is where its workflow starts, whatever that state is called (a field of that name is the field).
+all. `record.at_start` says the record is where its workflow starts, whatever that state is called (a field of that name is the field). `record.stage` is the stage of
+its workflow as the person's page says it (the inner stop where there is one, else the state; nothing where it follows no workflow).
 `record.has_changes` says a tracked change is still open in a file of the record, or of one it holds that the person may open.
 A condition that names a field the type has not got is refused.
 On the canvas it is **Shown when** in a widget's settings, with a list that adds "is where its workflow starts" or that a field is filled in.
@@ -1403,7 +1404,8 @@ In a screen specification that line is **Every record**: it is kept, changed and
 it is refused with `writes`, `fetches`, `goes_on`, `limits_from` or a required parameter. Its `output` says the columns (1 to 8), each
 with its `label` and `type` (`string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`, `choice` or `reference`), and `run`
 returns at most 200 rows, and may add `notes`: up to 5 sentences of plain text (500 characters each) shown under the list. A card
-with notes and no rows is there. `input["record"]["at_start"]` says whether the record is where its workflow starts. A module may bring
+with notes and no rows is there. `input["record"]["at_start"]` says whether the record is where its workflow starts, and, shown to a
+person, `input["record"]["stage"]` is that stage, of the revision they are shown; a type with a field `stage` gets no such key. A module may bring
 such an action, and a screen then names it by its id (`dms.fields-to-fill`).
 
 `nova.changes()`, for an action that gives a list, says how many tracked changes are open in the files of the record it is shown on and

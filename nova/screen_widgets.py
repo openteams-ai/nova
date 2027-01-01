@@ -60,12 +60,15 @@ def stands(hub, member: dict, w: dict, rt, rec: dict | None) -> bool:
     """Whether the widget ``w`` is there on the page of ``rec``, a record of ``rt`` as ``member`` is shown it: its ``when``, in the
     words of a view's condition. ``record.has_changes``: whether a tracked change is still open in a
     file of it or of what it holds (``hooks.open_changes``). ``record.at_start``: whether the record is where its workflow starts, which the name of its state
-    does not say (a field of that name is the field). One that cannot be worked out is not there."""
+    does not say, ``record.stage`` the stage of its workflow as their page says it (a field of either name is the field). One that cannot be
+    worked out is not there."""
     if not (when := w.get("when")):
         return True
     if rec is None:
         return False
     record = {"at_start": hub.at_start(rec), **schema._named_values(rt, rec), **rec}
+    if "stage" not in rec and rt.field("stage") is None and "record.stage" in expr.paths(when):
+        record["stage"] = hub.shown_stage(member, rec)
     if "has_changes" not in rec and rt.field("has_changes") is None and "record.has_changes" in expr.paths(when):
         record["has_changes"] = bool(hooks.open_changes(hub, member, f"{rec.get('resourceType') or rt.id}/{rec['id']}"))
     try:

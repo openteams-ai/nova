@@ -715,6 +715,8 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
             record = answers._give(seen, a.reads)
             if a.gives and record is not None:   # whether it is where its workflow starts, which the name of its state does not say: of the
                 record = record | {"at_start": hub.at_start(seen)}   # revision they are shown, never that a draft of it is under way
+                if member.get("kind") == "person" and rt.field("stage") is None and (stage := hub.shown_stage(member, seen)) is not None:
+                    record["stage"] = stage
         except asksmod.Refused:
             record = None
     given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,

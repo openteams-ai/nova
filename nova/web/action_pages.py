@@ -57,6 +57,8 @@ MORE_TICKS = (("within", "Of what it asks for, it is given only records of the s
               ("goes_on", "Its step may stay open and run it again later"),
               ("gives", "It only gives a list, and changes nothing"))
 # of "More about what it may do", what a version of a module's provider is refused for, and so is not asked of it
+STAGE_WORDS = ('<p class="muted">Of the record it is shown on, it is also told whether that is where its workflow starts and, when it is shown to '
+               'a person, the stage of its workflow as their page says it.</p>')
 NOT_OF_A_PROVIDER = ("groups", "asks_agents", "asks_shown", "goes_on", "gives")
 LINE = re.compile(r"\bline (\d+)\b")
 AID = r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?"   # an id in an address: the organization's own, or a module's
@@ -683,6 +685,7 @@ class ActionPages:
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. '
                 f'{"It stands on the page of any record" if a.gives and not a.reads else "Works on " + e(a.record) + " records"}.</p>'
+                f'{STAGE_WORDS if a.gives else ""}'
                 f'{asks}{who}{limited}{files}{given}{places}{goes}{strangers}'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'

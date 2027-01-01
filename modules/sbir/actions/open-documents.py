@@ -131,7 +131,7 @@ def run(input, nova):
         one = nova.records.one(here["ref"])
         if one is None or not under_way(one["fields"], one["state"]):
             return {"rows": []}
-        return {"rows": rows_of(here["ref"], one["fields"], one["state"], documents(here["ref"], nova), room, nova)}
+        return {"rows": rows_of(here["ref"], one["fields"], here.get("stage") or one["state"], documents(here["ref"], nova), room, nova)}
     mine = [r for r in every(nova, "SbirPackage") if under_way(r["fields"], r["state"])]
     mine.sort(key=lambda r: (str(r["fields"].get("close_date") or "9999"), r["ref"]))
     out, looked_into, shown = [], 0, 0
