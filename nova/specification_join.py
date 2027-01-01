@@ -211,6 +211,9 @@ def _content(hub, ref: str, combo: tuple) -> dict:
         out["panel"] = out["panel"] or [dict(r) for r in space_panel.STANDARD]
     elif combo[1] == f"{specs.SCREENS}/{specs.STANDARD}":
         out["panel"] = []   # as Standard has it, also when that changes
+    if ref != f"{specs.RECORDS}/{specs.STANDARD}":   # only Standard may have a line for a type that no space holds: with one, another
+        may = specs.screened(hub)                    # could not be changed
+        out["screens"] = [r for r in out["screens"] if may(r["type"])]
     return {k: v for k, v in out.items() if v}
 
 
