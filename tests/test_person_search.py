@@ -19,6 +19,8 @@ from nova import views_query as vq
 from nova.web.add_here import AddHere
 from nova.web.server import App
 
+pytestmark = pytest.mark.usefixtures("field_lists_of_old")   # the yard's salary keeps a list of its own, as a type approved before may
+
 TYPES = {"Job": schema.parse(json.dumps(job_type())), "Member": schema.parse(MEMBER),
          "Own": schema.parse(json.dumps(job_type(id="Own", key="OWN", field=[{"name": "reporter", "type": "string"}, *FIELDS])))}
 
