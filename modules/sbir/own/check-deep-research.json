@@ -1,0 +1,7 @@
+{
+  "remark": "The guard sbir-dossier as an action of an organization's own (#770): the check of the answer to a step with that skill (the skill says check: own.check-deep-research). The module does not run it yet.",
+  "id": "sbir.check-deep-research",
+  "title": "Check the deep research",
+  "summary": "Tells the analyst agent, once, what its answer and notes name that it did not open or was not shown.",
+  "record": "SbirPackage"
+}
