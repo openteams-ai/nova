@@ -147,7 +147,7 @@ def test_one_reading_of_all_the_types_reads_each_row_once(crates, monkeypatch):
     in_force(crates, ("type", {**BIG, "id": "TallCrate", "label": "Tall crate", "plural": "Tall crates"}))
     asked, inside = Counter(), []
     for table in (crates.db.type_versions, crates.db.workflow_versions):
-        for read in ("find_one", "find"):   # (a walk of its own reads the workflows in force all at once)
+        for read in ("find_one", "find"):
             def counted(flt, *a, _real=getattr(table, read), _table=table.name, **k):
                 if not inside:   # (one may be made with the other)
                     asked[_table, repr(flt)] += 1
@@ -189,7 +189,7 @@ def test_asked_by_name_a_type_that_came_or_went_is_seen_and_no_provider_is_asked
 
 
 def test_the_workflows_in_force_are_those_of_each_reading(hub):
-    """A walk outside a request reads them all at once, for itself: a new version is in the next one, here and elsewhere."""
+    """A walk outside a request keeps their rows for itself alone: a new version is in the next one, here and elsewhere."""
     tree_org(hub)
     served = Hub(None, pack=workshop_overlay(), database=Store(hub.db.uri, hub.db.name))
 

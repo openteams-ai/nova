@@ -704,15 +704,14 @@ class CatalogMixin:
     @contextlib.contextmanager
     def _rows_for_a_walk(self):
         """For the length of one walk over the definitions each row is read once, where no request keeps them (outside one, and in
-        one that has changed a definition). Only the rows: who is reading, and what was kept for them, are as they were after it.
-        Given whether the walk is what keeps them."""
+        one that has changed a definition). Only the rows: who is reading, and what was kept for them, are as they were after it."""
         once = self.__dict__.setdefault("_once", threading.local())
         if getattr(once, "rows", None) is not None:
-            yield False
+            yield
             return
         reach, once.rows = getattr(once, "reach", None), {}
         try:
-            yield True
+            yield
         finally:
             once.rows, once.reach = None, reach
 
@@ -1679,12 +1678,7 @@ class CatalogMixin:
         return self._row_once(("rows", "type"), lambda: list(self.db.type_versions.find({"status": {"$in": ["active", "retired"]}})))
 
     def _record_types_read(self, rows: list[dict] | None = None, used: bool = True) -> dict[str, schema.RecordType]:
-        with self._rows_for_a_walk() as alone:
-            if alone and used:   # the workflows in force in one read, not one for each that a type names
-                kept = self._once.rows
-                for row in self.db.workflow_versions.find({"status": "active"},
-                                                          fields=["_id", "workflow_id", "version", "source", "status", "moves_after"]):
-                    kept.setdefault(("workflow row", row["workflow_id"]), row)
+        with self._rows_for_a_walk():
             return self._record_types_walked(rows, used)
 
     def _types_by_name(self) -> dict[str, schema.RecordType]:
