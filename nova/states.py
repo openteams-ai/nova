@@ -605,9 +605,17 @@ def way_taken(shape: dict, current: str, been: list[str] | None, aside=()) -> li
     if not been or current not in been or current not in course:
         return course
     ahead = course[course.index(current) + 1:]
-    known = {s["id"] for s in shape.get("states") or [] if s.get("id")}
+    known = {s["id"] for s in shape.get("states") or [] if s.get("id")} - _only_holds(shape)
     first = list(dict.fromkeys(x for x in been if x in known))
     return [*[x for x in first[:first.index(current)] if x not in ahead], current, *ahead]
+
+
+def _only_holds(shape: dict) -> set[str]:
+    """The states that only hold steps (``within``): no edge leads into or out of one and no record starts there. A record's
+    history says it, as its status is it, but it is no stage beside the steps inside it."""
+    edged = {x for e in shape.get("edges") or [] for x in (e.get("from"), *(e.get("lands") or [e.get("to")]))}
+    held = {s.get("within") for s in shape.get("states") or []} - {None}
+    return held - edged - {(shape.get("start") or {}).get("to")}
 
 
 def runs_itself(shape: dict, sid: str) -> bool:

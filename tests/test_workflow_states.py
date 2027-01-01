@@ -1,6 +1,7 @@
 """A record's states come from the workflow it follows (#768): a document under a workflow with states of its own, chosen for one
 space, beside one under the shipped workflow."""
 import json
+import re
 
 import pytest
 
@@ -414,3 +415,22 @@ def test_one_whose_workflow_marks_the_same_has_that_workflow_s_states(yard):
     one = agreed(hub, there, in_force=True)
     assert said_no(hub, ("type", lease(TWO, "lease-new"))) == []
     assert hub.type_for(hub.record_type("Lease"), held(hub, one)).states() == THREE and held_fast(hub, one)
+
+
+def test_a_state_that_only_holds_steps_is_no_stage_of_its_own(yard):
+    hub, there, _ = yard
+    inside = [{**s, **({"within": "open"} if s["id"] in ("being-done", "waiting") else {})} for s in OWN["state"]]
+    inside = [{k: v for k, v in s.items() if k != "locked"} for s in inside]   # the state they are in says it, if any does
+    in_force(hub, ("workflow", {**OWN, "state": [{"id": "open", "label": "Open", "work": []}, *inside]}))
+    one = made(hub, there)
+    rec = held(hub, one)
+    assert rec["status"] == "open"
+
+    def stages():
+        said = page(hub, f"/records/{one}/workflow", "amara")
+        return [re.sub("<[^>]+>", "", x) for x in re.findall(r'<li class="wfs-[^"]*".*?(?=<li|</ol>)', said, re.S)]
+    assert [x.split(" (")[0] for x in stages()] == ["Now: Open · Being done", "Waiting for approval", "Closed"]
+    hub.engine.complete(M(hub, "sam"), item_for(hub, open_run(hub, "yard-flow", one), "write"), {})
+    hub.engine.decide(M(hub, "amara"), item_for(hub, open_run(hub, "yard-flow", one), "check"), "approve", "")
+    assert held(hub, one)["status"] == "closed"
+    assert stages() == ["Being done (done)", "Waiting for approval (done)", "Now: Closed"]
