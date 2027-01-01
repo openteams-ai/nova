@@ -2273,9 +2273,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         waiting = hub.waiting_approvals(me) if waiting is None else waiting
         parts = []
 
-        def table(rows_):
+        def table(rows_, last=lambda w: ""):
             return "".join(f'<tr><td><a href="{e(w["href"])}">{e(w["what"])}</a></td><td>{e(self.member_name(w["by"]))}</td>'
-                           f'<td class="muted" style="white-space:nowrap">{self._at(w["at"])}</td></tr>' for w in rows_)
+                           f'<td class="muted" style="white-space:nowrap">{self._at(w["at"])}</td>{last(w)}</tr>' for w in rows_)
         if waiting:
             whose = "your approval" if any(w["by"] == me["id"] for w in waiting) else "a second policy owner"
             parts.append(f'<section class="waiting-approvals"><h2>Waiting for {whose} ({len(waiting)})</h2>'
@@ -2284,11 +2284,12 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                          f'{table(waiting)}</table></section>')
         mine = hub.waiting_approvals(me, alone=True)
         if mine:
+            theirs = {(w["href"], w["what"]) for o in hub.policy_owners() if o["id"] != me["id"] for w in hub.waiting_approvals(o)}
             parts.append(f'<section class="waiting-alone"><h2>You may approve these alone, as the organization\'s owner '
-                         f'({len(mine)})</h2><p class="muted">You asked for, wrote or reviewed these yourself, so '
-                         f'another policy owner approves them, or you do so alone. Approving alone needs a reason, is signed, '
-                         f'and is marked on the track.</p>'
-                         f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>{table(mine)}'
+                         f'({len(mine)})</h2><p class="muted">You asked for, wrote or reviewed these yourself. Each waits for '
+                         f'you alone where nobody else could approve it, else for a second policy owner. Approving alone needs a reason, is signed, and is marked on the track.</p>'
+                         f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th><th>Waits for</th></tr>'
+                         f'{table(mine, lambda w: "<td>" + ("You, or a second person" if (w["href"], w["what"]) in theirs else "You alone") + "</td>")}'
                          f'</table></section>')
         if hub.is_policy_owner(me) and me.get("kind") == "person":
             done = hub.approved_alone()
@@ -2608,10 +2609,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return f'<section id="your-work" aria-label="Your work"{live_attrs(lists, "/your-work/now")}>{lists}</section>'
 
     def page_first(self, req):
-        """The first page: Your work, or Setup for whoever sets the organization up while there is nothing else in it."""
-        if self.hub.setup_type() is not None and self._sets_up(req["me"]) and not self._has_own():
+        """The first page: Your work, or Setup for whoever sets the organization up while there is nothing else in it and no
+        change waits for their approval (what the owner may approve alone among them)."""
+        if self.hub.setup_type() is not None and self._sets_up(req["me"]) and not self._has_own() and not self._approves_something(req["me"]):
             raise Redirect(f"/records/{SETUP_REF}")
         return self.page_inbox(req)
+
+    def _approves_something(self, me) -> bool:
+        return bool(self.hub.waiting_approvals(me) or self.hub.waiting_approvals(me, alone=True))
 
     def page_inbox(self, req):
         me = req["me"]

@@ -188,3 +188,15 @@ def test_the_plus_says_what_each_thing_is_for(start):
     said = dict(re.findall(r'<li><a href="[^"]+"(?: data-modal)?><b>([^<]+)</b><span class="muted">([^<]*)</span>', _open(app, "/start?in=setup", "olivia-owner")[2]))
     assert len(said) == len(OFFERED) and all(len(x.split()) > 4 and x.endswith(".") for x in said.values()) and len(set(said.values())) == len(said)
     assert not [k for k, x in said.items() if "the organization runs by" in x]
+
+
+def test_a_lone_owner_with_a_change_of_their_own_lands_on_your_work(start):
+    """Nothing else is in the organization, but what they proposed waits for them alone: the first page shows it, not Setup."""
+    hub, app = start(*NAMED)
+    assert _open(app, "/", "olivia-owner")[0] == 303
+    with hub.db:
+        hub.propose("type", hub.member("olivia-owner"), '{"id": "Repair", "label": "Repair", "field": [{"name": "what", "type": "string"}]}')
+    code, _h, page = _open(app, "/", "olivia-owner")
+    assert code == 200 and "You may approve these alone" in page and "/define/types/Repair#v1" in page
+    assert "<td>You alone</td>" in page and "<td>You, or a second person</td>" not in page
+    assert _open(app, "/your-work", "olivia-owner")[0] == 200

@@ -133,7 +133,7 @@ def test_the_inbox_lists_what_only_the_owner_may_approve_alone_and_other_directo
     owner, words = sign_in(hub, server, "rana")
     page = owner("GET", "/")[1]
     assert "You may approve these alone, as the organization" in page and "/team/liam" in page
-    assert "another policy owner approves them, or you do so alone" in page   # amara has them in the plain list
+    assert "<td>You, or a second person</td>" in page and "<td>You alone</td>" not in page   # amara has it in the plain list
     hub.approve_roles(M(hub, "rana"), "liam", "no other director")
     assert hub.waiting_approvals(M(hub, "rana"), alone=True) == []
     other, _ = sign_in(hub, server, "amara")

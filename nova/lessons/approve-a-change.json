@@ -11,7 +11,7 @@
     "of": "setup",
     "step": "config"
   },
-  "real": "/define/screens",
+  "real": "/your-work",
   "offer": ["approval"],
   "step": [
     {
@@ -44,7 +44,7 @@
       }
     },
     {
-      "say": "The screen is in force, with your name on it. A record type, a workflow and a specification are approved the same way. What you wrote yourself is not listed on your work: if you are the only one who can approve it, open it in Setup and press \"Approve alone\".",
+      "say": "The screen is in force, with your name on it. A record type, a workflow and a specification are approved the same way. What you wrote yourself, and may approve alone, is on your work too, under \"You may approve these alone\": open it from there and press \"Approve alone\".",
       "do": "read"
     }
   ]
