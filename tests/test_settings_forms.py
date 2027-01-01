@@ -225,17 +225,17 @@ def test_a_module_ships_one_in_its_settings_folder(loans_hub, mods):  # noqa: F8
 
 LISTS = {"id": "hunting", "title": "What we look for", "field": [
     {"name": "keywords", "label": "Words a topic names", "kind": "words", "default": ["buoy", "tide"]},
-    {"name": "programs", "label": "Programs", "kind": "words", "choices": ["SBIR", "STTR"], "required": True},
+    {"name": "programs", "label": "Programs", "kind": "words", "choices": ["Surveys", "Grants"], "required": True},
     {"name": "most", "label": "Most topics", "kind": "number", "min": 1, "max": 20, "default": 10}]}
 
 
 def test_a_list_of_short_texts_and_a_number_with_its_bounds_are_held_as_a_modules_settings_are(hub):
     form = settings_forms.parse(json.dumps(LISTS), hub)
-    assert [f.get("choices") for f in form.fields] == [None, ["SBIR", "STTR"], None]
+    assert [f.get("choices") for f in form.fields] == [None, ["Surveys", "Grants"], None]
     assert form.fields[0]["default"] == ["buoy", "tide"] and (form.fields[2]["min"], form.fields[2]["max"]) == (1, 20)
     kept = {f["name"]: f for f in form.fields}
     assert hub.clean_field(kept["keywords"], "a b, c\n\nd  e") == ["a b", "c", "d e"]
-    for field, value, said in ((kept["programs"], ["OTHER"], "is not one of SBIR, STTR"), (kept["programs"], [], "give at least one"),
+    for field, value, said in ((kept["programs"], ["OTHER"], "is not one of Surveys, Grants"), (kept["programs"], [], "give at least one"),
                                (kept["most"], "21", "a number from 1 to 20"), (kept["most"], "0", "a number from 1 to 20")):
         with pytest.raises(Invalid, match=said):
             hub.clean_field(field, value)
