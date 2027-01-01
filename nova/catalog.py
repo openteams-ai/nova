@@ -33,7 +33,7 @@ from . import list_actions, screen_widgets
 from . import screens as screensmod
 from . import shown as shownmod
 from . import state_keys
-from . import approved, permission_lines, setup_flow, specification_join, specifications
+from . import approved, permission_lines, screen_rows, setup_flow, specification_join, specifications
 from . import state_moves, type_changes, workflow_naming
 from . import views as viewmod
 from . import views_history, views_query, views_rows, views_words, who_changes
@@ -2879,7 +2879,8 @@ class CatalogMixin:
         out = []
         if sc.of_type:
             of = self.record_type(sc.of_type)
-            out = [f"for: there is no record type {sc.of_type!r} in force"] if of is None else screensmod.misfits(of, "", sc)
+            out = [f"for: there is no record type {sc.of_type!r} in force"] if of is None else [
+                p for name in sc.suggested or ("",) for p in screensmod.misfits(of, name, sc)]
         out += screen_widgets.problems(self, sc)
         return out + [p for rt, names in self.shown_as(sc.id) for n in names for p in screensmod.misfits(rt, n, sc)] + [
             specifications.reason(specifications.Of(g["by"]), f" gives it to a type that can't show it: {p}") for g in specifications.screens_given(self)
@@ -3493,6 +3494,8 @@ class CatalogMixin:
             specifications.give(self, rt, old)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
             specification_join.join(self)
+        with self._definitions_change():
+            screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part

@@ -98,7 +98,7 @@ from .agent_workers import WorkersMixin
 from .policy import PolicyMixin
 from .drawings import DRAWINGS_OPEN
 from .integrations import gateway
-from . import permission_lines, setup_flow, specification_link, specification_pick, specification_split, specifications
+from . import permission_lines, screen_rows, setup_flow, specification_link, specification_pick, specification_split, specifications
 from .groups import GROUPS_SEEN, SPONSORS, GroupsMixin
 from .people import MEMBERS_SEEN, PeopleMixin, is_member_type
 from .permissions import PermissionsMixin
@@ -4693,6 +4693,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
+            screen_rows.take_back(self, owned["screen"])   # (a line in Standard would keep its screen)
             for kind in ("workflow", "gate", "block", "action", "skill", "type", "screen", "settings"):
                 table, col = self.KINDS[kind]
                 for did in owned[kind]:
@@ -4853,6 +4854,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         schema.parse(self._def_row("type", tid)["source"], self)
                     except wfmod.DefinitionError as exc:
                         raise Invalid(f"the record type {tid} in {p.id} has problems", exc.problems) from None
+            for p, _ in parts:
+                for sid, src in p.screen_sources.items():
+                    sc = self._def_parse("screen", src, None)
+                    if sc.suggested and (problems := self.check_screen(sc)):   # (no type names it, so it is asked itself)
+                        raise Invalid(f"the screen {sid} in {p.id} has problems", problems)
         finally:
             self._installing = self._codes_to_come = False
 

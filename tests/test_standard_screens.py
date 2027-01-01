@@ -5,12 +5,13 @@ import pytest
 
 import specs
 from conftest import M
+from nova import approved
 from nova.hub import Invalid
 from specs import RECORDS, SCREENS, approve, change, draft, space
 from test_check_together import in_force
-from test_gates_asked import do
+from test_module_added_pages import _get
 from test_screens import but, put
-from test_space_named_screens import BACK, NEEDED, RETURNED, asked, lent, signed_off
+from test_space_named_screens import BACK, NEEDED, RETURNED, asked, lent, signed_off, stored, way_back
 from test_space_screens import SEEN, shown, yard  # noqa: F401 - yard is a fixture
 from test_spaces_follow import lend
 

@@ -23,7 +23,9 @@ which record type it is for: only that type and those under it can be given it (
 to any). ``shows`` says whether it is a page (true) or a form that is filled in (false): only a page may place its fields, and only
 a page can be a record's ``view`` (one written before there was the key is a page where somebody uses it as ``view``). Every type
 that uses it has every field it names (``misfits``, checked when the
-screen is approved and when the type is), so one change of it shows on all of them. How a field is asked (required, help,
+screen is approved and when the type is), so one change of it shows on all of them. A screen that a module, a connector or an
+overlay ships may say what it is meant to be shown for (``"as": ["view"]``): Nova then puts it into its Standard screen
+specification, once, where that says nothing yet (``nova/screen_rows.py``). How a field is asked (required, help,
 choices) stays with the field, and who may read or change it with its access scheme: a screen gives no access and holds no data.
 
 Which screen has a name on a record is one question, asked of the hub: ``CatalogMixin.screen_for``. Its answer is a
@@ -45,7 +47,7 @@ from . import remarks, schema
 from .schema import Screen
 from .workflows import DefinitionError
 
-KEYS = {"id", "title", "summary", "for", "shows", "tab"}
+KEYS = {"id", "title", "summary", "for", "shows", "tab", "as"}
 ANSWER = "record"   # the key an answer to a piece of work gives the values of the record's screens under (``Engine.complete``)
 RESERVED = ("new", "together")   # words of the addresses its page is under (/define/screens/<id>)
 
@@ -71,6 +73,12 @@ def parse(source: str, catalog=None) -> Screen:
     if "shows" in doc and not isinstance(shows, bool):
         problems.append('shows: true for a page that is shown, false for a form that is filled in')
         shows = None
+    as_ = doc.get("as", [])
+    if not isinstance(as_, list) or not all(isinstance(n, str) and schema.SCREEN_ID.fullmatch(n) for n in as_):
+        problems.append('as: the names it is shown for, as in "as": ["view"]')
+        as_ = []
+    elif as_ and not of_type:
+        problems.append('as: a screen that says what it is shown for says which type too ("for")')
     said = doc.get("tab")
     if not said or not isinstance(said, list) or not all(isinstance(t, dict) for t in said):
         problems.append('tab: a list of the screen\'s tabs, each {"label": "Details", "fields": ["title"]}')
@@ -86,7 +94,7 @@ def parse(source: str, catalog=None) -> Screen:
     if widgets and shows is not True:
         problems.append('shows: a screen with a widget is a record\'s page, which is shown, not filled in: give it "shows": true')
     sc = Screen(id=sid, title=str(doc.get("title") or ""), summary=str(doc.get("summary") or "").strip(), tabs=tabs, source=source,
-                of_type=of_type, shows=shows)
+                of_type=of_type, shows=shows, suggested=tuple(as_))
     if catalog is not None and not problems:
         problems += catalog.check_screen(sc)
     if problems:
