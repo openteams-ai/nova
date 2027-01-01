@@ -740,9 +740,6 @@ class Shows(Asks):
         self.doer, self.steered = doer, steered
         self.strangers = False   # it was given a record that holds words from outside
 
-    def _left_out(self, face, ref, fields) -> bool:
-        return False   # it writes nothing, so whoever does the step is shown all they may read
-
     def __call__(self, what: str, given: dict):
         if what not in SHOWING:
             raise Refused(f"an action that shows a step only reads: it may not ask {str(what)[:40]!r}")

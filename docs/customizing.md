@@ -1366,7 +1366,7 @@ given `input["step"]`, the id of the step it is worked out for, so that two step
 400,000 in all.
 
 **It reads as whoever does the step.** Its record and what it asks Nova for are what that person or agent may read, field by
-field; what is closed to them is absent. It is worked out each time the step is shown and kept nowhere. The workflow's own
+field; what is closed to them is absent. An ask that says `leaves_out` also leaves out, for a person and an agent alike, a record whose words could not be written on the record the step is about. It is worked out each time the step is shown and kept nowhere. The workflow's own
 automations are not given it. An agent is also not given what holds words from records that not everybody who reads the work may
 open. What the step answers is read by those who may read what the action may read.
 
