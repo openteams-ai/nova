@@ -100,7 +100,7 @@ def _workflows() -> dict[str, str]:
 # the actions the month's workflow (modules/sbir/own/sbir-batch.json) and its skill's check name
 BATCH = ("start-check", "open-batch", "collect", "load-export", "batch-topics", "check-review", "keep-review", "write-draft",
          "pick-research", "research-topics", "write-research", "accept-batch", "write-summary")
-SOURCE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "researcher", "reviewer")
+SOURCE_GROUPS = ("sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst")
 
 
 def _own_parts(hub) -> None:
