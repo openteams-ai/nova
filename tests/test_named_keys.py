@@ -40,6 +40,7 @@ def test_a_key_the_step_does_not_give_is_refused_when_proposed(tmp_path, mods, s
 
 
 @pytest.mark.parametrize("body", ["{{greet.said}} {{greet.said.more}}", "{{greet.summary}} {{look.seen}} {{look.by_name}}",
+                                  "{{look.kept}} {{look.shown}} {{look.opened}}",
                                   "{{say.anything}} {{record.name}} {{run.anything}}"])
 def test_what_is_declared_what_nova_adds_and_what_nothing_declares_are_left(tmp_path, mods, body):  # noqa: F811
     hub = python_module(tmp_path, mods, flow=waiting())

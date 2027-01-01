@@ -6,6 +6,7 @@ screen) is left alone."""
 from __future__ import annotations
 
 from . import actions as actionsmod, expr, remarks, workflows as wfmod
+from .agent_writes import KEPT, OPENED, SHOWN
 
 # what Nova puts in an answer, whatever the step declares
 ENGINE = frozenset({"outcome", "comment", "note", "problems", "reason", "filled", "left_empty", "by", "by_kind", "by_name",
@@ -66,8 +67,8 @@ def problems(hub, wf, source: str) -> list[str]:
     for path in _paths(wf, source):
         sid, _, rest = path.partition(".")
         key = rest.partition(".")[0]
-        if sid not in steps or not key or key in ENGINE:
-            continue
+        if sid not in steps or not key or key in ENGINE or key in (KEPT, SHOWN, OPENED) and steps[sid].kind == "task":
+            continue   # (what an agent kept, was shown and opened is worked out as the action after it is run: nova/agent_writes.py)
         if sid not in said:
             said[sid] = _declared(hub, steps[sid])
         if said[sid] is not None and key not in said[sid]:
