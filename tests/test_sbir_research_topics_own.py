@@ -9,6 +9,7 @@ import pytest
 import test_sbir_research as research
 from builders.sbir_own import APPROVER, MODULE
 from conftest import item_for, stands
+from nova import schema
 from nova.models import ModelGateway
 from test_sbir import decide, firm, read, run_of, stop, words_of  # noqa: F401
 from test_sbir_research import AGENT, ANALYST, BATCH, BOT, KEYWORD, LEAD, MARK, team  # noqa: F401
@@ -105,3 +106,12 @@ def test_as_the_module_with_changes_of_its_own(own, monkeypatch, name):
 @pytest.mark.parametrize("why", list(research.NOT_MADE))
 def test_with_nothing_to_research_the_batch_goes_on_as_the_module_does(own, monkeypatch, why):
     research.test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_why(own, monkeypatch, why)
+
+
+def test_the_approver_reads_that_the_topics_were_made_from_a_batch_the_researcher_may_not_open(own):  # noqa: F811
+    said = own.checked_by_words("workflow", own.workflow(BATCH)[0])
+    group = own.group_words(own.work_takers(own.workflow(BATCH)[0].step("research"), "SbirBatch"))
+    [line] = [x for x in said if "Say which topics to look up" in x]
+    assert line == (f"the step “{own.workflow(BATCH)[0].step('research').title}” is given what “Say which topics to look up” gives: "
+                    f"Topics (ref, text). It was made from fields of the {schema.mid_sentence(own.record_type('SbirBatch').label)}, "
+                    f"which those in {group} may not open")

@@ -1,11 +1,11 @@
 """Whoever approves a workflow reads what each module's data provider that a step names gives, and who takes the step and may not open it."""
-import ast
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from nova import context_actions, pack as packmod
 from conftest import M, set_access
+from nova import context_actions, pack as packmod
 from nova.connectors import load_connector
 from nova.workflows import Step
 from test_context_action import looking, made, started  # noqa: F401 - fixtures
@@ -74,3 +74,41 @@ def test_a_provider_with_no_sentence_is_said_too(made, monkeypatch):  # noqa: F8
     hub, refs = made
     assert approver_reads(hub, refs, monkeypatch, None, sorted(viewers(hub))[:1]) == [
         "the step “Look” is given what its module's code works out (kit-slips)"]
+
+
+def made_from(hub, monkeypatch, group: str, reads=("wage",), context=("read.topics",), handed=None) -> list[str]:
+    """What the approver reads of a step of ``group`` that names the answer of an automation whose action reads these fields of a slip."""
+    actions = {"own.first": SimpleNamespace(record="Slip", reads=list(reads), asks={}, output=[{"name": "topics", "label": "Topics"}]),
+               "own.after": SimpleNamespace(record=None, reads=[], asks={}, output=[{"name": "topics", "label": "Topics"}])}
+    monkeypatch.setattr(context_actions, "_action_of", lambda hub, name: actions[name])
+    monkeypatch.setattr(hub, "action_is_written", lambda name: name in actions)
+    steps = [Step(id="read", kind="automation", title="Read the slip", action="own.first"),
+             Step(id="sort", kind="automation", title="Sort it", action="own.after", params={"rows": handed or "none"}),
+             Step(id="look", kind="task", title="Look", context=list(context))]
+    monkeypatch.setattr(context_actions, "_takers", lambda hub, wf, step: [group])
+    return context_actions._made_from(hub, SimpleNamespace(record="Slip", steps=steps))
+
+
+def groups(hub) -> tuple[str, str]:
+    """A group that may view slips and not what is said of a visit, and one that may view neither."""
+    visits = set(hub.scheme_viewers("workshop-visits"))
+    every = [r["_id"] for r in hub.db.roles.find({}) if r["_id"] != "everyone"]
+    return (next(g for g in every if g in viewers(hub) and g not in visits), next(g for g in every if g not in viewers(hub) | visits))
+
+
+def test_an_answer_made_from_what_a_taker_may_not_open_is_said(made, monkeypatch):  # noqa: F811
+    hub, _ = made
+    some, none = groups(hub)
+    said = "the step “Look” is given what “Read the slip” gives: Topics. It was made from {}, which those in {} may not open"
+    assert made_from(hub, monkeypatch, none) == [said.format("fields of the slip", hub.group_words([none]))]
+    assert made_from(hub, monkeypatch, some) == [said.format("the wage of the slip", hub.group_words([some]))]
+    assert made_from(hub, monkeypatch, some, reads=["note"]) == []   # they may open the record and what was read
+    assert made_from(hub, monkeypatch, sorted(set(hub.scheme_viewers("workshop-visits")) & viewers(hub))[0]) == []
+
+
+def test_what_a_later_automation_was_handed_of_it_is_said_too(made, monkeypatch):  # noqa: F811
+    hub, _ = made
+    _, none = groups(hub)
+    [line] = made_from(hub, monkeypatch, none, context=["sort.topics"], handed="{{read.topics}}")
+    assert "“Sort it”" in line and "fields of the slip" in line
+    assert made_from(hub, monkeypatch, none, context=["sort.topics"]) == []

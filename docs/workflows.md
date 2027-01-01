@@ -2989,6 +2989,10 @@ a workflow reads it for each step that names one in its `context`, `warn`, `in_p
 ("The step “Research” is given …"). Where the provider does not ask, the groups that take the step and may not view those types
 are named too. A provider with no sentence is said as "what its module's code works out".
 
+A `context` or `in_parts.over` may also name an earlier automation's answer (`look-up.topics`). Where an action of the organization's
+own made it of records or fields that somebody who takes the step may not open, whoever approves the workflow reads what the answer
+holds and what it was made from.
+
 ## Risk
 
 An agent may take work only if its `risk` is within the agent's `max_risk`.

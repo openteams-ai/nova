@@ -270,7 +270,7 @@ def said_to_approver(hub, wf) -> list[str]:
             out.append(f"the step “{s.title}” is shown what the action “{a.title}” works out, which may read {reads}, each only as far as "
                        f"{'the workflow may, for an agent' if as_workflow(s) else 'whoever does the step may'}"
                        + (f"; it holds words from outside: {a.outside}" if a.outside else ""))
-    return [*out, *_provided(hub, wf)]
+    return [*out, *_provided(hub, wf), *_made_from(hub, wf)]
 
 
 def providers_of(step) -> list[str]:
@@ -297,19 +297,104 @@ def _provided(hub, wf) -> list[str]:
     return out
 
 
+def _action_of(hub, name: str):
+    """The action a step names by ``name`` (``own.<id>``, or a part's id where the organization's version of it is in force)."""
+    return hub.action(actionsmod.id_of(name) if name.startswith(actionsmod.PREFIX) else name)[0]
+
+
+def _takers(hub, wf, step) -> list[str]:
+    return hub.work_takers(step, wf.record) or ([step.role] if step.role else [])
+
+
+def _let_in(hub, gid: str, may: set) -> bool:
+    """Whether a list that names ``may`` lets the group ``gid`` in. ``everyone`` is every person, never an agent (as ``Hub.access_of_group``)."""
+    from .hub import EVERYONE
+    if gid in may or EVERYONE not in may:
+        return gid in may
+    members = hub.group_members(gid) if gid != EVERYONE else []
+    return not (hub.role_agents_only(gid) or members and all(m["kind"] != "person" for m in members))
+
+
+def _out_of(hub, takers, tid: str) -> dict[str, bool]:
+    """Of the groups ``takers``, those the permission lines do not let view records of the type ``tid``: each with whether that is so by
+    every list of the type, or only in some spaces."""
+    lists = [set(hub.scheme_viewers(x.partition(":")[2])) for x in hub.lists_anywhere(tid)]
+    out = {g: sum(not _let_in(hub, g, may) for may in lists) for g in takers}
+    return {g: n == len(lists) for g, n in out.items() if n}
+
+
+def _made_from(hub, wf) -> list[str]:
+    """What the workflow's approver reads of an earlier automation's answer that a step names, where an action of the organization's own
+    made it of what somebody who takes the step may not open."""
+    autos = {s.id: s for s in wf.steps if s.kind == "automation" and hub.action_is_written(s.action)}
+    out = []
+    for s in wf.steps:
+        named = [*s.context, str((s.in_parts or {}).get("over") or "")]
+        for sid in dict.fromkeys(x.partition(".")[0] for x in named):
+            if sid not in autos or sid == s.id:
+                continue
+            try:
+                answer = _action_of(hub, autos[sid].action).output
+            except Exception:  # noqa: BLE001 - none in force: the workflow is refused for it elsewhere
+                continue
+            if not (shut := _closed_sources(hub, wf, s, autos, sid)):
+                continue
+            fields = [x.partition(".")[2] for x in named if x.startswith(f"{sid}.")]
+            gives = ", ".join((f.get("label") or f["name"]) + (f" ({', '.join(c['name'] for c in f['columns'])})" if f.get("columns") else "")
+                              for f in answer if not all(fields) or not fields or f["name"] in {x.partition(".")[0] for x in fields})
+            out.append(f"the step “{s.title}” is given what “{autos[sid].title or sid}” gives{': ' + gives if gives else ''}. " + ". ".join(
+                f"It was made from {' and '.join(what)}, which those in {hub.group_words(list(who))} may not open" + ("" if everywhere else " in some spaces")
+                for (who, everywhere), what in shut.items()))
+    return out
+
+
+def _closed_sources(hub, wf, step, autos, first: str) -> dict[tuple, list[str]]:
+    """``{(groups, everywhere): what, in words}`` of what the automation ``first`` was made from, and those before it whose answers it was
+    handed, that those groups, who take ``step``, may not open."""
+    takers, sources, todo = _takers(hub, wf, step), {}, [first]
+    for sid in todo:
+        try:
+            a = _action_of(hub, autos[sid].action)
+        except Exception:  # noqa: BLE001 - as above
+            continue
+        for tid, names in [*([(a.record, a.reads)] if a.record and a.record == wf.record else []), *a.asks.items()]:
+            sources.setdefault((tid, tid == wf.record and tid == a.record), {}).update(dict.fromkeys(names))
+        params = json.dumps(autos[sid].params, default=str)
+        todo += [x for x in autos if x not in todo and web_access._holds(params, x)]
+    shut: dict[tuple, list[str]] = {}
+    for (tid, own), names in sources.items():
+        if (rt := hub.record_type_for_reading(tid)) is None:
+            continue
+        of = f"the {schema.mid_sentence(rt.label)}" if own else schema.mid_sentence(rt.plural)
+        out = _out_of(hub, takers, rt.id)
+        said = {(g, everywhere): [f"fields of {of}"] for g, everywhere in out.items()}
+        for n in names:
+            if (f := rt.field(n)) is None:
+                continue
+            for c in field_lines.guards(hub, rt, f) - {rt.scheme}:
+                may = set(hub.scheme_viewers(c))
+                for g in takers:
+                    if g not in out and not _let_in(hub, g, may):
+                        said.setdefault((g, True), []).append(f"the {schema.mid_sentence(f['label'])} of {of}")
+        by: dict[tuple, list[str]] = {}
+        for (g, everywhere), what in said.items():
+            by.setdefault((tuple(dict.fromkeys(what)), everywhere), []).append(g)
+        for (what, everywhere), who in by.items():
+            shut.setdefault((tuple(who), everywhere), []).extend(what)
+    return shut
+
+
 def _shut_out(hub, wf, step, types: list[str]) -> str:
     """``, which those in … may not open``: the groups that take the step and that the permission lines of ``types`` do not let view, "" when
     there are none. "in some spaces": where some lists of the type let them and others do not."""
-    from .hub import EVERYONE
-    takers = hub.work_takers(step, wf.record) or ([step.role] if step.role else [])
+    takers = _takers(hub, wf, step)
     shut: dict[tuple, list[str]] = {}
     for tid in types:
         if (rt := hub.record_type_for_reading(tid)) is None:
             continue
-        lists = [set(hub.scheme_viewers(x.partition(":")[2])) for x in hub.lists_anywhere(rt.id)]
-        out_of = {g: sum(EVERYONE not in may and g not in may for may in lists) for g in takers}
+        out_of = _out_of(hub, takers, rt.id)
         for everywhere in (True, False):
-            if who := tuple(g for g, n in out_of.items() if n and (n == len(lists)) is everywhere):
+            if who := tuple(g for g, every in out_of.items() if every is everywhere):
                 shut.setdefault((who, everywhere), []).append(schema.mid_sentence(rt.plural))
     return "".join(f"; those in {hub.group_words(list(who))} may not open {' or '.join(kinds)}" + ("" if everywhere else " in some spaces")
                    for (who, everywhere), kinds in shut.items())
