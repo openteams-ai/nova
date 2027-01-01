@@ -12,6 +12,7 @@
     "step": "config"
   },
   "real": "/define/types/new",
+  "offer": ["/records/TypeDefinition", "/define/types/new"],
   "step": [
     {
       "say": "On a small window the rest of Nova is behind the menu button. Press it.",

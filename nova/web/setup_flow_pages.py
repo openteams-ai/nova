@@ -7,9 +7,10 @@ sent and approved, through the workflow as it stands. It works without the scrip
 
 from __future__ import annotations
 
+import re
 from html import escape as e
 
-from .. import gates, remarks, schema, setup_flow
+from .. import gates, learn, remarks, schema, setup_flow
 from ..setup_flow import ALWAYS, ASKS, DRAFT, FLOW, IN_FORCE, KIND, RETIRED
 from ..workflows import DefinitionError
 
@@ -53,6 +54,7 @@ class SetupFlowPages:
                        f'<button class="primary">Approve and sign</button></form>')
         elif owner and hub.may_approve_alone(me, no):
             out.append(self._alone_form(me, f"{at}/approve", hidden))
+        may_approve = any(f'action="{at}/approve"' in x for x in out)
         for m in hub.onward(me, kind, v):
             out.append(f'<form method="post" action="/define/move/{e(kind)}/{e(did)}/{v["version"]}" class="inline"><input type="hidden" name="to" value="{e(m["to"])}">'
                        f'{self._why_field("comment", "Why", True) if m["comment"] else ""}<button class="secondary">{e(m["label"])}</button></form>')
@@ -60,6 +62,8 @@ class SetupFlowPages:
             mine = v["author"] == me["id"]
             out.append(f'<form method="post" action="{at}/withdraw" class="inline">{self._why_field("reason", "Why", bool(asks(DRAFT)) and not mine)}'
                        f'<button class="secondary">{"Withdraw" if mine else "Decline"}</button></form>')
+        if may_approve:   # the last of them: "Learn this" comes after what is pressed
+            out.append(self.learn_link(me, learn.APPROVAL, re.sub(r"/\d+$", "", at)))
         return "".join(out)
 
     @staticmethod

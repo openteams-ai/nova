@@ -12,6 +12,7 @@
     "step": "specification"
   },
   "real": "/records/WorkflowSpecification/new",
+  "offer": ["/records/WorkflowSpecification", "/records/WorkflowSpecification/new"],
   "step": [
     {
       "say": "On a small window the rest of Nova is behind the menu button. Press it.",

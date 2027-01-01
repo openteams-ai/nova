@@ -12,6 +12,7 @@
     "step": "result"
   },
   "real": "/define/views/new",
+  "offer": ["/records/View", "/define/views/new"],
   "step": [
     {
       "say": "On a small window the rest of Nova is behind the menu button. Press it.",

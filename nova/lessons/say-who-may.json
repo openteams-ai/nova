@@ -12,6 +12,7 @@
     "step": "specification"
   },
   "real": "/records/PermissionSpecification/new",
+  "offer": ["/records/PermissionSpecification", "/records/PermissionSpecification/new"],
   "step": [
     {
       "say": "On a small window the rest of Nova is behind the menu button. Press it.",

@@ -2311,7 +2311,8 @@ modules/visitors/
   actions/*          Python its workflows call, each a .json and a .py ("An action" in section 4)
   prompts/*.json     ready-made prompts for a person's chat (below)
   records/<Type>/*.json  records it brings with it (below)
-  lessons/*.json     lessons a new person presses through, in practice pages (nova/learn.py)
+  lessons/*.json     lessons a new person presses through, in practice pages; "offer" names the pages that
+                     say "Learn this" to whoever has not taken one (nova/learn.py)
   pack.py            optional Python that runs inside Nova: guards, stand-in answers, actions that need all of it
 ```
 

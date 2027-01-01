@@ -51,6 +51,7 @@ class LearnPages:
         R("GET", r"/learn", self.page_learn)
         R("POST", r"/learn/not-now", self.post_lesson_not_now)
         R("GET", r"/learn/setup", self.page_learn_setup)
+        R("POST", r"/learn/(?P<lid>[\w.-]+)/not-now", self.post_lesson_put_away)
         R("GET", r"/learn/(?P<lid>[\w.-]+)", self.page_lesson)
         R("POST", r"/learn/(?P<lid>[\w.-]+)/finished", self.post_lesson_finished)
 
@@ -116,6 +117,31 @@ class LearnPages:
         from .server import Redirect
         learn.put_offer_away(self.hub, req["me"])
         raise Redirect("/")
+
+    def learn_this(self, req) -> str:
+        """The small "Learn this" of the page that is being read, for who it is offered to there (``learn.to_learn``): "" for everyone else."""
+        path = req.get("path") or "/"
+        return self.learn_link(req.get("me"), path, path) if req.get("method") == "GET" else ""
+
+    def learn_link(self, me: dict | None, place: str, back: str) -> str:
+        """"Learn this" for ``me`` at ``place``, and "Not now" beside it, which without the page's script leads ``back``."""
+        it = learn.to_learn(self.hub, me, place)
+        if it is None:
+            return ""
+        of = f'<span class="visually-hidden">: the lesson “{e(it.title)}”</span>'
+        return (f'<span class="learn-this" data-learn-this><a href="/learn/{e(it.id)}">Learn this{of}</a>'
+                f'<form method="post" action="/learn/{e(it.id)}/not-now">'
+                f'<input type="hidden" name="_back" value="{e(back)}">'
+                f'<button>Not now{of}</button></form><span role="status"></span></span>')
+
+    def post_lesson_put_away(self, req, lid: str) -> str:
+        """"Not now" beside "Learn this": the link is not shown to this person again. The page's script sends it without leaving the page;
+        without the script, it leads back."""
+        from .server import Redirect
+        learn.put_away(self.hub, req["me"], self._lesson(lid).id)
+        if req["headers"].get("x-modal"):
+            return ""
+        raise Redirect(self.safe_back(self.form(req).get("_back")) or "/")
 
     def _lesson(self, lid: str) -> learn.Lesson:
         found = learn.lesson(self.hub, lid)

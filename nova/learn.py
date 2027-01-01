@@ -34,6 +34,10 @@ A lesson may belong to a part (``PARTS``, the core's): ``"part": {"of": "setup",
 place of among the other lessons; a module may put a lesson of its own into a step. At its end it leads to the part's next lesson, and, where
 it says ``"real": "/define/types/new"``, to the page where the same is done in the organization, for whoever the lesson is theirs (``for``).
 ``"draft": true``: the words are written and the pages not yet recorded; such a lesson is on no page.
+
+``"offer"`` says where else a lesson is offered, as a small "Learn this": the address of a page that has its form (``*`` for one part of it),
+the address of a list (``/records/<type>``, while nothing of the organization's own is in it) or ``"approval"``, a change that waits to be
+approved. Only a person whose lesson it is (``for``) sees it, until they finish the lesson or press "Not now" (``put_away``).
 """
 from __future__ import annotations
 
@@ -54,10 +58,12 @@ FOLDER, PAGES = "lessons", "pages"
 NAME = re.compile(r"[a-z][a-z0-9-]{0,60}")
 SORTS = ("link", "button", "field", "choice", "part")
 DOES = ("read", "press", "type", "choose", "send", "file")
-KEYS = {"title", "summary", "minutes", "order", "for", "as", "step", "part", "real", "draft"}
-OPTIONAL = {"order", "for", "part", "real", "draft"}
+KEYS = {"title", "summary", "minutes", "order", "for", "as", "step", "part", "real", "draft", "offer"}
+OPTIONAL = {"order", "for", "part", "real", "draft", "offer"}
 POWER = "policy_owner"
 OFFER = ""   # stands for the offer of a lesson where a lesson's id does (``put_offer_away``)
+AWAY = "-"   # before a lesson's id: its "Learn this" was put away (no id begins so)
+APPROVAL = "approval"   # where ``offer`` names no page: a change that waits to be approved
 STEP_KEYS = {"say", "do", "at", "text", "over", "if_shown"}
 
 
@@ -99,6 +105,7 @@ class Lesson:
     part: tuple = ()        # ("setup", "config"): the part it belongs to and its step there; () none
     real: str = ""          # the page where what it shows is done for real
     draft: bool = False     # not recorded yet: on no page
+    offer: tuple = ()       # the places "Learn this" offers it (the module's docstring)
 
     @property
     def pages_file(self) -> Path:
@@ -131,6 +138,9 @@ def problems(data) -> list[str]:
             out.append('part is {"of": "setup", "step": "<one of its steps>"}')
     if not re.fullmatch(r"/(?!/)\S*", str(data.get("real", "/"))):
         out.append("real is the address of a page of Nova, from /")
+    places = data.get("offer", [])
+    if not isinstance(places, list) or not all(isinstance(x, str) and (x == APPROVAL or re.fullmatch(r"/(?!/)[^\s?#]*", x)) for x in places):
+        out.append(f'offer is a list of addresses of pages of Nova, from /, or "{APPROVAL}"')
     if not isinstance(data.get("draft", False), bool):
         out.append("draft is true or false")
     steps = data.get("step") or []
@@ -163,7 +173,7 @@ def _read(file: Path, module: str, _stamp: int) -> Lesson:
                   minutes=data["minutes"], order=data.get("order", 100),
                   needs=tuple(x for k, v in data.get("for", {}).items() for x in (k, *v.split("/"))), who=data["as"], steps=tuple(data["step"]), file=file,
                   part=tuple(data["part"][k] for k in ("of", "step")) if "part" in data else (), real=data.get("real", ""),
-                  draft=data.get("draft", False))
+                  draft=data.get("draft", False), offer=tuple(data.get("offer", ())))
 
 
 def in_folder(folder: Path, module: str = "", *, drafts: bool = False) -> list[Lesson]:
@@ -175,12 +185,16 @@ def in_folder(folder: Path, module: str = "", *, drafts: bool = False) -> list[L
     return sorted((x for x in found if drafts or not x.draft), key=lambda x: (x.order, x.id))
 
 
-def lessons(hub) -> list[Lesson]:
-    """Every lesson there is here: the core's, then those of each installed module that are about what the organization has of it."""
+def _installed(hub) -> list[Lesson]:
     out = in_folder(HERE)
     for mid in sorted(hub.installed_modules()):
         out += in_folder(packmod.MODULES_DIR / mid / FOLDER, mid)
-    return [x for x in out if _has(hub, x.needs)]
+    return out
+
+
+def lessons(hub) -> list[Lesson]:
+    """Every lesson there is here: the core's, then those of each installed module that are about what the organization has of it."""
+    return [x for x in _installed(hub) if _has(hub, x.needs)]
 
 
 def of_part(those: list[Lesson], part: str) -> list[Lesson]:
@@ -247,12 +261,48 @@ def finish(hub, member: dict, lid: str) -> None:
 
 def finished(hub, member: dict) -> set[str]:
     """The lessons ``member`` finished."""
-    return {r["lesson"] for r in hub.db.lessons_done.find({"member": member["id"]})} - {OFFER}
+    return {r["lesson"] for r in hub.db.lessons_done.find({"member": member["id"]}) if r["lesson"] != OFFER and not r["lesson"].startswith(AWAY)}
 
 
 def put_offer_away(hub, member: dict) -> None:
     """``member`` wants no lesson offered on Your work: kept with what they finished, and as much theirs alone."""
     finish(hub, member, OFFER)
+
+
+def put_away(hub, member: dict, lid: str) -> None:
+    """``member`` wants no "Learn this" for the lesson ``lid``. The lesson stays under Learn Nova, and unfinished."""
+    finish(hub, member, AWAY + lid)
+
+
+# ------------------------------------------------------------------------------------------------ "Learn this"
+def _at(place: str, path: str) -> bool:
+    want, got = place.split("/"), path.split("/")
+    return len(want) == len(got) and all(a in ("*", b) for a, b in zip(want, got))
+
+
+def _nothing_of_ones_own(hub, member: dict, rtype: str) -> bool:
+    """Whether the list of ``rtype``, as ``member`` reads it, holds nothing a person of the organization made: what Nova, a module or
+    the organization's files brought (Standard, the core's types) is there from the start."""
+    if kind := hub.definition_types().get(rtype):
+        people = {m["id"] for m in hub.members("person")}
+        return not any(row["author"] in people for row in hub.db[hub.KINDS[kind][0]].find({}, fields=["author"]))
+    return all(r.get("module") or r.get("id") == "standard" for r in hub.search_records(member, rtype, limit=None))
+
+
+def to_learn(hub, member: dict | None, place: str) -> Lesson | None:
+    """The lesson "Learn this" opens at ``place`` (a page's address, or :data:`APPROVAL`) for ``member``: the first of theirs offered
+    there that they have neither finished nor put away. None where there is none."""
+    if not member or member["kind"] != "person":
+        return None
+    # (every page asks: the database is not read for one no lesson is offered on)
+    those = [x for x in _installed(hub) if any(_at(p, place) for p in x.offer) and _has(hub, x.needs)]
+    if not those:
+        return None
+    gone = {r["lesson"].removeprefix(AWAY) for r in hub.db.lessons_done.find({"member": member["id"]})}
+    it = next((x for x in those if x.id not in gone and may(hub, member, x)), None)
+    if it and (listed := re.fullmatch(r"/records/(\w+)", place)) and not _nothing_of_ones_own(hub, member, listed[1]):
+        return None
+    return it
 
 
 def theirs(hub, member: dict, those: list[Lesson]) -> bool:

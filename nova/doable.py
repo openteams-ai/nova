@@ -36,6 +36,7 @@ REASONS = {APPROVAL: "approving, signing, deciding, or putting something into fo
 NOT_LISTED = {
     "api_me_alive": "a program says it is running",
     "page_screen_moved": "an older address that only sends you on",
+    "post_lesson_put_away": "takes the \"Learn this\" link off a page the person is reading, for them alone",
     "api_item_thinking": "an agent's own report while it works on a step",
     "api_item_model": "an agent's own report while it works on a step",
     "api_item_internet": "an agent's own report while it works on a step",

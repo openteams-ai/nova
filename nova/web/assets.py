@@ -784,6 +784,11 @@ pre.wrap{white-space:pre-wrap}.lines{white-space:pre-wrap;overflow-wrap:anywhere
 .paras p{margin:0 0 8px;overflow-wrap:anywhere}.paras p:last-child{margin-bottom:0}
 pre.diff .add{color:var(--success-fg)}pre.diff .del{color:var(--danger-fg)}
 ul.plain,ul.lessons{list-style:none;padding:0;margin:0}ul.plain li{padding:4px 0}ul.lessons h2,#lesson-offer{margin-top:0}
+/* "Learn this" (nova/learn.py): at the end of a line that is there already, and no taller than it, so that it pushes nothing */
+.learn-this{float:right;display:inline-flex;align-items:center;gap:12px;margin:0 0 0 12px;font-size:14px;line-height:20px}
+.learn-this form{margin:0}.learn-this a{display:inline-block;padding:2px 0;margin:-2px 0}
+.learn-this.learn-this form button{display:inline-block;background:none;border:0;border-radius:var(--radius-sm);color:var(--subtle);font:inherit;font-weight:400;height:auto;min-height:24px;min-width:0;box-shadow:none;padding:2px 4px;margin:-2px -4px;text-decoration:underline;cursor:pointer}
+.learn-under{margin:12px 0 0;display:flow-root}
 /* the parts of Learn Nova: the steps of setting Nova up, one beside another where there is room and else one under another */
 .learn-part,.flow{container-type:inline-size}.flow-lessons{list-style:none;padding:0;margin:8px 0}.flow-lessons li{padding:4px 0;overflow-wrap:anywhere}
 .flow-head{margin:0;padding:8px 12px;background:var(--brand);color:var(--brand-fg);border-radius:var(--radius-sm);font-size:var(--fs-3);line-height:24px}
@@ -1667,6 +1672,25 @@ document.addEventListener("click", (ev) => {
     if (submits) { confirmed.add(f); f.requestSubmit(b); confirmed.delete(f); } else { confirmed.add(b); b.click(); confirmed.delete(b); }
   });
 }, true);
+// "Not now" beside "Learn this" (nova/web/learn_pages.py): sent without leaving the page, so that what is typed in it stays, and taken
+// before anything else reads the submit (a dialog's own send). Without this script the form posts and leads back.
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest && ev.target.closest("[data-learn-this] form");
+  if (!form) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const box = form.closest("[data-learn-this]"), said = box.querySelector("[role=status]");
+  try {
+    const res = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin", headers: { "X-Modal": "1" } });
+    if (!res.ok) throw new Error(res.status);
+  } catch (e) { said.textContent = "Not put away. Try again."; return; }
+  box.querySelector("a").remove();
+  form.remove();
+  said.textContent = "Put away.";
+  box.tabIndex = -1;
+  box.focus();
+}, true);
+
 // A form with data-confirm, whichever way it is submitted.
 document.addEventListener("submit", (ev) => {
   const f = ev.target;

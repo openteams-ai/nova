@@ -76,7 +76,12 @@ def organization(it: learn.Lesson) -> tuple[Hub, dict]:
     """A new organization as the lesson starts, and its records by name."""
     world = world_of(it)
     hub = Hub(None, pack=str(world.PACK))
-    return hub, world.build(hub, it.id.rpartition(".")[2])
+    made = world.build(hub, it.id.rpartition(".")[2])
+    offered = [x.id for x in every() if x.offer]   # a lesson's pages show no "Learn this": whoever takes it is taking one
+    for member in hub.members("person"):
+        for lid in offered:
+            learn.put_away(hub, member, lid)
+    return hub, made
 
 
 class Names:
@@ -167,6 +172,26 @@ def drawn(it: learn.Lesson, asked: list[dict]) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ a walk
+def do_steps(it: learn.Lesson, run, at: list, last: list) -> None:
+    """Each step of ``it`` done in the page ``run`` is on. ``at[0]`` is set to the number of the step being done; ``last[0]`` is
+    when Nova was last asked, as whoever serves the page notes it."""
+    for n, step in enumerate(it.steps):
+        while time.monotonic() - last[0] < 0.7:   # the page has asked for all it asks for by itself
+            time.sleep(0.1)
+        run(HANDS_JS.replace("var NovaHands", "window.NovaHands"))
+        where = json.dumps({**step, "bytes": base64.b64encode(world_of(it).FILES[step["text"]]).decode()} if step["do"] == "file" else step)
+        if step.get("if_shown") or not step.get("at"):
+            continue
+        at[0] = n
+        if not run(f"""(async () => {{ const s = {where}, end = Date.now() + 5000; let el;
+                while (!(el = NovaHands.find(s.at)) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+                if (el) NovaHands.act(s, el, true); return !!el; }})()"""):
+            raise SystemExit(f"{it.id}, step {n + 1}: not on the page: {json.dumps(step['at'])}, at {run('location.href')}: "
+                             + run("document.body.innerText")[:1500])
+        time.sleep(0.4 + 0.08 * len(step.get("text", "")))
+        last[0] = max(last[0], time.monotonic() - 0.4)
+
+
 def walked(it: learn.Lesson) -> list[dict]:
     """The lesson done in headless Chrome, and what the browser asked for at each step."""
     sys.path.append(str(ROOT / "tests"))
@@ -194,21 +219,7 @@ def walked(it: learn.Lesson) -> list[dict]:
         app.handle = noted
         with _serving(make_handler(app)) as url:
             with chrome_tab(url + "/", cookie=("nova_as", it.who), window=WIDE) as (_chrome, _tab, run):
-                for n, step in enumerate(it.steps):
-                    while time.monotonic() - last[0] < 0.7:   # the page has asked for all it asks for by itself
-                        time.sleep(0.1)
-                    run(HANDS_JS.replace("var NovaHands", "window.NovaHands"))
-                    where = json.dumps({**step, "bytes": base64.b64encode(world_of(it).FILES[step["text"]]).decode()} if step["do"] == "file" else step)
-                    if step.get("if_shown") or not step.get("at"):
-                        continue
-                    at[0] = n
-                    if not run(f"""(async () => {{ const s = {where}, end = Date.now() + 5000; let el;
-                            while (!(el = NovaHands.find(s.at)) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-                            if (el) NovaHands.act(s, el, true); return !!el; }})()"""):
-                        raise SystemExit(f"{it.id}, step {n + 1}: not on the page: {json.dumps(step['at'])}, at {run('location.href')}: "
-                                         + run("document.body.innerText")[:1500])
-                    time.sleep(0.4 + 0.08 * len(step.get("text", "")))
-                    last[0] = max(last[0], time.monotonic() - 0.4)
+                do_steps(it, run, at, last)
     return without_redirects(asked)
 
 
