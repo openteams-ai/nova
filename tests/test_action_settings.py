@@ -51,6 +51,16 @@ def test_it_is_given_the_settings_it_names_and_no_other(world):
     assert run["ctx"]["look"]["said"] == "{'dock': {'berths': 4, 'harbour': 'Sydney'}}"
 
 
+def test_one_asked_as_a_start_s_check_is_given_them_too(world):
+    hub, refs = world
+    code = "def run(input):\n    return {'ok': False, 'message': repr(input.get('organization'))}\n"
+    approved(hub, naming("dock.berths", code=code, output=[]))
+    flow = {"id": "see", "title": "See", "record": "Audit", "trigger": {"start_check": "look"}, "start": {"to": "done"},
+            "state": [{"id": "done", "label": "Done", "terminal": True}]}
+    in_force(hub, json.dumps(flow))
+    assert hub.start_refusal(hub.workflow("see")[0], M(hub, "liam"), refs["audit_cove"], None, {}) == "{'dock': {'berths': 4}}"
+
+
 def test_one_that_names_none_is_given_none(world):
     hub, refs = world
     approved(hub, naming())

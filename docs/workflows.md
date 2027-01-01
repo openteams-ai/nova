@@ -2544,7 +2544,7 @@ installed (core contract 1.7).
 module's, by its id) that is asked whenever the workflow is started, by a person or by a schedule. It only answers, as an
 action a gate asks does: `{"ok": true}`, or `{"ok": false, "message": "..."}`, and then nothing is started and the person reads
 the message. `"start_note_check"` names one whose message is shown above the start's form and refuses nothing. It is given the start
-form's values (`input`), who starts (`me`: id, kind, groups), its `settings`, `today` and `now`, and, where its `reads` names
+form's values (`input`), who starts (`me`: id, kind, groups), its `settings`, the `organization` settings it names, `today` and `now`, and, where its `reads` names
 fields, the record the run is about with those fields as that person may read them (`record`, and `left_out` for the others; a
 schedule's start leaves every classed field out). Such a workflow is about that action's type. A check that fails, or runs too
 long, refuses the start and says that the check itself failed. What it says to a schedule's start is kept nowhere. Pick one in

@@ -1083,7 +1083,9 @@ class GatesMixin:
         if self.check_problems(aid, use, record, a):
             return a.title, False, None, "its action isn't one that only answers"
         try:
+            from .actions import organization_values   # (the settings its definition names, as it is given them when it runs as a step)
             ok, said = answered(a, {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), **_plain(given),
+                                    **({"organization": organization_values(self, a)} if a.organization else {}),
                                     "today": self.engine.now().date().isoformat(), "now": utcnow()}, row["version"])
         except NotAnswered as exc:
             return a.title, False, None, str(exc)
