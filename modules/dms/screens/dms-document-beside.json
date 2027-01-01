@@ -1,0 +1,20 @@
+{
+  "remark": "the cards beside a document's page, and beside that of every kind under it that no line of its own gives another",
+  "id": "dms-document-beside",
+  "title": "Document: beside its page",
+  "for": "Document",
+  "as": ["beside"],
+  "shows": true,
+  "tab": [
+    {
+      "label": "Beside",
+      "fields": [
+        {
+          "widget": "list",
+          "action": "dms.fields-to-fill",
+          "title": "Fields still to fill"
+        }
+      ]
+    }
+  ]
+}

@@ -400,3 +400,14 @@ def test_in_the_view_editor_with_no_list_in_force_it_says_where_to_make_one(list
         tab.until('document.getElementById("dz-w-none")')
         assert tab.run('document.querySelector("#dz-w-none a").getAttribute("href")') == "/actions/new"
         assert tab.run('[...document.getElementById("dz-w-lists").options].every((o) => o.value !== "action")')
+
+
+def test_a_list_says_the_sentences_under_it_and_nothing_that_is_not_one(listed):
+    hub, refs = listed
+    says = lambda notes: approved(hub, listing(reads=[], asks={}, code=f"def run(input, nova):\n    return {{'rows': [], 'notes': {notes!r}}}\n"))
+    says(["One thing to know.", "  "])
+    assert list_actions.worked_out(hub, M(hub, "amara"), "own.open", refs["slip"])["notes"] == ["One thing to know."]
+    for wrong in ("not a list", ["x"] * 6, ["x" * 501], [5]):
+        says(wrong)
+        with pytest.raises(list_actions.Failed):
+            list_actions.worked_out(hub, M(hub, "amara"), "own.open", refs["slip"])

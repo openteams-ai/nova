@@ -15,7 +15,7 @@ from .picker import Choice, mark, option
 
 e = html.escape
 USUAL_SCREENS = "Its usual screens"
-SLOTS = {"create": "A new one", "view": "Its page", "edit": "A change"}
+SLOTS = {"create": "A new one", "view": "Its page", "edit": "A change", schema.BESIDE: "Beside its page"}
 HAS = {"type": (space_panel.KIND,), "view": (space_panel.VIEW, space_panel.KIND), "text": (space_panel.HEADING,)}   # what a line of the panel may have, by what it shows
 SHUT_VIEW = "a view that you may not open, or that is gone"
 PANEL_ICONS = {space_panel.VIEWS: "view", space_panel.VIEW: "view", space_panel.OUTLINE: "structure", space_panel.KINDS: "records"}
@@ -28,6 +28,8 @@ class SpecificationScreens:
     def _usual_screen(self, me: dict, rt, name: str) -> str:
         """The screen a type has under a name where nothing else is said, in words."""
         sid = rt.shared_screens.get(name)
+        if not sid and name == schema.BESIDE:
+            return "as the kind above it, or nothing"
         if not sid and name not in schema.OPS:   # a move's or a piece of work's is looked up in Standard (``specifications.screen_of``)
             hub = self.hub
             standard = specifications.says(hub, f"{specifications.kind_of(hub, specifications.SCREENS)}/{specifications.STANDARD}")

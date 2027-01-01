@@ -12,7 +12,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import list_actions, visibility
+from .. import list_actions, schema, visibility
 from ..hub import NotFound
 
 FIRST = 20   # the rows a card shows
@@ -56,12 +56,15 @@ class ListPages:
             out = f"<ul class='dash-list'>{items}</ul>"
         elif got["left_out"]:
             out = f"<p class='muted small'>{NOT_ALL}</p>"
+        elif got["notes"]:
+            out = ""
         elif empty == HIDE:
             return "<span data-hide hidden></span>"
         else:
             out = f"<p class='muted dash-empty'>{e(empty or 'Nothing yet.')}</p>"
         if len(got["rows"]) > len(rows):
             out += f"<p class='col-rest'><a href=\"{e(all_at)}\">All of it</a></p>"
+        out += "".join(f"<p class='muted small'>{e(n)}</p>" for n in got["notes"])
         if got["outside"]:
             out += f"<p class='muted small'>Holds words from outside the organization: {e(got['outside'])}.</p>"
         return out
@@ -109,9 +112,10 @@ class ListPages:
             raise NotFound("there is no such list")
         got = list_actions.in_force(hub, key)
         title = widget["title"] or (got[0].title if got else "List")
+        beside = hub.screen_for(rt, schema.BESIDE, hub.records.read(rtype, rid))
         return self._listed_page(req, key, ref, title, self.listed_screen_address(sid, key, ref),
                                  crumbs=((hub.labelled(rec, short=True, seen=True), self.record_href(ref)),),
-                                 empty=widget.get("said", {}).get("empty") or "")
+                                 empty=widget.get("said", {}).get("empty") or (HIDE if beside is not None and beside.id == sid else ""))
 
     def page_listed_view(self, req, vid, key):
         v = self._view_here(req["me"], vid)
@@ -139,12 +143,14 @@ function fillLists() {
       rows.innerHTML = await got.text();
       if (rows.querySelector(":scope > [data-hide]")) {   // no row, and the widget says to hide it then
         let card = rows.closest(".scr-listed") || rows.parentElement;
-        const cell = card.parentElement.closest(".dash-cell, .vw, .scr-cell");
+        const cell = card.parentElement.closest(".dash-cell, .vw, .scr-cell, .side-block");
         if (cell && cell.textContent.trim() === card.textContent.trim()) card = cell;
         card.remove();
       }
+      rows.closest("[data-later]")?.removeAttribute("hidden");   // a card beside a page is not there until it has something to say
     } catch (err) {
       rows.querySelector("[role=status]").textContent = stop.signal.aborted ? SLOW : FAILED;
+      rows.closest("[data-later]")?.removeAttribute("hidden");
     } finally { clearTimeout(timer); }
   });
   fill();

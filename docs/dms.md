@@ -333,8 +333,8 @@ Its owner,
 or anyone who may write documents, starts **Fill in its fields** (`dms-document-fill`) on its page. The button is offered
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
-only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
-and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx`, `.xlsx` or `.pptx` file, has no field
+only where its start guard would let this person start it. A card beside the page, **Fields still to fill** (the screen
+`dms-document-beside`, the action `dms.fields-to-fill`), names each field and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx`, `.xlsx` or `.pptx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,

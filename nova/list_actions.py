@@ -2,10 +2,11 @@
 
 Its ``output`` says the columns, each with its label and kind, and ``run`` returns
 
-    {"rows": [{"<column>": <value of its kind>, ..., "tone": "attention"}]}
+    {"rows": [{"<column>": <value of its kind>, ..., "tone": "attention"}], "notes": ["A short sentence."]}
 
 at most :data:`MAX_ROWS` of them. A column of kind ``reference`` holds a record (``Type/id``); ``tone``, which a row may leave out, marks it as a
-list marks a state (``schema.TONES``, or ``""``).
+list marks a state (``schema.TONES``, or ``""``). ``notes``, which may be left out, are up to :data:`MAX_NOTES` sentences of plain text
+shown under the list.
 
 **It runs as the person looking**, and only reads: the record of the page and everything it asks Nova for (``asks.Shows``) are what that person
 may read, field by field. A row that names a record they may not open is left out. Nothing of what it gave is kept: it is worked out each time it
@@ -27,6 +28,7 @@ log = logging.getLogger(__name__)
 MAX_ROWS = 200
 MAX_CELL = 2000        # characters of one value
 MAX_ALL = 200_000      # characters of all one list
+MAX_NOTES, MAX_NOTE = 5, 500   # the sentences under a list, and the characters of one
 TIMEOUT = 5.0          # seconds its own code may run
 WITHIN = 8.0           # seconds after which it is asked nothing more of Nova, and the list is not shown
 
@@ -37,8 +39,17 @@ class Failed(Exception):
 
 def in_force(hub, key: str):
     """``(action, version)`` of the action ``key`` in force that gives a list, or None."""
-    got = context_actions.in_force(hub, key)
+    got = _in_force(hub, key)
     return got if got and got[0].gives else None
+
+
+def _in_force(hub, key: str):
+    """``(action, version)`` of the action ``key`` that is a record and in force, the organization's own or one a part brought."""
+    try:
+        a, row = hub.action(actionsmod.id_of(key))
+    except Exception:  # noqa: BLE001 - none in force, or one that cannot be read
+        return None
+    return (a, row["version"]) if actionsmod.key_of(a.id) == key else None
 
 
 def offered(hub, record_type: str | None) -> list[dict]:
@@ -51,7 +62,7 @@ def offered(hub, record_type: str | None) -> list[dict]:
 
 def problems(hub, key: str, record_type: str | None) -> list[str]:
     """Why a widget cannot show the action ``key``: on the page of a ``record_type`` record, or (None) where there is no record."""
-    if not (got := context_actions.in_force(hub, key)):
+    if not (got := _in_force(hub, key)):
         return [f"there is no action {key!r} in force: approve it first"]
     a = got[0]
     if not a.gives:
@@ -90,6 +101,7 @@ def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
             if answers.late:
                 raise Failed("This list took too long to work out.")
             rows, left_out = _rows(hub, member, a, answer)
+            notes = _notes(answer)
     except Failed:
         raise
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
@@ -99,11 +111,11 @@ def worked_out(hub, member: dict, key: str, ref: str = "") -> dict:
     for read in [*([ref] if record else []), *block.given]:
         hub.note_view(member, read, how="shown in a list")
     strange = a.outside or ("words from outside the organization, in the records it was made of" if answers.strangers else "")
-    return {"columns": [{"name": c["name"], "label": c["label"], "type": c["type"]} for c in a.output], "rows": rows, "left_out": left_out, "outside": strange}
+    return {"columns": [{"name": c["name"], "label": c["label"], "type": c["type"]} for c in a.output], "rows": rows, "notes": notes, "left_out": left_out, "outside": strange}
 
 
 def _rows(hub, member: dict, a, answer) -> tuple[list[dict], bool]:
-    if not isinstance(answer, dict) or set(answer) != {"rows"} or not isinstance(answer["rows"], list) or len(answer["rows"]) > MAX_ROWS:
+    if not isinstance(answer, dict) or set(answer) - {"notes"} != {"rows"} or not isinstance(answer["rows"], list) or len(answer["rows"]) > MAX_ROWS:
         raise ValueError("rows")
     names = {c["name"] for c in a.output}
     out, total, seen, left_out = [], 0, {}, False
@@ -126,6 +138,14 @@ def _rows(hub, member: dict, a, answer) -> tuple[list[dict], bool]:
             out.append({"cells": cells, "tone": row.get("tone")})
         left_out = left_out or closed
     return out, left_out
+
+
+def _notes(answer: dict) -> list[str]:
+    """The sentences under the list. Raises ValueError."""
+    notes = answer.get("notes") or []
+    if not isinstance(notes, list) or len(notes) > MAX_NOTES or not all(isinstance(n, str) and len(n) <= MAX_NOTE for n in notes):
+        raise ValueError("notes")
+    return [n for n in notes if n.strip()]
 
 
 def _value(spec: dict, value):

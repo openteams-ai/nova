@@ -984,14 +984,44 @@ class RecordPages:
         """Said under a page's lists, boards and numbers, as under a view's: always, so it tells nothing."""
         return f"<tr class='kv-wide'><td colspan=2><p class='muted small'>{KEPT_SAID}</p></td></tr>" if listed else ""
 
-    def _listing_block(self, req, me, rt, widget: dict, ref: str, sid: str) -> str:
+    def _beside_cards(self, req, me, ref: str, rt, rec: dict, face: dict, view, unseen) -> list[str]:
+        """The cards beside a record's page (#770): the widgets of the screen its space gives the type under ``schema.BESIDE``, each a
+        section. One with nothing to say draws nothing, its title included, and one the page itself places (its view screen) is not
+        drawn twice."""
+        sc = self.hub.screen_for(rt, schema.BESIDE, rec)
+        if sc is None:
+            return []
+        same = lambda w: (w["widget"], w.get("of"), str(w.get("fields")), str(sorted((w.get("said") or {}).items())))
+        placed = {same(w) for t in (view.tabs if view is not None else ()) for w in t.get("widgets", {}).values()}
+        out = []
+        for tab in sc.tabs:
+            widgets = tab.get("widgets") or {}
+            for w in (widgets[k] for k in tab.get("order") or widgets if k in widgets):
+                if same(w) in placed:
+                    continue
+                if w["widget"] == "details":
+                    html = self._details_block(rt, w, face, lambda f: f in unseen or not schema.shows(rt, f, face), [])
+                elif "of" in w:
+                    html = self._viewer_widget(me, rt, w, face, unseen, attach_below="")
+                else:
+                    html = self._listing_block(req, me, rt, w, ref, sc.id, quiet=(w.get("said") or {}).get("empty") in (None, "hide"))
+                if html:
+                    # a list an action works out after the page is drawn: its card is not there until it has something to say
+                    later = " data-later hidden" if (w.get("said") or {}).get("action") else ""
+                    out.append(f'<section class="side-block"{later}>{html}</section>')
+        return out
+
+    def _listing_block(self, req, me, rt, widget: dict, ref: str, sid: str, quiet: bool = False) -> str:
         """A list, a board or a number of a record's page (``nova/screen_widgets.py``), for ``me``: worked out and drawn as a
-        view of this record does it, with nothing to move or add. One that can't be drawn says so, and the page goes on."""
+        view of this record does it, with nothing to move or add. One that can't be drawn says so, and the page goes on.
+        ``quiet``: a list or a board with no row draws nothing."""
         if key := widget.get("said", {}).get("action"):   # worked out after the page is drawn (``list_pages.py``)
             return f'<div class="scr-listed">{self.listed_later(widget["title"], key, self.listed_screen_address(sid, key, ref))}</div>'
         try:
             _, ctx, w = screen_widgets.drawn(self.hub, me, widget, sid, rt.id, ref)
             self.widget_locks(me, [w], ref)
+            if quiet and w["kind"] != "count" and w.get("total") == 0 and not w.get("note"):
+                return ""
             of = self.hub.record_type(w.get("type") or "")
             many = of.plural if of else "Records"
             w = {**w, "title": w["title"] or (f"Number of {self._lower(many)}" if w["kind"] == "count" else many)}
@@ -4895,7 +4925,8 @@ class RecordPages:
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
         content += belongs
         made_for = self.family_panel(me, ref, skip=listed_here)
-        cards = self._side_panels(req, me, ref, rt, told) + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
+        beside = [] if gone_whole or someone else self._beside_cards(req, me, ref, rt, rec, face, view, unseen)
+        cards = self._side_panels(req, me, ref, rt, told) + beside + ([f'<section class="side-block">{made_for}</section>'] if made_for else [])
         cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
         waiting_now = self.waiting_now(me, ref, shown_here)
         # a page framing an office file redraws its cards, tabs and file heads when a save changes the file

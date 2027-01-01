@@ -170,7 +170,9 @@ def misfits(rt, name: str, sc: Screen) -> list[str]:
                    f"(\"shows\": true)")
     if name and name != "view" and schema.placed(sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it places fields (\"at\"), which {schema.FILLED_IN}")
-    if name and name != "view" and any("widgets" in t for t in sc.tabs):
+    if name == schema.BESIDE and any(t["fields"] for t in sc.tabs):
+        out.append(f"{rt.label} shows the screen {sc.title} beside its page, which holds widgets only: put its fields in a Details widget")
+    if name and name not in ("view", schema.BESIDE) and any("widgets" in t for t in sc.tabs):
         out.append(f"{rt.label} shows the screen {sc.title} as a form, under {name}, and it holds a widget, which only a record's page "
                    f"can: a form asks")
     for n in sorted(schema.viewed(sc.tabs)):

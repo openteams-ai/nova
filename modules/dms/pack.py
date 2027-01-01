@@ -812,20 +812,6 @@ PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-left-to-fill": pro
              **lib.suggestion_changes.PROVIDERS}   # noqa: F821 - lib/suggestion_changes.py: what an agent may change after a score
 
 
-def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a draft's page that says which of its fields are still to fill, read from its file (a copy made from a
-    template, a Word file attached later and one saved in the office editor alike): each by its title in the document and
-    how it is unfilled. None for a document that is not a draft, a template, or has none left."""
-    if not hub.at_start(rec) or rec.get("template") or lib.left_blank.is_blank(rec):   # noqa: F821
-        return None
-    left = [f for f in lib.package_fields.document_fields(hub, rec) or [] if f["state"] != "filled"]   # noqa: F821
-    if not left:
-        return None
-    how = lib.package_fields.HOW   # noqa: F821
-    return {"title": "Fields still to fill", "lines": [f"{f['title']} ({how[f['state']]})" for f in left],
-            "note": "Fill them in with Fill in its fields, where it is offered, or write in the document itself (Edit)."}
-
-
 # ------------------------------------------------------------------------------------------------- watched pages
 WATCH_ACTOR = {"id": "tick:dms.watch-pages", "kind": "automation", "name": "Page watch", "status": "active"}
 WATCH_EVERY = 24 * 3600                    # how long a page that was read well is left before it is read again
@@ -1015,8 +1001,7 @@ def answered_by(hub, ref: str, keys: list) -> dict:
 
 FILE_ANSWERS = {"dms.answers": answered_by}
 FILE_FILL = {"dms.fill": {"fields": lambda *a: lib.templates.fields_told(*a), "fill": lambda *a: lib.templates.fill_told(*a)}}   # noqa: F821
-PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
-          "dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
+PANELS = {"dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
           "dms.left-blank-in-package": {"of": "DocumentPackage", "show": lib.left_blank.panel_package},   # noqa: F821
           "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch},
           **lib.scores.PANELS,   # noqa: F821 - lib/scores.py: a package's scores and suggestions

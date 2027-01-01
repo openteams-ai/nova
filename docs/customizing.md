@@ -1353,12 +1353,22 @@ while it runs:
 | `nova.kept()` | what it kept the last time, or `None`. Each person has their own, and the clock has one |
 | `nova.fetch("topics", start=100)` | `{"status", "content_type", "text", "truncated"}`: a page from a place the definition names |
 
+#### Cards beside a page
+
+A screen given under the name **Beside its page** (`beside`) in a screen specification holds widgets only, and they are drawn as cards
+after the record's content. It holds for the kinds under a type too, until a kind has a line of its own. A card with nothing to say is
+not there, its title neither, and one the page places itself is not drawn twice. A module ships such a screen with `"as": ["beside"]`,
+and it is named in every screen specification there is; an organization changes it, picks another or takes the line out, space by space.
+Document control ships one for documents, with **Fields still to fill**.
+
 #### An action that gives a list
 
 `"gives": "list"` says an action only gives rows, which a screen or a view shows:
 it is refused with `writes`, `fetches`, `goes_on`, `limits_from` or a required parameter. Its `output` says the columns (1 to 8), each
 with its `label` and `type` (`string`, `text`, `number`, `decimal`, `boolean`, `date`, `datetime`, `choice` or `reference`), and `run`
-returns at most 200 rows:
+returns at most 200 rows, and may add `notes`: up to 5 sentences of plain text (500 characters each) shown under the list. A card
+with notes and no rows is there. `input["record"]["at_start"]` says whether the record is where its workflow starts. A module may bring
+such an action, and a screen then names it by its id (`dms.fields-to-fill`).
 
 ```json
 {"id": "open-visits", "title": "Visits to make", "record": "Customer", "gives": "list",
@@ -1377,7 +1387,7 @@ record of the page; in a view `{"kind": "list", "action": "own.open-visits"}`, w
 
 It is worked out **as the person looking**, with what they may read and no more, after the page is drawn: the page stands while it works,
 and says so in a sentence when it fails or takes more than a few seconds. A row that names a record they may not open is left out, and
-nothing of what it gave is kept. With no row the card says so (the widget's `empty` words), or with `"empty": "hide"` is not there; one that
+nothing of what it gave is kept. With no row the card says so (the widget's `empty` words), or with `"empty": "hide"` is not there (so is one beside a page that says no words); one that
 failed, was slow or left rows out is never hidden (core 1.334). A card shows the first 20 rows and the way to all of them. Words it read from outside the organization
 are said to be so under the list. Its approver reads "gives a list; changes nothing".
 

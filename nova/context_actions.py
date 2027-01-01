@@ -693,6 +693,8 @@ def worked_out(engine, a, version: int, ref: str, member: dict, answering, of_ru
         rt = hub.record_type(ref.split("/")[0])
         try:
             record = answers._give(answers._read(member, rt, ref.split("/", 1)[1]), a.reads)
+            if a.gives and record is not None:   # whether it is where its workflow starts, which the name of its state does not say
+                record = record | {"at_start": hub.at_start(hub.records.read(*ref.split("/", 1)))}
         except asksmod.Refused:
             record = None
     given = {"params": coerce(a.params, {}), "settings": coerce(a.settings, {}), "today": engine.now().date().isoformat(), "record": record,

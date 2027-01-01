@@ -586,6 +586,7 @@ BY = ("anyone", "workflow")
 FIELD_BY = (*BY, "move", "account")  # a field's: also the lifecycle move that asks for it (``by = "move"``), and the account a
 # member's record is kept in step with (``by = "account"``: only a base type of the core's says it, ``nova/people.py``)
 OPS = ("create", "edit", "view")   # what a screen is shown for (a transition names its own screen)
+BESIDE = "beside"   # and the name of the screen of cards drawn after a record's content, which holds widgets only (#770)
 SCREEN_ID = re.compile(r"[a-z][a-z0-9-]*")
 BASE_DIR = Path(__file__).parent / "base"
 ROOT = "Record"  # every record type is a Record

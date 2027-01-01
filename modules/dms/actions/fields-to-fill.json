@@ -1,0 +1,18 @@
+{
+  "remark": [
+    "The card \"Fields still to fill\" beside a draft's page (#770): each field of its file that is not filled, by its title in the document and",
+    "how it is unfilled, read from the file as it is now. None for a document that is not a draft, a template, or one left blank."
+  ],
+  "id": "dms.fields-to-fill",
+  "title": "Fields still to fill",
+  "record": "Document",
+  "gives": "list",
+  "reads": ["template", "left_blank", "file"],
+  "output": [
+    {
+      "name": "field",
+      "type": "string",
+      "label": "Field"
+    }
+  ]
+}

@@ -243,9 +243,17 @@ def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_f
     tok = token(h, "sam")
     code, page = call(server, "GET", f"/records/{one}", tok)
     assert code == 200 and 'name="_workflow" value="dms-document-fill"' in page and f'name="_record" value="{one}"' in page
-    assert "Fields still to fill" in page and "Client (still shows the template" in page
+    assert "Fields still to fill" in page and "data-later hidden" in page   # the card is there once it has something to say
+    code, card = call(server, "GET", f"/listed/screen/dms-document-beside/dms.fields-to-fill?of={one}&part=first", tok)
+    assert code == 200 and "Client (still shows the template" in card and "Fill them in with Fill in its fields" in card
+    # one that is no longer where its workflow starts has no card, whatever its file holds (the state is written as Nova would move it)
+    h.db.records.update({"_id": one}, {"$set": {"data.status": "review"}})
+    code, card = call(server, "GET", f"/listed/screen/dms-document-beside/dms.fields-to-fill?of={one}&part=first", tok)
+    assert code == 200 and "data-hide" in card
     code, page = call(server, "GET", f"/records/{none}", tok)
-    assert code == 200 and 'name="_workflow" value="dms-document-fill"' not in page and "Fields still to fill" not in page
+    assert code == 200 and 'name="_workflow" value="dms-document-fill"' not in page
+    code, card = call(server, "GET", f"/listed/screen/dms-document-beside/dms.fields-to-fill?of={none}&part=first", tok)
+    assert code == 200 and "data-hide" in card and "Client" not in card
 
 
 def test_the_fill_in_dialog_says_what_each_unfilled_field_is(dms):

@@ -1,0 +1,70 @@
+"""Document control's cards beside a page (#770): a screen it ships, whose widgets are lists that actions of its own give. An
+organization from before sees the card where it saw the panel, in every screen specification."""
+import shutil
+
+import pytest
+
+from builders import org as orgs
+from conftest import M
+from dmstree import doc, ref, space
+from nova import list_actions
+from nova import pack as packmod
+from test_dms_packages_let_go import BEFORE
+from test_dms_required_fields import dms  # noqa: F401 - a fixture
+from test_dms_states_let_go import module_files
+from test_dms_templates import docx, para, sdt
+
+LINE = ("Document", "beside", "dms-document-beside")
+
+
+def lines(hub, ref_: str) -> list[tuple]:
+    return [(r["type"], r.get("action"), r["screen"]) for r in hub.records.read(*ref_.split("/")).get("screens") or ()]
+
+
+def old_org(hub, tmp_path, monkeypatch):
+    """``hub`` with document control as it was: no screen beside a page, and no action of its own."""
+    now = packmod.MODULES_DIR
+    shutil.copytree(now, tmp_path / "modules", ignore=shutil.ignore_patterns("__pycache__"))
+    module_files(tmp_path / "modules" / "dms", BEFORE)
+    for brought in ("screens", "actions"):
+        shutil.rmtree(tmp_path / "modules" / "dms" / brought)
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
+    orgs.build_dms(hub)
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "agent-sponsor"])
+    return now
+
+
+def upgrade(hub, tmp_path, now) -> None:
+    shutil.rmtree(tmp_path / "modules" / "dms")
+    shutil.copytree(now / "dms", tmp_path / "modules" / "dms", ignore=shutil.ignore_patterns("__pycache__"))
+    owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
+    hub.approve_module_code(M(hub, owners[0]), "dms")
+    hub.upgrade_module(M(hub, owners[-1]), "dms")
+
+
+def test_an_organization_from_before_has_the_card_after_the_upgrade(hub, tmp_path, monkeypatch):
+    now = old_org(hub, tmp_path, monkeypatch)
+    draft = ref(doc(hub, "sam", "Brief", space(hub, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    assert LINE not in lines(hub, "ScreenSpecification/standard")
+    upgrade(hub, tmp_path, now)
+    assert LINE in lines(hub, "ScreenSpecification/standard")
+    assert hub.screen_for(hub.record_type("Document"), "beside", hub.records.read(*draft.split("/"))).id == "dms-document-beside"
+    got = list_actions.worked_out(hub, M(hub, "sam"), "dms.fields-to-fill", draft)
+    assert [r["cells"][0] for r in got["rows"]] == ["Client (still shows the template's guidance)"]
+
+
+@pytest.mark.integration   # a browser
+def test_in_a_browser_the_card_shows_once_it_has_rows_and_is_gone_with_none(dms):  # noqa: F811
+    from test_type_form_in_browser import opened
+    where = space(dms, "Work")
+    left = ref(doc(dms, "sam", "Brief", where, ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    none = ref(doc(dms, "sam", "Notes", where, ("Notes.docx", docx(para("Only words, no fields.")))))
+    seen = '[...document.querySelectorAll(".rec-cards h2")].filter(h => h.offsetParent).map(h => h.textContent)'
+    with opened(dms) as page:
+        page.go(f"/records/{left}", "sam")
+        page.until(f'{seen}.includes("Fields still to fill")')
+        assert page.run('document.querySelector(".rec-cards").textContent.includes("Client (still shows")')
+        page.go(f"/records/{none}")
+        page.until('!document.querySelector("[data-listed]")')
+        assert page.run(f'!{seen}.includes("Fields still to fill")')
+        assert page.run("document.documentElement.scrollWidth <= window.innerWidth")

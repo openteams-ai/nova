@@ -45,6 +45,13 @@ def bring(hub) -> None:
     if new:
         with hub._definitions_change():
             add(hub, ref, list(new.values()), WHY)
+            # what stands beside a page stood there in every space: every specification takes its line, also one that lists other
+            # types, as a kind under the line's type takes it from there
+            beside = {k: row for k, row in new.items() if row["action"] == schema.BESIDE}
+            for other in specs.in_force_of(hub, kind) if beside else ():
+                if other != ref:
+                    _into(hub, other, beside, WHY)
+            done = set(hub.db.get_setting(SETTING) or ())
             hub.db.set_setting(SETTING, sorted(done | set(new)))
 
 

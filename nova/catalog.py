@@ -2814,7 +2814,7 @@ class CatalogMixin:
     def screen_names(self, rt) -> list[str]:
         """The names the records of ``rt`` have screens under, the actions first: those its text says, those a specification gives it,
         and those a workflow it can be on asks for."""
-        given = [g["action"] for g in specifications.screens_given(self) if g["type"] == rt.id]
+        given = [g["action"] for g in specifications.screens_given(self) if g["type"] == rt.id and g["action"] != schema.BESIDE]   # (no form)
         return list(dict.fromkeys([*(n for n in schema.OPS if n in rt.screen_names or n in given), *rt.screen_names, *given,
                                    *self._asked_screen_names().get(rt.id, ())]))
 

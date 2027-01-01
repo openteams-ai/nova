@@ -233,7 +233,7 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
             out.append(f"{label(hub, t)} is not a type of record a space may hold")
         elif sc is None:
             out.append(f"{label(hub, t)}: there is no screen {r.get('screen')!r} in force")
-        elif (name := r.get("action")) not in schema.OPS and name not in (names := hub.screen_names(hub.record_type(t))):
+        elif (name := r.get("action")) not in (*schema.OPS, schema.BESIDE) and name not in (names := hub.screen_names(hub.record_type(t))):
             named = [n for n in names if n not in schema.OPS]
             out.append(f"{label(hub, t)} has no screen named {name!r}" + (f", only {_and(named)}" if named else ""))
         else:
@@ -244,7 +244,7 @@ def _screens_problems(hub, rec: dict, writer: dict | None = None) -> list[str]:
     return (out or hub.given_screen_problems(rows)) + space_panel.problems(hub, rec, writer)
 
 
-ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page"}   # what a screen is shown for (``schema.OPS``)
+ACTIONS = {"create": "a new one", "edit": "a change", "view": "its page", schema.BESIDE: "beside its page"}   # what a screen is shown for
 WORKFLOW_FIELDS = (
     {"name": "workflows", "type": "table", "label": "Workflows", "max_rows": MAX_ROWS,
      "help": "a type that is not listed follows its usual workflow",
@@ -1018,12 +1018,14 @@ def screen_of(hub, rt, name: str, rec: dict | None) -> str | None:
     name (a move's, a piece of work's), or None: it names none. A record in no space, a space that names no specification, and a question
     that is about no record go by Nova's own Standard (#766). So does a name a move or a piece of work asks for, where the space's
     specification names none for it; for a new one, a change and the page, naming none means the type's fields in their order."""
-    if not any(g["type"] == rt.id and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
+    # (what stands beside a page holds for the kinds under a type too, until one of their own line says otherwise)
+    kinds = (rt.id, *rt.ancestors, schema.ROOT) if name == schema.BESIDE else (rt.id,)
+    if not any(g["type"] in kinds and g["action"] == name for g in screens_given(hub)):   # (asked for every row of a list)
         return None
     standard = f"{kind_of(hub, SCREENS)}/{STANDARD}"
-    for ref in dict.fromkeys([holding(hub, SCREENS, rec) or standard, *([] if name in schema.OPS else [standard])]):
-        said = says(hub, ref) or {}
-        given = next((r.get("screen") for r in _rows(said, "screens") if r["type"] == rt.id and r.get("action") == name), None)
+    for ref in dict.fromkeys([holding(hub, SCREENS, rec) or standard, *([] if name in (*schema.OPS, schema.BESIDE) else [standard])]):
+        lines = {r["type"]: r.get("screen") for r in _rows(says(hub, ref) or {}, "screens") if r.get("action") == name}
+        given = next((lines[k] for k in kinds if lines.get(k)), None)
         if given and hub.screen(given) is not None:
             return given
     return None

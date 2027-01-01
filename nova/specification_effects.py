@@ -84,7 +84,17 @@ def lost(hub, tid: str, was: str | None, now: str | None) -> list[str]:
 
 def names(hub, rt) -> list[str]:
     """What a type may have a screen for: a new one, its page, a change, and each other name it has one under."""
-    return [*SLOTS, *(n for n in hub.screen_names(rt) if n not in schema.OPS)]
+    return [*SLOTS, *([schema.BESIDE] if _stands_beside(hub, rt) else []), *(n for n in hub.screen_names(rt) if n not in schema.OPS)]
+
+
+def _stands_beside(hub, rt) -> bool:
+    """Whether there is anything to say about what stands beside this type's pages: a specification gives it or a kind above it such
+    a screen, or there is a screen of widgets only that it could be given."""
+    kinds = (rt.id, *rt.ancestors, schema.ROOT)
+    if any(g["action"] == schema.BESIDE and g["type"] in kinds for g in specs.screens_given(hub)):
+        return True
+    return any((sc := hub.screen(c["value"])) is not None and sc.of_type in kinds and all(t.get("widgets") and not t["fields"] for t in sc.tabs)
+               for c in hub.kept_screens())
 
 
 def comes_to(hub, kind: str, said: dict | None) -> dict:

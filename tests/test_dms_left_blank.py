@@ -239,13 +239,14 @@ def test_the_pages_of_the_document_and_of_the_package_say_it(dms, server):  # no
     h = dms
     pkg, cover, costs = parts(h)
     base = server
-    page = lambda r, who="sam": call(base, "GET", f"/records/{r}", token=token(h, who))[1]   # noqa: E731
+    page = lambda r, who="sam": call(base, "GET", f"/records/{r}" if not r.startswith("listed") else f"/{r}", token=token(h, who))[1]   # noqa: E731
     start = 'href="/start/dms-leave-blank?record='
     assert start in page(cover) and "dms-needed-after-all" not in page(cover)
     blank(h, cover)
     got = page(cover)
     assert start not in got and 'href="/start/dms-needed-after-all?record=' in got and "Not part of what is sent" in got and WHY in got
-    assert "Fields still to fill" not in got and "Fields still to fill" in page(costs)
+    left = lambda r: page(f"listed/screen/dms-document-beside/dms.fields-to-fill?of={r}&part=first")   # noqa: E731
+    assert "data-hide" in left(cover) and "<li>" in left(costs)
     got = page(pkg)
     assert "Cover letter (intentionally left blank)" in got and WHY in got and "These documents are not part of what is sent" in got
 
