@@ -11,10 +11,10 @@
     "loads the organization's own into its templates space."
   ],
   "module": {
-    "requires_core": "1.375",
+    "requires_core": "1.376",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "56",
+    "version": "57",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "57: a submission's page and the questions asked as it is submitted are screens of their own, which an organization can change as it does any screen; its type draws none. Each form stays as it was. Needs core 1.376.",
       "56: the month's review and its research can be shown, and the review checked, by own actions that stand ready beside the module's code; its steps do not run them yet. Needs core 1.375.",
       "55: a submission is given its topic's research also where the batch keeps it as Markdown, and the own write of the research writes a link's address out beside its words; and an own action works out the deep research for document control to write. No stored data changes.",
       "54: the research kept on a batch may also be Markdown, which document control's write keeps beside the Word file (keep_as, dms 151). No stored data changes. Needs core 1.372.",

@@ -3,9 +3,7 @@
   "id": "sbir-package-view",
   "title": "SBIR submission: its page",
   "for": "SbirPackage",
-  "as": [
-    "view"
-  ],
+  "as": ["view"],
   "shows": true,
   "tab": [
     {

@@ -3,6 +3,12 @@
   "$id": "screen.json",
   "type": "object",
   "properties": {
+    "as": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "for": {
       "type": "string"
     },

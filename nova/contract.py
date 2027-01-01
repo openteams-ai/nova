@@ -159,7 +159,12 @@ from . import decimals
 # 1.375: an own action that shows a step is given ``input["step"]``, its parts' names may begin with a word and a colon, and an ask of it that
 #   says ``leaves_out`` holds there too; ``nova.blocks(ref, field)`` gives a file's words with their heading levels, by the rules of
 #   ``nova.text``; a check's words that begin with ``once: `` refuse an agent once, as a guard's do (#770)
-CORE_CONTRACT = "1.375"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.376: a screen that a module, a connector or an overlay ships may say what it is shown for (``as``, beside ``for``): Nova puts that line into
+#   its Standard screen specification, once, where that says nothing (``nova/screen_rows.py``). Standard holds for a record in no space, for a
+#   space that names no screen specification and, for a name a move or a piece of work asks, where the space's names none
+#   (``Hub.screen_names``). An upgrade that takes a screen off a type names one that shows the same in every screen specification. A way out
+#   that asks a screen nothing names is no longer refused: whoever approves reads it (``Hub.screens_missing``) (#766)
+CORE_CONTRACT = "1.376"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

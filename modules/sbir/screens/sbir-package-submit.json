@@ -3,15 +3,11 @@
   "id": "sbir-package-submit",
   "title": "SBIR submission: submitted to the agency",
   "for": "SbirPackage",
-  "as": [
-    "submit"
-  ],
+  "as": ["submit"],
   "shows": false,
   "tab": [
     {
-      "fields": [
-        "portal_checklist"
-      ]
+      "fields": ["portal_checklist"]
     }
   ]
 }
