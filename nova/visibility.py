@@ -1749,6 +1749,11 @@ class Viewer:
         """What a step of the run gave, as the member may know it (``own_kept``)."""
         return self.own_kept(run, wf, sid, {"output": (run.get("ctx") or {}).get(sid)}).get("output")
 
+    def step_tells(self, wf: Workflow | None, run: dict, sid: str):
+        """What a step of the run gave, for the words in it that are meant for whoever set the run going (``say_now``), whose approver read
+        that they are told: only the value of a limited field is left out, not what an access class holds (``own_kept``)."""
+        return self._no_limited(run, wf, sid, {"output": (run.get("ctx") or {}).get(sid)}).get("output")
+
     def step_error(self, wf: Workflow | None, run: dict, sid: str) -> str | None:
         """What went wrong at a step of the run, as the member may know it (``own_kept``)."""
         return self.own_kept(run, wf, sid, (run.get("steps") or {}).get(sid) or {}).get("error")

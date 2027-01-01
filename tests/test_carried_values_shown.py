@@ -36,7 +36,7 @@ def shown(hub, who, run) -> str:
     viewer = visibility.Viewer(hub, M(hub, who))
     wf = viewer.workflow_of_run(run["id"])
     return re.sub(r"[0-9a-f]{12,}", "#", json.dumps([viewer.events(hub.track.list(run_id=run["id"], limit=100)), viewer.run_steps(wf, run), viewer.input_told(run)[0],
-                       [(viewer.step_output(wf, run, s), viewer.step_error(wf, run, s)) for s in run["steps"]]], default=str))   # (ids and hashes hold any digits)
+                       [(viewer.step_output(wf, run, s), viewer.step_error(wf, run, s), viewer.step_tells(wf, run, s)) for s in run["steps"]]], default=str))   # (ids and hashes hold any digits)
 
 
 @pytest.mark.parametrize("who", ["bo", "mel", "yard-agent"])

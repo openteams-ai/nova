@@ -448,7 +448,7 @@ class CalendarPages:
         viewer = visibility.Viewer(self.hub, me)
         wf = viewer.workflow_of_run(run_id) if run else None
         outs = [o for sid, got in (run.get("ctx") or {}).items() if isinstance(got, dict) and not viewer.record_kept(run, sid)
-                and isinstance(o := viewer.step_output(wf, run, sid), dict)]
+                and isinstance(o := viewer.step_tells(wf, run, sid), dict)]
         say = list(dict.fromkeys(str(o["say_now"]) for o in outs if isinstance(o.get("say_now"), str) and o["say_now"]))
         out = ""
         if say:
