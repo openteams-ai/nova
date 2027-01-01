@@ -3063,7 +3063,8 @@ class CatalogMixin:
         asked once, on the screen or by the work itself; and no move from any state goes round it. Nor may those its automations
         show (``shown.step_problems``). ``given``: the shared screens a space gives instead, by (type, name)."""
         def look(rt, name):
-            sc = self.screen(sid) if (sid := (given or {}).get((rt.id, name))) else None
+            sid = (given or {}).get((rt.id, name))   # (one that only stands for what the type draws is read from the type, as a record's is)
+            sc = self.screen(sid) if sid and not screen_rows.stands_for(self, rt, name, sid) else None
             return screensmod.as_shown(rt, name, sc) if sc is not None else self.screen_for(rt, name)
         out = shownmod.step_problems(self, wf, look)
         asked = screensmod.flow_names(wf)

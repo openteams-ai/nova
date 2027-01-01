@@ -384,9 +384,9 @@ def _followed(hub) -> dict[str, tuple[str, str]]:
 
 
 def stands_for(hub, rt, name: str, sid: str) -> bool:
-    """Whether the screen ``sid``, given to ``rt`` under ``name``, is no more than what the type itself draws there: its text is
-    then what is read, so that it counts the moment it is in force."""
-    return rt.own_screen(name) is not None and _followed(hub).get(f"{rt.id} {name}", ("",))[0] == sid
+    """Whether the screen ``sid``, given to ``rt`` under ``name``, is no more than what the type itself, or one it is under, draws
+    there: the text is then what is read, so that it counts the moment it is in force."""
+    return rt.own_screen(name) is not None and any(_followed(hub).get(f"{t} {name}", ("",))[0] == sid for t in (rt.id, *rt.ancestors))
 
 
 def _given_otherwise(hub, sid: str, tid: str, name: str) -> bool:
