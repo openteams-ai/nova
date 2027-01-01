@@ -60,7 +60,7 @@ def test_each_action_of_each_module_is_listed_once_with_how_many_steps_use_it(hu
         assert html.escape(m.organization["name"]) in listed[key], key
 
 
-def test_the_page_of_one_names_every_step_that_uses_it_and_shows_its_own_code_and_no_way_to_change_it(hub):
+def test_the_page_of_one_names_every_step_that_uses_it_and_shows_its_own_code_and_no_form_that_changes_it(hub):
     some = 0
     for key in shipped(hub):
         code, page = get(hub, "rana", f"/actions/{key}")
@@ -71,7 +71,7 @@ def test_the_page_of_one_names_every_step_that_uses_it_and_shows_its_own_code_an
         shown = html.unescape(re.search(r'<pre class="code">(.*?)</pre>', page, re.S)[1])
         source = (packmod.code_of(hub.pack.actions[key]) or "").rstrip()
         assert shown == source and re.match(r"(@.*\n)*def \w+\(", source), key
-        assert f"/actions/{key}/edit" not in page and f'action="/actions/{key}' not in page
+        assert page.count(f'href="/actions/{key}/edit"') == page.count("Make your own version") and f'action="/actions/{key}' not in page
         some += len(said)
     assert some
 

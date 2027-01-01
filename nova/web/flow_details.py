@@ -713,7 +713,7 @@ class _Ctx:
     def action_words(self, act: str) -> str:
         """What a pack's action does, as its own first line says it: the first clause of its docstring, without the
         marks that name code; "" when it says nothing."""
-        fn = self.hub.pack.actions.get(act) if self.hub.pack else None
+        fn = self.hub.pack.actions.get(act) if self.hub.pack and not self.hub.action_is_written(act) else None
         doc = " ".join((fn.__doc__ or "").split()) if fn is not None else ""   # (an action that is a record has no function: None has words too)
         if not doc:
             return ""

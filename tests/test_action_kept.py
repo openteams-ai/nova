@@ -93,11 +93,12 @@ def test_a_version_that_is_not_approved_after_all_leaves_nothing_of_itself(two, 
     assert says(hub, wf) == []
     seen = []
 
-    def broken(kind, did):
+    def broken(kind, did, by_workflow=False):
         if not hub.db.in_transaction():
             return []
         seen.append((list(hub.steps_reading_fetched(wf)), bool(hub.action("look")[0].fetches)))
-        return ["a workflow would break"]
+        said = "a workflow would break"
+        return [(wf, said)] if by_workflow else [said]
     monkeypatch.setattr(hub, "_workflows_broken_by", broken)
     with pytest.raises(Invalid, match="would break"):
         approved(hub, fetches())

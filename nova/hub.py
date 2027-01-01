@@ -15429,7 +15429,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Now {actionsmod.GOES_ON}." if new.goes_on else "It no longer goes on by itself.")
         if old is not None and old.outside != new.outside:
             notes.append(f"What it says of words from outside changes. Until now: {old.outside or 'it holds none'}.")
-        if users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]:
+        # (a version of a module's action: its card names the steps, and only counts what the approver may not open)
+        if replaced.of_module(self, new.id) is None \
+                and (users := [w["workflow"].title for w in self.workflows() if any(s.action == new.key for s in w["workflow"].steps)]):
             notes.append(f"New runs of these workflows will use it: {', '.join(users)}.")
         return notes
 

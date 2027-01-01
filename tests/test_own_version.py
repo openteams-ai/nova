@@ -192,6 +192,7 @@ def test_its_approver_reads_every_workflow_it_will_run_in_and_the_way_back_says_
     n = hub.propose_action(M(hub, "lee"), remarks.dumps(PY), "ours")["version"]
     page = get(hub, "/actions/pump.hello", "kai")
     assert "Once approved it runs in place of the module’s here" in page and "Greet a pump: Greet it" in page
+    assert "New runs of these workflows" not in page   # (that line names them whoever reads it)
     hub.approve_action(M(hub, "kai"), "pump.hello", n)
     page = get(hub, "/actions/pump.hello", "kai")
     assert "Back to the default" in page and "It runs in its place." in page and 'return {"said": "theirs"}' in page
@@ -266,3 +267,10 @@ def test_a_try_is_given_only_a_record_its_trier_may_open(tmp_path, mods):  # noq
     hub = python_module(tmp_path, mods)   # (no list lets lee open a pump)
     with pytest.raises(Invalid, match="you may open"):
         replaced.try_on(hub, M(hub, "lee"), remarks.dumps(PY), pump(hub), {})
+
+
+def test_a_workflow_s_page_no_longer_says_what_the_module_s_did(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods, code=GREET.replace("actor):\n", 'actor):\n    """Greet as the module does."""\n') + TABLES)
+    assert "Greet as the module does" in get(hub, "/workflows/pump-greet")
+    stand_in(hub, remarks.dumps(PY))
+    assert "Greet as the module does" not in get(hub, "/workflows/pump-greet")

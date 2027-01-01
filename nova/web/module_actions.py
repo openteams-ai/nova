@@ -90,7 +90,7 @@ class ModuleActionPages:
                      f'<td>{e(does) if does else "<span class=muted>Its code says nothing of it</span>"}</td>'
                      f'<td>{self._action_from(me, key)}</td><td style="white-space:{"nowrap" if len(used) < 12 else "normal"}">{e(used)}</td></tr>')
         return ('<section class="section" id="from-modules" aria-labelledby="from-modules-h"><h2 id="from-modules-h">From modules</h2>'
-                '<p class="muted">Code that came in a package. It is read here, and not changed.</p><div class="tablewrap"><table><thead><tr>'
+                '<p class="muted">Code that came in a package.</p><div class="tablewrap"><table><thead><tr>'
                 '<th scope="col">Action</th><th scope="col">What it does</th><th scope="col">From</th><th scope="col">Used by</th></tr></thead>'
                 f'<tbody>{rows}</tbody></table></div></section>')
 
@@ -112,7 +112,7 @@ class ModuleActionPages:
             given = (('<div class="tablewrap"><table><thead><tr><th scope="col">Parameter</th><th scope="col">Kind</th>'
                       f'<th scope="col">Needed</th><th scope="col">What it is</th></tr></thead><tbody>{rows}</tbody></table></div>'
                       if specs else '<p>It takes no parameters.</p>') + ("<p>It keeps any other name it is given.</p>" if is_open else ""))
-        used = self.action_used(me, key)
+        used = self.action_used(me, key, counted=False)
         code = packmod.code_of(fn)
         shown = f'<pre class="code">{e(code.rstrip())}</pre>' if code else '<p class="muted">Nova cannot show this one\'s code.</p>'
         does = said_by(fn, key)
@@ -135,7 +135,7 @@ class ModuleActionPages:
                        f'<td>{e(schema.field_type_words({"type": "string", **f}))}</td></tr>' for f in outputs)
         return f'<div class="tablewrap"><table><thead><tr><th scope="col">Name</th><th scope="col">Kind</th></tr></thead><tbody>{rows}</tbody></table></div>'
 
-    def action_used(self, me, key: str) -> str:
+    def action_used(self, me, key: str, *, counted: bool = True) -> str:
         """The steps that name an action, as HTML: those of workflows ``me`` may open by name, the others only counted."""
         found, shut = self._action_uses(me).get(key, ([], set()))
         lines = ""
@@ -145,8 +145,9 @@ class ModuleActionPages:
             lines += (f'<li><a href="/workflows/{e(wf.id)}">{e(wf.title)}: {e(step.title or step.id)}</a>'
                       f'{f" <span class=muted>({e(said)})</span>" if said else ""}</li>')
         more = f"{schema.counted(len(shut), 'workflow')} you may not open"
+        more = (("Also in " if lines else "In ") + more) if counted else "Also " + SOME if lines else SOME.capitalize()
         return (f'<ul class="plain">{lines}</ul>' if lines else "") + (
-            f'<p class="muted">{"Also in " + more if lines else "In " + more}.</p>' if shut else
+            f'<p class="muted">{more}.</p>' if shut else
             "" if lines else '<p class="muted">No step uses it.</p>')
 
     def own_version_offer(self, me, key: str) -> str:
