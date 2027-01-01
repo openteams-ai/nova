@@ -154,7 +154,7 @@ def installed(name: str):
 @pytest.mark.parametrize("name", ["dunmarrow", "flows", "neutral", "office", "sailing-school", "station"])
 def test_no_organization_of_the_tests_does_more_or_less_by_it(monkeypatch, name):
     monkeypatch.setattr(plain, "keep", lambda *a, **k: None)
-    hub = snapshot_hub(f"plain-{name}", str(PACKS / name), installed(name), 
+    hub = snapshot_hub(f"plain-{name}", str(PACKS / name), installed(name),
                        modules=[] if "dms" in (PACKS / name / "pack.json").read_text() else ["spaces", "dms"])
     monkeypatch.undo()
     monkeypatch.setenv("NOVA_SECRET", "test-secret")

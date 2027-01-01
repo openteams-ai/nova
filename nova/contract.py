@@ -210,7 +210,17 @@ from . import decimals
 #   it uses that no record holds), and a proposed workflow that names a key of an answer that its step never gives is refused (#769). A module's
 #   action in two files stands where an organization's own may (``"context": ["action:<module>.<id>"]``, a check, the start's check, a list,
 #   ``agent_reads``), and installing a module says what each reads and writes; ``record.child`` takes a field by its dotted path (#770)
-CORE_CONTRACT = "1.383"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.384: a workflow may say that it is the usual one of its record type (``usual``) and, in its ``start``, which records start it (``when``,
+#   ``again``), so a record type need not name one (#783). A state may be ``uncounted`` without being finished (no part of how far the work
+#   above it is) and an edge ``"main": false`` (never the main button); a type with no workflow of its own, and that no workflow in force is
+#   about, follows Nova's own ``plain`` (#768). The code of a list action may ask ``nova.changes()`` (the tracked changes open in the file of the
+#   record a person looks at), which a connector's module gives by ``FILE_CHANGES``; ``when`` knows ``record.has_changes``; a screen for
+#   ``Record`` under the name ``beside`` stands beside every record's page whose type has none of its own (#770). A settings form takes
+#   ``words`` (a list of short texts) and ``min``/``max`` on a number, and an organization's version of an action no longer follows where the
+#   module's comes to say ``agent_reads`` (#770). A state's ``signatures`` may say of a meaning who signs it (``{"meaning", "by", "not_by"}``, in
+#   ``signers`` of the shape; ``everyone`` for whoever may read the record), and ``Hub.signing_type`` answers by the workflow a record follows
+#   (#783). The question before a picture moves names the other spaces that show it (#511). ``Hub.came_from`` is gone
+CORE_CONTRACT = "1.384"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
