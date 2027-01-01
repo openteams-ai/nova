@@ -172,6 +172,26 @@ def code_editor_script(prefix: str, check: str, accepts: str, words: str, more: 
             f'f.addEventListener("submit",()=>{{t.value=val()}});{more}}});</script>')
 
 
+def _comparable(then: str, now: str) -> tuple[str, str]:
+    """Two texts of one action as they are compared: what one of them writes out as empty and the other leaves unsaid is the same
+    action said twice (the editor writes every part, a module only what it uses), and is in neither."""
+    try:
+        a, b = remarks.raw(then), remarks.raw(now)
+    except remarks.TextError:
+        return then, now
+
+    def level(x: dict, y: dict):
+        for key in sorted(x.keys() ^ y.keys()):
+            for d in (x, y):
+                if key in d and d[key] in ([], {}, False, ""):
+                    del d[key]
+        for key in x.keys() & y.keys():
+            if isinstance(x[key], dict) and isinstance(y[key], dict):
+                level(x[key], y[key])
+    level(a, b)
+    return remarks.dumps(a), remarks.dumps(b)
+
+
 def _redirect(to: str):
     from .server import Redirect
     return Redirect(to)
@@ -680,6 +700,17 @@ class ActionPages:
             raise NotFound(f"there is no action {aid!r}")
         return self.page_of_definition(req, "action", aid)
 
+    def _module_since(self, aid: str, versions: list, active: dict) -> str:
+        """Of the organization's version in force of an action that came as text: what its module has changed since, beside theirs."""
+        shipped = sorted((v for v in versions if v["module"]), key=lambda v: v["version"])
+        before = [v for v in shipped if v["version"] < active["version"]]
+        after = [v for v in shipped if v["version"] > active["version"]]
+        if not before or not after:
+            return ""
+        then, now = _comparable(before[-1]["source"], after[-1]["source"])
+        _, mine = _comparable(before[-1]["source"], active["source"])
+        return self._three_texts(f"the action {aid}", then, now, mine, False, True)
+
     def _action_says(self, req, aid) -> Says:
         me, hub = req["me"], self.hub
         versions = hub.action_versions(aid)
@@ -712,6 +743,8 @@ class ActionPages:
             main.append('<div class="flash warning" role="status"><p>This action was retired: no workflow can use it now. '
                         'Work that began with it finishes with the version it began with. A policy owner can bring it back '
                         'from its versions below.</p></div>')
+        if act and "." in aid and not active["module"]:
+            main.append(self._module_since(aid, versions, active))
         if act:
             main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act, me, active["version"])}')
         rows, cards = [], []
@@ -741,10 +774,12 @@ class ActionPages:
                 if pact and (name := provided.name_of(aid)):
                     body += "".join(f"<p>{e(line)}</p>" for line in provided.said_to_approver(hub, me, pact, name))
                 if replaced.of_module(hub, aid):   # nobody approves those workflows again: it is judged here
-                    body += (f'<h4>Once approved it runs in place of the module’s here</h4>{self.action_used(me, pact.key if pact else aid)}'
+                    heading = ("This is the module’s own: approving it puts it back in place of yours" if v["module"] and active and not active["module"]
+                               else "Once approved it runs in place of the module’s here")
+                    body += (f'<h4>{heading}</h4>{self.action_used(me, pact.key if pact else aid)}'
                              f'<p class="muted">Work under way keeps the one it began with.</p>')
-                diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
-                                                      v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
+                then, now = _comparable(active["source"] if active else "", v["source"])
+                diff = "\n".join(difflib.unified_diff(then.splitlines(), now.splitlines(), "active", f"v{v['version']}", lineterm=""))
                 buttons = self.decision(me, "action", v, f"/actions/{e(aid)}/{v['version']}")
                 extra = (f'<div class="card">{self.from_chat_note("action", aid, v["version"], v["author"])}<h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>{self.reach_note(me, [("action", aid)])}'

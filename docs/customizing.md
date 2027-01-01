@@ -1842,6 +1842,9 @@ own page lists what was changed here.
 
 - Where the module changed an action or a gate you have your own version of, the review shows three texts: the module's before,
   the module's now and yours. A function is found by its name in the new files, which are read and not run.
+- For an action in two files the action's own page keeps showing the three after the upgrade: the module's text before yours was
+  approved, its text now and yours. The module's newer text waits there as a version; approving it puts the module's own back, and
+  declining it keeps yours. For a function in `pack.py` the three are on the upgrade's review only.
 - Where the module's action now takes or gives something else, the upgrade's review page and the action's page say so and name the
   steps: one that passes what the version does not take (it is ignored), one that reads what it does not give, and one that does not
   pass what the version needs (it fails).
