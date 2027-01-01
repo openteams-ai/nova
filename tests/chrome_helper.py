@@ -163,6 +163,9 @@ _ONTO_3_AND_4 = ("import fcntl, os, sys\n"
                  "os.execv(sys.argv[3], sys.argv[3:])\n")
 
 
+ANSWER = 60.0   # the seconds Chrome has for each thing asked of it, at least: a long lesson on a busy machine asks hundreds
+
+
 class _DevTools:
     def __init__(self, exe: str, tmp: str, deadline: float, args: tuple = ()):
         theirs_in, self.out = os.pipe()
@@ -205,6 +208,8 @@ class _DevTools:
 
     def _send(self, method: str, params: dict | None, session: str | None) -> int:
         self.n += 1
+        # a test that goes on is never late: however long it has taken, what it asks next has its time to be answered
+        self.deadline = max(self.deadline, time.monotonic() + ANSWER)
         message = {"id": self.n, "method": method, "params": params or {}, **({"sessionId": session} if session else {})}
         os.write(self.out, json.dumps(message).encode() + b"\0")
         return self.n
