@@ -8,28 +8,91 @@
   "summary": "Says what the summary of the month says: how many new topics, their programs and what people decided. It writes nothing.",
   "record": "SbirBatch",
   "reads": ["title", "period", "run", "topic_count", "topics", "programs", "keeper", "file"],
-  "asks": {"SbirBatch": ["file"], "SbirPackage": {"fields": ["batch", "sme", "topic_number"], "leaves_out": true}},
+  "asks": {
+    "SbirBatch": ["file"],
+    "SbirPackage": {
+      "fields": ["batch", "sme", "topic_number"],
+      "leaves_out": true
+    }
+  },
   "groups": ["sbir-lead", "sbir-sme"],
   "params": [
-    {"name": "how", "type": "string"},
-    {"name": "by", "type": "string"},
-    {"name": "reason", "type": "text"},
-    {"name": "look_outcome", "type": "string"},
-    {"name": "look_by", "type": "string"},
-    {"name": "look_comment", "type": "text"},
-    {"name": "again_outcome", "type": "string"},
-    {"name": "again_by", "type": "string"},
-    {"name": "again_comment", "type": "text"}
+    {
+      "name": "how",
+      "type": "string"
+    },
+    {
+      "name": "by",
+      "type": "string"
+    },
+    {
+      "name": "reason",
+      "type": "text"
+    },
+    {
+      "name": "look_outcome",
+      "type": "string"
+    },
+    {
+      "name": "look_by",
+      "type": "string"
+    },
+    {
+      "name": "look_comment",
+      "type": "text"
+    },
+    {
+      "name": "again_outcome",
+      "type": "string"
+    },
+    {
+      "name": "again_by",
+      "type": "string"
+    },
+    {
+      "name": "again_comment",
+      "type": "text"
+    }
   ],
   "output": [
-    {"name": "mode", "type": "string"},
-    {"name": "summary", "type": "string"},
-    {"name": "title", "type": "string"},
-    {"name": "programs", "type": "string"},
-    {"name": "heading", "type": "string"},
-    {"name": "words", "type": "text", "max_length": 100000},
-    {"name": "values", "type": "text", "max_length": 100000},
-    {"name": "places", "type": "text", "max_length": 5000},
-    {"name": "note", "type": "string"}
+    {
+      "name": "mode",
+      "type": "string"
+    },
+    {
+      "name": "summary",
+      "type": "string"
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "programs",
+      "type": "string"
+    },
+    {
+      "name": "heading",
+      "type": "string"
+    },
+    {
+      "name": "words",
+      "type": "text",
+      "max_length": 100000
+    },
+    {
+      "name": "values",
+      "type": "text",
+      "max_length": 100000
+    },
+    {
+      "name": "places",
+      "type": "text",
+      "max_length": 5000
+    },
+    {
+      "name": "note",
+      "type": "string"
+    }
   ]
 }

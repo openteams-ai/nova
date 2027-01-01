@@ -14,7 +14,7 @@
     "requires_core": "1.376",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "57",
+    "version": "58",
     "replaces": ["sbir-score-again", "sbir-monthly"],
     "internet": {
       "search": "what is written of a topic, of the agency that asks and of the work before it",
@@ -133,6 +133,7 @@
       }
     },
     "changes": [
+      "58: the month's table is written by document control's own writing (sbir.write-table gives what it did); a batch can keep its draft review as written (draft_review), for an organization's own workflow; own/keep-review and own/write-summary (not run by the module). Needs dms 154.",
       "57: a submission's page and the questions asked as it is submitted are screens of their own, which an organization can change as it does any screen; its type draws none. Each form stays as it was. Needs core 1.376.",
       "56: the month's review and its research can be shown, and the review checked, by own actions that stand ready beside the module's code; its steps do not run them yet. Needs core 1.375.",
       "55: a submission is given its topic's research also where the batch keeps it as Markdown, and the own write of the research writes a link's address out beside its words; and an own action works out the deep research for document control to write. No stored data changes.",
@@ -187,7 +188,7 @@
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
-    "requires": ["dms>=151", "spaces>=9"],
+    "requires": ["dms>=154", "spaces>=9"],
     "shortcuts": ["Agency"],
     "needs_groups": [
       {

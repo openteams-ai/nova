@@ -139,7 +139,7 @@
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "153",
+    "version": "154",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "154: new dms.write-table: the rows of a table field of a record, a draft document, written into its own Word file, with a drop-down of a group's people in a column; not a table field that some who open the document may not read. dms.write-words takes how: fill (fields nobody has filled), note (the note's words) and after-note (a part after it), with a person's or the organization's own words only.",
       "153: its actions say what they give back (all but dms.publish, dms.start-score and those that write unread words), so an organization can put its own version in its place. Needs core 1.374.",
       "152: dms.write-words takes known_in, the name of a file field of the record that only a workflow writes: an address standing in that file stays in an agent's words as one it opened does.",
       "151: a workflow may write the Word file into a named file field of the record it works on instead of into a document, and keep the same words beside it as Markdown (dms.write-words, into and keep_as). No stored data changes. Needs core 1.372.",

@@ -9,24 +9,71 @@
   "summary": "Gives each topic's row the analyst's fit and reason when the review is kept, and works out what the note of the batch's Word document says.",
   "record": "SbirBatch",
   "reads": ["title", "period", "run", "topic_count", "topics", "keeper", "file", "draft_review"],
-  "asks": {"SbirBatch": ["file", "draft_review"]},
+  "asks": {
+    "SbirBatch": ["file", "draft_review"]
+  },
   "groups": ["sbir-lead"],
   "params": [
-    {"name": "agent", "type": "string"},
-    {"name": "person", "type": "string"},
-    {"name": "outside_kind", "type": "string"},
-    {"name": "outside_web", "type": "string"},
-    {"name": "assessments", "type": "list"},
-    {"name": "blank", "type": "boolean"}
+    {
+      "name": "agent",
+      "type": "string"
+    },
+    {
+      "name": "person",
+      "type": "string"
+    },
+    {
+      "name": "outside_kind",
+      "type": "string"
+    },
+    {
+      "name": "outside_web",
+      "type": "string"
+    },
+    {
+      "name": "assessments",
+      "type": "list"
+    },
+    {
+      "name": "blank",
+      "type": "boolean"
+    }
   ],
-  "writes": {"set": ["topics"]},
+  "writes": {
+    "set": ["topics"]
+  },
   "output": [
-    {"name": "summary", "type": "string"},
-    {"name": "note", "type": "text", "max_length": 2000},
-    {"name": "missing", "type": "boolean"},
-    {"name": "title", "type": "string"},
-    {"name": "words", "type": "text", "max_length": 5000},
-    {"name": "values", "type": "text", "max_length": 5000},
-    {"name": "places", "type": "text", "max_length": 5000}
+    {
+      "name": "summary",
+      "type": "string"
+    },
+    {
+      "name": "note",
+      "type": "text",
+      "max_length": 2000
+    },
+    {
+      "name": "missing",
+      "type": "boolean"
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "words",
+      "type": "text",
+      "max_length": 5000
+    },
+    {
+      "name": "values",
+      "type": "text",
+      "max_length": 5000
+    },
+    {
+      "name": "places",
+      "type": "text",
+      "max_length": 5000
+    }
   ]
 }
