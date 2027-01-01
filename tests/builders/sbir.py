@@ -322,6 +322,8 @@ def _own_standins(hub) -> None:
             status, _headers, raw = lib.source.connect_site(hub, cfg).submit_form(urlsplit(address).path, fields=send)
         except outside.RateLimited as exc:
             return {"status": 429, "content_type": "", "text": "", "truncated": False, "size": 0, "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
+        except outside.Refused as exc:
+            return {"status": exc.status, "content_type": "", "text": "", "truncated": False, "size": 0}
         return {"status": status, "content_type": "", "text": raw.decode("utf-8-sig"), "truncated": False, "size": len(raw)}
 
     real = getattr(internet.fetch, "real", internet.fetch)
@@ -336,6 +338,8 @@ def _own_standins(hub) -> None:
         except outside.RateLimited as exc:
             return {"url": url, "status": 429, "content_type": "", "text": "", "truncated": False, "size": 0, "title": "",
                     "wait_until": clock.stamp(exc.until, ZoneInfo("UTC"))}
+        except outside.Refused as exc:
+            status, body = exc.status, None
         text = json.dumps(body)
         return {"url": url, "status": status, "content_type": "application/json", "text": text, "truncated": False, "size": len(text), "title": ""}
     fetch.real = real
