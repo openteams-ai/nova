@@ -1454,12 +1454,11 @@ class CatalogMixin:
     def _says_itself(self, rt, wf) -> frozenset:
         """The meanings that a type of the organization's own, ``rt`` or one above it, says who signs, where ``wf`` is a module's
         workflow: what the organization says of its type counts until it says otherwise in a workflow of its own."""
-        row = self._active_row("workflow", wf.id)
-        if not row or not row.get("module"):
+        if not any(r["workflow_id"] == wf.id and r["status"] == "active" and r["module"] for r in workflow_says.rows(self)):
             return frozenset()
         out: set = set()
-        for tid in (rt.id, *rt.ancestors):
-            mine = self._active_row("type", tid)
+        for tid in (rt.id, *rt.ancestors):   # (of the rows each walk of the types has read: this is asked of every type)
+            mine = next((r for r in self._type_history().get(tid, []) if r["status"] == "active"), None)
             if mine and not mine.get("module"):
                 out |= {g["meaning"] for g in remarks.loads(mine["source"]).get("signature") or []
                         if isinstance(g, dict) and g.get("meaning") and not g.get("drop")}
