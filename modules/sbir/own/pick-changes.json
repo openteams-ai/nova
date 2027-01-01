@@ -1,0 +1,16 @@
+{
+  "remark": "sbir.pick-changes as an action of an organization's own (#770): whether the analyst agent has something to change. The module does not run it yet.",
+  "id": "sbir.pick-changes",
+  "title": "See what the analyst agent may change",
+  "summary": "After the first score, says whether a suggestion is for an agent and an agent here can make it.",
+  "record": "SbirPackage",
+  "reads": ["assessment"],
+  "asks_agents": ["improve"],
+  "params": [
+    {"name": "asked_again", "type": "string", "help": "true, or the SME's own choice to have it scored again (score-again)"}
+  ],
+  "output": [
+    {"name": "improve", "type": "boolean"},
+    {"name": "summary", "type": "string"}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "remark": "The guard sbir-improve as an action of an organization's own (#770): the check of the answer to a step with that skill (the skill says check: own.check-improve). It reads the suggestions and fields as the step was shown them by provider:dms-changes. The module does not run it yet.",
+  "id": "sbir.check-improve",
+  "title": "Check the changes the analyst agent hands in",
+  "summary": "Says once what is wrong with the changes: a field that was not offered, words that do not fit, a suggestion with no answer.",
+  "record": "SbirPackage"
+}

@@ -1,0 +1,7 @@
+{
+  "remark": "The guard sbir-reviewer as an action of an organization's own (#770): the check of the answer to a step with that skill (the skill says check: own.check-score). It reads the package's documents as the step was shown them by provider:dms-scoring. The module does not run it yet.",
+  "id": "sbir.check-score",
+  "title": "Check the reviewer agent's score",
+  "summary": "Takes a score only when it is a whole number from 1 to 5, and says once what else is wrong with the answer.",
+  "record": "SbirPackage"
+}

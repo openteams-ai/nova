@@ -1,0 +1,30 @@
+{
+  "remark": "What the module's provider sbir-scoring-documents gives of the solicitation, as an action of an organization's own (#770): a step that scores names it beside provider:dms-scoring. It reads as whoever does the step, so the organization names it only where its reviewer agent may open solicitation profiles: one that may not waits. The module does not run it yet.",
+  "id": "sbir.scoring-solicitation",
+  "title": "See what the solicitation asks for",
+  "summary": "While a criterion is being scored, gives what the solicitation asks of the submission's phase, from its approved profile.",
+  "record": "SbirPackage",
+  "reads": [
+    "solicitation_number",
+    "phase",
+    "assessment"
+  ],
+  "asks": {
+    "SbirSolicitation": [
+      "solicitation_number",
+      "title",
+      "max_proposals",
+      "font",
+      "font_size",
+      "font_size_max",
+      "margins_in",
+      "header",
+      "criteria",
+      "sections",
+      "page_limits",
+      "portal_parts",
+      "options"
+    ]
+  },
+  "outside": "what the agency's solicitation asks for, copied from its own text"
+}
