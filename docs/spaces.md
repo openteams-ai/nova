@@ -146,7 +146,7 @@ What follows from them:
 - **A record moved to another space** goes with all it holds, or not at all where the space does not offer one of the types. It is asked
   first, and then works as that space says ([below](#moving-a-record-to-another-space)).
 - **A screen is picked, or made, from the specification.** Beside each type and name stand **Edit** and **New screen for this**
-  (`docs/customizing.md`, "Screens"). A new one is put into the specification once it is approved, and the specification's change then
+  (`docs/customizing.md`, "Screens"); they stand on the record type's page too. A new one is put into the specification once it is approved, and the specification's change then
   waits for its own approval.
 - **A record is shown on the screens its space gives its type**: its page, its forms, a change in a list and its export. Moved to another
   space, it is shown on that one's; what it holds stays, whether a screen shows it or not. A new record's form is the one of the place it was

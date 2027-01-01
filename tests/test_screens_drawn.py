@@ -180,6 +180,7 @@ def test_whoever_edits_the_text_reads_where_its_screens_are(shop):
     for address in ("/define/types/Drill", "/define/types/Drill/edit", "/define/types/Drill/edit?as=json"):
         page = _get(shop, "amara", address)
         assert "Where the screens in this text are now" in page and 'href="/define/screens/drill-create"' in page
+        assert 'href="/define/screens/drill-create/edit"' in page and "make-screen" not in page
     mine = {**json.loads(shop.screen("drill-create").source), "tab": [{"fields": ["words", "colour", "owned_by"]}]}
     shop.approve(M(shop, "amara"), "screen", "drill-create", shop.propose("screen", M(shop, "rana"), json.dumps(mine))["version"])
     page = _get(shop, "amara", "/define/types/Drill")

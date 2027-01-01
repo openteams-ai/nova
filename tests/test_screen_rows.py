@@ -151,6 +151,13 @@ def test_a_type_that_still_says_its_own_screen_keeps_it_though_a_module_ships_on
     assert [t["label"] for t in hub.screen_for(hub.record_type("Loan"), "create").tabs] == ["Tool", "More"]
 
 
+def test_a_screen_a_module_s_type_draws_can_still_be_made_one_of_its_own(hub, mods):  # noqa: F811
+    specs.lending(hub)
+    ship(mods, types=[DRAWN], screens=[SAID])
+    put_in(hub)
+    assert 'formaction="/define/types/Loan/make-screen"' in _get(hub, "rana", "/define/types/Loan/edit")
+
+
 def own_specification(hub) -> str:
     """A screen specification of a space's own, beside Standard."""
     records = approve(hub, draft(hub, RECORDS, name="Shed's own"))

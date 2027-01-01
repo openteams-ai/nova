@@ -213,12 +213,28 @@ def test_old_addresses_answer_with_setup_s_screens(hub):
     assert code == 404
 
 
+def test_without_the_script_the_canvas_leads_to_the_text_and_the_text_saves(hub):
+    yard_of(hub)
+    for address in ("/define/screens/berth-create/edit", "/define/screens/new?for=Berth"):
+        link = re.search(r'<noscript><p>.*?<a href="([^"]+)">', _get(hub, "rana", address), re.S).group(1).replace("&amp;", "&")
+        text = _get(hub, "rana", link)
+        assert 'action="/define/screens/propose"' in text and '<textarea name="source"' in text, link
+    mine_ = {**SCREEN, "title": "Berth, in words"}
+    code, head, said = _post(hub, "rana", "/define/screens/propose", source=json.dumps(mine_), note="by text", did="berth-create")
+    assert code == 303, said[:600]
+    assert [json.loads(v["source"])["title"] for v in hub.definition_versions("screen", "berth-create") if v["status"] == "proposed"] == ["Berth, in words"]
+
+
 def test_who_may_not_write_screens_is_refused_the_page_the_draft_and_the_save(yard):  # noqa: F811
     hub = yard
     for kind, doc in (("type", BERTH), ("screen", SCREEN)):
         version = hub.propose(kind, M(hub, "amara"), json.dumps(doc))["version"]
         hub.approve(M(hub, "rana"), kind, doc["id"], version)
     held_ = opened(hub)["doc"]
+    version = hub.propose("type", M(hub, "amara"), json.dumps(NAMED))["version"]
+    hub.approve(M(hub, "rana"), "type", "Berth", version)
+    edit, new = "/define/screens/berth-create/edit", "/define/screens/new?for=Berth"
+    assert edit in _get(hub, "noor", "/define/types/Berth")   # offered while noor may change it
     follow(hub, ask(IN_FORCE, DRAFT, groups=[MANAGERS]))
     who = "noor"
     assert hub.begin_refusal(M(hub, who), "screen", "berth-create")
@@ -229,6 +245,8 @@ def test_who_may_not_write_screens_is_refused_the_page_the_draft_and_the_save(ya
         urlencode({"screen": "berth-create", "for": "Berth", "source": '{"id":"berth-create"}', "keep": "1"}).encode())
     assert code == 403, said[:600]
     assert hub.drafts("screen", "berth-create") == []
+    page = _get(hub, who, "/define/types/Berth")   # the type's page no longer offers the change
+    assert edit not in page and new in page   # (a new screen is anybody's to propose, as on the canvas)
 
 
 ENTRY = {"id": "LogEntry", "extends": "Page", "label": "Log entry", "plural": "Log entries", "key": "LOG", "scheme": "workshop-service",
@@ -397,8 +415,7 @@ def test_a_screen_written_in_a_type_made_one_of_its_own_draws_the_same_form(lend
     put(hub, "type", {**BERTH, **OWN})
     before = in_force(hub, "type", "Berth")
     form = _get(hub, "rana", "/define/types/Berth/edit")
-    assert "Written in the type&#x27;s text" in form or "Written in the type's text" in form
-    assert 'formaction="/define/types/Berth/make-screen"' in form and "new-screen" not in form
+    assert "make-screen" not in form and "new-screen" not in form   # Nova has made it already (a module's type keeps the button)
     code, head, said = _post(hub, "rana", "/define/types/Berth/make-screen", make="create")
     assert code == 303, said[:2000]
     assert dict(head)["Location"] == "/define/screens/berth-create"   # (made when the type came into force: ``screen_rows.follow``)
@@ -429,4 +446,8 @@ def test_a_type_s_page_says_which_screens_each_specification_shows_it_on(lending
     assert f'href="/records/{SCREENS}/standard"' in page
     said = _get(hub, "rana", f"/records/{ref}")
     assert 'href="/define/screens/lent/edit?for=EquipmentLoan"' in said
+    # and from the type's page: the screen picked there is changed, another is made for that specification, or one for the type alone
+    assert 'href="/define/screens/lent/edit?for=EquipmentLoan"' in page
+    assert f'href="/define/screens/new?for=EquipmentLoan&use=create&in={SCREENS}%2F' in page
+    assert '<a class="btn secondary" href="/define/screens/new?for=EquipmentLoan">New screen for an equipment loan</a>' in page
     assert "new-screen" not in _get(hub, "rana", "/define/types/EquipmentLoan/edit")

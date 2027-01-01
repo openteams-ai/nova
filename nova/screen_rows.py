@@ -315,6 +315,14 @@ def said_of(hub, tid: str) -> list[tuple[str, str | None, bool, str]]:
     return out
 
 
+def made_of(hub, tid: str, sid: str) -> bool:
+    """Whether Nova has made every screen that the screen ``sid`` written in the type ``tid``'s text is shown as."""
+    rt = hub.record_types().get(tid)
+    names = rt and (rt.screens.get(sid) or {}).get("on") or [sid]
+    made = hub.db.get_setting(MADE) or {}
+    return all(f"{tid} {name}" in made for name in names)
+
+
 def _only_an_id(hub, rt, name: str) -> bool:
     """Whether ``name`` is no more than the id of a screen the type draws for its actions, which nothing asks by it."""
     if name in schema.OPS or not (rt.screens.get(name) or {}).get("on"):

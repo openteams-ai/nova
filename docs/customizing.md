@@ -1071,14 +1071,18 @@ its `email` field is narrowed here: write only what changes):
   change, says what holds where a box is left blank, and what the parent requires stays on. **Leave it as ... has it** takes the
   change back. Under a core base (`Page`) a changed field stands where you put it, so title can come first; under another
   record type it stays in that type's order, and a screen gives another.
-- **Screens are not part of a record type.** A screen written in a type's text has a line under **Also written in this type** with
-  **Make it a screen of its own**: that proposes a definition with the same fields, tabs, widths and places, and the type keeps its own.
+- **Screens are not part of a record type.** A screen written in a type's text is made a screen of its own by Nova too
+  (`docs/overlays.md`), and the type's page says which it is. In a type that a module brought it has a line under **Also written in
+  this type** with **Make it a screen of its own**: that proposes a definition with the same fields, tabs, widths and places, and the
+  type keeps its own.
 
 ### Screens
 
 - A screen is made in **Setup, Screens**, on the canvas views are made on. **New screen** asks which type of record it is for, and
   **Edit** on a screen opens it. The record type isn't changed by it. The type's page lists which screens its records are shown on
-  in each space's screen specification.
+  in each space's screen specification, with **Edit** and **New screen for this** beside each, as on the specification, and a
+  **New screen** for the type alone. **Edit as text instead**, over the canvas, opens the screen's JSON, which is also what the
+  page leads to without script.
 - From a screen specification, **Edit** opens the screen picked for a type, and **New screen for this** makes another. It is put into
   that specification once the screen is approved, and that change then waits for the specification's own approval.
 - The fields not on the screen yet are listed beside it (above it where there is less room): click one, or drag it to its place.

@@ -55,14 +55,34 @@ class SpecificationScreens:
                     continue
                 given = effects.rows(said, "screens")
                 held = {r.get("action"): r.get("screen") for r in given if r["type"] == rt.id}
-                slots = "".join(self._screen_slot(name, self._screen_linked(me, rt, name, held.get(name)))
+                change = self._screens_changed_in(me, hub.records.read(*ref.split("/")))
+                slots = "".join(self._screen_slot(name, self._screen_linked(me, rt, name, held.get(name))
+                                                  + self._type_screen_acts(me, rt, name, held.get(name), change))
                                 for name in self._screen_slots(rt, rt.id, given))
                 out.append(f'<li class="spec-line"><span>{self.record_link(ref)}</span><div class="spec-slots">{slots}</div></li>')
+        new = ""
+        if not rt.abstract and self._may_screen(me):
+            new = (f'<p><a class="btn secondary" href="/define/screens/new?{e(urllib.parse.urlencode({"for": rt.id}))}">'
+                   f'New screen for {e(schema.a_an(schema.mid_sentence(rt.label)))}</a></p>')
         if not out:   # no space holds it: what its text says
-            slots = "".join(f'<li>{e(schema.sentence(n))}: {self._screen_linked(me, rt, n, sid)}</li>'
+            slots = "".join(f'<li>{e(schema.sentence(n))}: {self._screen_linked(me, rt, n, sid)}{self._type_screen_acts(me, rt, n, sid, None)}</li>'
                             for n in hub.screen_names(rt) if (sid := hub.shared_screen_of(rt, n)[0]))
-            return f"<h3>Screens</h3><ul>{slots}</ul>" if slots else ""
-        return f'<h3>Screens</h3><ul class="spec-lines">{"".join(out)}</ul>'
+            return f"<h3>Screens</h3>{f'<ul>{slots}</ul>' if slots else ''}{new}" if slots or new else ""
+        return f'<h3>Screens</h3><ul class="spec-lines">{"".join(out)}</ul>{new}'
+
+    def _may_screen(self, me: dict, sid: str = "") -> bool:
+        """Whether ``me`` may open the canvas on a new screen, or on the screen ``sid``, and save it."""
+        from ..hub import HubError
+        try:
+            self._screen_refusal(me, sid)
+        except HubError:
+            return False
+        return True
+
+    def _type_screen_acts(self, me: dict, rt, name: str, held: str | None, ref: str | None) -> str:
+        """``_screen_acts`` on a type's page: a space before it, and nothing for who may propose no screen."""
+        acts = self._screen_acts(me, rt, name, held, ref) if self._may_screen(me) else ""
+        return f" {acts}" if acts else ""
 
     def _screen_linked(self, me: dict, rt, name: str, held: str | None) -> str:
         """The screen a type is shown on under a name, as a link where it is one of its own that the reader may open."""
@@ -83,7 +103,7 @@ class SpecificationScreens:
             return ""
         what = f"{schema.mid_sentence(rt.label)}: {schema.mid_sentence(SLOTS.get(name, name))}"
         out, sid = [], held or rt.shared_screens.get(name)
-        if sid and not self._shut_definition(me, "screen", sid) and self.hub.screen(sid) is not None:
+        if sid and not self._shut_definition(me, "screen", sid) and self.hub.screen(sid) is not None and self._may_screen(me, sid):
             out.append(f'<a href="/define/screens/{e(sid)}/edit?for={e(urllib.parse.quote(rt.id))}" aria-label="Edit the screen of {e(what)}">Edit</a>')
         if ref:
             query = urllib.parse.urlencode({"for": rt.id, "use": name, "in": ref})

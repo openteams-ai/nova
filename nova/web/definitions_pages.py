@@ -324,15 +324,17 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             return ""
         lines = []
         for name, sid, edited, why in got:
+            edit = (f' <a href="/define/screens/{e(sid)}/edit" aria-label="Edit the screen of {e(name)}">Edit it</a>'
+                    if sid and self._may_screen(me, sid) and not self._shut_definition(me, "screen", sid) else "")
             if sid is None:
                 lines.append(f"<li>“{e(name)}” is only in this text, as it can't be a screen of its own: {e(why)}.</li>")
                 continue
             sc = self.hub.screen(sid)
             link = f'<a href="/define/screens/{e(sid)}">{e(sc.title if sc else sid)}</a>' if not self._shut_definition(me, "screen", sid) else "a screen you may not open"
             lines.append(f"<li>“{e(name)}” is the screen {link}, edited since: where a screen specification names it, what it shows "
-                         f"counts, and not what this text says.</li>" if edited else
+                         f"counts, and not what this text says.{edit}</li>" if edited else
                          f"<li>“{e(name)}” is also the screen {link}. A change here is written into it. Once the screen itself is edited, "
-                         f"it is shown as it was left.</li>")
+                         f"it is shown as it was left.{edit}</li>")
         return ('<div class="card" id="drawn-screens"><h3>Where the screens in this text are now</h3><p>A screen is now a screen of '
                 'its own, which the screen specifications name.</p><ul>' + "".join(lines) + "</ul></div>")
 
@@ -1286,7 +1288,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         saved = known.get(did) if did else None
         if doc.get("owner") == []:  # "Another record" with none picked yet
             problems = ["owner: choose which records, under Kept in" if p.startswith("owner:") else p for p in problems or []]
-        body = render_builder(doc, fresh=fresh, written=set(saved.screens) if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
+        body = render_builder(doc, fresh=fresh, written={s for s in saved.screens if not screen_rows.made_of(self.hub, did, s)} if saved is not None else set(), did=did, types=types, classes=classes, module_fields=mod_fields,
                               froms={t: hub.origin("type", t) for t in types},
                               summaries={t: rt.summary for t in types if (rt := known.get(t) or schema.bases().get(t)) is not None},
                               problems=self.told(problems or []), note=note, notice=notice, ok=ok, focus=focus, labels=labels,
