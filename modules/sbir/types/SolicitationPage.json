@@ -18,9 +18,6 @@
   "workflow": {
     "id": "sbir-solicitation-page"
   },
-  "instead_of": {
-    "dms-page-changed": "sbir-page-changed"
-  },
   "summary": "An agency's page for one SBIR solicitation: Nova reads it every day and gives the SBIR lead a task to update the template when it changes.",
   "field": [
     {

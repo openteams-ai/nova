@@ -16,8 +16,7 @@ REFUSED = ["view sbir-batches", "workflow sbir-batch", "workflow sbir-submission
 PARTIAL = {
     "type SbirBatch": ["workflow"],
     "type SbirPackage": ["workflow"],
-    "type SolicitationPage": ["instead_of"],
-    "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],
+        "view sbir-submissions": ["who it is for: saved on its page, not from a chat"],
     "view sbir-month": ["who it is for: saved on its page, not from a chat"],
     "view sbir-solicitations": ["who it is for: saved on its page, not from a chat"],
 }

@@ -43,8 +43,8 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 
 | What | Lines | In today? | Waits for |
 |---|---|---|---|
-| types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage without `instead_of`; its workflow is named in a second change, once that is in; SbirSolicitation's states wait for its workflow) | |
-| types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `made_by`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
+| types Agency, SbirSolicitation, SbirTemplate, SolicitationPage | 465 | yes (SolicitationPage's workflow is named in a second change, once that is in; SbirSolicitation's states wait for its workflow) | |
+| types SbirBatch, SbirPackage | 764 | partly: without `workflow`, `check`; `released` added to `lifecycle.abandoned` | their workflows; G13 |
 | Space field `holds_templates` | 10 | yes | |
 | workflows sbir-page-changed, sbir-solicitation-page | 200 | yes | |
 | workflow sbir-solicitation | 156 | yes, with own/write-profile, supersede-profile, solicitation-text, check-profile | |

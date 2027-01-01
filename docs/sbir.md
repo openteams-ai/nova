@@ -592,7 +592,7 @@ Before it was a module the work was the openteams overlay's own (up to its versi
 `pack.json`; [overlays.md](overlays.md), "Handing definitions over to a module"): the types keep their ids, and the workflows, skills, views and actions called `openteams-sbir-...` and `openteams.sbir-...` are the
 module's `sbir-...` and `sbir....`. Records, keys, history and signatures stay as they are, and so does what each group may do. Two definitions the overlay kept in place of
 document control's own go back to document control: private spaces are its own now, and a solicitation's page that changed is asked about by the module's `sbir-page-changed`
-(`SolicitationPage` says so, `instead_of`), while a watched page of any other kind gets document control's `dms-page-changed`.
+(it says so, `stands_in`), while a watched page of any other kind gets document control's `dms-page-changed`.
 
 An overlay on a version before 52 also has steps of its own that no upgrade takes, because an upgrade adds groups, settings, code and new skills, and changed workflows
 and types, but adds no agent. The versions below are the openteams overlay's. Where a step says to approve what an upgrade proposed: Nova proposes only what the organization

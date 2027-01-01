@@ -1,6 +1,6 @@
 {
   "remark": [
-    "Runs in place of document control's dms-page-changed (SolicitationPage says so): started when the clock's reading of a solicitation page finds that its",
+    "Runs in place of document control's dms-page-changed (stands_in): started when the clock's reading of a solicitation page finds that its",
     "text changed. The SBIR lead or manager picked on the record gets the task, with what changed on the record and the SBIR submission",
     "template opened beside it. The person revises the template under document control (Revise, a reason, review, release), then chooses",
     "Updated; or To draft RFP / To final RFP, which also move the page on; or No change needed, with a comment.",
@@ -10,6 +10,9 @@
   "title": "The solicitation's page changed: update the template",
   "summary": "A solicitation's page changed: its SBIR lead sees what changed and either updates the SBIR submission template (then Updated, or To draft RFP / To final RFP when the page went to a new stage) or says that nothing needs to change.",
   "record": "SolicitationPage",
+  "stands_in": {
+    "SolicitationPage": "dms-page-changed"
+  },
   "trigger": {
     "event": "record.updated:SolicitationPage",
     "when": "record.changes != null and record.changes > 0 and record.changes != before.changes",
