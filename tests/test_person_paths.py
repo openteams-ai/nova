@@ -44,6 +44,9 @@ class Desk:
         self.reads.append(refs)
         return {f"Member/{i}": m for i, m in self.db.members.items() if f"Member/{i}" in refs}
 
+    def _worked_out(self, key, work):
+        return {}   # no permission specification says anything of a field here
+
     def record_type(self, tid):
         return self.types.get(tid)
     record_type_for_reading = record_type

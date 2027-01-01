@@ -14944,13 +14944,27 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.workflows():
             wf = row["workflow"]
             out[f"the workflow {wf.title}"] = {*self._own_action_problems(wf), *self._block_problems(wf, approving=True),
-                                              *self._taken_problems(wf)}
+                                              *self._taken_problems(wf), *self._kept_apart_problems(wf)}
+            try:   # (what reads a person through the record, in a condition, a placeholder or a gate)
+                self.check_workflow(row["row"]["source"], approving=True)
+            except wfmod.DefinitionError as exc:
+                out[f"the workflow {wf.title}"] |= set(exc.problems)
             for s in wf.steps:
                 block = self._block_to_check(s.block, True) if s.block and wf.record else None
                 if block is None or block.protocol is None or block.runtime == "prompt":
                     continue
                 said = out.setdefault(f"the block {block.title}", set())
                 said |= {p for rt in filter(None, map(self.record_type, self.of_base(wf.record))) for p in self.block_carries(block, rt)}
+        return out
+
+    def _kept_apart_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """The steps that would be stopped at the write, as the fields are limited (``agent_writes.kept_apart``)."""
+        out = []
+        for s in (*wf.steps, *wf.on_cancel):
+            if s.action in agent_writes.KEEPS_WORDS and wf.record:
+                why = agent_writes.kept_apart(self, s.params, {"record": f"{wf.record}/-"},
+                                              agent_writes.written_type(s, f"{wf.record}/-", s.params or {}))
+                out += [f"step {s.id}: {why}"] if why else []
         return out
 
     def _block_to_check(self, bid: str, approving: bool) -> blockmod.Block | None:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import difflib
 
-from . import expr, schema
+from . import expr, field_lines, schema
 from .people import MEMBER_TYPE, is_member_type
 from .workflows import TEMPLATE
 
@@ -66,7 +66,7 @@ def members_type(type_of):
 
 def steps(hub, rt, path: str, *, apart: bool = False) -> list[dict]:
     """The fields ``path`` goes through: the record's, that names a person, then those of the members' records. ValueError, in
-    words, for one that can't be read. ``apart``: a field with an access list of its own is read too, by who may see it."""
+    words, for one that can't be read. ``apart``: a field that not everyone may read is read too, by who may see it."""
     head, *rest = path.split(".")
     first = person_field(rt, head)
     if first is None:
@@ -85,10 +85,15 @@ def steps(hub, rt, path: str, *, apart: bool = False) -> list[dict]:
             raise ValueError(f"a member has no field {name!r}" + (f' (did you mean "{near[0]}"?)' if near else ""))
         if f.get("list") or "*" in f["path"] or f["type"] in ("table", "list"):
             raise ValueError(f"{said([*out, f])} may be several values, and this reads one")
-        if not apart and f in members.classed_fields:
+        if not apart and f["name"] in _not_everyones(hub, members):
             raise ValueError(f"only some may see {said([*out, f])}, and what is written here holds for everyone")
         out.append(f)
     return out
+
+
+def _not_everyones(hub, members) -> set[str]:
+    """The names of the members' fields that not everyone who reads a record may read (``field_lines.guarded``)."""
+    return {f["name"] for f in field_lines.guarded(hub, members)}
 
 
 def in_database(type_of, rt, path: str) -> tuple[dict, dict | None, object]:
@@ -142,8 +147,9 @@ def offered(hub) -> list[list[str]]:
     """The people a workflow about any record may name, for its editor: ``[path, words]``, whom every record names and whom their
     own record names (their manager)."""
     members = members_type(hub.record_type)
+    kept = _not_everyones(hub, members) if members else set()
     theirs = [f for f in (members.fields if members else ()) if f["type"] == "member" and not f.get("list") and f.get("by") != "account"
-              and f not in members.classed_fields]
+              and f["name"] not in kept]
     return [[f"record.{f['name']}", said([f])] for f in EVERY] + [[f"record.{f['name']}.{g['name']}", said([f, g])] for f in EVERY for g in theirs]
 
 

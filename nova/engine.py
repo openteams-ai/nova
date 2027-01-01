@@ -4506,6 +4506,11 @@ class Engine:
         quoting, self._local.quoting = getattr(self._local, "quoting", None), (run, step)
         try:
             with self.hub.reading_as(None), acting.at_a_page(None):
+                if step.action in agent_writes.KEEPS_WORDS:   # (a field limited since the workflow was approved)
+                    refs = {"record": str(run.get("record") or ""), "each_record": str(self.each_now() or "")}
+                    if why := agent_writes.kept_apart(self.hub, step.params, refs,
+                                                      agent_writes.written_type(step, run.get("record"), params or {})):
+                        raise ValueError(why)
                 if found := agent_writes.copying(self, run, step, params):
                     with self.hub.db:
                         return agent_writes.copy_on(self, run, step, params, found, lambda: fn(self, run, step, params, actor) or {})
