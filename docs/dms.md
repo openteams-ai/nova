@@ -373,6 +373,7 @@ an Excel copy keeps its mark.
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
 approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`), then
 the documents left blank and the figures drawn (both below).
+A document marked as a template is not warned of: its fields are meant to be empty (#792).
 
 ## A template found by its name in the space (version 134)
 

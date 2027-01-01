@@ -532,6 +532,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     For a package, before all of that, the documents in it that hold what an agent wrote and nobody has read
     (:func:`unread_lines`): for one document, Nova itself says it.
 
+    A document marked as a template is not listed as still to fill: its fields are meant to be empty.
+
     Then, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84). Last,
     the figures Nova drew for the revision that is decided (:func:`figures_drawn`)."""
     hub = engine.hub
@@ -554,7 +556,7 @@ def _still_to_fill(hub, ref: str, member: dict, one: bool) -> list[str]:
         return more   # a template's fields are there to be filled in what is made from it
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
-    left = [r for r, d in docs.items() if not hub.marked(d, "in_force")
+    left = [r for r, d in docs.items() if not d.get("template") and not hub.marked(d, "in_force")
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
         return more
