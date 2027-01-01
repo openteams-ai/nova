@@ -7,4 +7,4 @@ def run(input, nova):
     words = [{"key": ref}, " “", {"title": ref}, "”", said]
     groups = ("sbir-lead", "sbir-manager") if input["params"].get("managers") else ("sbir-lead",)
     return {"notices": [{"to": {"group": group}, "ref": ref, "text": words} for group in groups],
-            "output": {"summary": "Told the lead and managers." if len(groups) > 1 else "Told the lead."}}
+            "output": {"summary": f"A notice goes to the SBIR lead group{' and the managers' if len(groups) > 1 else ''}, each who may open it."}}

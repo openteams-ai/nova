@@ -468,3 +468,8 @@ with `own/facts-agent` standing for the bid workbook. It differs, beside what ea
   in its condition: an own action that a condition skips leaves its earlier answer (`begin-again` asks `pick-changes.improve` again).
 - **Submitted, the agency's answer, withdrawn after the release:** the module's work, fields and order. `own/tell` says the answer as
   the module's does.
+- The telling step's history says which groups a notice goes to, not the names of who got it (an own action is not told who may open
+  the submission).
+- The module's `test_sbir_submission.py` on the organization's own (2027-01-01): 44 of 89 pass as they are, 68 where the test says the
+  drafts were read and passes over the note of no deep research. The other 21 fail on what is named above (gaps in the document, the
+  notice step's words) or reach into the module's own actions, providers, guards and upgrade.
