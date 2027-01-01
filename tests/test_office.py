@@ -1245,6 +1245,8 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     stub = ("const AFTER=" + json.dumps(after).replace("</", "<\\/") + ", NEW=" + json.dumps(second) + ";"
             "window.asked=[];"
             "window.fetch=(u,o)=>{asked.push(u);const h=(o&&o.headers)||{};"
+            # a card whose list is asked for once the page is drawn is answered its rows: answered the page, it would ask without end
+            "if(String(u).includes('/listed/'))return Promise.resolve({ok:true,text:()=>Promise.resolve('<p>Rows</p>')});"
             f"if(String(u)==={json.dumps(url)})return Promise.resolve(h['If-None-Match']===NEW"
             "?{status:304,ok:false,headers:new Headers()}:{status:200,ok:true,headers:new Headers({ETag:NEW})});"
             "return Promise.resolve({status:200,ok:true,headers:new Headers(),text:()=>Promise.resolve(AFTER)});};")
@@ -1265,7 +1267,7 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
             "all('[data-grid-remove]')]};};"
             "setTimeout(()=>{const wired=used();document.getElementById('out').textContent=JSON.stringify({wired,was,now:[tabs(),head()],"
             "same:frame===document.querySelector('iframe.doc-office')&&frame.getAttribute('src')===src,"
-            f"pages:asked.filter((u)=>String(u)!=={json.dumps(url)}&&!String(u).includes('/saves')).length}});}},20000);")
+            f"pages:asked.filter((u)=>String(u)!=={json.dumps(url)}&&!String(u).includes('/saves')&&!String(u).includes('/listed/')).length}});}},20000);")
     doc = ("<!doctype html><meta charset=utf-8><body>" + main(before) + "<pre id=out></pre>"
            f"<script>{stub}</script><script>{assets.JS}</script>"
            "<script>window.addEventListener('load',()=>{" + look + "});</script>")
