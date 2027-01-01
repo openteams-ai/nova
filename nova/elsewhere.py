@@ -157,7 +157,7 @@ class Elsewhere:
         for seq, a in list(acts.items()):
             run, wf = self.run(a["run_id"]), view.workflow_of_run(a["run_id"])
             cut = self.hub._told_through(self.viewer, run["record"])   # a draft of the other record they have no part in
-            if wf is None or not view.step_visible(wf, a["data"].get("step"))[0] or view.run_withheld(run) or view.run_names_kept(run) \
+            if wf is None or not view.step_visible(wf, a["data"].get("step"))[0] or view.run_withheld(run) or view.run_names_kept(run) or view.record_kept(run, a["data"].get("step")) \
                     or cut and cut[1] is not None and seq >= cut[1]:
                 del acts[seq]
         runs = sorted({a["run_id"] for a in acts.values()})

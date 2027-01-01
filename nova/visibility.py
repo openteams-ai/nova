@@ -1313,6 +1313,7 @@ class Viewer:
         self._items: dict[str, bool] = {}
         self._messages: dict[str, bool] = {}
         self._own: dict[tuple, list[str] | None] = {}
+        self._record_shut: dict[str, bool] = {}
         self._keyed: dict[str, list[str]] = {}   # a key or a number in an event's words -> the records that have or had it
         self._actors: dict[str, bool] = {}
         self._reach = _memo(hub, member, reach) if reach else None  # one Reach for this page's worth of events, remembering what it was asked
@@ -1427,10 +1428,29 @@ class Viewer:
             self._wf[key] = (wf, input_classes(self.hub, wf))
         return self._wf[key][1]
 
+    def record_kept(self, run: dict | None, sid: str | None = None, actor: str | None = None) -> list[str] | None:
+        """The one question for what a step of ``run`` answered, was given or went wrong with, which is told only to whoever may open the
+        record the run is about: the class of that record where the member may not and the words are not their own (``actor``: whose event
+        holds them; else who answered the step), else None. What else is kept from them is asked apart (``own_missing``)."""
+        ref = str((run or {}).get("record") or "")
+        if "/" not in ref or not self.me or _sees_all(self.me):
+            return None
+        if ref not in self._record_shut:
+            self._record_shut[ref] = bool(self.hub.closed_record(self.me, ref, self.reach()) or kept_by_reach(self.hub, self.me, ref, self.reach()))
+        if not self._record_shut[ref] or actor is not None and actor == self.me.get("id"):
+            return None
+        for got in ((run.get("ctx") or {}).get(sid), (run.get("steps") or {}).get(sid)):
+            if isinstance(got, dict) and got.get("by") == self.me.get("id"):
+                return None
+        rtype = ref.partition("/")[0]
+        return [self.hub.context_class(rtype) or rtype]
+
     def input_told(self, run: dict) -> tuple[dict, list[str] | None]:
         """The run's input without what may hold a field's value the member may not read (``input_classes``) and did not type;
         and the schemes that needs: None when nothing is left out, an empty list when the workflow's version can't be read."""
         wf, given = self.workflow_of_run(run["id"]), (run.get("ctx") or {}).get("input") or {}
+        if given and run.get("started_by") != (self.me or {}).get("id") and (kept := self.record_kept(run)):
+            return {}, kept
         if wf is None:
             return {}, [] if given else None
         kept = {n: m for n, cs in self.held(wf).items() if n in given and (m := self.missing(cs, wf.under)) and not self._typed(run, wf, n)}
@@ -1583,6 +1603,7 @@ class Viewer:
     # what an own action's step or event may say that quotes a value it was given; any automation's, of an input it was given
     OWN_SAID = ("log", "traceback", "error", "params")
     GIVEN_SAID = (*OWN_SAID, "output")
+    ANSWERED = ("outcome", "comment", "note", "problems", "reason", "filled", "left_empty")   # what else an answer is told in
 
     def given_missing(self, run: dict | None, wf: Workflow | None, sid: str | None) -> list[str] | None:
         """The schemes of the inputs the step ``sid`` was given, and of what its block took of the record (``block_classes``), that
@@ -1598,11 +1619,13 @@ class Viewer:
             self._own[key] = self.missing(block_classes(self.hub, run, step) or set(), wf.under)
         return sorted({*self.missing(given_classes(wf, step, self.held(wf)), wf.under), *(self._own.get(key) or ())}) or None
 
-    def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> list[str] | None:
+    def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict, actor: str | None = None) -> list[str] | None:
         """The schemes that ``data`` (the state of the step ``sid`` of ``run``, or an event about it) holds words of and the
         member may not read. None when there is nothing to withhold: it holds no such words (``OWN_SAID``), it is no own
         action's and was given no such input (``given_missing``), or they read it all. An empty list when which schemes can't
         be known: withheld from everyone."""
+        if kept := self.record_kept(run, sid, actor):
+            return kept if any(data.get(k) for k in (*self.GIVEN_SAID, *self.ANSWERED)) else None
         given = self.given_missing(run, wf, sid)
         worked = self.worked_from_missing(run, wf, sid)
         if not any(data.get(k) for k in (self.OWN_SAID if given is None and worked is None else self.GIVEN_SAID)):
@@ -1640,13 +1663,15 @@ class Viewer:
             return "the reason isn't shown: the version of the action that ran can't be read"
         return f"you need access to {', '.join(self.hub._class_label(c) for c in missing)} to see why"
 
-    def own_kept(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> dict:
+    def own_kept(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict, actor: str | None = None) -> dict:
         """``data`` (a step's state, or an event's data) without what an automation says of a value the member may not read
         (``own_missing``); its error, in words that quote nothing."""
-        missing = self.own_missing(run, wf, sid, data)
+        missing = self.own_missing(run, wf, sid, data, actor)
         if missing is None:
             return data
         gone = self.OWN_SAID if self.given_missing(run, wf, sid) is None and self.worked_from_missing(run, wf, sid) is None else self.GIVEN_SAID
+        if self.record_kept(run, sid, actor):
+            gone = (*self.GIVEN_SAID, *self.ANSWERED)
         return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
                 if k not in gone or (k == "error" and v)}
 
@@ -1789,11 +1814,11 @@ class Viewer:
                         else self.hub.restrictions.note(self._withheld_subject))
                 return {**ev, "data": {**keep, "hidden": said.lower()}}
             run = self.run(ev["run_id"]) if ev.get("run_id") else None
-            missing = self.own_missing(run, wf, sid, data) if run else None
+            missing = self.own_missing(run, wf, sid, data, ev.get("actor")) if run else None
             if missing is not None:  # what an automation said of what it was given
                 said = (f"content needs access to: {', '.join(missing)}" if missing
                         else "content of an action whose version can't be read")
-                return {**ev, "data": {**self.own_kept(run, wf, sid, data), "hidden": said}}
+                return {**ev, "data": {**self.own_kept(run, wf, sid, data, ev.get("actor")), "hidden": said}}
             return ev
         keep = {k: data[k] for k in ("step", "action", "workflow", "version", "title", "type", "signed", "message",
                                      "channel", "how", "status", "with", "over") if k in data}

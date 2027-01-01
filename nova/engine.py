@@ -6128,7 +6128,11 @@ class Engine:
         item = self.wait_given(member, self.item_told(member, self._answers_readable(member, item), reach, viewer), viewer)
         if person:
             item = self._history_given(member, item, viewer)
-        if item.get("kind") == "notice" or (person and (item.get("output") is None or made == item.get("step_id"))):
+        if item.get("kind") == "notice":
+            return item
+        if person and item.get("kind") != "hold" and viewer.record_kept(viewer.run(item["run_id"]), made):   # answered about a record they may not open (a hold's output is ids)
+            item = {**item, "output": None, "agent_draft": None}
+        if person and (item.get("output") is None or made == item.get("step_id")):
             return item
         wf = viewer.workflow_of_run(item["run_id"])
         if person:
@@ -6156,7 +6160,11 @@ class Engine:
         hist = item.get("history") or []
         if member is None or not hist:
             return item
-        wf = viewer.workflow_of_run(item["run_id"])
+        wf, run = viewer.workflow_of_run(item["run_id"]), viewer.run(item["run_id"])
+        told = [{k: v for k, v in e.items() if k not in visibility.Viewer.ANSWERED} if e.get("by") != member["id"] and viewer.record_kept(run, e.get("step"))
+                else e for e in hist]
+        if told != hist:
+            hist, item = told, {**item, "history": told}
         shown = {sid: bool(wf and viewer.step_visible(wf, sid)[0]) for sid in {e["step"] for e in hist if e.get("step")}}
         if all(shown.values()):
             return item

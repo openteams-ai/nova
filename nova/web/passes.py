@@ -57,7 +57,7 @@ class PassPages:
             got = (run.get("ctx") or {}).get(s.id)
             if s.kind != "gate" or not isinstance(got, dict) or not got.get("outcome"):
                 continue
-            if not viewer.step_visible(wf, s.id)[0]:
+            if not viewer.step_visible(wf, s.id)[0] or viewer.record_kept(run, s.id):
                 continue
             if best is None or (got.get("event") or 0) > (best["answer"].get("event") or 0):
                 best = {"step": s, "answer": got}

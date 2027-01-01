@@ -3526,7 +3526,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             out = item["output"] or {}
             ok, missing = (True, [])
             if item["kind"] != "notice":
-                ok, missing = Viewer(self.hub, me).step_visible(wf, item["step_id"])
+                viewer = Viewer(self.hub, me)
+                ok, missing = viewer.step_visible(wf, item["step_id"])
+                if kept_of := viewer.record_kept(run, item["step_id"]):
+                    ok, missing = False, kept_of
             shown = self._output_html(out, me, run) if ok else f'<p class="muted">Content needs access to: {e(", ".join(self._class_name(c) for c in missing))}</p>'
             main.append(f'<div class="section"><h2>Result</h2><div class="card">{shown}</div></div>')
         elif item["kind"] == "notice":
@@ -3692,8 +3695,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         if not hist:
             return ""
         viewer = Viewer(self.hub, me)
-        rows = []
+        run, rows = viewer.run(item["run_id"]), []
         for h in hist:
+            if h.get("by") != me["id"] and viewer.record_kept(run, h.get("step")):
+                h = {k: v for k, v in h.items() if k not in viewer.ANSWERED}
             if not h.get("step") or not viewer.step_visible(wf, h["step"])[0]:   # (one with no step: ``Engine._history_given``)
                 rows.append('<tr><td colspan="4" class="muted">A step you may not see</td></tr>')
                 continue
@@ -4645,6 +4650,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                 detail = f'<div class="muted">{e(viewer.run_withheld(run))}</div>'
             elif st["state"] == "done" and isinstance(out, dict) and named:
                 detail = ""
+            elif st["state"] == "done" and (kept_of := viewer.record_kept(run, s.id)):
+                detail = f'<div class="muted">result needs access to: {e(", ".join(kept_of))}</div>'
             elif st["state"] == "done" and isinstance(out, dict):
                 ok, missing = viewer.step_visible(wf, s.id)
                 if ok:
