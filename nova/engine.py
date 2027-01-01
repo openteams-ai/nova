@@ -8041,18 +8041,24 @@ class Engine:
         try:
             return self._step_view(member, item, run, wf, step)
         except Withheld as exc:
-            self._given_back(member, item, str(exc), at_once=isinstance(exc, NotAllowed))
+            self._given_back(member, item, str(exc), at_once=isinstance(exc, NotAllowed), page=getattr(exc, "page", ""))
             raise
 
-    def _given_back(self, member: dict, item: dict, why: str, *, at_once: bool = False) -> None:
+    def _given_back(self, member: dict, item: dict, why: str, *, at_once: bool = False, page: str = "") -> None:
         """An agent's work whose step may not give it what it was to be given goes back with the reason, so a person reads why and can take it;
         after as many times as an answer is refused, it goes to people. ``at_once``: it goes to people now, and the person who set the run
-        going is told where the work did not go to them."""
+        going is told where the work did not go to them. ``page``: that of an action that failed, told to the policy owners once it goes to
+        people."""
         if item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
             return
         before = sum(1 for e in self.hub.db.events.find({"subject": f"item:{item['id']}", "action": {"$in": ["item.released", "item.escalated"]}})
                      if (e.get("data") or {}).get("withheld"))
         left = self.release(member, item["id"], why, escalate=at_once or before + 1 >= self.MAX_REFUSED_AGENT, withheld=True)
+        if page and left["persons_only"]:
+            run, _, step = self.step_of(left)
+            for owner in self.hub.policy_owners():
+                if self._sees(run)(owner["id"]):
+                    self._notice(run, step, f"{step.title}: {why}. The action's page is {page}.", assignee=owner["id"])
         if not at_once:
             return
         run, _, step = self.step_of(left)

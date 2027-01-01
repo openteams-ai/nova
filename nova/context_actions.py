@@ -846,7 +846,7 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
     from . import provided
     key = key_in(entry)
     stands_for = provided.name_of(key) if version else ""   # a version of a module's provider: the one the run began with, in force or not
-    got = None
+    got, answered = None, False
     try:
         if provided.name_of(key) and not version:   # (a version of a module's provider is given where the provider is named, never by hand)
             raise _Bad("by hand")
@@ -868,6 +868,7 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
                 step=step.id)
         else:
             answer, answers, record, block = worked_out(engine, a, version, ref, member, asksmod.Shows, of_run=run, step=step.id)
+        answered = True
         out = held(answer)
     except Exception as exc:  # noqa: BLE001 - whatever went wrong is not said: it may hold what a record says
         log.warning("%s could not be worked out for %s on step %s of run %s: %s", key, member["id"], step.id, run.get("id"),
@@ -878,6 +879,12 @@ def shown(engine, run: dict, step, member: dict | None, entry: str, item: dict |
                 from .hub import NotAllowed
                 raise NotAllowed(f"“{title}” could not be worked out: {why}") from None
             return _without(f"“{title}” could not be worked out, so this step is shown without it: {why}")
+        # a fault of the action's own (its code, its answer): another try of an agent's is no better, so the work goes back and is counted. A
+        # run stopped by the clock may only be a busy machine's: one that uses up its own time is stopped for that, and counts
+        faulty = answered or isinstance(exc, actionsmod.ActionRefused) and "ran longer than" not in str(exc)
+        if faulty and member.get("kind") == "agent":
+            from .hub import Faulty
+            raise Faulty(f"“{title}” could not be worked out", f"/actions/{key}") from None
         line = f"“{title}” could not be worked out, so this step is shown without it."
         if member.get("kind") == "agent":
             from .hub import ProviderMissing

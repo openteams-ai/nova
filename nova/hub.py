@@ -234,6 +234,15 @@ class NotAllowed(Withheld):
     people at once, and whoever set it going is told."""
 
 
+class Faulty(Withheld):
+    """An agent's step can't be worked out because the action that shows it failed: the work goes back, and after some tries to people.
+    ``page``: the action's, which policy owners are told then."""
+
+    def __init__(self, message: str, page: str):
+        super().__init__(message)
+        self.page = page
+
+
 class Conflict(Invalid):
     """The thing changed since the caller read it. ``who``: the name of whoever changed it, where it is known."""
     status = 409

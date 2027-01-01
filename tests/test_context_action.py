@@ -176,7 +176,7 @@ WRONG = "def run(input, nova):\n    return {'sections': [{'title': 'x', 'html': 
 
 
 @pytest.mark.parametrize("code", [FAILS, KEEPS, WRONG])
-def test_a_failing_action_leaves_a_line_for_a_person_and_an_agent_waits(made, code):
+def test_a_failing_action_leaves_a_line_for_a_person_and_refuses_an_agent(made, code):
     hub, refs = made
     run = started(hub, refs)
     approved(hub, showing(code=code))
@@ -702,3 +702,55 @@ def test_a_refusal_for_what_is_not_here_yet_says_what_to_do_first(made):
     source = json.loads(looking())
     source["edge"][0]["do"] = [{"id": "tell", "action": "own.nothing"}]
     assert any("'own.nothing': one of your organization's own is approved before the workflow" in p for p in refused(hub, json.dumps(source)))
+
+
+def taken_by_the_agent(hub, run):
+    set_access(hub, "look", start=M(hub, "amara")["roles"], exits={"finish": M(hub, AGENT)["roles"]})
+    return item(hub, run, "look")["_id"]
+
+
+def try_it(hub, iid):
+    hub.engine.claim(M(hub, AGENT), iid)
+    with pytest.raises(ProviderMissing):
+        hub.engine.context(M(hub, AGENT), iid)
+    return hub.db.items.get(iid)
+
+
+def told_of_the_page(hub, run) -> list[str]:
+    return sorted(i["assignee"] for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if "/actions/own.show" in str(i.get("title")))
+
+
+@pytest.mark.parametrize("code", [FAILS, KEEPS, WRONG])
+def test_work_whose_action_fails_goes_back_and_after_a_few_tries_to_people_and_policy_owners_are_told_the_page(made, code):
+    hub, refs = made
+    run = started(hub, refs)
+    approved(hub, showing(code=code))
+    iid = taken_by_the_agent(hub, run)
+    for turn in range(1, hub.engine.MAX_REFUSED_AGENT + 1):
+        kept = try_it(hub, iid)
+        assert (kept["status"], kept["claimed_by"], bool(kept["persons_only"])) == ("open", None, turn == hub.engine.MAX_REFUSED_AGENT)
+        assert kept["note"] == "“What is open” could not be worked out"   # never the error's words, nor the page
+        assert bool(told_of_the_page(hub, run)) == (turn == hub.engine.MAX_REFUSED_AGENT)
+    assert told_of_the_page(hub, run) == sorted(m["id"] for m in hub.policy_owners())
+
+
+def test_a_run_stopped_by_the_clock_and_an_action_not_in_force_wait_and_one_that_used_up_its_own_time_counts(made, monkeypatch):
+    hub, refs = made
+    run = started(hub, refs)
+    iid = taken_by_the_agent(hub, run)
+    stopped = {}
+
+    def stop(*a, **k):
+        raise actions.ActionRefused(stopped["why"])
+    monkeypatch.setattr(actions, "run_sandboxed", stop)
+    stopped["why"] = "the action ran longer than 5 seconds and was stopped"
+    assert try_it(hub, iid)["status"] == "claimed"
+    with monkeypatch.context() as gone:
+        gone.setattr(context_actions, "in_force", lambda *a: None)
+        with pytest.raises(ProviderMissing):
+            hub.engine.context(M(hub, AGENT), iid)
+    assert hub.db.items.get(iid)["status"] == "claimed"
+    stopped["why"] = "the action stopped without an answer: it used more than its CPU or memory allowance"
+    with pytest.raises(ProviderMissing):
+        hub.engine.context(M(hub, AGENT), iid)
+    assert hub.db.items.get(iid)["status"] == "open"
