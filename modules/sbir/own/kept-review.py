@@ -45,8 +45,11 @@ def part_of(blocks):
 def sections(blocks, ids, ident):
     """The review's summary of the month and the topic's own section, each "" when the review has none."""
     start = next((n for n, b in enumerate(blocks) if b["level"] and holds(b["text"], ident)), None)
-    if start is None:
-        return "", ""
+    if start is None:   # only what stands before the topics' level: a heading that lost its number is not told from the summary otherwise
+        level = next((b["level"] for b in blocks if b["level"] and any(holds(b["text"], i) for i in ids)), None)
+        if level is None:
+            return "", ""
+        return words_of(blocks[:next(n for n, b in enumerate(blocks) if b["level"] >= level)])[:SUMMARY_CAP], ""
     end = next((n for n in range(start + 1, len(blocks)) if blocks[n]["level"] and blocks[n]["level"] <= blocks[start]["level"]), len(blocks))
     first = next(n for n, b in enumerate(blocks) if b["level"] and any(holds(b["text"], i) for i in ids + [ident]))
     top = next((n for n in range(first - 1, -1, -1) if blocks[n]["level"] and not blocks[n + 1]["level"]), 0)
@@ -111,10 +114,8 @@ def run(input, nova):
         if found := brief(blocks, ident):
             out.append({"title": "research", "text": BRIEF_MARK + "\n\n" + cut(found, BRIEF_CAP)})
     summary, section = sections(review, ids, ident) if ident else ("", "")
-    if not section:   # no heading of the review holds this topic's number
-        out += [{"title": "note", "text": f"This topic's section of the review was not found (no heading holds {ident or 'its number'}): "
-                                          "the whole review is shown, every topic's section in it."},
-                {"title": "review", "text": cut(words_of(review), REVIEW_CAP)}]
-        return {"sections": out}
     out += [{"title": "summary", "text": summary}] if summary.strip() else []
+    if not section:   # no heading of the review holds this topic's number
+        return {"sections": out + [{"title": "note", "text": f"This topic's section of the review was not found (no heading holds "
+                                                           f"{ident or 'its number'}): no topic's section is shown."}]}
     return {"sections": out + [{"title": "section", "text": section}]}

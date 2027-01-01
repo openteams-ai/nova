@@ -398,13 +398,13 @@ def test_the_topic_whose_section_is_the_last_one_is_found_past_the_old_whole_rev
     assert "Fit: strong. Recommended: yes. Reason: " in got["assessment"]
 
 
-def test_a_review_with_no_section_for_the_topic_is_given_whole_with_a_note_that_says_so(firm):
+def test_a_review_with_no_section_for_the_topic_gives_the_month_s_summary_a_note_and_no_topic_s_section(firm):
     markdown = REVIEW.format(pad="").replace("DEMO-C01-01: Lantern tools", "Lantern tools (no number here)")
     got = own_review(firm, markdown)["DEMO-C01-01"]
-    assert got["found"] and got["whole"] is True and "section" not in got and "summary" not in got
+    assert got["found"] and set(got) == ANSWER - {"section"} | {"note"}
     assert got["note"].startswith("This topic's section of the review was not found") and "DEMO-C01-01" in got["note"]
-    assert got["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
-    assert all(w in got["review"] for w in ("heron", "walrus", "pelican", "otter"))     # the whole review, every topic's section in it
+    assert got["summary"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "quiet month" in got["summary"]
+    assert not [w for w in ("heron", "walrus", "pelican", "otter") if w in json.dumps(got)]   # no topic's section, its own unnumbered one neither
     assert "Fit: strong. Recommended: yes. Reason: " in got["assessment"]
 
 

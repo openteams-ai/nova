@@ -149,13 +149,18 @@ def _sections(blocks: list[dict], ids: list[str], ident: str) -> tuple[str, str]
     the words under the nearest heading above the first heading that holds any topic of the batch that has words of its own (a heading
     with a heading straight after it is passed over), from that heading to the first topic heading; with no such heading, the words
     before the first topic heading (a document made from the summary template has the topics table and the accept note above its
-    review, which are not the summary). At most ``SUMMARY_CAP`` characters."""
+    review, which are not the summary). With no section for the topic, the summary is only what stands before the first heading as deep as
+    the topics' headings are: a topic whose heading lost its number is not told from the summary otherwise. At most ``SUMMARY_CAP``
+    characters."""
     def heading(b: dict) -> bool:
         return b.get("level", 0) > 0
 
     start = next((n for n, b in enumerate(blocks) if heading(b) and _holds(b["text"], ident)), None)
     if start is None:
-        return "", ""
+        level = next((b["level"] for b in blocks if heading(b) and any(_holds(b["text"], i) for i in ids)), None)
+        if level is None:
+            return "", ""
+        return _words_of(blocks[:next(n for n, b in enumerate(blocks) if heading(b) and b["level"] >= level)])[:SUMMARY_CAP], ""
     end = next((n for n in range(start + 1, len(blocks)) if heading(blocks[n]) and blocks[n]["level"] <= blocks[start]["level"]), len(blocks))
     first = next(n for n, b in enumerate(blocks) if heading(b) and any(_holds(b["text"], i) for i in ids + [ident]))
     top = next((n for n in range(first - 1, -1, -1) if heading(blocks[n]) and not heading(blocks[n + 1])), 0)
@@ -189,8 +194,8 @@ def provide_kept_review(engine, run, step, member) -> dict:
     recommendation and reason from the batch's row, "found": bool}``, and ``"research"`` when the topic was researched on the web: its own part
     of the document's Research part, marked as outside evidence about the need, the field and the market and never evidence of what
     the company has done (``research.brief_of``). The other topics' sections are left out. When the topic's
-    section cannot be found (no heading of the review holds its number) the whole review is given instead, with ``"whole": true``,
-    ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review the lead dropped
+    section cannot be found (no heading of the review holds its number) there is no ``"section"``: the month's summary is given, with a
+    ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review the lead dropped
     (the outcome of the batch run's ``look`` step), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it
     is not ``per_visit``."""
     from nova import web_access
@@ -221,9 +226,8 @@ def provide_kept_review(engine, run, step, member) -> dict:
     if brief:
         out["research"] = brief
     summary, section = _sections(_lb().research.without(blocks), ids, mine[1]) if mine[1] else ("", "")
-    if not section:   # whole: no heading of the review holds this topic's number
-        return out | {"review": whole, "whole": True,
-                      "note": f"This topic's section of the review was not found (no heading holds {mine[1] or 'its number'}): "
-                              f"the whole review is shown, every topic's section in it."}
-    return out | {"summary": web_access.framed(REVIEW_SOURCE, summary) if summary.strip() else "",
-                  "section": web_access.framed(REVIEW_SOURCE, section)}
+    out["summary"] = web_access.framed(REVIEW_SOURCE, summary) if summary.strip() else ""
+    if not section:   # no heading of the review holds this topic's number
+        return out | {"note": f"This topic's section of the review was not found (no heading holds {mine[1] or 'its number'}): "
+                              f"no topic's section is shown."}
+    return out | {"section": web_access.framed(REVIEW_SOURCE, section)}

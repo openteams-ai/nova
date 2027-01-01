@@ -249,7 +249,7 @@ PROVIDER_GIVES = {
     "sbir-topic": {"of": ["SbirPackage", "SbirBatch"], "asks": False,
         "gives": "the published text of the submission's topic and solicitation, from the batch's copy, or the submission's title where that no longer holds it"},
     "sbir-kept-review": {"of": ["SbirBatch"], "asks": False,
-        "gives": "what the batch's kept review says of the submission's topic (its summary of the month, the topic's section, fit, recommendation, reason and web research), or the whole review, every topic's section, where the topic's is not found; nothing where a limit keeps the batch from more people than the submission"},
+        "gives": "what the batch's kept review says of the submission's topic (its summary of the month, the topic's section, fit, recommendation, reason and web research), or, where the topic's section is not found, the month's summary and that it was not found, and no other topic's section; nothing where a limit keeps the batch from more people than the submission"},
     "sbir-research-topics": {"of": ["SbirBatch"], "asks": False,
         "gives": "the published text of the topics the kept review rated strong or possible, without the rating, the reason or the company's match"},
     "sbir-changes": {"of": ["SbirPackage", "Document"], "asks": False,
