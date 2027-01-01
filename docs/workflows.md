@@ -2966,6 +2966,10 @@ An agent may take work only if its `risk` is within the agent's `max_risk`.
 | medium | it goes ahead, and the agent's sponsor gets a notice |
 | high | it is **held**. The sponsor sees the answer and approves it (it is applied, and signed) or rejects it (the item goes to people with the reason) |
 
+A held answer is decided only by somebody who may open the record it is about: the sponsor, and where the sponsor may not, anyone else in
+Agent sponsors who may open it and reaches what the agent does. With nobody, those in that group see that it waits, and not what it holds, and
+Setup tells the policy owners which agent's work it is, and on what kind of record.
+
 ## Agents and escalation
 
 An agent can take work only when all of these hold:

@@ -212,7 +212,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         waits = flow is not None and any(k for s, k in flow[1].items() if s != setup_flow.IN_FORCE)
         audit = "".join(f'<li><a href="{e(x.href)}">{e(x.label)}</a>: {e(x.about)}.</li>' for heading, lines in sections for x in lines
                         if not x.type)
-        return (self.settings_search_box() + self.closed_spaces_section(me) + self.unopened_work_section(me) + self.org_key_reminder(me) + self.next_steps(me) + self.setup_team(me)
+        return (self.settings_search_box() + self.closed_spaces_section(me) + self.unopened_work_section(me) + self.waiting_holds_section(me) + self.org_key_reminder(me) + self.next_steps(me) + self.setup_team(me)
                 + '<section class="children contents setup-holds" aria-labelledby="contents-h"><h2 id="contents-h">Definitions '
                 f'<span class="count">{sum(sum(n.values()) for _, n in kinds.values())}</span></h2><div class="tablewrap"><table><thead><tr><th scope="col">Kind</th>'
                 + "".join(f'<th scope="col" class="num">{e(words[s])}</th>' for s in states)

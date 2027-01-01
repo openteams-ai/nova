@@ -45,6 +45,7 @@ from . import protocols
 from . import expr
 from . import frames
 from . import gates
+from . import holds
 from . import person_paths
 from . import hooks
 from . import limits
@@ -6050,7 +6051,7 @@ class Engine:
 
     def open_to(self, member: dict, item: dict, run: dict, reach=None) -> bool:
         """Whether the item is one ``member`` may open (``visibility.may_see_item``) or take (``eligibility``)."""
-        if visibility.may_see_item(self.hub, member, item, run, reach):
+        if visibility.may_see_item(self.hub, member, item, run, reach) or holds.waits_for(self.hub, member, item, run):
             return True
         with contextlib.suppress(KeyError):   # (its step is gone from the workflow: nobody takes it)
             return self.eligibility(member, item, reach)[0]
@@ -6297,10 +6298,12 @@ class Engine:
                 yield "this notice is for someone else"
             return
         if item["kind"] == "hold":
+            run = self.run(item["run_id"])
             if member["kind"] != "person":
                 yield "only a person approves an agent's high-risk work"
-            elif not (item["assignee"] == member["id"] or (not item["assignee"] and item["role"]
-                                                           and member["id"] in self._holders(item["role"]))):
+            elif holds.shut(hub, member, run):
+                yield holds.NOT_OPEN
+            elif member["id"] not in holds.asked(hub, item, run):
                 yield "this approval is for the agent's sponsor"
             return
         is_agent = member["kind"] != "person"
@@ -6560,20 +6563,23 @@ class Engine:
             return over and self.people_now(self.step_of(item)[2]) in member["roles"]
         for r in rows:
             item = self._item_row(r)
-            if item["kind"] != "notice" and self.holder(item) != member["id"] and item["role"] not in member["roles"] \
+            run = self.run(item["run_id"]) if item["kind"] == "hold" else None
+            # a hold that asks them, or that they are to see waits for somebody: listed by that, whoever it was given to
+            theirs = run is not None and (member["id"] in holds.asked(self.hub, item, run) or holds.waits_for(self.hub, member, item, run))
+            if not theirs and item["kind"] != "notice" and self.holder(item) != member["id"] and item["role"] not in member["roles"] \
                     and not self._takes_by_exit(member, item) and not taken_over(item):
                 continue
             if not item["role"] and item["kind"] in ("task", "gate") and self.holder(item) not in (None, member["id"]):
                 continue  # work no group holds (everyone takes it), given to one person (their own reading): listed to them alone
-            run = self.run(item["run_id"])
-            if run["record"] and kept_by_reach(self.hub, member, run["record"], reach) and not (
+            run = run or self.run(item["run_id"])
+            if not theirs and run["record"] and kept_by_reach(self.hub, member, run["record"], reach) and not (
                     item["kind"] in ("task", "gate") and member["id"] in (item["assignee"], item.get("claimed_by"))
                     and not reach.limit_kept_from(run["record"])):
                 continue  # about a record out of reach: not listed, but for work of theirs it holds them off from
-            if space_starts.kept(self.hub, member, run, reach):
+            if not theirs and space_starts.kept(self.hub, member, run, reach):
                 continue
             ok, why = self.eligibility(member, item, reach)
-            if include_ineligible and not ok and visibility.of_kind_unread(self.hub, member, item, run, reach):
+            if include_ineligible and not ok and not theirs and visibility.of_kind_unread(self.hub, member, item, run, reach):
                 continue
             if ok or include_ineligible:
                 if item["kind"] == "notice" and not ok:

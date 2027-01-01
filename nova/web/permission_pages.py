@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, work_access, written_for
+from .. import actions, approved, closed_spaces, field_lines, field_schemes, flows, holds, permission_lines, schema, space_choice, specification_effects, specifications, state_moves, who_changes, work_access, written_for
 from ..reach import Reach
 from ..setup_flow import RULES, another
 from ..setup_space import SETUP_REF
@@ -53,6 +53,13 @@ class PermissionPages:
             return ""
         return ('<section class="children contents" id="unopened-work" aria-labelledby="unopened-work-h"><h2 id="unopened-work-h">'
                 f'Steps that read records some of their groups may not open</h2><ul class="plain">{"".join(f"<li>{e(x)}.</li>" for x in found)}</ul></section>')
+
+    def waiting_holds_section(self, me: dict) -> str:
+        """On Setup, for the policy owners: the agents' held work that nobody can decide."""
+        if not self._owner(me) or not (found := holds.waiting(self.hub)):
+            return ""
+        return ('<section class="children contents" id="waiting-holds" aria-labelledby="waiting-holds-h"><h2 id="waiting-holds-h">'
+                f'Approvals nobody can decide</h2><ul class="plain">{"".join(f"<li>{e(x)}.</li>" for x in found)}</ul></section>')
 
     # ------------------------------------------------------------------------------------------ a space nobody can open (#791)
     def closed_spaces_section(self, me: dict) -> str:

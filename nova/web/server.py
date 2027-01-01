@@ -38,6 +38,7 @@ from .. import mcp
 from .. import policy
 from .. import remarks
 from .. import filetext
+from .. import holds
 from .. import hooks
 from .. import actions as actionsmod
 from .. import blocks as blockmod
@@ -845,7 +846,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         is (``Engine.item_given``): without another step's answer, draft or Note."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
-        if not self.may_see_item(me, item, run):
+        if not (self.may_see_item(me, item, run) or holds.waits_for(self.hub, me, item, run)):
             self.hub.track.append(me, "access.denied", f"item:{iid}", data={"relation": "reader", "what": "an item"})
             raise NotFound(self.hub.engine.NO_ITEM)
         return self.hub.engine.item_given(me, item), run
@@ -3441,6 +3442,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def page_item(self, req, iid, kept: dict | None = None, error: Exception | None = None):
         me, eng = req["me"], self.hub.engine
         item, run = self._item_for(me, iid)
+        if item["kind"] == "hold" and holds.shut(self.hub, me, run):   # that it waits, and nothing of what it holds
+            held = eng.item(item["output"]["holds"])
+            return self.layout(req, "Approval waiting", f'<p>{self.who(held["claimed_by"])} waits for a decision.</p>'
+                               f'<div class="error">You cannot decide this: {e(holds.NOT_OPEN)}</div>', crumbs=[("/board", "Board")])
         wf, _ = self.hub.workflow_of(run)
         try:
             step = wf.step(item["step_id"])
