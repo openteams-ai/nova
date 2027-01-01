@@ -338,6 +338,15 @@ def test_there_is_a_box_only_where_a_picture_may_be_kept_and_an_agent_that_draws
     assert hub.skill(drawing_agent.SKILL).instructions == drawing_agent.HOW
 
 
+def test_the_agent_is_told_that_the_place_asked_in_needs_no_condition(hub):
+    """A local model asked for "the tasks of this space" wrote a condition on a record called that, and drew nothing, until the skill said
+    so and one of its examples was asked in those words."""
+    Plans(hub)
+    told = " ".join(hub.skill(drawing_agent.SKILL).instructions.split())
+    assert '"this space", "this project" or "here" needs no condition' in told
+    assert '"How many points does each person have open in this space?"' in told
+
+
 def test_a_place_that_takes_nothing_new_has_no_box(hub):
     plans = Plans(hub)
     approved(hub, SITE.replace('key = "SIT"\n', 'key = "SIT"\nadds_when = "record.name != \'Shut site\'"\n'))

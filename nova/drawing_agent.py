@@ -41,6 +41,7 @@ there takes a period: due:day, due:week, due:month, due:quarter or due:year. tot
 - columns: to show each record, one row for each: its fields, with commas between; record is its name. The query may then end with ORDER BY due.
 - as gives a column a short name: sum(points) as size.
 - place: leave it out. Say everywhere only when the person says the whole organization.
+- The query is already of the place the picture is for, so "this space", "this project" or "here" needs no condition.
 - name: only when there are several requests, one word for each.
 2. chart: Nova's own charts come first. bars draws the first number for each group or record. lines draws it along a date, which must be in \
 by, with a line for each value of what else is in by.
@@ -54,7 +55,7 @@ no import. Label what is drawn, and give the unit of a number.
 4. title: what the picture shows, in at most eight words.
 
 Two pictures, where a Task has assignee, status, points, start and due:
-- "How many points does each person have open?" {"title": "Open points for each person", "data": [{"query": "type = Task AND status != \\"Done\\"", \
+- "How many points does each person have open in this space?" {"title": "Open points for each person", "data": [{"query": "type = Task AND status != \\"Done\\"", \
 "by": "assignee", "totals": "sum(points)"}], "chart": "bars"}
 - "Points against due date for each task" {"title": "Points against due date", "data": [{"query": "type = Task AND due is not empty", "columns": \
 "record, due, points"}], "code": "function draw({rows, width, rowOf}) {\\n  return Plot.plot({width, marks: [Plot.dot(rows, {x: (r) => new Date(r.due), \
