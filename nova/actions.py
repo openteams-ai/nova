@@ -43,7 +43,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import fetches, field_lines, flows as flowsmod, file_forms, office_write, protocols, reach, remarks, sandbox, schema, specifications
-from .fields import FieldError, check_param_spec, check_spec, coerce, normalize
+from .fields import FieldError, check_output_spec, check_param_spec, check_spec, coerce, normalize, normalize_output
 from .people import names_all
 from .sandbox import check_code
 from .workflows import DefinitionError
@@ -321,10 +321,11 @@ def parse(source: str) -> Action:
         for spec in specs:
             try:
                 # (a version of a module's action takes its parameters as the module declares them, ``nova/replaced.py``)
-                checked = check_param_spec if key == "params" and BROUGHT.fullmatch(aid) else check_spec
-                problems += [f"{key}: {p}" for p in checked(spec)]
-                if isinstance(spec.get("name"), str) and spec["name"]:
-                    io[key].append(normalize(spec))
+                checked = check_param_spec if key == "params" and BROUGHT.fullmatch(aid) else check_output_spec if key == "output" else check_spec
+                found = checked(spec)
+                problems += [f"{key}: {p}" for p in found]
+                if isinstance(spec.get("name"), str) and spec["name"] and not (found and spec.get("type") == "table"):
+                    io[key].append((normalize_output if key == "output" else normalize)(spec))
             except (TypeError, AttributeError, ValueError, KeyError):
                 problems.append(f"{key}: a parameter is not written as one")
     if io["settings"] and not problems:

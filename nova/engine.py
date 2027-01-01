@@ -282,6 +282,21 @@ def _framed_values(value):
     return web_access.framed("what an action fetched from the web, or made of it", value) if isinstance(value, str) and value else value
 
 
+def _framed_for(step, entry: str, value):
+    """:func:`_framed_values` of the context entry ``entry`` as ``step`` is given it. Of the list it works through in parts
+    (``in_parts.over``), the column its elements are keyed by stays as written where it is a name in the form a part an action
+    shows has (``context_actions.REF``): it names the element's section, and is no more than such a part's ``ref``."""
+    out = _framed_values(value)
+    if not getattr(step, "in_parts", None) or (at := wfmod.parts_entry(step.in_parts["over"], [entry])) is None:
+        return out
+    was, now = (value, out) if at[1] is None else ((value or {}).get(at[1]), (out or {}).get(at[1])) if isinstance(value, dict) else (None, None)
+    key = step.in_parts["key"]
+    for before, after in zip(was, now) if isinstance(was, list) else ():
+        if isinstance(before, dict) and isinstance(before.get(key), str) and context_actions.REF.fullmatch(before[key]):
+            after[key] = before[key]
+    return out
+
+
 def _mark_fetched(engine, ref: str, by: str) -> None:
     """Mark the record as holding what an action fetched from the internet, or what was made of it: an agent is given its words framed."""
     from . import keep
@@ -5006,7 +5021,7 @@ class Engine:
         then applied inside the step's savepoint as the automation: the record's fields, the records it makes, the
         comment. Returns the step's output and what the track keeps of the run."""
         a = block.action
-        outside = block.asks is not None and block.asks.outside
+        outside = bool(a.outside) or (block.asks is not None and block.asks.outside)   # (``outside``: its definition says what those words are)
         mark = (lambda ref: _mark_fetched(self, ref, a.title)) if outside else (lambda ref: None)
         told = block.asks is None or block.asks.kept()
         log = str(res.get("log") or "") if told else ""
@@ -8049,7 +8064,7 @@ class Engine:
             else:
                 data[c] = expr.lookup(run["ctx"], c)
                 if acting.reads_as_model(member) and self._holds_outside(run, wf, c.split(".")[0]):
-                    data[c] = _framed_values(data[c])
+                    data[c] = _framed_for(step, c, data[c])
         for c, recs in list(data.items()):  # what the member is shown is a view of each record in it
             if c.startswith("record:"):
                 for r in recs:

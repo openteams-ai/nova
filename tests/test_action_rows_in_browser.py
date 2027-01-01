@@ -76,6 +76,24 @@ def test_outputs_and_what_it_may_ask_for_are_rows_with_an_undo_for_each_change(h
         assert kept["output"] == [{"name": "total", "type": "number", "help": "Of what is open"}]
 
 
+def test_a_table_as_an_output_names_its_columns_on_its_row(hub, tmp_path):
+    table = {"name": "topics", "type": "table", "columns": [{"name": "ref", "type": "string"}, {"name": "kind", "type": "choice", "choices": ["a"]}]}
+    (tmp_path / "add-up.json").write_text(json.dumps({**DOC, "output": [table]}))
+    (tmp_path / "add-up.py").write_text(CODE)
+    with opened(hub, "/actions/new", who="amara") as page:
+        choose(page, "#ac-from-file input[type=file]", [str(tmp_path / "add-up.json"), str(tmp_path / "add-up.py")])
+        out = ROWS % "output"
+        page.until(f"document.querySelector('{out} [data-columns]')")
+        assert page.run(f"document.querySelector('{out} select').value") == "table"
+        assert page.run(f"document.querySelector('{out} [data-columns]').value") == "ref: string, kind: choice"
+        assert not page.run(f"document.querySelector('{out} [data-columns]').closest('label').hidden")
+        change(page, f"{out} [data-columns]", "n.value += ', text: text'")
+        assert text(page, "output")[0]["columns"] == [*table["columns"], {"name": "text", "type": "text"}]   # (a choice keeps its choices)
+        change(page, f"{out} select", "n.value = 'string'")
+        assert "columns" not in text(page, "output")[0]
+        assert page.run(f"document.querySelector('{out} [data-columns]').closest('label').hidden")
+
+
 def test_what_is_left_out_and_what_it_asks_of_agents_are_kept_through_rows_and_text(hub, tmp_path):
     doc = {**DOC, "asks": {"Task": {"fields": ["what"], "leaves_out": True}}, "asks_agents": ["dossier"]}
     (tmp_path / "add-up.json").write_text(json.dumps(doc))

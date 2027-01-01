@@ -14,6 +14,11 @@ from . import decimals, expr, keylinks
 from .expr import lookup
 
 TYPES = {"text", "string", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member", "reference"}
+# What an action's ``output`` may hold besides the kinds above: a ``table``, a list of rows with named columns, each column of one
+# of these. Only an output is one: a step of a workflow works through it (``in_parts``) or reads it. Its sizes are those of the
+# parts an action shows a step (``nova/context_actions.py``): rows, characters in one cell and in all the answer's tables.
+TABLE_COLUMNS = ("string", "text", "number", "boolean", "date", "choice")
+TABLE_MAX_ROWS, TABLE_MAX_COLUMNS, TABLE_MAX_CELL, TABLE_MAX_ALL = 200, 20, 30000, 400000
 # A step's check (a pack's guard) says a problem is for a person by starting it with this: it is not the answerer's
 # to fix (the slip is someone else's, or already on file), so an agent's answer refused for it is not asked again,
 # and the work goes to a person at once, with why. A person's own answer is never checked for such things.
@@ -111,6 +116,56 @@ def check_spec(spec: dict) -> list[str]:
     elif scale is not None:
         problems.append(f"field {spec.get('name')!r}: scale is for a decimal")
     return problems
+
+
+def check_output_spec(spec) -> list[str]:
+    """The problems in one declared output of an action: a field of :func:`check_spec`, or a table with its ``columns``."""
+    if not isinstance(spec, dict) or spec.get("type") != "table":
+        return check_spec(spec)
+    name = spec.get("name")
+    problems = check_spec({**spec, "type": "string"})
+    cols = spec.get("columns")
+    if not (isinstance(cols, list) and 0 < len(cols) <= TABLE_MAX_COLUMNS and all(isinstance(c, dict) for c in cols)):
+        return problems + [f"field {name!r}: a table names its columns, from 1 to {TABLE_MAX_COLUMNS} of them, e.g. "
+                           f"[{{\"name\": \"ref\", \"type\": \"string\"}}]"]
+    for c in cols:
+        problems += [p.replace("field ", f"field {name!r}: column ", 1) for p in check_spec(c)]
+        if c.get("type", "string") not in TABLE_COLUMNS:
+            problems.append(f"field {name!r}: a column is one of {', '.join(TABLE_COLUMNS)}, not {c.get('type')!r}")
+        if c.get("choices_from"):
+            problems.append(f"field {name!r}: a column names its choices")
+    names = [str(c.get("name")) for c in cols]
+    return problems + [f"field {name!r}: two columns are called {n}" for n in dict.fromkeys(names) if names.count(n) > 1]
+
+
+def normalize_output(spec: dict) -> dict:
+    """:func:`normalize` for an action's output: a table keeps its columns, a text cell as long as a part an action shows."""
+    f = normalize(spec)
+    if f["type"] == "table":
+        f["columns"] = [{**({"max_length": TABLE_MAX_CELL} if c.get("type") == "text" else {}), **c} for c in spec["columns"]]
+        f["columns"] = [normalize(c) for c in f["columns"]]
+    return f
+
+
+def _rows(f: dict, rows, ctx: dict) -> list[dict]:
+    """A table's rows, each cell checked as its column says. Raises FieldError."""
+    label = f["label"]
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise FieldError([f"{label}: expected rows (a list of {{column: value}})"])
+    if len(rows) > TABLE_MAX_ROWS:
+        raise FieldError([f"{label}: at most {TABLE_MAX_ROWS} rows"])
+    names = {c["name"] for c in f["columns"]}
+    out = []
+    for i, row in enumerate(rows, 1):
+        if extra := sorted(str(k) for k in row if k not in names):
+            raise FieldError([f"{label}, row {i}: {', '.join(extra)[:80]} is not a column"])
+        if any(isinstance(v, (dict, list)) for v in row.values()):
+            raise FieldError([f"{label}, row {i}: a cell holds one plain value"])
+        try:
+            out.append(coerce(f["columns"], row, ctx))
+        except FieldError as exc:
+            raise FieldError([f"{label}, row {i}: {p}" for p in exc.problems]) from None
+    return out
 
 
 # the types only an action's parameter has: ``object`` (a table of name = value), ``ref`` (a record's reference,
@@ -310,17 +365,17 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
     answer, whose structured output may change the case of a value it chooses (Claude's does) or add spaces: a value
     that differs from one allowed only so is taken as that one (:func:`canonical`). A person's value is taken as typed."""
     ctx = ctx or {}
-    out, problems = {}, []
+    out, problems, tabled = {}, [], 0
     for f in fields:
         name, typ = f["name"], f["type"]
         if not asked(f, out.get("outcome", raw.get("outcome"))):
-            out[name] = [] if typ == "list" else None
+            out[name] = [] if typ in ("list", "table") else None
             continue
         val = raw.get(name, f.get("default"))
         if blank(val) and typ != "boolean":
             if f.get("required"):
                 problems.append(f"{f['label']} is required")
-            out[name] = [] if typ == "list" else None
+            out[name] = [] if typ in ("list", "table") else None
             continue
         try:
             if typ in ("text", "string", "member"):
@@ -355,6 +410,15 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
                 if isinstance(val, str):  # typed as text: one item to a line, and a line may hold commas
                     val = [v.strip() for v in val.splitlines() if v.strip()]
                 val = [str(v).strip() for v in val if str(v).strip()]
+            elif typ == "table":
+                try:
+                    val = _rows(f, val, ctx)
+                except FieldError as exc:
+                    problems += exc.problems
+                    continue
+                tabled += sum(len(k) + len(str(v)) for row in val for k, v in row.items() if v is not None)
+                if tabled > TABLE_MAX_ALL:
+                    problems.append(f"{f['label']}: the answer's tables hold more than {TABLE_MAX_ALL:,} characters")
             elif typ == "date":
                 val = date.fromisoformat(str(val)[:10]).isoformat()
             elif typ == "datetime":
@@ -377,7 +441,7 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
         except (TypeError, ValueError):
             problems.append(f"{f['label']}: {str(val)[:40]!r} is not a valid {typ}")
             continue
-        if f.get("required") and typ == "list" and not val:  # a list of only blank lines says nothing
+        if f.get("required") and typ in ("list", "table") and not val:  # a list of only blank lines says nothing
             problems.append(f"{f['label']} is required")
         out[name] = val
     if problems:

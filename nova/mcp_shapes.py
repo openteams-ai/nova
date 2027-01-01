@@ -224,9 +224,11 @@ def _example(specs: list) -> dict:
 # how what a step answers is read further on, said with every action
 ANSWERS = ("A later step reads an answer as {{<the step's id>.<key>}}. A text that is only that placeholder keeps the value as it is (a list "
            "stays a list, a table a table), so a whole one may be passed on as a parameter; among other words it is written as text. "
-           "An action of the organization's own answers the fields of its output, by their names. No field of an output is a table: for a "
-           "parameter written as one, a text field of the output can hold it (run returns the object, which is kept as its JSON) where "
-           "the parameter's help says that its action takes that text.")
+           "An action of the organization's own answers the fields of its output, by their names. One of its output may be a table "
+           "(a list of rows with the columns `tables` names): a later task names it in its context (<the step's id>.<key>) and may work "
+           "through it a row at a time (in_parts over that entry, key a column). For a parameter written as a table of name = value, a text "
+           "field of the output can hold it (run returns the object, which is kept as its JSON) where the parameter's help says that its "
+           "action takes that text.")
 
 
 def of_own_action(hub, aid: str, row: dict) -> dict:
@@ -235,7 +237,8 @@ def of_own_action(hub, aid: str, row: dict) -> dict:
         outputs = hub.action(actionsmod.id_of(aid))[0].output
     except (NotFound, DefinitionError):
         return {}
-    return {"answers": [f"{{{{<the step's id>.{o['name']}}}}}" for o in outputs], "using_answers": ANSWERS}
+    tables = {o["name"]: [f"{c['name']} ({c['type']})" for c in o["columns"]] for o in outputs if o["type"] == "table"}
+    return {"answers": [f"{{{{<the step's id>.{o['name']}}}}}" for o in outputs], **({"tables": tables} if tables else {}), "using_answers": ANSWERS}
 
 
 def of_action(hub, aid: str, fn) -> dict:

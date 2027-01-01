@@ -5883,6 +5883,10 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
                            f"<td>{said(k, x)}</td></tr>"
                            for k, x in v.items() if k not in ("event", "by_kind", "by_name", "outside"))
             return f"<table class='kv'>{rows}</table>"
+        if isinstance(v, list) and (names := self._table_names(v)):   # rows of the same columns: a table, each cell as a value
+            head = "".join(f"<th>{e(self.human(k))}</th>" for k in names)
+            body = "".join(f"<tr>{''.join(f'<td>{self._values(row[k], me, outside=outside, pruned=True)}</td>' for k in names)}</tr>" for row in v)
+            return f'<div class="tablewrap"><table><tr>{head}</tr>{body}</table></div>'
         if isinstance(v, list):
             return ("<ul>" + "".join(f"<li>{self._values(x, me, outside=outside, pruned=True)}</li>" for x in v) + "</ul>"
                     if v else "<span class='muted'>none</span>")
@@ -5903,6 +5907,14 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             if link:
                 return link
         return e(str(v))
+
+    @staticmethod
+    def _table_names(v: list) -> list[str]:
+        """The columns of ``v`` where it is a table: rows of plain values, all with the same two columns or more; [] otherwise."""
+        if not v or not all(isinstance(r, dict) and len(r) > 1 and not any(isinstance(x, (dict, list)) for x in r.values()) for r in v):
+            return []
+        names = list(v[0])
+        return names if all(set(r) == set(names) for r in v) and "outside" not in names else []
 
     REF_RE = re.compile(r"([A-Z][A-Za-z0-9]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)")
 
@@ -6727,7 +6739,11 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
     def _fields_table(self, fields) -> str:
         if not fields:
             return "<p class='muted'>None.</p>"
-        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(schema.field_type_words(f["type"]))}'
+        def columns(f):   # (a table an action gives: its columns, each with its kind)
+            return "".join(f'<br><code>{e(c["name"])}</code> {e(schema.field_type_words(c["type"]))}' for c in f.get("columns") or ()
+                           if f["type"] == "table")
+
+        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(schema.field_type_words(f["type"]))}{columns(f)}'
                        f'{" (" + e(", ".join(map(str, f.get("choices") or []))) + ")" if f.get("choices") else ""}</td>'
                        f'<td>{e(str(f["default"])) if f.get("default") is not None else ""}</td>'
                        f'<td class="muted">{e(f.get("help") or "")}</td></tr>' for f in fields)

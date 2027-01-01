@@ -629,7 +629,7 @@ class ActionPages:
             limited += ("<p>A space it makes gets Standard's permission, workflow and screen specifications, unless it names others. For a record "
                         "specification other than Standard it gets the workflow and screen specification written for that one, and must name one "
                         "where there are several.</p>")
-        strangers = f"<p>What it shows a step holds words from outside the organization: {e(a.outside)}.</p>" if a.outside else ""
+        strangers = f"<p>What it shows or gives a step holds words from outside the organization: {e(a.outside)}.</p>" if a.outside else ""
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
                 f'{asks}{who}{limited}{files}{given}{places}{goes}{strangers}'

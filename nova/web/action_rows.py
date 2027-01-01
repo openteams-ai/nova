@@ -7,6 +7,7 @@ from __future__ import annotations
 import html
 import json
 
+from ..fields import TABLE_COLUMNS
 from .picker import Choice, option
 
 e = html.escape
@@ -29,7 +30,7 @@ def block(name: str, title: str, help_: str, add: str, text: str) -> str:
 def script(types: list[Choice]) -> str:
     """The rows' script. ``types``: the record types the reader may name."""
     options = "".join(option(c) for c in types)
-    return f'<template id="ac-types">{options}</template>{STYLE}<script>{SCRIPT.replace("__KINDS__", json.dumps(KINDS))}</script>'
+    return f'<template id="ac-types">{options}</template>{STYLE}<script>{SCRIPT.replace("__KINDS__", json.dumps(KINDS)).replace("__COLUMNS__", json.dumps(TABLE_COLUMNS))}</script>'
 
 
 STYLE = """<style>
@@ -39,12 +40,13 @@ STYLE = """<style>
 .ac-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;padding:8px 0;border-bottom:1px solid var(--line,#ddd)}
 .ac-row>label{flex:1 1 11rem;margin:0;min-width:0}
 .ac-row>label.ac-fields{flex:2 1 16rem}
+.ac-row>label[hidden]{display:none}
 .ac-row>label.ac-tick{flex:0 0 auto;align-self:center}
 .ac-row>.ac-kept{flex:1 0 100%;margin:0}
 </style>"""
 
 SCRIPT = """window.addEventListener("load",function(){
-const KINDS=__KINDS__,found={};
+const KINDS=__KINDS__,COLUMNS=__COLUMNS__,found={};
 const el=(tag,attrs,...kids)=>{const n=document.createElement(tag);for(const k in attrs||{}){if(attrs[k]!==null&&attrs[k]!==false)n.setAttribute(k,attrs[k]===true?"":attrs[k])}
   n.append(...kids.filter((x)=>x!==null));return n};
 const isObject=(x)=>!!x&&typeof x==="object"&&!Array.isArray(x);
@@ -71,18 +73,27 @@ document.querySelectorAll("[data-rows]").forEach((block)=>{
     const row=el("div",{class:"ac-row",role:"group","aria-label":"Output"}),name=el("input",{type:"text",value:spec.name||"",spellcheck:"false"}),
       label=el("input",{type:"text",value:spec.label||""}),type=el("select",{"data-plain":true}),req=el("input",{type:"checkbox"});
     const has=spec.type||"string";
-    KINDS.concat(KINDS.some((k)=>k[0]===has)?[]:[[has,has]]).forEach(([v,w])=>type.append(el("option",{value:v},w)));
+    const cols=el("input",{type:"text",spellcheck:"false","data-columns":true});
+    cols.value=(Array.isArray(spec.columns)?spec.columns:[]).map((c)=>(c.name||"")+": "+(c.type||"string")).join(", ");
+    const colsLabel=labelled("Columns, as name: kind, with commas ("+COLUMNS.join(", ")+")",cols,"ac-fields");
+    const kinds=KINDS.concat([["table","Table of rows"]]);
+    kinds.concat(kinds.some((k)=>k[0]===has)?[]:[[has,has]]).forEach(([v,w])=>type.append(el("option",{value:v},w)));
     type.value=has;req.checked=!!spec.required;row.spec=spec;
     row.read=()=>{if(!name.value.trim()&&!label.value.trim())return null;const out=Object.assign({},row.spec);
       out.name=name.value.trim();
       if(label.value.trim())out.label=label.value.trim();else delete out.label;
       if(type.value!=="string"||"type" in out)out.type=type.value;
       if(req.checked)out.required=true;else delete out.required;
+      if(type.value==="table"){const was=Array.isArray(row.spec.columns)?row.spec.columns:[];
+        out.columns=cols.value.split(",").filter((l)=>l.trim()).map((l)=>{const at=l.indexOf(":"),n=(at<0?l:l.slice(0,at)).trim();
+          return Object.assign({},was.find((c)=>c.name===n),{name:n,type:(at<0?"":l.slice(at+1).trim())||"string"})})}
+      else delete out.columns;
       return out};
     label.addEventListener("change",()=>{if(!name.value.trim())name.value=label.value.toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^[_0-9]+|_+$/g,"")});
     row.append(labelled("Name (the code uses it)",name),labelled("Label (people read it)",label),labelled("Kind",type),
-      el("label",{class:"ac-tick"},req," Required"),remover(row,"output"));
-    const other=Object.keys(spec).filter((k)=>!["name","label","type","required"].includes(k));
+      el("label",{class:"ac-tick"},req," Required"),colsLabel,remover(row,"output"));
+    const show=()=>{colsLabel.hidden=type.value!=="table"};type.addEventListener("change",show);show();
+    const other=Object.keys(spec).filter((k)=>!["name","label","type","required","columns"].includes(k));
     if(other.length)kept(row,"It also says "+other.join(", ")+": kept as it is. Choose Edit as text to change that.");
     return row}
   // ---- the records it may ask for

@@ -1306,9 +1306,22 @@ def run(input, nova):
 | `limits_from` | spaces, as `Type/id`, whose limits a space it makes may take |
 | `goes_on` | `true`: it may [go on later](#going-on-later) |
 | `refuses` | `true`: it may [refuse](#refusing) what it is given |
-| `output` | what it gives back to the steps after it |
+| `output` | what it gives back to the steps after it, each a field: a text, a number, yes or no, a date, a choice, a list, or a [table](#a-table-as-an-output) |
 | `settings` | what it is set to, each a field with its value in `default`. To change one, edit the action |
 | `organization` | the [organization's settings](#the-organizations-settings) it is given, each as `group.field` |
+
+#### A table as an output
+
+```json
+"output": [{"name": "topics", "type": "table",
+            "columns": [{"name": "ref", "type": "string"}, {"name": "text", "type": "text"}]}]
+```
+
+A list of rows with named columns, each a `string`, `text`, `number`, `boolean`, `date` or `choice`: at most 200 rows, 20 columns,
+30,000 characters in a `text` and 400,000 in all the answer's tables. A later task names it in `context` (`"look-up.topics"`) and may
+work through it a row at a time with `in_parts` (`"over": "look-up.topics"`, `"key": "ref"`). It is given as every output is: what the
+action read decides who may be told. Where the definition says `outside`, or it fetched, an agent is given every text framed as words
+from outside; the key column stays as written where it is a name of the form a part's `ref` has.
 
 **What the code is given.** `input` has `params`, `settings`, `organization` (when the definition names any), `today`, `now` and `record` (`ref`, `key`, `type`, `state`, `finished`: whether the work on it is finished, and `fields`). It
 returns a table with any of `set`, `create`, `comment`, `notice`, `comments`, `notices`, `moves` and `output`. When it is written `run(input, nova)` it can ask Nova
