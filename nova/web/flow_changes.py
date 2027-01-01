@@ -44,7 +44,8 @@ SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",
             "cancel_by": "who may cancel it",
             "only_makes": "which records only it makes",
-            "stands_in": "which workflow it runs in place of"}
+            "stands_in": "which workflow it runs in place of",
+            "change_kind_by": "who changes a record's kind"}
 DEFAULTS = {"risk": "low", "priority": "normal", "signer": "any"}
 KINDS = {"task": "task", "gate": "decision", "automation": "automation", "wait": "wait"}
 

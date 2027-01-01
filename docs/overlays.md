@@ -1581,16 +1581,20 @@ its header: Change type. The record keeps its id and gets the new kind's key, an
 says both). Its comments, followers, history (every earlier version, and the change itself as one line in it) and links,
 those made by hand to it and from it, go with it. Fields the new kind has no place for stay on the history.
 
-A type says who may do it:
+A workflow says who may do it, by record type:
 
 ```json
 {
-  "change_kind_by": { "fields": ["keeper"], "roles": ["controller"] }
+  "change_kind_by": { "Document": { "fields": ["keeper"], "roles": ["controller"] } }
 }
 ```
 
 `fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are group ids; at
-least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
+least one. It goes for the kinds under the type too. It only narrows: who may not write the record changes no kind, whoever
+is named. Where no workflow says it, whoever may write both kinds may. One workflow says it of a type, and whoever approves a
+version that changes it reads what it does. A type's own `change_kind_by`, which said it before, is read as it was; where a
+module's new version of a type no longer says it and the organization has its own version of the workflow, it holds until a
+version of that workflow says it. Whoever
 may, a change is refused, in words, while any work is under way on the record (a run that has not finished, whatever step it
 waits at: finish or stop the work first; what is under way goes with the record when it is allowed) and between kinds whose
 lifecycles differ (the kind is not offered). The rule is the hub's own, so it holds the same from the page, the API and MCP.

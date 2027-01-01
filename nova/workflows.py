@@ -638,6 +638,7 @@ class Workflow:
     cancel_by: list = field(default_factory=list)  # cancel_by: roles that take cancelling over once their step is claimed
     shape: dict = field(default_factory=dict)  # written as states and edges: {start, states, edges} (states.py)
     only_makes: dict = field(default_factory=dict)  # only_makes: {type id: words}: records nobody makes but this (nova/workflow_says.py)
+    change_kind_by: dict = field(default_factory=dict)  # change_kind_by: {type id: {"fields", "roles"}}: who changes a record's kind
     stands_in: dict = field(default_factory=dict)  # stands_in: {type id: workflow id}: this runs for its records in that one's place
     under: str | None = field(default=None, repr=False, compare=False)   # as its steps' (``Step.under``)
 
@@ -1197,6 +1198,12 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                         "{\"Bylaw\": \"notice-changed\"}")
         stands_in = {}
 
+    change_kind_by = doc.get("change_kind_by") or {}
+    if not isinstance(change_kind_by, dict) or not all(isinstance(v, dict) for v in change_kind_by.values()):
+        problems.append("change_kind_by: record types, each with who changes the kind of its records, e.g. "
+                        "{\"Document\": {\"fields\": [\"keeper\"], \"roles\": [\"controller\"]}}")
+        change_kind_by = {}
+
     def before(sid: str) -> set:
         """Every step a step waits on, directly or through others."""
         out, todo = set(), list(by_id[sid].after) if sid in by_id else []
@@ -1246,7 +1253,7 @@ def parse(source: str, catalog=None, after: bool = True) -> Workflow:
                   one_open_within=str(within) if within else None, one_open_same=list(same),
                   on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape,
                   only_makes={t: w.strip() for t, w in only_makes.items()},
-                  stands_in=dict(stands_in))
+                  stands_in=dict(stands_in), change_kind_by=dict(change_kind_by))
     for s in steps:
         s.workflow = wid
     if catalog is not None:  # report every problem at once, so an author fixes them in one go

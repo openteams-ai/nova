@@ -3,9 +3,11 @@
 * ``"only_makes": {"<Type>": "<words>"}``: nobody makes such a record but this workflow, and the words tell a person who
   would (a type's ``made_by``);
 * ``"stands_in": {"<Type>": "<workflow>"}``: this workflow runs for such records in place of that one, which starts on an
-  event of a type above it (a type's ``instead_of``).
+  event of a type above it (a type's ``instead_of``);
+* ``"change_kind_by": {"<Type>": {"fields": [...], "roles": [...]}}``: only they change such a record's kind (a type's
+  ``change_kind_by``). It only narrows: who may not write the record changes no kind, whoever is named.
 
-A kind of the type goes with it. A type's text may still say either, and is read as it did.
+A kind of the type goes with it. A type's text may still say any of them, and is read as it did.
 
 A type that let one go in a module's version goes on with it while no version of the named workflow ever in force has said
 it: an organization's own version of the workflow keeps what the type said until one it approves says it."""
@@ -33,24 +35,25 @@ def _rows(hub) -> list[dict]:
         {"status": {"$in": ["active", "retired"]}}, fields=["workflow_id", "version", "status", "source"])))
 
 
-def _said_by(rows) -> tuple[dict, frozenset]:
+def _said_by(rows, key: str) -> tuple[dict, frozenset]:
+    """For a key said once of a type: ``({type id: (workflow id, what it says)}, {(workflow id, type id) ever said})``. Of each
+    workflow the version in force says it; of one that was retired, its last, so that taking the workflow away lets nobody do
+    what it kept them from."""
     read, ever = {}, set()
     for row in rows:
-        wid, said = row["workflow_id"], _said_in(row, "only_makes")
+        wid, said = row["workflow_id"], _said_in(row, key)
         ever |= {(wid, t) for t in said}
         rank = (row["status"] == "active", row["version"])
         if wid not in read or rank > read[wid][0]:
             read[wid] = (rank, said)
     now = {}
     for wid, (_, said) in sorted(read.items(), key=lambda x: (x[1][0][0], x[0])):   # (one in force over one that was)
-        now.update({t: {"workflow": wid, "says": str(words)} for t, words in said.items()})
+        now.update({t: (wid, what) for t, what in said.items()})
     return now, frozenset(ever)
 
 
-def _only_makes(hub) -> tuple[dict, frozenset]:
-    """``({type id: {"workflow", "says"}}, {(workflow id, type id) ever said})``. Of each workflow the version in force says it;
-    of one that was retired, its last, so that taking the workflow away lets nobody make by hand what only it made."""
-    return hub._worked_out(("only makes",), lambda: _said_by(_rows(hub)))
+def _by_type(hub, key: str) -> tuple[dict, frozenset]:
+    return hub._worked_out(("workflows say", key), lambda: _said_by(_rows(hub), key))
 
 
 def _stands_in(hub) -> tuple[dict, frozenset]:
@@ -94,14 +97,33 @@ def _chain(rt) -> list[str]:
 
 def _made_by(hub, rt) -> dict | None:
     """``{"workflow", "says"[, "lent"]}`` for a type whose text says nothing of who makes its records, or None."""
-    now, ever = _only_makes(hub)
+    now, ever = _by_type(hub, "only_makes")
     chain = _chain(rt)
-    if said := next((now[t] for t in chain if t in now), None):
-        return said
+    if tid := next((t for t in chain if t in now), None):
+        return {"workflow": now[tid][0], "says": str(now[tid][1])}
     for tid in chain:
         if (was := _former(hub, tid, "made_by")) and not any((was["workflow"], t) in ever for t in chain):
             return {"workflow": was["workflow"], "says": was["says"], "lent": True}
     return None
+
+
+def _keepers(rt, said: dict) -> dict:
+    """What a workflow says of who changes a kind, as a type holds it. A field the type has no longer names nobody: the groups
+    still hold, and where there are none, nobody is let through."""
+    out = copy.copy(rt)
+    out.change_kind_by = None
+    schema._check_change_kind_by(out, said)
+    return out.change_kind_by or {"fields": [], "roles": list(said.get("roles") or [])}
+
+
+def _kind_keepers(hub, rt) -> dict | None:
+    """``change_kind_by`` for a type whose text says nothing of who changes a record's kind, or None."""
+    now, ever = _by_type(hub, "change_kind_by")
+    chain = _chain(rt)
+    said = next((now[t][1] for t in chain if t in now), None)
+    if said is None and not any(t in chain for _, t in ever):   # no workflow has said it yet: what a module's version let go
+        said = next((was for t in chain if (was := _former(hub, t, "change_kind_by"))), None)
+    return None if said is None else _keepers(rt, said)
 
 
 def _in_place(hub, rt) -> tuple[dict, dict, tuple]:
@@ -127,35 +149,72 @@ def _in_place(hub, rt) -> tuple[dict, dict, tuple]:
 def with_it(hub, rt: schema.RecordType) -> schema.RecordType:
     """``rt`` with what workflows say of it."""
     said = None if rt.made_by else _made_by(hub, rt)
+    keepers = None if rt.change_kind_by else _kind_keepers(hub, rt)
     instead, own, alone = _in_place(hub, rt)
-    if not said and (instead, own) == (rt.instead_of, rt.says_instead_of):
+    if not said and not keepers and (instead, own) == (rt.instead_of, rt.says_instead_of):
         return rt
 
     def work():
         out = copy.copy(rt)
         out.made_by = said or rt.made_by
+        out.change_kind_by = keepers or rt.change_kind_by
         out.instead_of, out.says_instead_of, out.stands_by_workflow = instead, own, alone
         return rt, out   # (the type it was made from is kept beside it: its id is never another's)
-    return hub._worked_out(("workflow says of", id(rt), repr((said, instead, own, alone))), work)[1]
+    return hub._worked_out(("workflow says of", id(rt), repr((said, keepers, instead, own, alone))), work)[1]
 
 
 def problems(hub, wf, before=None) -> list[str]:
-    """Why a workflow cannot say what its ``only_makes`` and ``stands_in`` say. ``before``: the version in force, at an
+    """Why a workflow cannot say what its ``only_makes``, ``stands_in`` and ``change_kind_by`` say. ``before``: the version in force, at an
     approval: only what this one newly says is asked, so nothing in force is refused."""
-    old_makes, old_stands = (before.only_makes, before.stands_in) if before is not None else ({}, {})
+    old_makes, old_stands, old_kinds = (before.only_makes, before.stands_in, before.change_kind_by) if before is not None \
+        else ({}, {}, {})
     return (_only_makes_problems(hub, wf, [t for t in wf.only_makes if t not in old_makes])
-            + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o}))
+            + _stands_in_problems(hub, wf, {t: o for t, o in wf.stands_in.items() if old_stands.get(t) != o})
+            + _kind_problems(hub, wf, {t: v for t, v in wf.change_kind_by.items() if old_kinds.get(t) != v}))
 
 
 def told(hub, old, new) -> list[str]:
-    """What approving ``new`` in place of ``old`` (the version in force, or None) does to who makes records by hand, for the
-    approver to read."""
+    """What approving ``new`` in place of ``old`` (the version in force, or None) does to what people may do, for the
+    approver to read: who makes records by hand, and who changes their kind."""
+    return _told_makes(hub, old, new) + _told_kinds(hub, old, new)
+
+
+def _told_kinds(hub, old, new) -> list[str]:
+    was, says = old.change_kind_by if old is not None else {}, new.change_kind_by
+    changed = [t for t in {**was, **says} if was.get(t) != says.get(t)]
+    if not changed:
+        return []
+    rows = _rows(hub)
+    others = _said_by((r for r in rows if r["workflow_id"] != new.id), "change_kind_by")[0]
+    ever = {t for r in rows if r["workflow_id"] != new.id or r["status"] == "retired" for t in _said_in(r, "change_kind_by")} | set(was)
+    out = []
+    for rt in sorted(hub.record_types().values(), key=lambda r: (r.id not in changed, r.id)):
+        chain = _chain(rt)
+        if rt.abstract or not set(chain) & set(changed) or rt.doc.get("change_kind_by") or any(t in others for t in chain):
+            continue
+        before = next((was[t] for t in chain if t in was), None)
+        if before is None and not ever & set(chain):
+            before = next((got for t in chain if (got := _former(hub, t, "change_kind_by"))), None)
+        after = next((says[t] for t in chain if t in says), None)
+        before, after = (None if x is None else _keepers(rt, x) for x in (before, after))
+        if before == after:
+            continue
+        name = schema.mid_sentence(rt.plural)
+        if after is None:
+            out.append(f"Whoever may write {name} and the other kind may change their kind again.")
+        else:
+            who = [rt.field(n)["label"].lower() for n in after["fields"]] + [f"{hub.group_words(r)} group" for r in after["roles"]]
+            out.append(f"Only the {' or the '.join(who)} may change the kind of {name}.")
+    return list(dict.fromkeys(out))
+
+
+def _told_makes(hub, old, new) -> list[str]:
     was, says = old.only_makes if old is not None else {}, new.only_makes
     changed = [t for t in says if t not in was] + [t for t in was if t not in says]
     if not changed:
         return []
     rows = _rows(hub)
-    others = _said_by(r for r in rows if r["workflow_id"] != new.id)[0]
+    others = _said_by((r for r in rows if r["workflow_id"] != new.id), "only_makes")[0]
     gone = {t for r in rows if r["workflow_id"] == new.id and r["status"] == "retired" for t in _said_in(r, "only_makes")}
     ever = {t for r in rows if r["workflow_id"] != new.id for t in _said_in(r, "only_makes")} | gone | set(was)
     added, freed = [], []
@@ -176,16 +235,34 @@ def told(hub, old, new) -> list[str]:
             + [f"People may make {n} by hand again." for n in dict.fromkeys(freed)])
 
 
+def _kind_problems(hub, wf, says) -> list[str]:
+    out = []
+    now = _by_type(hub, "change_kind_by")[0]
+    for tid, said in says.items():
+        rt = hub.record_type(tid)
+        if rt is None:
+            out.append(f"change_kind_by: there is no record type {tid!r}")
+            continue
+        other = now.get(tid, (None,))[0]
+        if other and other != wf.id and hub._active_workflow(other) is not None:
+            out.append(f"change_kind_by: the {other} workflow already says who changes the kind of "
+                       f"{schema.a_an(schema.mid_sentence(rt.label))}")
+        out += schema._check_change_kind_by(copy.copy(rt), said)
+        if roles := [r for r in said.get("roles") or [] if r not in hub.role_ids()]:
+            out.append(f"change_kind_by: there is no group {', '.join(map(repr, roles))}")
+    return out
+
+
 def _only_makes_problems(hub, wf, said) -> list[str]:
     out = []
-    now = _only_makes(hub)[0]
+    now = _by_type(hub, "only_makes")[0]
     for tid in said:
         rt = hub.record_type(tid)
         if rt is None:
             out.append(f"only_makes: there is no record type {tid!r}")
             continue
         other = (rt.made_by or {}).get("workflow") if not (rt.made_by or {}).get("lent") else None
-        other = now.get(tid, {}).get("workflow") or other
+        other = now.get(tid, (None,))[0] or other
         if other and other != wf.id and hub._active_workflow(other) is not None:
             out.append(f"only_makes: the {other} workflow already says that only it makes {schema.mid_sentence(rt.plural)}")
         if rt.keep:
