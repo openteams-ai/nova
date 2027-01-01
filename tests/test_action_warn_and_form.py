@@ -6,6 +6,7 @@ from builders.agent_writes import AGENT
 from conftest import M
 from nova import context_actions, limits
 from nova.hub import Invalid
+from test_advance import CHORE_FLOW, CLOSER, _chore, _go, _run, _said, _status, chores  # noqa: F401
 from test_context_action import a_problem, approved, item, looking, made, refused, showing, started, view, web  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("field_lists_of_old")
@@ -111,3 +112,22 @@ def test_an_answer_that_is_not_lines_or_a_form_is_not_shown(made, answer):
     approved(hub, slips(f"def run(input, nova):\n    return {answer}\n"))
     run = started(hub, refs)
     assert "could not be worked out" in view(hub, run, "amara")["action:own.show"]["not_shown"]
+
+
+def test_record_advance_does_not_answer_a_task_whose_form_an_action_works_out(chores):
+    hub = chores
+    approved(hub, showing(record="Chore", reads=["title"], asks={}, code=FORM.replace("['note']", "['title']")))
+    asked = '[[state.work.fields]]\nname = "note"\ntype = "text"\nrequired = true\n'
+    assert CHORE_FLOW.count(asked) == 1
+    flow = CHORE_FLOW.replace(asked, 'context = ["action:own.show"]\nfields_from = "action:own.show.form"\n')
+    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), flow, "form")["version"])
+    words = "the form of “Do it” is worked out for whoever does it, so a person or an agent does this step, not an automation"
+    src = CLOSER.replace("{wid}", "close").replace("{to}", "checking").replace("{rtype}", "Chore")
+    for ref in ("{{run.record}}", "{{record.id}}"):   # this run's record: told when it is proposed
+        a_problem(refused(hub, src.replace("{{input.target}}", ref)), words)
+    ref = _chore(hub)
+    walked = _run(hub, ref)
+    assert _said(hub, _go(hub, ref, "working"))["advanced"] is True   # a task with its own fields, as ever
+    said = _said(hub, _go(hub, ref, "checking"))   # which record, only the run says
+    assert said["state"] != "done" and words in str(said), said
+    assert _status(hub, ref) == "working" and hub.engine.run(walked["id"])["steps"]["do"]["state"] == "active"

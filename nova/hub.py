@@ -14466,6 +14466,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             problems += [p for p in self._taken_problems(wf, approving=approving, member=member) if p not in problems]
         if member is not None and not (approving or legacy):   # (never what is in force, or waits for its approver)
             problems += self._action_checks(wf, member, source)
+            problems += context_actions.advance_problems(self, wf)
             problems += self._assignee_problems(wf)
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]

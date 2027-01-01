@@ -2968,7 +2968,7 @@ and when the answer is checked, so they follow what changed meanwhile (dms's `"p
 document's file). A spec may be `"hidden": true` (sent back as it came, not asked) and may name a `"group"`: the dialog folds
 the fields of a group under its name, after the others.
 `"fields_from": "action:<id>.form"` names an action of the step's `context` that returns `form`, asked as whoever answers
-([an organization's own actions](customizing.md)).
+([an organization's own actions](customizing.md)). `record.advance` does not answer such a task: a person or an agent does.
 
 **A note a type no longer has (`dropped_notes`).** A record type that drops a `note` field says so, `"dropped_notes":
 ["to_fill"]`: a signature covers a record that still holds it as if it did not, and a type under it that still narrows the

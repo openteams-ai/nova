@@ -870,6 +870,8 @@ def act_record_advance(engine, run, step, params, actor):
     signed = engine._signed_move(wrun, move)
     if signed:
         return no(f"moving the {signed[0]} to {signed[1]} is signed {signed[2]!r}: a person makes it", "signed")
+    if (wstep.fields_from or "").startswith(context_actions.PREFIX):  # its form is each doer's own: never half of it
+        raise Invalid(context_actions.no_automation(wstep.title))
     fields = engine.fields_for(wstep, wrun)
     unknown = sorted(set(answer) - {f["name"] for f in fields})
     if unknown:

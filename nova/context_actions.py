@@ -19,7 +19,7 @@ that says no ``outside``). All of it is asked as whoever does the step.
 
 **It reads as whoever does the step.** The record it works on and everything it asks Nova for (``nova/asks.py``) are what that person or agent may
 read, field by field, and what is closed to them is absent. It is worked out each time the step is shown and kept nowhere. Nobody's own
-automation is given it: an answer the workflow itself gives is checked without it.
+automation is given it, and ``record.advance`` does not answer a task whose form one works out.
 
 **Words from outside.** Its definition says ``"outside": "<what they are and who wrote them>"`` when what it gives holds them: an agent is then given
 each piece framed (``web_access.framed``), and the step is held as one that reads a module's ``OUTSIDE`` provider (``Hub._reads_fetched``). It has
@@ -259,6 +259,45 @@ def _has_check(hub, skill: str) -> bool:
         return bool(hub.skill(skill).check)
     except Exception:  # noqa: BLE001 - not in force yet: there is nothing to say of it
         return False
+
+
+# ---------------------------------------------------------------------------------------------- not for an automation
+def no_automation(title: str) -> str:
+    """Why ``record.advance`` does not answer the step ``title``, whose form an action works out."""
+    return f"the form of “{title}” is worked out for whoever does it, so a person or an agent does this step, not an automation"
+
+
+def advance_problems(hub, wf) -> list[str]:
+    """Where a proposed ``record.advance`` can be told to meet such a step: it names this run's record, or one a reference
+    field names, and its state in words, and every task of that type's own workflows with a way there has an action's form.
+    Anything else is refused when it runs (``engine.act_record_advance``)."""
+    from .hub import NotFound
+    out = []
+    rt = hub.record_type(wf.record) if wf.record else None
+    for s in [*wf.steps, *(getattr(wf, "on_cancel", None) or [])]:
+        if s.action != "record.advance" or rt is None:
+            continue
+        ref, to = ((s.params or {}).get(k) for k in ("ref", "to"))
+        if not isinstance(ref, str) or not isinstance(to, str) or "{{" in to:
+            continue
+        named = re.fullmatch(r"\{\{\s*(?:run\.record|record\.(\w+))\s*\}\}", ref)
+        if not named:
+            continue
+        target = rt
+        if named[1] and named[1] != "id":
+            kinds = next((f.get("target") or [] for f in rt.fields if f["name"] == named[1]), [])
+            target = hub.record_type(kinds[0]) if len(kinds) == 1 else None
+        met = []
+        for wid in sorted(hub.own_workflows(target)) if target else ():
+            try:
+                other = hub.workflow(wid)[0]
+            except NotFound:
+                continue
+            ways = {e["from"] for e in (other.shape or {}).get("edges", []) if e.get("to") == to or to in (e.get("lands") or [])}
+            met += [x for x in other.steps if x.kind == "task" and x.at_state in ways]
+        if met and all((x.fields_from or "").startswith(PREFIX) for x in met):
+            out.append(f"step {s.id}: record.advance: {no_automation(met[0].title)}")
+    return out
 
 
 def said_to_approver(hub, wf) -> list[str]:
