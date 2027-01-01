@@ -8,14 +8,16 @@ import zipfile
 from builders.sbir import _as_the_module_shows
 from builders.sbir_own import APPROVER, PROFILE_AGENTS, SUBMISSION
 from conftest import quiet, say_access
-from nova import acting
+from nova import acting, schema
 from nova.agents.runner import run_all_local
 from test_dms_templates import fake  # noqa: F401 - fake is a fixture
-from test_sbir import company_documents, firm, firm_of, package_docs, read, run_of, web  # noqa: F401 - firm is a fixture
+from test_sbir import company_documents, firm, firm_of, package_docs, read, refused, run_of, web  # noqa: F401 - firm is a fixture
+from test_sbir_agency_templates import A, B, agency, batch_of, navy  # noqa: F401
 from test_sbir_dossier import team, words_of as research_of  # noqa: F401 - team is a fixture
 from test_sbir_rw_fill import facts_workbook
 from test_sbir_scores import REVIEWER, _build, dms
-from test_sbir_setup_own import ALONE, OWN, own_action
+from test_sbir_setup_own import ALONE, NASA, OWN, accept_only, mine, notices, own_action
+from test_sbir_template_missing import agency_template
 from test_sbir_submission import WF, accepted, comments_on, decide, fill_loop, signed_meanings, stage, to_review
 
 NUMBER = "DEMO-C01-01"
@@ -201,3 +203,60 @@ def test_with_web_research_and_a_reviewer_it_is_researched_scored_changed_and_sc
     for side in (module, own):
         side["research"] = [x for x in side["research"] if not x.startswith(NOTES)]
     assert own == module
+
+
+def choose(h, ref, how, outcome, **answer):
+    """The lead's answer in Template missing or while a template is made. The words of one that does not go through: the module
+    refuses the click, an organization's own action leaves the lead's work open again."""
+    step = "pick" if stage(h, ref) == "template-missing" else "await-template"
+    if how == "module" and outcome.endswith("!"):
+        return " ".join(refused(lambda: decide(h, "priya", ref, WF, step, outcome[:-1], **answer)))
+    decide(h, "priya", ref, WF, step, outcome.rstrip("!"), **answer)
+    return run_of(h, ref, WF)["steps"][step].get("again", "") if outcome.endswith("!") else ""
+
+
+def lead_work(h, ref):
+    run = run_of(h, ref, WF)
+    return sorted((x["step_id"], x.get("assignee"), x["status"]) for x in h.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}}))
+
+
+def test_a_submission_with_no_template_waits_and_goes_on_or_is_withdrawn_as_the_module_s_does(monkeypatch):
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how)
+            navy.__wrapped__(h)
+            batch = batch_of(h, {A: NASA, B: NASA})
+            accept_only(h, batch)
+            one, two = (f"SbirPackage/{mine(h, n)['id']}" for n in (A, B))
+            seen = [(stage(h, one), lead_work(h, one))]
+            why = choose(h, one, how, "check-again!")
+            assert "Release an SBIR template for its agency and phase" in why and stage(h, one) == "template-missing"
+            choose(h, one, how, "new-template")
+            seen.append((stage(h, one), lead_work(h, one)))
+            early = choose(h, one, how, "template-released!")
+            assert "Release an SBIR template" in early
+            choose(h, one, how, "another-way")
+            choose(h, two, how, "withdraw-missing", reason="Not ours to answer.")
+            seen.append((stage(h, two), read(h, two).get("status"), read(h, two).get("withdrawn_reason"), notices(h, two)))
+            seen.append((stage(h, one), lead_work(h, one)))
+            got[how] = seen
+    assert got["own"] == got["module"]
+    assert [x[0] for x in got["own"]] == ["template-missing", "template-coming", "withdrawn", "template-missing"]
+
+
+def test_a_submission_whose_template_is_released_is_made_and_filled_as_the_module_s_is(monkeypatch):
+    got = {}
+    for how in ("module", "own"):
+        with monkeypatch.context() as m:
+            h = made(m, how)
+            navy.__wrapped__(h)
+            batch = batch_of(h, {A: NASA})
+            accept_only(h, batch)
+            ref = f"SbirPackage/{mine(h, A)['id']}"
+            nasa = next(f"Agency/{a['id']}" for a in h.records.search("Agency", limit=None) if a.get("identifier") == "NASA")
+            agency_template(h, nasa, "I", "NASA Phase I")
+            choose(h, ref, how, "check-again")
+            made_from = read(h, schema.ref_of(read(h, ref)["made_from"]))["title"]
+            got[how] = (stage(h, ref), made_from, sorted(package_docs(h, ref)), lead_work(h, ref)[:1])
+    assert got["own"] == got["module"] and got["own"][:2] == ("filling", "NASA Phase I")

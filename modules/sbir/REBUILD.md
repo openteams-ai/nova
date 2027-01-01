@@ -439,7 +439,7 @@ Written, and not run by the module: `own/facts-shown` (sbir-facts), `own/asks-sh
 
 The module does not run it. On it so far: the forward road, from a submission made to its release, with the deep research, the fill,
 the score, the round of changes and the second score, and the two ways a gate or the SME needs beside it (send back, return, score
-again). Not yet: a template that is missing, the other failures, withdrawing, and what follows the release (pieces 2 to 4).
+again), and a template that is missing or being made. Not yet: withdrawing outside those two, and what follows the release.
 `tests/test_sbir_submission_own.py` compares it with the module's on one invented submission and bid workbook,
 with `own/facts-agent` standing for the bid workbook. It differs, beside what each action's line above says:
 
@@ -454,3 +454,9 @@ with `own/facts-agent` standing for the bid workbook. It differs, beside what ea
   code reads them for them. Narrower first: batches, submissions and documents for the SBIR groups with the agents', and
   agencies and profiles for exactly the same groups; where the test organization opens them to everyone, it adds the two groups.
 - `own/facts-shown` says its words are from outside (it reads a document's file, which may hold them).
+- **Template missing:** as in the module, the lead has one piece of work there, with Check again, Use this template, Make a new
+  template and Withdraw the submission; Nova moves nothing by itself when a template is released. A way that is refused is refused a
+  moment after the click: the work opens again with the words. `pick` and `await-template` are not escalated to the SBIR manager when
+  overdue: a proposed workflow may not name an escalation for work no group may take over, and naming one would let every holder of it
+  answer where the module lets the lead alone. The lead and managers are told of a withdrawal by `own/tell`, every lead where the
+  module tells the one the settings name.

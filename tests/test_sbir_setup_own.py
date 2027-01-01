@@ -78,7 +78,7 @@ def own_workflow():
           "template-released": [find("use-new", strict=True), *make("make-new", "use-new")],
           "new-template": new, "another-way": [],
           "withdraw-missing": [s if s["action"] != "sbir.tell" else
-                               {"id": s["id"], "title": s["title"], "action": "own.tell", "params": {"reason": "{{pick.reason}}"}}
+                               {"id": s["id"], "title": s["title"], "action": "own.tell", "params": {"managers": True, "reason": "{{pick.reason}}"}}
                                for e in theirs["edge"] if e["id"] == "withdraw-missing" for s in e["do"]]}
     def plain(steps):   # an own action says in its definition that it refuses; a step of it says nothing
         return [{k: v for k, v in x.items() if k != "refuses"} for x in steps]

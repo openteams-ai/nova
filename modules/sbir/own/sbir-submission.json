@@ -103,8 +103,80 @@
       "phase": "Template",
       "tone": "attention",
       "help": "No released SBIR template is for this submission's agency and phase.",
-      "within": "drafting",
-      "terminal": true
+      "work": [
+        {
+          "id": "pick",
+          "title": "Release a template for this agency and phase, or choose one to use",
+          "kind": "task",
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
+          "assign_to": "{{record.lead}}",
+          "skill": "sbir-template",
+          "due": "3d",
+          "instructions": [
+            "No released SBIR template is for this submission's agency and phase (the comment on the submission says which). Make a new template for them (it starts as a copy",
+            "of the template you name, or of the general SBIR submission template), revise it, have it reviewed and released, then choose Check again. Or choose a released",
+            "template and Use this template. Or withdraw the submission, with a reason. A template that is not released is never used."
+          ],
+          "fields": [
+            {
+              "name": "template",
+              "label": "Template to use",
+              "type": "reference",
+              "target": ["Template"],
+              "required": true,
+              "outcomes": ["use-this"],
+              "help": "a released template: the submission's documents are made from it"
+            },
+            {
+              "name": "start_from",
+              "label": "Start from",
+              "type": "reference",
+              "target": ["Template"],
+              "outcomes": ["new-template"],
+              "help": "the template the new one starts as a copy of; empty is the general SBIR submission template, or an empty template when there is none"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-missing"]
+            }
+          ]
+        }
+      ],
+      "within": "drafting"
+    },
+    {
+      "id": "template-coming",
+      "label": "Template being made",
+      "phase": "Template",
+      "tone": "waiting",
+      "help": "A new template for this submission's agency and phase is being written and reviewed. The submission goes on once it is released.",
+      "work": [
+        {
+          "id": "await-template",
+          "title": "Have the new template released, then go on",
+          "kind": "task",
+          "gates": [
+            {
+              "gate": "a-person"
+            }
+          ],
+          "assign_to": "{{record.lead}}",
+          "skill": "sbir-template",
+          "due": "7d",
+          "instructions": [
+            "The new template (the comment on the submission names it) is a draft: revise it, have it reviewed and released, then choose The template is released. Until it is,",
+            "that is refused, and this stays open. To use another template instead, or to withdraw the submission, choose Choose another way."
+          ]
+        }
+      ],
+      "within": "drafting"
     },
     {
       "id": "researching",
@@ -825,9 +897,348 @@
       "tone": "attention",
       "contents": "let_go",
       "terminal": true
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "locked": true,
+      "tone": "done",
+      "terminal": true,
+      "contents": "frozen"
     }
   ],
   "edge": [
+    {
+      "id": "check-again",
+      "label": "Check again",
+      "from": "template-missing",
+      "to": "researching",
+      "do": [
+        {
+          "id": "recheck",
+          "title": "Find the released template of its agency and phase",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "strict": true
+          }
+        },
+        {
+          "id": "make-again",
+          "title": "Make the documents from the template",
+          "action": "dms.use-template",
+          "params": {
+            "into": "{{run.record}}",
+            "template": "{{recheck.template}}",
+            "values": "{{recheck.values}}",
+            "values_from": "{{recheck.batch_key}}",
+            "key_field": "proposal_key",
+            "key_said": "the submission's own key"
+          }
+        },
+        {
+          "id": "make-again-said",
+          "title": "Say what bears on the submission",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "made": true,
+            "problem": "{{make-again.problem}}",
+            "headings": "{{make-again.headings}}"
+          }
+        },
+        {
+          "id": "check-again",
+          "title": "See whether the submission can be researched in depth",
+          "action": "own.check-dossier",
+          "reads": ["SbirPackage"],
+          "writes": ["SbirPackage"],
+          "params": {
+            "by": "{{record.lead}}"
+          }
+        },
+        {
+          "id": "no-check-again",
+          "title": "Go on to the fill with no deep research",
+          "to": "filling",
+          "when": "check-again.research == false"
+        }
+      ]
+    },
+    {
+      "id": "use-this",
+      "label": "Use this template",
+      "from": "template-missing",
+      "to": "researching",
+      "do": [
+        {
+          "id": "chosen",
+          "title": "Find the released template of its agency and phase",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "template": "{{pick.template}}"
+          }
+        },
+        {
+          "id": "make-chosen",
+          "title": "Make the documents from the template",
+          "action": "dms.use-template",
+          "params": {
+            "into": "{{run.record}}",
+            "template": "{{chosen.template}}",
+            "values": "{{chosen.values}}",
+            "values_from": "{{chosen.batch_key}}",
+            "key_field": "proposal_key",
+            "key_said": "the submission's own key"
+          }
+        },
+        {
+          "id": "make-chosen-said",
+          "title": "Say what bears on the submission",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "made": true,
+            "problem": "{{make-chosen.problem}}",
+            "headings": "{{make-chosen.headings}}"
+          }
+        },
+        {
+          "id": "check-chosen",
+          "title": "See whether the submission can be researched in depth",
+          "action": "own.check-dossier",
+          "reads": ["SbirPackage"],
+          "writes": ["SbirPackage"],
+          "params": {
+            "by": "{{record.lead}}"
+          }
+        },
+        {
+          "id": "no-check-chosen",
+          "title": "Go on to the fill with no deep research",
+          "to": "filling",
+          "when": "check-chosen.research == false"
+        }
+      ]
+    },
+    {
+      "id": "new-template",
+      "label": "Make a new template",
+      "from": "template-missing",
+      "to": "template-coming",
+      "do": [
+        {
+          "id": "prepare",
+          "title": "See that a new template may be made",
+          "action": "own.new-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "Space"],
+          "params": {
+            "by": "{{record.lead}}",
+            "start_from": "{{pick.start_from}}"
+          }
+        },
+        {
+          "id": "copy",
+          "title": "Make a draft template as a copy",
+          "action": "dms.use-template",
+          "when": "prepare.start != null",
+          "params": {
+            "template": "{{prepare.start}}",
+            "where": "{{prepare.space}}",
+            "title": "{{prepare.title}}",
+            "keeper": "{{prepare.lead}}",
+            "kind": "SbirTemplate",
+            "fields": {
+              "agency": {
+                "reference": "{{prepare.agency}}"
+              },
+              "phase": "{{prepare.phase}}"
+            }
+          }
+        },
+        {
+          "id": "empty",
+          "title": "Make an empty draft template",
+          "action": "record.create",
+          "when": "prepare.start == null",
+          "params": {
+            "type": "SbirTemplate",
+            "data": {
+              "title": "{{prepare.title}}",
+              "owned_by": {
+                "reference": "{{prepare.space}}"
+              },
+              "keeper": "{{prepare.lead}}",
+              "agency": {
+                "reference": "{{prepare.agency}}"
+              },
+              "phase": "{{prepare.phase}}"
+            }
+          }
+        },
+        {
+          "id": "link-copy",
+          "title": "Keep the new template on the submission",
+          "action": "record.update",
+          "when": "prepare.start != null",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "new_template": {
+                "reference": "{{copy.reference}}"
+              }
+            }
+          }
+        },
+        {
+          "id": "say-copy",
+          "title": "Say what was made",
+          "action": "own.new-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "Space"],
+          "when": "prepare.start != null",
+          "params": {
+            "by": "{{record.lead}}",
+            "start_from": "{{prepare.start}}",
+            "made": true,
+            "template": "{{copy.reference}}"
+          }
+        },
+        {
+          "id": "link-empty",
+          "title": "Keep the new template on the submission",
+          "action": "record.update",
+          "when": "prepare.start == null",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "new_template": {
+                "reference": "{{empty.reference}}"
+              }
+            }
+          }
+        },
+        {
+          "id": "say-empty",
+          "title": "Say what was made",
+          "action": "own.new-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "Space"],
+          "when": "prepare.start == null",
+          "params": {
+            "by": "{{record.lead}}",
+            "start_from": "{{prepare.start}}",
+            "made": true,
+            "template": "{{empty.reference}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "template-released",
+      "label": "The template is released",
+      "from": "template-coming",
+      "to": "researching",
+      "do": [
+        {
+          "id": "use-new",
+          "title": "Find the released template of its agency and phase",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "strict": true
+          }
+        },
+        {
+          "id": "make-new",
+          "title": "Make the documents from the template",
+          "action": "dms.use-template",
+          "params": {
+            "into": "{{run.record}}",
+            "template": "{{use-new.template}}",
+            "values": "{{use-new.values}}",
+            "values_from": "{{use-new.batch_key}}",
+            "key_field": "proposal_key",
+            "key_said": "the submission's own key"
+          }
+        },
+        {
+          "id": "make-new-said",
+          "title": "Say what bears on the submission",
+          "action": "own.use-template",
+          "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
+          "params": {
+            "by": "{{record.lead}}",
+            "made": true,
+            "problem": "{{make-new.problem}}",
+            "headings": "{{make-new.headings}}"
+          }
+        },
+        {
+          "id": "check-new",
+          "title": "See whether the submission can be researched in depth",
+          "action": "own.check-dossier",
+          "reads": ["SbirPackage"],
+          "writes": ["SbirPackage"],
+          "params": {
+            "by": "{{record.lead}}"
+          }
+        },
+        {
+          "id": "no-check-new",
+          "title": "Go on to the fill with no deep research",
+          "to": "filling",
+          "when": "check-new.research == false"
+        }
+      ]
+    },
+    {
+      "id": "another-way",
+      "label": "Choose another way",
+      "from": "template-coming",
+      "to": "template-missing"
+    },
+    {
+      "id": "withdraw-missing",
+      "label": "Withdraw the submission",
+      "from": "template-missing",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-missing-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{pick.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-missing-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{pick.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-missing-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "own.tell",
+          "params": {
+            "managers": true,
+            "reason": "{{pick.reason}}"
+          }
+        }
+      ]
+    },
     {
       "id": "researched",
       "label": "Go on to the fill",
