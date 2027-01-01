@@ -150,8 +150,6 @@ def test_a_screen_a_type_and_a_workflow_stay_such_that_the_space_s_screen_does(t
     told = lambda *a: specifications.told(hub, refused(*a), M(hub, "rana"))   # noqa: E731
     gone = told(hub, "screen", but(CHECKED, tab=BARE["tab"]))
     assert any(by in p and "needs condition to move to 'back'" in p for p in gone), gone
-    kept = told(hub, "type", but(NEEDED, screens={}))
-    assert any(f"{by} gives it a screen under this name" in p for p in kept), kept
     more = {**NEEDED["lifecycle"], "transition": [{**NEEDED["lifecycle"]["transition"][0], "requires": ["condition", "due"]}]}
     put(hub, "screen", but(BACK, tab=[{"fields": ["condition", "due"]}]))
     needs = told(hub, "type", but(NEEDED, lifecycle=more))   # its usual screen shows it, the one Shed has does not

@@ -2896,9 +2896,7 @@ class CatalogMixin:
             decided = schema.decided_by_move(self._asking(rt)) if rt.lifecycle else {}
             out += [schema.UNASKED.format(n) for n, moves in decided.items() if not moves]
         for g in specifications.screens_given(self):   # and those a specification gives it
-            if g["type"] == rt.id and g["action"] not in (*schema.OPS, *self.screen_names(rt)):
-                out.append(specifications.reason(f"screens: {g['action']}: ", specifications.Of(g["by"]), " gives it a screen under this name, so it keeps one"))
-            elif g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
+            if g["type"] == rt.id and (sc := self.screen(g["screen"])) is not None:
                 out += [specifications.reason(f"the screen {sc.title}, which ", specifications.Of(g["by"]), f" gives it: {p}")
                         for p in screensmod.misfits(rt, g["action"], sc)]
         return out
@@ -2917,6 +2915,20 @@ class CatalogMixin:
         return [f"{wf.title}: {p}" for w in (self.workflows() if given else ()) for wf in [w["workflow"]]
                 if any((rt.id, n) in given for rt in self.types_walked(wf) for n in self.screen_names(rt))
                 for held in [self._flow_screen_problems(wf)] for p in self._flow_screen_problems(wf, given) if p not in held]
+
+    def screens_missing(self, wf) -> list[str]:
+        """The names ``wf`` asks a screen by that no screen has for a type it can be on, in words for whoever approves it: that way
+        asks only what it names itself, and what its gates need. Not a refusal (#766)."""
+        if not wf.record:
+            return []
+        out = []
+        for _, e, asks in screensmod.flow_names(wf):
+            for rt in self.types_walked(wf):
+                for name in dict.fromkeys(n for said in asks for n in screensmod.chosen(said)):
+                    if self.screen_for(rt, name) is None:
+                        out.append(f"the screen “{name}” is missing for {schema.mid_sentence(rt.label)}: the way out {e['id']} asks only "
+                                   f"what it names itself")
+        return list(dict.fromkeys(out))
 
     def flow_screen_problems(self, wf) -> list[str]:
         """``_flow_screen_problems`` on the types' usual screens, then on those each space gives them, said with whose they are."""
@@ -2954,12 +2966,10 @@ class CatalogMixin:
             on = self.type_following(rt, wf)
             for where, e, asks in asked:
                 names = list(dict.fromkeys(n for said in asks for n in screensmod.chosen(said)))
-                got = {n: look(rt, n) for n in names}
+                got = {n: look(rt, n) for n in names}   # (one that is missing asks nothing: ``screens_missing`` says so)
                 out += [f"{where}: screen: when reads {p}, and {rt.label} has no such field" for said in asks if isinstance(said, list)
                         for c in said if c.get("when") for p in expr.paths(c["when"])
                         if p.startswith("record.") and p.split(".")[1] not in {"id", "meta", *(f["path"].split(".")[0] for f in rt.fields)}]
-                out += [f"{where}: screen: {rt.label} has no screen {n!r}" + (f" (it has {', '.join(rt.screen_names)})" if rt.screen_names else "")
-                        for n, sc in got.items() if sc is None]
                 if not all(got.values()):
                     continue
                 every = screensmod.row_asked(rt, schema.move_row([], "", by="workflow", label="", screens=names), got)["asks"]

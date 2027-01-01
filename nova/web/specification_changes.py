@@ -50,7 +50,7 @@ class SpecificationChanges:
         if not itself and self._record_closed(me, f"{kind}/{specifications.STANDARD}"):
             was = None
         seen, hidden = self.spaces_told(me, specifications.spaces_using(self.hub, ref))
-        said = "".join(f"<li>{self._step_said(me, step, seen, bool(seen or hidden))}</li>" for step in effects.steps(self.hub, kind, was, rec))
+        said = "".join(f"<li>{self._step_said(me, step, seen, bool(seen or hidden), ref)}</li>" for step in effects.steps(self.hub, kind, was, rec))
         lead = "" if itself or was is None else '<p class="muted">Compared with Standard, which a space goes by until it is given another.</p>'
         closed = self._without_lines(me, ref, rec) if kind == specifications.RECORDS else ""
         if said:
@@ -83,7 +83,7 @@ class SpecificationChanges:
         return (f'<div class="flash warning spec-no-lines" role="status"><p>Nobody may open such records until a line is approved.</p><ul class="plain">{rows}</ul></div>'
                 if rows else "")
 
-    def _step_said(self, me: dict, step: tuple, seen: list[str], used: bool) -> str:
+    def _step_said(self, me: dict, step: tuple, seen: list[str], used: bool, ref: str = "") -> str:
         what, *more = step
         if what in ("out", "in", "order"):
             types = more[0]
@@ -108,6 +108,13 @@ class SpecificationChanges:
             t, name, was, now = more
             rt = self.hub.record_type(t)
             usual = self._usual_screen(me, rt, name) if rt is not None else "the usual one"
+            if now is None and name not in schema.OPS and rt is not None and not rt.shared_screens.get(name) and rt.own_screen(name) is None:
+                standard = f"{ref.partition('/')[0]}/{specifications.STANDARD}"
+                rows = (specifications.says(self.hub, standard) or {}).get("screens") or () if ref != standard else ()
+                now = next((r["screen"] for r in rows if r["type"] == t and r.get("action") == name), None)
+                if now is None:
+                    return (f"<b>{e(rt.plural)}, {e(name)}:</b> the screen “{e(name)}” is then missing for {e(schema.mid_sentence(rt.label))}. "
+                            f"A way out that asks it asks only what it names itself.")
             called = lambda sid: f"<b>{e(self._screen_called(me, sid))}</b>" if sid else e(f"the one {usual}" if usual.startswith("built") else usual)   # noqa: E731
             return (f"<b>{e(rt.plural if rt is not None else t)}, {e(schema.mid_sentence(SLOTS.get(name, name)))}:</b> shown on {called(now)} instead of {called(was)}"
                     f"{', also those there now' if used and name != 'create' else ''}.")

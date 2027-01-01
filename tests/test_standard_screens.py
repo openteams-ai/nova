@@ -76,3 +76,24 @@ def test_a_name_a_move_asks_for_is_looked_for_in_standard_when_the_space_names_n
     say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
     put(hub, "type", but(NEEDED, screens={}))
     assert asked(hub, lent(hub, shed)) == (["condition"], ["condition"])
+
+
+def test_a_screen_that_is_missing_stops_no_move_and_the_approver_of_the_workflow_reads_of_it(two_ways):
+    hub, home = two_ways
+    put(hub, "type", but(NEEDED, screens={}))   # nothing names one for the sign-off: not refused
+    wf = hub._workflow_in_force(signed_off()["id"])
+    assert hub.screens_missing(wf) == [
+        "the screen “sign-off” is missing for equipment loan: the way out returned asks only what it names itself"]
+    assert any("is missing for equipment loan" in x for x in hub.agent_impact_of(wf, wf))
+    ref = lent(hub, home)
+    assert way_back(hub, stored(hub, ref)) == ["condition"]   # what the move needs
+
+
+def test_the_approver_of_standard_reads_that_a_screen_would_be_missing(two_ways):
+    hub, _ = two_ways
+    say(hub, ("EquipmentLoan", "sign-off", "loan-back"))
+    put(hub, "type", but(NEEDED, screens={}))
+    change(hub, STANDARD, screens=[])
+    hub.move_record(M(hub, "liam"), STANDARD, approved.REVIEW)
+    page = _get(hub, "amara", f"/records/{STANDARD}")
+    assert "is then missing for equipment loan" in page

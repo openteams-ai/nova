@@ -5192,6 +5192,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         try:
             wf = wfmod.parse(source)
             why, unsaid, signed = self.hub.stage_warning(wf), self.hub.holds_unsaid(wf), [*changes_signed(wf), *self.hub.refuses_late(wf)]
+            signed += [schema.sentence(x) + "." for x in self.hub.screens_missing(wf)]
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
         return [*signed, *unsaid, *([why[:1].upper() + why[1:]] if why else [])]

@@ -15531,6 +15531,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += self.holds_unsaid(new)
         notes += [f"Warning: {why}." for why in [self.stage_warning(new)] if why]
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
+        notes += [f"Warning: {w}." for w in self.screens_missing(new)]
         notes += [f"Warning: {w}." for w in work_access.in_use(self, [new])]
         return notes
 

@@ -161,14 +161,18 @@ def refused(hub, kind, doc) -> list[str]:
     return err.value.problems
 
 
-def test_a_name_one_type_lacks_is_refused_with_the_type_said(hub):
+def test_a_name_one_type_lacks_is_said_to_the_approver_and_refuses_nothing(hub):
     lone = {**BIG, "id": "LoneJob", "key": "LON", "label": "Lone job", "plural": "Lone jobs", "screens": {"triage": "yard-big-off"}}
     hub.approve(M(hub, "finn"), "type", "LoneJob", hub.propose("type", M(hub, "una"), json.dumps(lone))["version"])
-    assert sorted(refused(hub, "workflow", flow(passes="triage"))) == [
-        "edge pass: screen: Big job has no screen 'triage' (it has findings, sign-off)",
-        "edge pass: screen: Yard job has no screen 'triage' (it has findings, sign-off)"]
+    assert sorted(hub.screens_missing(parsed(flow(passes="triage")))) == [
+        "the screen “triage” is missing for big job: the way out pass asks only what it names itself",
+        "the screen “triage” is missing for yard job: the way out pass asks only what it names itself"]
+    v = hub.propose_workflow(M(hub, "una"), json.dumps(flow(passes="triage")))["version"]
+    assert v
     # and by the type that would leave it without one, while the workflow in force asks it
-    assert any("Yard job has no screen 'sign-off'" in p for p in refused(hub, "type", {**job(), "screens": {}}))
+    put_type = hub.propose("type", M(hub, "una"), json.dumps({**job(), "screens": {}}))["version"]
+    hub.approve(M(hub, "finn"), "type", "Job", put_type)
+    assert any("“sign-off” is missing for yard job" in w for w in hub.screens_missing(hub._workflow_in_force(flow()["id"])))
 
 
 def test_a_field_the_move_needs_is_on_the_screen_or_the_workflow_is_refused(hub):
