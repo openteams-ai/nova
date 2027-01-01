@@ -20,3 +20,12 @@ def test_a_record_under_a_limit_stays_unnamed_by_what_has_left_the_type(yard):  
     assert jo["about"] is None and len(jo["lines"]) < len(sam["lines"])
     in_force(hub, BARE)
     assert _told(hub, "jo", slip) == jo and _told(hub, "sam", slip) == sam
+
+
+def test_a_version_that_cannot_be_read_stops_no_record_from_opening(yard):  # noqa: F811
+    limited(yard)
+    hub, slip = yard.hub, yard.at["about"]
+    in_force(hub, BARE)
+    hub.db.type_versions.set("Slip@1", {"source": "{ not a definition"})
+    hub._defs_reset()
+    assert _told(hub, "sam", slip)["lines"] and _told(hub, "jo", slip)["about"] is None

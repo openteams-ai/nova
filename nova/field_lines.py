@@ -103,7 +103,7 @@ def gone(hub, rt) -> list[dict]:
     had = hub._worked_out(("fields had", rt.id, rt.ancestors), lambda: _had(hub, rt))
     if "" in had:   # a version that can't be read may be the one that had a field a line names: the line counts all the same
         named = frozenset().union(*(limited(hub, True).get(t, ()) for t in (rt.id, *rt.ancestors)))
-        had = {**{n: {"name": n, "path": n, "label": schema.default_label(n), "data_class": None} for n in sorted(named)}, **had}
+        had = {**{n: {"name": n, "path": n, "label": schema.default_label(n), "type": "string", "data_class": None} for n in sorted(named)}, **had}
     if not had:
         return []
     here = {f["name"] for f in rt.fields}
@@ -152,7 +152,7 @@ def _had(hub, rt) -> dict[str, dict]:
     for tid in ids:
         for doc in _versions(hub, tid):
             if doc is None:
-                out[""] = {"name": "", "path": "", "label": "", "data_class": None, "unread": True}
+                out[""] = {"name": "", "path": "", "label": "", "type": "string", "data_class": None, "unread": True}
                 continue
             for f in doc.get("field") or []:
                 if not (name := f.get("name")):
