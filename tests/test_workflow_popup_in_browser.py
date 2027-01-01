@@ -382,8 +382,11 @@ def test_a_workflow_that_starts_on_mondays_makes_a_record_and_a_package_is_built
         page.until(READY + " || document.querySelector('#wf-status .ed-problems')")
         assert page.run(f"!!({READY})"), page.run("document.querySelector('#wf-status').textContent")
         write(page, "#wf-propose input[name=note]", "the Monday pack")
+        # the load waited for is the one this sends: none that was heard before it
+        page.chrome.events[:] = [e for e in page.chrome.events if e.get("method") != "Page.loadEventFired"]
         page.key("Enter")
         page.chrome.event("Page.loadEventFired")
+        assert hub.versions("my-workflow"), page.run("location.pathname + ': ' + document.body.innerText.slice(0, 2000)")
     proposed = hub.versions("my-workflow")[0]
     doc = remarks.raw(proposed["source"])
     assert proposed["status"] == "proposed" and doc["title"] == "Monday quality pack" and doc["deadline"] == {"within": "5d"}
