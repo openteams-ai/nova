@@ -169,6 +169,16 @@ def test_code_nobody_approved_is_on_its_writers_page_alone(plans):
     assert plans.page("sam", done).given["code"] == CODE and "approved, in force" in plans.page("sam", done).panes["code"]
 
 
+def test_a_writer_is_shown_the_way_to_ask_for_their_codes_approval_until_they_have_asked(plans):
+    ref = plans.drawing(approve=False)
+    plan = plans.plan(drawing=at(ref))
+    way = f'<a href="{App(plans.hub, dev=True).record_href(ref)}">Send the code for review</a>'
+    assert way in plans.page("liam", plan).html and way not in plans.page("sam", plan).html
+    plans.hub.move_record(M(plans.hub, "liam"), ref, "review")
+    waiting = plans.page("liam", plan).html
+    assert "Send the code for review" not in waiting and "It is waiting for that." in waiting
+
+
 def test_each_person_is_given_what_they_may_read(plans):
     plan = plans.plan(by="amara", data=[{**JOBS, "place": "everywhere"}], drawing=at(plans.drawing()))
     boss, other = plans.page("amara", plan), plans.page("liam", plan)

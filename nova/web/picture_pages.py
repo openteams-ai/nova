@@ -158,8 +158,13 @@ class PicturePages:
         said = [UNSAID]
         if got.code is not None and got.code.by_model:
             said.append("A model wrote the code that draws it.")
+        ask = ""   # the way on, for the writer of code nobody approved: its approval is asked for on the drawing's page
         if got.code is not None and got.code.ref and not got.code.approved:
             said.append("This is your draft: others see only its data until a policy owner approves the code.")
+            if self.hub.read_record(me, got.code.ref, raw=True).get("status") == drawings.DRAFT:
+                ask = f' <a href="{e(self.record_href(got.code.ref))}">Send the code for review</a>'
+            else:
+                said.append("It is waiting for that.")
         why = f'<p class="muted">{e(got.why)}</p>' if got.why else ""
         data, nothing = self._picture_data(got.answers), not (runs or chart)
         told = bool(data) and any(a.problem for a in got.answers)   # the data says itself what is wrong with it
@@ -174,7 +179,7 @@ class PicturePages:
         return (f'<section class="picture" data-picture="{e(ref)}" data-show="{first}" aria-label="Picture">'
                 f'<div class="dz-mode pic-tabs" role="group" aria-label="Show" hidden>{buttons}</div>'
                 + "".join(f'<div data-pane="{p}">{panes[p]}</div>' for p, _ in PANES)
-                + f'<p class="muted small">{e(" ".join(said))}</p>{given}</section>')
+                + f'<p class="muted small">{e(" ".join(said))}{ask}</p>{given}</section>')
 
     def picture_tile(self, me: dict, w: dict, fallback: str, *, live: bool = True) -> str:
         """A picture as a widget of a view (``views.compute``): as it was at the widget's version, its data answered for ``me`` now."""
