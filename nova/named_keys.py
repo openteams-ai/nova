@@ -5,6 +5,8 @@ with what Nova itself puts beside an answer. A step whose answer nothing declare
 screen) is left alone."""
 from __future__ import annotations
 
+import difflib
+
 from . import actions as actionsmod, expr, remarks, workflows as wfmod
 from .agent_writes import KEPT, OPENED, SHOWN
 
@@ -74,6 +76,48 @@ def problems(hub, wf, source: str) -> list[str]:
         if said[sid] is not None and key not in said[sid]:
             gives = ", ".join(sorted(said[sid])) or "nothing of its own"
             line = f"step {sid}: {path!r} is named, but the step gives no {key!r} (it gives {gives})"
+            if line not in out:
+                out.append(line)
+    return out
+
+
+# what a step's ``context`` may name that is checked elsewhere
+PREFIXED = ("record:", "file:", "action:", "provider:", "input.")
+
+
+def unread(hub, wf) -> list[str]:
+    """What the steps of a workflow name in ``context`` that none of its start fields, steps or step fields has, so that the step
+    would read nothing there. In words, each naming the step and the nearest name this workflow's own text has."""
+    steps = {s.id: s for s in (*wf.steps, *wf.on_cancel)}
+    steps |= {s.through.id: s.through for s in steps.values() if s.through}
+    inputs = [f"input.{i.get('name')}" for i in wf.inputs]
+    written = {sid: [f"{sid}.{f['name']}" for f in s.fields] for sid, s in steps.items()}
+    names = ["input", *inputs, *steps, *(n for each in written.values() for n in each)]
+    out = []
+    for s in steps.values():
+        for c in s.context:
+            head, _, rest = c.partition(".")
+            # (``run`` and, for a workflow an event starts, ``event``: Nova fills them as the run goes)
+            if c.startswith(PREFIXED) or c == "input" or head == "run" or head == "event" and wf.event:
+                continue
+            where = f"step {s.id}: it reads {c!r}"
+            if head in steps:
+                key = rest.partition(".")[0]
+                other = steps[head]
+                declared = set(other.params) if other.action == "context.set" else _declared(hub, other)
+                if not key or declared is None or key in declared | ENGINE \
+                        or other.kind == "task" and key in (KEPT, SHOWN, OPENED):
+                    continue
+                near = difflib.get_close_matches(c, written[head], 1)
+                hint = f"did you mean {near[0]!r}?" if near else f"name {head!r} to read all it gives"
+                line = f"{where}, and the step {head!r} gives no {key!r} ({hint})"
+            elif head == "record" and (rt := hub.record_type(wf.record) if wf.record else None) is not None:
+                line = f"{where}, which gives it nothing: to read the record the work is about, name 'record:{rt.scheme}'"
+            else:
+                bare = f"input.{c}"
+                near = [bare] if bare in inputs else difflib.get_close_matches(c, names, 1)
+                line = f"{where}, and no start field or step of this workflow is called that" \
+                    + (f" (did you mean {near[0]!r}?)" if near else "")
             if line not in out:
                 out.append(line)
     return out

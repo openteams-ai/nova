@@ -35,6 +35,7 @@ from .. import clock
 from ..agent_workers import APART
 from ..credentials import CODE, THE_SERVER
 from .. import markup
+from .. import named_keys
 from .. import mcp
 from .. import policy
 from .. import remarks
@@ -5393,6 +5394,9 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
                     f'<th>Approved by</th></tr>{"".join(rows)}</table>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, "workflows", wid, wf is not None))
+        if wf is not None and (unread := named_keys.unread(hub, wf)):   # (in force before it was refused: it goes on running)
+            main.insert(0, '<div class="flash warning" role="status">' + "".join(
+                f"<p>{e(x[:1].upper() + x[1:])}.</p>" for x in unread) + "</div>")
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
                            'started. Work that began on it finishes on the version it began on.</p></div>')

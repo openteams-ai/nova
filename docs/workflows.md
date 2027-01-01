@@ -2878,6 +2878,11 @@ unless it is assigned to them, they have taken it, or they may take it. Its row 
 A single field of the start form is `input.<name>`, and the start form must have it: the check refuses a `context` that names
 one it does not have (in the workflow editor, removing a start field takes it out of every work's context).
 
+Every other name in `context` is a step of the workflow, whole or one of its answers (`review`, `review.comment`), or `run`
+(and `event`, where an event starts it), which Nova fills. A name that none of them has is refused when the workflow is
+proposed, with the nearest name there is: the step would read nothing there. A workflow in force from before goes on
+running, and its page says which names are read by nothing.
+
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
 
