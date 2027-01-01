@@ -5144,6 +5144,32 @@ function editor(root, boot) {
       select("When it is overdue, tell", s, "escalate_to", kept(roles, s.escalate_to), { blank: "no group", help: "Needs a due time." }))],
     more: inserting(s, written, [["run.today", "today's date"], ...fieldRefs(s, /^date(time)?$/)], "Use a date from the run") };
   }
+  // ``fields_from``: the form of the answer is one the run holds. Offered: only what a proposal takes, of what the run holds by then.
+  const FIELDS_FROM = /^(provider:|action:)?[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+$/;
+  function formsHeld(s) {
+    const out = [], earlier = earlierThan(s);
+    for (const a of earlier.automations) if (a.id && !a.for_each) for (const [name, label] of (actionOf(a.action) || {}).forms || [])
+      out.push([`${a.id}.${name}`, `${label}, from ${a.title || actionWords(actionOf(a.action))}`]);
+    for (const c of s.context || []) {
+      const p = c.startsWith("provider:") && c.slice(9), a = c.startsWith("action:") && (cat.context_actions || []).find((x) => x.value === c);
+      if (p && p in (cat.provider_from || {})) out.push([c + ".form", "The form of " + ((cat.provider_words || {})[p] || human(p))]);
+      if (a && !a.outside) out.push([c + ".form", "The form " + a.title + " works out"]);
+    }
+    return out.filter(([v]) => FIELDS_FROM.test(v));
+  }
+  function formPick(s) {
+    if (!s.fields_from && !formsHeld(s).length && !(s.context || []).length) return null;
+    const pick = el("select", { onchange: (ev) => { s.fields_from = ev.target.value || undefined; changed(false); } });
+    const fill = () => {  // again as it is opened: what the work reads may have changed since
+      pick.replaceChildren(el("option", { value: "" }, "no: ask what is written below"),
+        ...kept(formsHeld(s), s.fields_from).map(([v, t]) => el("option", { value: v }, t)));
+      pick.value = s.fields_from || "";
+    };
+    fill();
+    pick.addEventListener("focus", fill);
+    return el("label", { "data-k": "fields_from" }, "Ask a form the run holds", pick,
+      el("small", {}, "Its fields are asked one by one. Where it holds none, the ones below are asked."));
+  }
   function stepPanel(s, owner) {
     const entry = sel, type = sel.type, kind = kindOf(type, s);
     const others = allSteps().filter((o) => o !== s);
@@ -5196,6 +5222,7 @@ function editor(root, boot) {
         text("Shown to whoever does it", s, "instructions", { area: true, rows: 3 }),
         select("Review the draft of", s, "review_of", others.map((o) => [o.id, stepTitle(o)]), { blank: "nothing", help: "The person sees that work's answer, filled in." })));
       const sk = s.skill && cat.skills[s.skill];
+      put(formPick(s));
       put(fieldsEditor(s, "fields", "What it produces",
         sk ? `Leave empty to use the skill's fields: ${sk.output.join(", ")}.` : ""));
     }

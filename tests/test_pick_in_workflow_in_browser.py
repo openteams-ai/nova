@@ -8,13 +8,13 @@ import json
 
 import pytest
 
-from conftest import M
-from gates_yard import a_yard, job_flow
+from conftest import M, tree_org
+from gates_yard import a_task, a_yard, job_flow
 from nova.web.server import App
 from nova.web.workflow_editor import editor_text
 from test_gates_asked import a_job
 from test_workflow_editor_in_browser import editing, model
-from test_workflow_popup_in_browser import PRIMARY, press, shut, write
+from test_workflow_popup_in_browser import PRIMARY, organization_action, press, shut, write
 
 pytestmark = pytest.mark.integration   # a browser
 
@@ -48,9 +48,9 @@ def yard(tmp_path_factory, monkeypatch):
     return a_yard(tmp_path_factory.getbasetemp() / "pick", monkeypatch, key="pick-workflow")
 
 
-def opened(monkeypatch, yard, doc):
+def opened(monkeypatch, yard, doc, who="una"):
     monkeypatch.setattr(App, "_new_workflow", lambda app, me: json.dumps(doc))
-    return editing(yard, who="una")
+    return editing(yard, who=who)
 
 
 def do(written, aid):
@@ -202,3 +202,45 @@ def test_a_record_already_named_is_told_only_to_who_may_open_it(yard, monkeypatc
     real = yard.may_read
     monkeypatch.setattr(yard, "may_read", lambda m, t, *a, **k: m["id"] != "bo" and real(m, t, *a, **k))
     assert req("bo", holder) == {"target": holder, "state": "closed"}
+
+
+ASKED = "dialog.sp [data-k=fields_from] select"
+
+
+def sent_now(page):   # the work as the popup's draft has it
+    return sent(page)["state"][0]["work"][0]
+
+
+def test_the_form_a_task_asks_is_picked_from_what_the_run_holds_by_then(hub, monkeypatch):
+    tree_org(hub)
+    organization_action(hub, "show-form", "Show a form")
+    reading = lambda aid, title: {"id": aid, "title": title, "action": "dms.template-fields", "params": {"template": "{{run.record}}"}}  # noqa: E731
+    doc = {"id": "my-workflow", "title": "My workflow", "record": "Customer",
+           "start": {"to": "asked", "do": [reading("read", "Read it")]},
+           "state": [{"id": "asked", "label": "Asked", "work": [
+               a_task("look", context=["action:own.show-form"], fields_from="gone.form")]},
+               {"id": "done", "label": "Done", "terminal": True}],
+           "edge": [{"id": "finish", "label": "Finish", "from": "asked", "to": "done",
+                     "do": [reading("late", "Read it late")]}]}
+    with opened(monkeypatch, hub, doc, who="rana") as page:
+        page.until(DRAWN)
+        page.run("document.querySelector('#wf-canvas [data-pick=\"work:asked:look\"]').focus()")
+        page.key("Enter")
+        page.until(f"document.querySelector('{ASKED}')")
+        offered = page.run(f"[...document.querySelector('{ASKED}').options].map((o) => o.value)")
+        assert offered == ["", "read.form", "action:own.show-form.form", "gone.form"]   # not what runs afterwards
+        assert page.run(f"document.querySelector('{ASKED}').value") == "gone.form"
+        write(page, "dialog.sp input.sp-name", "Look it over")
+        leave(page)
+        assert sent(page)["state"][0]["work"][0]["fields_from"] == "gone.form"
+        page.run("document.querySelector('#wf-canvas [data-pick=\"work:asked:look\"]').focus()")
+        page.key("Enter")
+        page.until(f"document.querySelector('{ASKED}')")
+        for picked in offered[1:-1]:
+            choose(page, ASKED, picked)
+            assert sent_now(page)["fields_from"] == picked
+            hub.check_workflow(json.dumps({**doc, "state": [
+                {**doc["state"][0], "work": [{**doc["state"][0]["work"][0], "fields_from": picked}]}, doc["state"][1]]}))
+        choose(page, ASKED, "")
+        leave(page)
+        assert "fields_from" not in sent(page)["state"][0]["work"][0]
