@@ -127,6 +127,11 @@ def with_gone(hub, rt) -> list[dict]:
     return out
 
 
+def held(hub, rt) -> list[dict]:
+    """Every field a record of ``rt`` may hold a value in: the type's own, and those it had (:func:`gone`)."""
+    return [*rt.fields, *gone(hub, rt)] if rt is not None else []
+
+
 def _versions(hub, tid: str) -> list[dict | None]:
     """Each version of the type that has been in force, newest first, as data; None for one that can't be read."""
     def rows():

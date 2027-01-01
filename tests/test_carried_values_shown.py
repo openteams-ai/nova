@@ -6,9 +6,9 @@ import json
 
 import pytest
 from conftest import M
-from gates_yard import a_yard
-from test_carried_values import HOURS, TELL, flow, limit, painted, said
-from test_gates_asked import the_item, use
+from gates_yard import FIELDS, a_yard, job_type
+from test_carried_values import HOURS, TELL, flow, limit, painted, refusals, said
+from test_gates_asked import stored, the_item, use
 
 from nova import visibility
 
@@ -98,3 +98,37 @@ def test_whoever_does_a_later_step_is_given_the_name(hub):
     limit(hub)
     got = hub.engine.context(M(hub, "bo"), the_item(hub, ref, "look")["id"])
     assert got["context"]["keep"] == {"hours": HIDDEN, "boat": "Antifoul the hull"}
+
+
+def without_hours(hub):
+    """The type as it is once an edit has taken the hours out of it."""
+    rt = job_type(field=[f for f in FIELDS if f["name"] != "hours"])
+    out = hub.propose("type", M(hub, "una"), json.dumps(rt), "")
+    hub.approve(M(hub, "finn"), "type", "Job", out["version"])
+    assert "hours" not in {f["name"] for f in hub.record_type("Job").fields}
+
+
+def test_a_field_its_type_no_longer_has_is_shown_to_no_more_people(hub):
+    ref, run = ran(hub, HOURS)
+    limit(hub)
+    without_hours(hub)
+    run = hub.engine.run(run["id"])
+    told = shown(hub, "bo", run)
+    assert "4321" not in told and HIDDEN in told, told
+    assert "4321 hours" in shown(hub, "una", run)
+
+
+def test_nor_written_where_more_people_read(hub):
+    check = {"id": "look", "title": "Look", "kind": "task", "assign_to": "bo", "fields": [{"name": "note", "type": "text"}]}
+    walk = {"id": "yard-watch", "title": "Watch the yard", "record": "Job", "trigger": flow()["trigger"],
+            "start": {"to": "looking", "do": [HOURS]},
+            "state": [{"id": "looking", "label": "Looking", "work": [check]}, {"id": "done", "label": "Done", "terminal": True}],
+            "edge": [{"id": "out", "from": "looking", "to": "done", "do": [said("{{keep.hours}}")]}]}
+    use(hub, walk)
+    ref = painted(hub)
+    limit(hub)
+    without_hours(hub)
+    hub.engine.complete(M(hub, "bo"), the_item(hub, ref, "look")["id"], {"note": "so"})
+    run = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-watch"})
+    assert stored(hub, ref)["what"] == "Antifoul the hull" and run["status"] != "completed"
+    assert "only some may see the hours of yard jobs" in refusals(hub, run)

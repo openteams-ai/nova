@@ -21,8 +21,11 @@ def _of_record(hub, ref: str, path: str) -> set[str]:
     rt = hub.record_type_for_reading(str(ref or "").partition("/")[0])
     if rt is None:
         return set()
-    return {f"{rt.id}.{f['name']}" for f in (visibility.fields_at(rt, path) if path else rt.fields)
-            if field_lines.guards(hub, rt, f) - {rt.scheme}}
+    fields = field_lines.held(hub, rt)   # (one it no longer has is still held by records)
+    if path:
+        here = {f["name"] for f in visibility.fields_at(rt, path)}
+        fields = [f for f in fields if f["name"] in here or f["name"] == path or f["path"].split(".")[0] == path]
+    return {f"{rt.id}.{f['name']}" for f in fields if field_lines.guards(hub, rt, f) - {rt.scheme}}
 
 
 def of(engine, run: dict, wf, value, each_record: str = "", for_each=None, seen: set | None = None) -> set[str]:
@@ -196,7 +199,7 @@ def withheld(hub, member: dict | None, run: dict, names) -> str | None:
     record = str(run.get("record") or "")
     for tid, name in sorted(found.split(".", 1) for found in names):
         rt = hub.record_type_for_reading(tid)
-        if rt is None or (f := rt.field(name)) is None:
+        if rt is None or (f := next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)) is None:
             continue
         where = record if record.partition("/")[0] == tid else None
         if not (member and hub.may_read(member, tid) and visibility.may_field(hub, member, rt, f, where=where)):

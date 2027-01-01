@@ -374,7 +374,7 @@ def quoted(params: dict) -> dict[str, set[str]]:
 def names_of(hub, ref: str, paths: set[str]) -> list[str]:
     """The fields of the record's type at the quoted paths."""
     rt = hub.record_type_for_reading(ref.partition("/")[0])
-    return [f["name"] for f in rt.fields if "*" in paths or f["path"].split(".")[0] in paths] if rt is not None else []
+    return [f["name"] for f in field_lines.held(hub, rt) if "*" in paths or f["path"].split(".")[0] in paths]
 
 
 def kept_apart(hub, params: dict, refs: dict, writes: str | None, carried=None) -> str | None:
@@ -395,7 +395,7 @@ def kept_apart(hub, params: dict, refs: dict, writes: str | None, carried=None) 
         named += [tuple(found.split(".", 1)) for found in sorted(carried(words) if carried else ())]
         for tid, name in named:
             rt = hub.record_type_for_reading(tid)
-            f = rt.field(name) if rt is not None else None
+            f = next((g for g in field_lines.held(hub, rt) if g["name"] == name), None)
             if f is not None and field_lines.guards(hub, rt, f) - {rt.scheme} - goes:
                 return (f"only some may see the {schema.mid_sentence(f['label'])} of {schema.mid_sentence(rt.plural)}, and what is "
                         "written here is read by more people: nothing was written")
