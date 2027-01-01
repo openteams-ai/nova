@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 
 from dmstree import in_force
-from nova import field_lines, mcp, specifications, visibility
+from nova import approved, field_lines, mcp, specifications, visibility
 from nova import permission_lines as lines
 from test_by_space import two  # noqa: F401 - two is a fixture
 from test_field_lines import priced  # noqa: F401 - priced is a fixture
@@ -66,3 +66,21 @@ def test_whoever_approves_the_edit_and_the_line_taken_out_is_told(priced):  # no
     assert field_lines.left_open(h, annex, without) == [
         "Price of quotes: the type no longer has this field and records still hold what was in it. Without its line, whoever reads them "
         "reads that too."]
+
+
+def test_where_the_version_that_had_it_cannot_be_read_it_stays_closed(priced):  # noqa: F811
+    h, _, b = priced
+    in_force(h, QUOTE)
+    h.db.records.set(b, {"data.discount": 55})   # held under a field no readable version has
+    for row in h.db.type_versions.find({"type_id": "Quote"}):
+        if "price" in row["source"]:
+            h.db.type_versions.set(f"Quote@{row['version']}", {"source": "{ not a definition"})
+    h._defs_reset()
+    told = {who: h.read_record(M(h, who), b) for who in ("sam", "jo")}
+    assert [told["sam"].get("price"), told["sam"].get("discount")] == [None, None]
+    assert [told["jo"].get("price"), told["jo"].get("discount")] == [7222, 55]
+    annex = f"{lines.TYPE}/annex"
+    without = [{k: v for k, v in x.items() if k != "fields"} for x in specifications.says(h, annex)["lines"]]
+    approved.put_again(h, annex, {"lines": without}, "the limit goes")
+    h._defs_reset()
+    assert h.read_record(M(h, "jo"), b).get("discount") is None   # nobody is limited from anything now: in doubt, closed
