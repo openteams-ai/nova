@@ -89,3 +89,23 @@ def test_the_view_editor_keeps_one_and_says_which_field_it_shows(hub, server):
         tab.until('location.pathname === "/views/binder-paper"')
     saved, = json.loads(hub.view("binder-paper").source)["widget"]
     assert {k: v for k, v in saved.items() if k != "grid"} == {**VIEW["widget"][0], "title": "Paper"}
+
+
+def test_the_viewer_is_placed_with_the_keyboard_alone(hub, server):
+    installed(hub)
+    put(hub, "type", BINDER)
+    put(hub, "screen", page_screen())
+    with opened(hub) as tab:
+        tab.go("/define/screens/binder-page/edit")
+        tab.until('document.querySelector("#dz-status .done")')
+        still(tab)
+        for _ in range(200):
+            for kind in ("keyDown", "keyUp"):
+                tab.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+            tab.settle()
+            if tab.run("""document.activeElement.matches('.dz-palette [data-kind="widget:collabora.viewer"]')"""):
+                break
+        else:
+            pytest.fail("Tab never reaches the viewer")
+        press(tab, "Enter")
+        tab.until('document.getElementById("dz-w-of")?.value === "scan"')
