@@ -5045,7 +5045,64 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         return {tid: d for tid, d in out.items() if d}
 
     def page_workflow_new(self, req):
-        return self.page_workflow_edit(req, None)
+        """Create workflow: an empty one, or (``?copy=<id>&name=<name>``) a copy of one in force. Nothing is kept until it is
+        proposed or kept as a draft."""
+        me, wid, name = req["me"], req["query"].get("copy", ""), " ".join(req["query"].get("name", "").split())[:100]
+        if not wid or not name:
+            return self.page_workflow_edit(req, None)
+        of = self._workflow_copy_sources(me).get(wid)
+        if of is None:
+            raise NotFound(f"there is no workflow {wid!r} to copy")
+        source, said = self._workflow_copy(of, name)
+        try:
+            self.hub.check_workflow(source, member=me)
+            problems = []
+        except wfmod.DefinitionError as exc:
+            problems = exc.problems
+            said += " Below is what cannot come along as it is: change it or take it out before you propose."
+        return self.page_workflow_edit(req, None, source=source, note=f"A copy of {of.title}", problems=problems, copied=said)
+
+    def _workflow_copy_sources(self, me: dict) -> dict:
+        """The workflows ``me`` may start a copy of: those in force that are not kept from them."""
+        hub = self.hub
+        return {w["workflow"].id: w["workflow"] for w in hub.workflows()
+                if not hub.kept_from(me, hub.definition_ref("workflow", w["workflow"].id))}
+
+    def _workflow_copy(self, of, name: str) -> tuple[str, str]:
+        """``(text, what the editor says of it)``: a new workflow called ``name`` with the states, ways and steps of ``of``,
+        under an id of its own. What it says of its record type's records (``nova/workflow_says.py``) is left out, and who may
+        start and move it is no part of its text."""
+        hub, doc = self.hub, remarks.raw(self.hub.workflow(of.id)[1]["source"])
+        claims = {"usual": "that records of its type usually follow it", "only_makes": "that only it makes some records",
+                  "stands_in": "that it runs in another's place", "change_kind_by": "who changes the kind of a record",
+                  "agent_drafts": "whether an agent may be asked for a draft"}
+        left = [words for key, words in claims.items() if doc.pop(key, None) not in (None, False, {})]
+        doc.pop("remark", None)   # (it is about the one copied)
+        made = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        if not wfmod.ID.fullmatch(made):
+            made = f"workflow-{made}".rstrip("-")
+        free = made
+        for n in itertools.count(2):
+            if not (hub.versions(free) or free in wfmod.RESERVED_IDS or hub._own_id_problems(free)):
+                break
+            free = f"{made}-{n}"
+        said = (f"A copy of {of.title}, as a workflow of its own. Not copied: who may start it and who takes each way out"
+                f"{''.join(f', {x}' for x in left)}. Set who may on its Access tab once it is in force: until then each way out waits "
+                "for whoever may move such records.")
+        if of.event or of.schedule:
+            said += f" It also starts by itself, as {of.title} does: change that in Workflow settings if it should not."
+        return editor_text({**doc, "id": free, "title": name}), said
+
+    def _workflow_copy_form(self, me: dict) -> str:
+        """On Create workflow: start from a copy of a workflow in force."""
+        sources = sorted(self._workflow_copy_sources(me).values(), key=lambda wf: wf.title.lower())
+        if not sources:
+            return ""
+        rows = "".join(f'<option value="{e(wf.id)}">{e(wf.title)}</option>' for wf in sources)
+        return ('<details class="wf-copy"><summary>Start from a copy of…</summary><form method="get" action="/workflows/new" '
+                f'class="card stack"><label>Workflow<select name="copy" required>{rows}</select></label>'
+                '<label>Name of the new one<input name="name" required maxlength="100"></label>'
+                '<div class="filters"><button>Make the copy</button></div></form></details>')
 
     def _new_workflow(self, me) -> str:
         """The workflow a new one starts from, in this organization's words: about its subject, with no states. Who starts it and
@@ -5055,7 +5112,8 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
             source = source.replace('  "record": "",\n', "")
         return source
 
-    def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None):
+    def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None, copied=""):
+        copying = self._workflow_copy_form(req["me"]) if not wid and source is None else ""
         begun = self._begun(req, "workflow", wid)
         if source is None:
             if wid:
@@ -5107,6 +5165,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         body = (
             '<p class="muted">Lay out the states a record moves through, the work done in each, and the ways out. '
             f'Your change is a proposal: {self.hub.who_approves_words()} approves it before any new run uses it.</p>'
+            + (f'<div class="flash info" role="status"><p>{e(copied)}</p></div>' if copied else "") + copying +
             f'{self._usual_said(data)}{self._draft_said(req["me"], "workflow", wid, begun)}{old_note}<div id="wf-editor"><div class="ed-tabs" role="tablist">'
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'

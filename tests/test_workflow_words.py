@@ -87,3 +87,50 @@ def test_every_shipped_workflow_passes():
         assert named_keys.unread(hub, wf) == [], path.name
         read += sum(len(s.context) for s in wf.steps)
     assert len(SHIPPED) > 25 and read > 40
+
+
+# ------------------------------------------------------------------------------------------ start from a copy of a workflow
+def copy(pages, who, wid, name):  # noqa: F811
+    """The editor a copy opens in: ``(code, page, the text it holds, its problems)``."""
+    code, _where, page = pages(who, f"/workflows/new?copy={wid}&name={name.replace(' ', '+')}")
+    if code != 200:
+        return code, page, None, None
+    boot = json.loads(page.split('id="wf-boot">')[1].split("</script>")[0])
+    return code, page, boot["data"], boot["problems"]
+
+
+def test_a_copy_is_a_workflow_of_its_own_and_carries_nothing_that_gives_rights(yard, pages):  # noqa: F811
+    hub, _ = yard
+    said = remarks.loads(job(hub, remark="of the yard", agent_drafts=True, usual=True, title="Yard job"))
+    n = hub.propose_workflow(M(hub, "una"), remarks.dumps(said), "usual")["version"]
+    hub.approve_workflow(M(hub, "finn"), "yard-job", n)
+    assert '<option value="yard-job">Yard job</option>' in pages("mel", "/workflows/new")[2]
+    code, page, data, problems = copy(pages, "mel", "yard-job", "Quay job")
+    assert (code, problems, data["id"], data["title"]) == (200, [], "quay-job", "Quay job")
+    assert not {"usual", "agent_drafts", "remark"} & set(data)
+    assert [s["id"] for s in data["state"]] == [s["id"] for s in said["state"]] and data["edge"] == said["edge"]
+    assert "that records of its type usually follow it, whether an agent may be asked for a draft" in page
+    assert "Start from a copy of" not in page and "quay-job" not in [w["workflow"].id for w in hub.workflows()]
+    assert pages("mel", "/workflows/propose", source=remarks.dumps(data), new="1", made="", note="copy")[1] == "/workflows/quay-job#v1"
+    assert hub.start_groups("quay-job") == []
+    assert copy(pages, "mel", "yard-job", "Quay job")[2]["id"] == "quay-job-2"
+    assert copy(pages, "mel", "yard-job", "Yard job")[2]["id"] == "yard-job-2"
+    assert len(hub.versions("yard-job")) == 2
+
+
+def test_only_a_workflow_in_force_that_the_person_may_open_is_copied(yard, pages, monkeypatch):  # noqa: F811
+    hub, _ = yard
+    kept = hub.kept_from
+    monkeypatch.setattr(hub, "kept_from", lambda m, ref, *a, **k: ref == "WorkflowDefinition/yard-job" or kept(m, ref, *a, **k))
+    assert 'value="yard-job"' not in pages("mel", "/workflows/new")[2]
+    code, page, *_ = copy(pages, "mel", "yard-job", "Quay job")
+    assert code == 404 and "Estimate the job" not in page
+    assert copy(pages, "mel", "nothing-there", "Quay job")[0] == 404
+
+
+def test_what_cannot_come_along_is_said(yard, pages, monkeypatch):  # noqa: F811
+    hub, _ = yard
+    in_force_with_the_slip(hub, monkeypatch)
+    _code, page, _data, problems = copy(pages, "mel", "yard-job", "Quay job")
+    (line,) = problems
+    assert line.startswith("step agree: it reads 'estimte'") and "what cannot come along as it is" in page

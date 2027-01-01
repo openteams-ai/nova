@@ -3153,6 +3153,11 @@ passed up, and only while an active agent is in the groups that may take the exi
    and where this work is, and neither moves the other. The editor says it (`warnings` in the check's answer), and so do the
    notes the approver reads and Nova's log as it starts.
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
+   **Start from a copy of…** on **Create workflow** lists the workflows in force that you may open. The copy is a new
+   workflow with a name of yours and an id made from it, never a version of the one copied, with its states, ways and
+   steps. What gives rights is left out, and the editor says what: who may start it and who takes each way out (set on its
+   Access tab once it is in force; until then a way out waits for whoever may move such records), that records usually follow
+   it, that only it makes some records, and the like. A step your own workflow may not have is listed as a problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before. The organization's owner may approve alone, with a reason, where no
    second person could: the approval is signed and marked "approved alone by the owner" on the track. This holds for
