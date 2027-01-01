@@ -10,13 +10,16 @@ lines (:func:`follow`). The text stays what is read and the screen is written fr
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from . import approved, remarks, schema, screen_widgets, specifications as specs, written_for
 from . import screens as screensmod
 
+log = logging.getLogger(__name__)
 SETTING = "screen_rows_brought"   # "<screen> <type> <name>" for each line put into Standard; " <specification>" after it for another
 WHY = "A screen that was installed says what it is shown for."
+WHY_UNHELD = "Lines for types that no space holds are taken out: only Standard may have them, and with them this could not be changed."
 WHY_CHOSEN = "Taken in with a module, as whoever installed it chose."
 WHY_CARRIED = "Upgrade: a record type no longer draws this screen; each space shows it as before."
 WHY_NAMED = "Upgrade: a screen a record type draws is a screen of its own; each space shows it as before."
@@ -133,6 +136,27 @@ def _into(hub, ref: str, rows: dict[str, dict], why: str) -> None:
         add(hub, ref, lacking, why)
         hub.db.set_setting(SETTING, sorted({*(hub.db.get_setting(SETTING) or ()),
                                             *(f"{r['screen']} {r['type']} {r['action']} {ref}" for r in lacking)}))
+
+
+def mend(hub) -> None:
+    """Only Standard may have a line for a type that no space holds. A specification that an earlier upgrade gave such lines of Standard's is
+    refused at every change: they are taken out, and only those Standard says too, so nothing anybody chose is lost. Never raises."""
+    try:
+        kind = specs.kind_of(hub, specs.SCREENS)
+        if not hub.pack or hub.record_type(kind) is None:
+            return
+        standard, may = f"{kind}/{specs.STANDARD}", specs.screened(hub)
+        key = lambda r: f"{r.get('screen')} {r['type']} {r.get('action')}"   # noqa: E731
+        theirs = {key(r) for r in (specs.says(hub, standard) or {}).get("screens") or ()
+                  if hub.record_type(r["type"]) is not None and not may(r["type"])}
+        held = [ref for ref in specs.in_force_of(hub, kind) if theirs and ref != standard
+                and any(key(r) in theirs for r in (specs.says(hub, ref) or {}).get("screens") or ())]
+        if held:
+            with hub._definitions_change():
+                for ref in held:
+                    _without(hub, ref, theirs, WHY_UNHELD)
+    except Exception:  # noqa: BLE001 - the hub still opens; the next start tries again
+        log.exception("lines for types that no space holds could not be taken out of the specifications")
 
 
 def _without(hub, ref: str, keys: set[str], why: str) -> None:

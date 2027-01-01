@@ -3604,6 +3604,7 @@ class CatalogMixin:
         screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
         if old:
             screen_rows.follow(self)
+        screen_rows.mend(self)    # and a specification that was given lines only Standard may have loses them
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part

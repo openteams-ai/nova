@@ -185,6 +185,32 @@ def test_a_draft_goes_to_the_one_record_specification_that_took_its_own_in(old):
     assert "was not taken over" not in taken["comment"]
 
 
+def test_lines_only_standard_may_have_are_taken_out_of_another_that_was_given_them(old):
+    assert specification_join.join(old)
+    may = specifications.screened(old)
+    standard, own = said(old, STD)["screens"], said(old, old.mail).get("screens") or []
+    line = next(r for r in standard if not may(r["type"]))   # as the upgrade once gave it
+    approved.put_again(old, old.mail, {"screens": [*own, line]}, "as the upgrade once wrote it")
+    liam = M(old, "liam")
+    old.move_record(liam, old.mail, approved.DRAFT)   # a change of it is begun, and cannot be sent on
+    with pytest.raises(Invalid) as no:
+        old.update_record(liam, old.mail, {"name": "Mail room, both doors"})
+        old.move_record(liam, old.mail, approved.REVIEW)
+    assert "is not a type of record a space may hold" in "; ".join(no.value.problems)
+    old.keep_own_types()   # what a start does
+    waiting = old.records.read(*old.mail.split("/"))
+    assert waiting["status"] == approved.DRAFT and waiting.get("screens", []) == own
+    assert said(old, old.mail).get("screens", []) == own and said(old, STD)["screens"] == standard
+    event = old.db.events.find({"action": "record.updated", "subject": old.mail}, sort="seq")[-1]
+    assert "screens" in event["data"]["changed"] and event["actor"] == "hub"
+    n = versions(old)
+    old.keep_own_types()
+    assert versions(old) == n
+    old.update_record(liam, old.mail, {"name": "Mail room, both doors"})
+    old.move_record(liam, old.mail, approved.REVIEW)
+    assert old.records.read(*old.mail.split("/"))["status"] == approved.REVIEW
+
+
 def test_a_change_of_a_record_specification_that_waits_still_waits(old):
     specs.change(old, old.mail, name="Mail room, both doors")
     assert specification_join.join(old)
