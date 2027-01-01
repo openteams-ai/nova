@@ -7,13 +7,15 @@ from urllib.parse import urlencode
 import pytest
 
 from conftest import M, item_for
-from nova import approved, specifications, state_moves
-from nova.hub import Denied, Invalid
+from nova import approved, closed_spaces, remarks, specification_set, specifications, state_moves
+from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App
-from specs import WORKFLOWS, approve, change, draft, follows, held, send, text, use
-from test_check_together import in_force
+from specs import HOME, NOTE, SKETCH, WORKFLOWS, approve, change, draft, follows, held, send, space, text, use
+from test_carried_workflow import UNSAID
+from test_check_together import FLOW, in_force
 from test_module_added_pages import _at
 from test_module_workflows import open_run
+from test_specification_set import seen
 from test_specification_changes import bare
 from test_workflow_states import OWN, PLAIN, made, page, yard  # noqa: F401
 
@@ -316,3 +318,114 @@ def test_a_line_taken_out_asks_where_the_records_go_on_the_usual_workflow(yard):
     hub.approve_record(M(hub, "amara"), spec, approved.IN_FORCE)
     rec = held(hub, one)
     assert rec["status"] == "draft" and rec["meta"]["workflow"] == "dms-document"
+
+
+# ------------------------------------------------------------------------------------------------ a space specification
+def named_by(hub, at: str) -> str:
+    return held(hub, at)["space_specification"]["reference"]
+
+
+def names_standard_workflows(hub, ref: str) -> None:
+    change(hub, ref, by="rana", workflow_specification={"reference": f"{WORKFLOWS}/standard"})
+
+
+def test_a_space_specification_that_names_other_workflows_asks_once_and_moves_in_every_space(yard):
+    hub, there, _ = yard
+    ref = named_by(hub, there)
+    second = space(hub, "Second", space_specification=ref)
+    one, two = waiting(hub, there), waiting(hub, second, "Second rota")
+    at_work = open_run(hub, "yard-flow", one)
+    names_standard_workflows(hub, ref)
+    with pytest.raises(Invalid, match="say first"):
+        hub.move_record(M(hub, "rana"), ref, approved.REVIEW)
+    shown = page(hub, f"/records/{ref}", "rana")
+    assert "keep the workflow they have" not in shown and shown.count('id="records-there"') == 1
+    keys = re.findall(r'<select name="to:([^"]+)"', shown)
+    assert keys == ["Document|yard-flow/waiting"]
+    post(hub, "rana", f"/records/{ref}/records-there", records="move", **{f"to:{keys[0]}": "draft"})
+    hub.move_record(M(hub, "rana"), ref, approved.REVIEW)
+    words = bare(page(hub, f"/records/{ref}", "amara"))
+    assert "They are moved when this is approved" in words and "2 records" in words and "Come into force without" in words
+    assert "keep the workflow they have" not in words
+    hub.approve_record(M(hub, "amara"), ref, approved.IN_FORCE)
+    assert [(r["status"], r["meta"]["workflow"]) for r in (held(hub, one), held(hub, two))] == [("draft", "dms-document")] * 2
+    assert hub.engine.run(at_work["id"])["status"] == "cancelled" and open_run(hub, "dms-document", one)
+    ev = hub.db.events.find({"action": "record.workflow_changed", "subject": one})[-1]
+    assert ev["data"]["change"]["specification"] == ref and ev["data"]["approved_by"] == M(hub, "amara")["id"]
+    assert "Moved as a space specification changed" in page(hub, f"/records/{one}?tab=history", "amara")
+    assert hub.track.verify()["ok"]
+
+
+def test_a_space_specification_s_records_may_be_left_and_a_state_left_out_is_refused(yard):
+    hub, there, _ = yard
+    ref = named_by(hub, there)
+    one = waiting(hub, there)
+    names_standard_workflows(hub, ref)
+    said = refused(hub, "rana", f"/records/{ref}/records-there", records="move")
+    assert "say where the controlled documents in" in said
+    post(hub, "rana", f"/records/{ref}/records-there", records="leave")
+    said = held(hub, ref)["moves"]
+    form = page(hub, f"/records/{ref}?edit=1", "rana")
+    assert 'name="about"' in form and 'name="moves' not in form and "Records that are there</label>" not in form
+    app = App(hub, dev=True)
+    assert app._from_form(hub.record_type("SpaceSpecification"), {"name": "Yard"}, partial=True, before=hub.read_record(M(hub, "rana"), ref)).get("moves") is None
+    assert said
+    hub.move_record(M(hub, "rana"), ref, approved.REVIEW)
+    hub.approve_record(M(hub, "amara"), ref, approved.IN_FORCE)
+    assert held(hub, one)["status"] == "waiting" and held(hub, one)["meta"]["workflow"] == "yard-flow"
+    assert held(hub, made(hub, there, "Later rota"))["status"] == "draft"
+
+
+def test_a_space_specification_that_names_one_not_yet_in_force_asks_by_what_it_says(yard):
+    hub, _, _ = yard
+    plain = approve(hub, draft(hub, WORKFLOWS, who="rana", name="Plain", workflows=[]))
+    store = space(hub, "Store", workflow_specification=plain)
+    ref, one = named_by(hub, store), made(hub, store, "Store rota")
+    unborn = draft(hub, WORKFLOWS, who="rana", name="Next", workflows=follows(Document="yard-flow"))
+    change(hub, ref, by="rana", workflow_specification={"reference": unborn})
+    with pytest.raises(Invalid, match="say first"):
+        specification_set.send(hub, M(hub, "rana"), ref)
+    post(hub, "rana", f"/records/{ref}/records-there", records="move", **{"to:Document|dms-document/draft": "being-done"})
+    specification_set.send(hub, M(hub, "rana"), ref)
+    specification_set.approve(hub, M(hub, "amara"), ref, seen(hub, ref))
+    rec = held(hub, one)
+    assert rec["status"] == "being-done" and rec["meta"]["workflow"] == "yard-flow" and open_run(hub, "yard-flow", one)
+
+
+def test_a_type_with_no_usual_workflow_is_said_to_have_none_once_its_line_is_taken_out(hub):
+    in_force(hub, ("type", {**UNSAID, **HOME}), ("workflow", FLOW), ("type", NOTE), ("type", SKETCH))
+    hub.authz.write([("group:document-controller", "member", member_ref("rana"))])
+    spec = approve(hub, draft(hub, WORKFLOWS, name="Loans", workflows=follows(EquipmentLoan="equipment-loan")))
+    yard_ = space(hub, "Yard", workflow_specification=spec)
+    one = f"EquipmentLoan/{hub.create_record(M(hub, 'amara'), 'EquipmentLoan', {'item': 'ladder', 'owned_by': {'reference': yard_}})['id']}"
+    change(hub, spec, workflows=[])
+    words = "New equipment loans will have no workflow; the one you may open there keeps Lend equipment."
+    assert words in bare(page(hub, f"/records/{spec}", "liam"))
+    hub.move_record(M(hub, "liam"), spec, approved.REVIEW)
+    assert words in bare(page(hub, f"/records/{spec}", "amara"))
+    hub.approve_record(M(hub, "amara"), spec, approved.IN_FORCE)
+    assert held(hub, one)["meta"]["workflow"] == "equipment-loan"
+
+
+def test_nothing_of_a_space_nobody_can_open_is_asked_by_a_change_of_its_specification(yard, monkeypatch):
+    hub, there, _ = yard
+    ref = named_by(hub, there)
+    waiting(hub, there)
+    names_standard_workflows(hub, ref)
+    new = hub.read_record(M(hub, "rana"), ref)
+    assert state_moves.of_specification(hub, ref, new)
+    monkeypatch.setattr(closed_spaces, "why", lambda h, s: "its permission specification is not in force")
+    assert not state_moves.of_specification(hub, ref, new)
+
+
+def test_an_organization_s_own_type_of_space_specifications_with_no_field_for_it_asks_nothing(yard):
+    hub, there, _ = yard
+    ref = named_by(hub, there)
+    one = waiting(hub, there)
+    own = remarks.raw(hub._active_row("type", "SpaceSpecification")["source"])
+    own["field"] = [f for f in own["field"] if f["name"] != "moves"]
+    in_force(hub, ("type", own))
+    names_standard_workflows(hub, ref)
+    hub.move_record(M(hub, "rana"), ref, approved.REVIEW)
+    hub.approve_record(M(hub, "amara"), ref, approved.IN_FORCE)
+    assert held(hub, one)["meta"]["workflow"] == "yard-flow"

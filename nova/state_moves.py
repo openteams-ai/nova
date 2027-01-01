@@ -11,7 +11,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 
-from . import acting, approved, schema, specifications
+from . import acting, approved, closed_spaces, schema, specifications, written_for
 from .db import utcnow
 from .reach import Reach
 from .store import DESC
@@ -120,6 +120,8 @@ def changed_lines(hub, ref: str, data: dict) -> dict[str, str]:
 
 def of_specification(hub, ref: str, data: dict) -> list[Group]:
     """The records in the spaces that use ``ref`` whose type it gives another workflow, and that follow another than that one."""
+    if ref.partition("/")[0] == specifications.SPACE:
+        return _of_space_specification(hub, ref, data)
     lines = {t: w for t, w in changed_lines(hub, ref, data).items() if hub._active_workflow(w) is not None}
     if not lines:
         return []
@@ -152,8 +154,33 @@ def would_ask(hub, ref: str, tid: str, wid: str) -> bool:
 def of_space(hub, ref: str, was: dict, now: dict) -> list[Group]:
     """The records kept in the space ``ref`` whose type is given another workflow when the space, which says ``was``, says ``now`` (each its
     type and what it says of its specifications), and that follow another than that one."""
-    flows = lambda data: {r["type"]: r.get("workflow") for r in specifications.said_for(hub, specifications.WORKFLOWS, data).get("workflows") or []
-                          if isinstance(r, dict) and r.get("type")}   # noqa: E731
+    said = lambda data: specifications.said_for(hub, specifications.WORKFLOWS, data)   # noqa: E731
+    return _kept_in(hub, [ref], said(was), said(now))
+
+
+def _of_space_specification(hub, ref: str, data: dict) -> list[Group]:
+    """The same in every space that names the space specification ``ref``, for ``data`` as its next version: one question for all the
+    types whose workflow changes, whatever it names otherwise. Nothing of a space that nobody can open is asked, so what is there stays."""
+    was = specifications.says(hub, ref)
+    if was is None:   # a new one: no space names it
+        return []
+    name = specifications.NAMES[specifications.kind_of(hub, specifications.WORKFLOWS)]
+    old, new = schema.ref_of(was.get(name)), schema.ref_of(data.get(name))
+    if old == new:
+        return []
+
+    def said(to):   # (one never in force is approved with this change: it says what it does as it is written)
+        if not to:
+            return {}
+        return specifications.says(hub, to) or (hub.records.read(*to.split("/", 1)) if written_for.unborn(hub, to) else None) or {}
+    spaces = [s for s in specifications.spaces_using(hub, ref) if not closed_spaces.why(hub, s)]
+    return _kept_in(hub, spaces, said(old), said(new))
+
+
+def _kept_in(hub, spaces: list[str], was: dict, now: dict) -> list[Group]:
+    """The records kept in ``spaces`` whose type follows, by the lines of ``now``, another workflow than by those of ``was``, and that
+    follow another than that one. A type with no line follows its usual one; where it has none, its records stay on theirs."""
+    flows = lambda said: {r["type"]: r.get("workflow") for r in said.get("workflows") or [] if isinstance(r, dict) and r.get("type")}   # noqa: E731
     before, after = flows(was), flows(now)
 
     def target(t, wid):
@@ -166,11 +193,14 @@ def of_space(hub, ref: str, was: dict, now: dict) -> list[Group]:
             return None
         return new, wf
 
-    def there(row) -> bool:
-        space = specifications.space_of(hub, row["data"])
-        return space is not None and f"{space['resourceType']}/{space['id']}" == ref
-    under = Reach(hub, None).under(ref)
-    return _grouped(hub, [r for r in _rows(hub, {"scope": {"$in": under}, "workflow": {"$ne": None}}) if there(r)], target)
+    rows = []
+    for ref in spaces if before != after else ():
+        def there(row, ref=ref) -> bool:
+            space = specifications.space_of(hub, row["data"])
+            return space is not None and f"{space['resourceType']}/{space['id']}" == ref
+        under = Reach(hub, None).under(ref)
+        rows += [r for r in _rows(hub, {"scope": {"$in": under}, "workflow": {"$ne": None}}) if there(r)]
+    return _grouped(hub, rows, target)
 
 
 # ------------------------------------------------------------------------------------------------ what a change says

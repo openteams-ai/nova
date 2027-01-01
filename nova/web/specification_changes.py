@@ -99,8 +99,12 @@ class SpecificationChanges:
             t, was, now = more
             rt = self.hub.record_type(t)
             those, one = self._those_there(me, [t], seen)
+            if now is None:   # the type has no usual workflow of its own
+                kept = f"; {those[0].lower()}{those[1:]} {'keeps' if one else 'keep'} {self._flow_named(me, was)}" if used else ""
+                return (f"New {e(schema.mid_sentence(rt.plural if rt is not None else t))} will have "
+                        f"no workflow{kept}.")
             goes = f" {those} {'keeps the workflow it' if one else 'keep the workflow they'} began with." if used else ""
-            without = "" if now is None or self._shut_definition(me, "workflow", now) else "".join(
+            without = "" if self._shut_definition(me, "workflow", now) else "".join(
                 f'<br><span class="spec-without">{e(x)}</span>' for x in effects.lost(self.hub, t, was, now))
             return (f"<b>{e(rt.plural if rt is not None else t)}:</b> a new one follows {self._flow_named(me, now)} instead of "
                     f"{self._flow_named(me, was)}.{goes}{without}")

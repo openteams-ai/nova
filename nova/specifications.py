@@ -303,6 +303,7 @@ KINDS: dict[str, Kind] = {k.type: k for k in (
         _named_field(PERMISSIONS, "who may do what with each type", True),
         _named_field(WORKFLOWS, "which workflow each type follows; none: every type on its usual workflow"),
         _named_field(SCREENS, "which screens each type is shown on, and the left panel; none: the usual ones"),
+        {**WORKFLOW_FIELDS[1], "show": False},   # no form has it: it is said on the page (``state_move_pages``)
     ), space_problems, _space_standard, 919, icon="linked", asked=False, told=True, powers=True),
     Kind(RECORDS, ("RSPEC", "RSPC", "RSPX"), "Record specification",
          "Which types of record a space holds.", (

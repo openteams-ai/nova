@@ -217,7 +217,7 @@ class SpaceSetupPages:
         gains = "".join(f"<li>{x}</li>" for x in self._compared(before, after))
         gains = f'<ul class="plain">{gains}</ul>' if gains else "<p>Nobody may do more, or less.</p>"
         keep = "<p>Records that are there keep the workflow they have; only new ones take the new one.</p>" \
-            if was[specifications.WORKFLOWS] != now[specifications.WORKFLOWS] else ""
+            if was[specifications.WORKFLOWS] != now[specifications.WORKFLOWS] and not state_moves.of_specification(hub, ref, rec) else ""
         seen, hidden = self.spaces_told(me, spaces)
         out = ""
         for s in seen:

@@ -680,7 +680,9 @@ class MovesMixin:
                 self._hold_move(actor, rt, t, after, opened, asked, cause)
                 return self.face_of(actor, self.records.read(rtype, rid))   # where the way's automations have left it
             going = None
-            if rtype in (specifications.WORKFLOWS, specifications.RECORDS):
+            says_flows = rtype in (specifications.WORKFLOWS, specifications.RECORDS) \
+                or rtype == specifications.SPACE and rt.field(state_moves.MOVES) is not None   # (not a type the organization changed)
+            if says_flows:
                 going = state_moves.of_line_change(self, actor, ref, after, old, to)
             # the first workflow or screen specification for its record specification is written into the spaces that have none (#785)
             takes = specifications.takes_on(self, ref, after) if to == approved.IN_FORCE and rtype in specifications.REPLACED else []
@@ -688,7 +690,7 @@ class MovesMixin:
                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
             if takes:
                 specifications.take_on(self, actor, ref, takes)
-            if rtype in (specifications.WORKFLOWS, specifications.RECORDS) and to == approved.DRAFT and out.get(state_moves.MOVES):
+            if says_flows and to == approved.DRAFT and out.get(state_moves.MOVES):
                 out = self.update_record(actor, ref, {state_moves.MOVES: None}, comment="What was said of the records was said of the change before")
             if going:   # in the transaction that puts it in force: all of them, or it is not
                 self._request_forgets()

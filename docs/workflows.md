@@ -813,13 +813,16 @@ The states form moves that record:
   (an organization that had them keeps them for the workflows it had approved before the upgrade). A package keeps
   to its own states. A record moved to a space whose workflow has other states goes to the state whoever moves it
   says ([moving a record](spaces.md#moving-a-record-to-another-space)).
-- **The records that are there when a workflow is changed** (`nova/state_moves.py`). Two changes can move them: a new
-  version of a workflow with states of its own, and a line of a workflow specification that chooses another workflow
-  for a type, or that is taken out, which leaves the type its usual one (for the spaces that use it). Where records are there, whoever makes the change says what happens to
+- **The records that are there when a workflow is changed** (`nova/state_moves.py`). These changes can move them: a new
+  version of a workflow with states of its own; a line of a workflow specification that chooses another workflow
+  for a type, or that is taken out, which leaves the type its usual one (for the spaces that use it); a new version
+  of a space specification that names another workflow specification (for the spaces that use it, one question for all
+  the types it changes); and another specification picked for a space ([spaces](spaces.md)). A type with no usual
+  workflow has nothing to go to: new records have none, which the page says, and those there stay. Where records are there, whoever makes the change says what happens to
   them: *move them*, with a state of the new workflow for each state they are in, or *leave them on what they follow*
   (a state a new version dropped is then kept, with what was said of it, and another line reaches only new records).
   Nothing is chosen beforehand and nothing is matched by name; a state of the same name is only offered first. It is
-  said on the proposed version's page, or on the specification's draft before it is sent for review, and whoever may
+  said on the proposed version's page, or on the specification's draft (a workflow or a space specification) before it is sent for review, and whoever may
   approve the change approves that with it. Whoever said it last is no second person for it, as its author is none, and a
   version that moves records is approved on its page, where that is read first: not by the API or a tool. The page shows how many records are in each state (only those the reader
   may open), how many would come into force and how many would leave a locked state without an approval of their own.

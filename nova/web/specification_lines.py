@@ -66,7 +66,7 @@ class SpecificationLines:
     def drawn_here(self, rt) -> list[dict]:
         """The fields of a specification that its page says in lines, so that no table repeats them."""
         if rt.id == specifications.SPACE:   # said as the four, each with a line of what it says
-            return [f for f in rt.fields if f["name"] in specifications.NAMES.values()]
+            return [f for f in rt.fields if f["name"] in specifications.NAMES.values() or f["name"] == "moves"]
         return [f for f in rt.fields if rt.id in specifications.KINDS and (self._drawn_as(rt, f) or f["name"] == "offers")]
 
     def specification_input(self, rt, f: dict, rec: dict | None, me: dict) -> str:
@@ -232,6 +232,7 @@ class SpecificationLines:
                 for k, name in specifications.NAMES.items())
             return (f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}'
                     f'</h2><ul class="plain">{rows}</ul></section>' + self.new_version_says(me, this, rec)
+                    + (self.line_records(me, this, rec) if rec.get(approved.STATUS) in (approved.DRAFT, approved.REVIEW) else "")
                     + self._permissions_waiting(me, lambda r: r["payload"]["to"] == this))
         said = "".join(drawn[1](me, f, rec) for f in rt.fields if (drawn := self._drawn_as(rt, f)))
         return f'<section class="children spec-says" aria-labelledby="says-h"><h2 id="says-h">{"What the draft says" if draft else "What it says"}</h2>{said}</section>' if said else ""

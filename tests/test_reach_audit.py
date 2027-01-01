@@ -133,6 +133,8 @@ FUNCTIONS = {
                                        "its classed fields, and what the check says of it is told to nobody",
     ("nova/views_rows.py", "lines"): "it only reads ahead, together, the records that a table's rows name: nothing is taken from them here, and a "
                                      "cell's words for one are asked of may_open (``views.ref_words``)",
+    ("nova/state_moves.py", "said"): "a workflow specification never in force, named by a change of a space specification, is read for its lines alone: "
+                                     "what is shown of it is records the reader may open and the states they are in",
     ("nova/state_moves.py", "_rows"): "which records a change of a workflow finds, to move them and to count them: a page is told only how many of those "
                                       "its reader may open (``counts``) and that there are others",
     ("nova/state_moves.py", "_write"): "writes each record that the change coming into force moves; nothing read of one is told to anybody",
