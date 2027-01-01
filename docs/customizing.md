@@ -416,6 +416,17 @@ definition written already, and its text is in the editor as if pasted, checked 
 nothing. A file that is no text, over 256 KiB, of another kind ("this is a workflow, and here you make a screen") or, on the editor of one
 definition, of another id is refused in words.
 
+**Bring in files** (Setup's Add; `/define/files`) takes many definitions at once: record types, fields added to a type (`{"field": [...]}` in a
+file named as the type), actions (the `.json` and the `.py` of each), skills, workflows, screens, settings pages, and record, screen,
+workflow and space specifications. Choose them all together; up to 100 definitions. The page says of each file what it is and what is wrong
+with it, checked as if all of them were in force, so that they may name each other. Each is asked what it is asked on its own page. Nothing
+is stored until **Propose all**, which proposes all of them as one change or none; one approval then puts them in force, by the rules of the
+set approval (nobody approves what they wrote). One that is refused is taken out first, by its tick. One that says what is in force already
+is left out. A workflow that records follow is proposed on its own, since its approval asks what becomes of them, and what needs it waits.
+Permission specifications, groups, people, agents, spaces, views, gates, blocks and the values of settings are made on their own pages.
+Where a set brings new record types and also what needs people to work with them, it comes in two rounds: the types first, then, once the
+permission specification names them, all the files again.
+
 The answer is checked against the output fields exactly like a form a person fills in. A task in a workflow asks for
 the skill with `"skill": "client-brief"`, and any member in the groups that may take the exit and with the skill may take it: a person or an agent.
 

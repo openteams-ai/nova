@@ -78,13 +78,16 @@ class SetupMake:
         if self._owner(me) and (connectors := hub.module_record_type(CONNECTOR_TYPE)) is not None:
             out.append({"name": "connector", "href": f"/records/{connectors.id}#add-connector", "of": connectors.id, "page": True,
                         "summary": "What connects Nova to something outside it: a signed file."})
+        if any(x["of"] and x["page"] for x in out):   # (whoever may make a definition may bring several in as files)
+            out.append({"name": "files", "href": "/define/files", "of": "", "verb": "Bring in", "page": True,
+                        "summary": "Definitions you have as files, all at once."})
         if hub.view_change_refusal(me, None, "create") is None:
             out.append({"name": "view", "href": "/define/views/new", "of": hub.view_type() or "", "summary": f"{ABOUT['view']}.", "page": True})
         return out
 
     def setup_adds(self, me) -> list[dict]:
         """The same, as the "Add" of Setup's page takes it."""
-        return [{**to_add(x["name"], x["href"]), "page": x["page"]} for x in self.setup_makes(me)]
+        return [{**to_add(x["name"], x["href"], verb=x.get("verb", "Add")), "page": x["page"]} for x in self.setup_makes(me)]
 
     def setup_new(self, me, rtype: str, cls: str = "") -> str:
         """The link that makes one of a kind found in Setup (``of``, as ``setup_makes`` has it), or nothing."""
@@ -145,7 +148,7 @@ class SetupMake:
         """What there is to make in Setup, to choose from in a dialog, with or without ``spaces``: Start work offers those among the records."""
         rows = [x for x in self.setup_makes(me) if spaces or x["of"] not in self.hub.space_types()]
         return '<ul class="pick">' + "".join(
-            f'<li><a href="{e(x["href"])}"{"" if x["page"] else " data-modal"}><b>{e(schema.sentence(x["name"]))}</b>'
+            f'<li><a href="{e(x["href"])}"{"" if x["page"] else " data-modal"}><b>{e(schema.sentence(" ".join(filter(None, [x.get("verb"), x["name"]]))))}</b>'
             f'<span class="muted">{e(x["summary"] or "")}</span></a></li>' for x in rows) + "</ul>" if rows else ""
 
     def setup_plus_row(self, me) -> str:

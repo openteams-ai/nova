@@ -19,6 +19,7 @@ from .. import agent_reads, actions, approval_rules, blocks, remarks, permission
 from .. import schema
 from .. import screens as screensmod
 from .. import decimals
+from .. import files_in
 from .. import gates
 from .. import setup_flow
 from .. import specifications
@@ -486,7 +487,9 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         hub, me = self.hub, req["me"]
         rows = hub.rows_together(tid)
         if not rows:
-            raise NotFound("there is no such proposed change")
+            if not files_in.kept(hub, tid):
+                raise NotFound("there is no such proposed change")
+            return self.layout(req, "A change to specifications", self.specifications_together(me, tid), crumbs=[("/", "Your work")])
         first = rows[0][1]
         head = (f'<p>Proposed by {self.who(first["author"])} on {self._at(first["created_at"])}. One approval puts all of it '
                 f'in force, or none of it.</p>'
@@ -517,11 +520,16 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
             stop = f"<p>{e(moved)}.</p>"
         elif unfit:
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
+        specs, more, shut = self.brought_specifications(me, tid)
+        if specs:
+            links += '<li><a href="#specifications">Specifications</a></li>'
+        if shut and not stop:
+            stop = "<p>You may not approve this: part of it is a specification you may not open.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         # (what a workflow proposed with its line reaches is said under the specification; on its own it reaches nothing yet)
         reaching = [(kind, did) for kind, did, _ in parts if not (named and (kind, did) == ("workflow", named["workflow"]))]
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{drawn}{self._for_this_approver(me, parts)}{self.views_note(gone)}{self.reach_note(me, reaching)}{self._decide_together(me, tid, bool(stop))}')
+                f'{drawn}{self._for_this_approver(me, parts)}{specs}{self.views_note(gone)}{self.reach_note(me, reaching)}{self._decide_together(me, tid, bool(stop), more)}')
 
     def _for_this_approver(self, me: dict, parts: list[tuple]) -> str:
         """What a definition's own page says to the one who reads it and nobody else, so it is no part of what is worked out once for
@@ -650,7 +658,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         except DefinitionError:
             return ""
 
-    def _decide_together(self, me: dict, tid: str, stopped: bool) -> str:
+    def _decide_together(self, me: dict, tid: str, stopped: bool, more: str = "") -> str:
         """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. It is asked of one of
         them, any, for all (``approval_refusal``); ``stopped``: the top of the page says why nobody may."""
         hub = self.hub
@@ -661,7 +669,7 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
         elif not stopped and refused and not hub.may_approve_alone(me, refused) and not hub.approve_refusal(me, kind, row):
             said = f'<p class="muted">You may not approve this: {e(refused)}.</p>'
         return (f'<section class="card" id="decide"><h2>The decision</h2>{said}<div class="filters">'
-                + self.decision(me, kind, row, f"/define/together/{e(tid)}", '<p class="muted">None of it can be approved, as said at the top of this page.</p>' if stopped else None)
+                + self.decision(me, kind, row, f"/define/together/{e(tid)}", '<p class="muted">None of it can be approved, as said at the top of this page.</p>' if stopped else None, more)
                 + "</div></section>")
 
     def _decided(self, rows: list[tuple[str, dict]]) -> str:
@@ -685,20 +693,26 @@ class DefinitionPages(DraftPages, SetupFlowPages, ScreenPages, SettingsFormPages
                         f'{e(schema.sentence(hub._together_name(k, r)))}</a>, v{r["version"]}</li>' for k, r in rows)
         if named:
             links += f"<li>{self.record_link(named['ref'])}</li>"
+        links += "".join(f"<li>{self.record_link(ref)}</li>" for ref in (files_in.kept(hub, row["together"]) or {}).get("specs", ()))
         return f'<div class="card" role="status">{said}<ul>{links}</ul></div>'
 
     def post_together(self, req, tid, verb):
         hub, me, f = self.hub, req["me"], self.form(req)
         if verb == "approve":
-            hub.approve_together(me, tid, alone=self._alone_reason(req, f), comment=f.get("comment", ""),
+            alone = self._alone_reason(req, f)
+            hub.approve_together(me, tid, alone=alone, comment=f.get("comment", ""), specs_seen=self.specs_signed(req, tid, f),
                                  records_seen={k.partition(":")[2]: v for k, v in f.items() if k.startswith("_records:")})
         else:
             from ..hub import NotFound
             rows = hub.rows_together(tid)
-            if not rows:
+            if rows:
+                kind, row = rows[0]   # withdrawing one closes them all
+                hub.withdraw(me, kind, row[hub.KINDS[kind][1]], row["version"], f.get("reason", ""))
+            elif files_in.waiting(hub, tid):
+                with hub.db:
+                    files_in.withdraw(hub, me, tid, f.get("reason", ""))
+            else:
                 raise NotFound("there is no such proposed change")
-            kind, row = rows[0]   # withdrawing one closes them all
-            hub.withdraw(me, kind, row[hub.KINDS[kind][1]], row["version"], f.get("reason", ""))
         raise self._redirect(f"/define/together/{tid}")
 
     def _who_decides(self, did: str) -> list[tuple[str, list[str]]]:

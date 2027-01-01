@@ -32,9 +32,10 @@ class SetupFlowPages:
         R("POST", r"/define/move/(?P<kind>[a-z]+)/(?P<did>[\w-]+)/(?P<ver>\d{1,9})", self.post_version_move)
 
     # ------------------------------------------------------------------------------------------ deciding on a version that waits
-    def decision(self, me: dict, kind: str, v: dict, at: str, stopped: str | None = None) -> str:
+    def decision(self, me: dict, kind: str, v: dict, at: str, stopped: str | None = None, more: str = "") -> str:
         """What this reader may do with a version that waits: approve it, move it on, send it back or take it back; or, for whoever approves,
-        why not. ``at``: the address its approval is posted under; ``stopped``: why nobody may approve it now, where that is known."""
+        why not. ``at``: the address its approval is posted under; ``stopped``: why nobody may approve it now, where that is known;
+        ``more``: what else the approval's form sends."""
         hub, flow, did = self.hub, self.hub.setup_flow(), v[self.hub.KINDS[kind][1]]
         owner, by_flow = me["kind"] == "person" and hub.is_policy_owner(me), hub._by_setup_flow(kind)
         here = hub.setup_stage_of(v)
@@ -45,6 +46,7 @@ class SetupFlowPages:
             stopped = self._stale_note(newer)
         said, hidden = self.records_asked(kind, v)
         stopped = stopped if stopped is not None else said or None
+        hidden += more
         if stopped is not None:
             out.append(stopped)
         elif owner and kept:

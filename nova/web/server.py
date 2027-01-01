@@ -180,6 +180,7 @@ from .specification_pages import SpecificationPages
 from .space_setup_pages import SpaceSetupPages
 from .specification_new_pages import SpecificationNewPages
 from .specification_set_pages import SpecificationSetPages
+from .files_in_pages import FilesInPages
 from .specification_screens import SpecificationScreens
 from .used_pages import UsedPages
 from .installed_pages import InstalledPages
@@ -249,7 +250,7 @@ SIDE_TOP = ('<script>(function(){try{var t=+sessionStorage.getItem("nova.panel.t
 NEW_FIELDS = '<input type="hidden" name="new" value="1"><input type="hidden" name="made">'
 
 class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages, PeoplePages, AssigneePages, ReporterPages, SpaceListPages, UnderPages, DeletionPages, UnreadPages, ShippedPages, ViewPages, ViewLive, RevisionPages, PullBackPages, CalendarPages, RecordWork, WorkPanel, PartPages, QueuePages, InPlace, AddHere, StateMenu, RecordHead, RecordHeld, RecordDetails, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ListPages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, SpecificationSetPages, SpecificationNewPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ListPages, ActionPages, ModuleActionPages, BlockEditor, DrawingPages, DrawPages, SpecificationLines, SpecificationScreens, SpecificationChanges, SpecificationPages, SpaceSetupPages, SpecificationSetPages, FilesInPages, SpecificationNewPages, StateMovePages, PermissionPages, UsedPages, InstalledPages, PicturePages, FlowDetails,
           SearchPages, TapasPages, GatewayPages, TypePreview, SettingsPages, GatePages, LearnPages, LimitPages, WhyPages, OrgKeyPages, AskPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -411,6 +412,7 @@ class App(SetupMake, SetupLists, PanelPages, WorkTabs, PolicyPages, AccessPages,
         self.org_key_routes(R)
         self.space_list_routes(R)
         self.specification_set_routes(R)
+        self.files_in_routes(R)
         self.specification_new_routes(R)
         self.records_there_routes(R)
         self.panel_routes(R)

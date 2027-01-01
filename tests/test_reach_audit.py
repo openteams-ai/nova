@@ -65,6 +65,7 @@ MODULES = {
 FUNCTIONS = {
     ("nova/files_in.py", "_write"): "a specification its writer has just made, or opened for a change through the reading that asks whether they may edit it "
                                     "(``SpecificationKind._record``): read for its state, to send it by its own move",
+    ("nova/web/files_in_pages.py", "brought_specifications"): "read only where ``_record_closed`` says the reader may open it",
     ("nova/web/used_pages.py", "_to_name_it"): "whether the specification whose page is being drawn, which the reader has opened, is named by none, and which "
                                                "record specification it is written for; each other one is named only where the reader may edit it (``_change_link``)",
     ("nova/web/permission_pages.py", "_record_choices"): "the ids of the record specifications, to find those never in force; only those the reader may open "

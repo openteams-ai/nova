@@ -378,7 +378,7 @@ ENTRIES = (
        "post_definition_propose post_type_build post_structure post_make_screen post_screen post_skill_check post_propose api_propose "
        "post_import_bpmn", tool("propose_change"), "propose"),
     _e("definition.propose_code", "Propose code", "Propose an own action or a custom block.", DEFINITION,
-       "post_action_propose post_block_propose api_propose_block", later(2), "propose"),
+       "post_action_propose post_block_propose api_propose_block post_files_in", later(2), "propose"),
     _e("definition.approve", "Approve", "Approve a definition, or put an earlier one back into force.", DEFINITION,
        "post_definition_verb:approve post_definition_verb:rollback post_workflow_verb:approve post_block_verb:approve "
        "post_action_verb:approve post_action_verb:rollback post_together:approve api_approve api_approve_block "
