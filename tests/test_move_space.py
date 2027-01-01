@@ -222,6 +222,7 @@ def test_one_whose_state_the_new_workflow_has_not_is_named_and_nothing_moves(hub
 
 def test_a_state_that_asks_somebody_on_the_way_is_not_gone_on_from(hub):
     doc = json.loads((packmod.MODULES_DIR / "tasks" / "workflows" / "tasks-simple.json").read_text())
+    doc.pop("usual")   # (one workflow's alone to say)
     doc["state"][0]["work"] = [{"id": "agree", "title": "Agree to it", "kind": "gate", "signer": "person", "meaning": "We do this", "unsigned": ["drop"]}]
     in_force(hub, "workflow", {**doc, "id": "yard-agreed", "title": "Agreed to first"})
     home, other = space(hub, "Website"), reviewed(hub, "Winter storage", workflow="yard-agreed")

@@ -3599,6 +3599,7 @@ class CatalogMixin:
             types = [self.record_type(t) for t in spaces] if kinds else []   # and the types of spaces, for the same
             if not old:
                 screen_rows.follow(self)  # what types still draw is a screen of its own too (#766), with what is read once here
+                screen_rows.mend(self)    # and a specification that was given lines only Standard may have loses them
         for rt in types:   # each space by itself, as many as there are: one that has its specifications has them
             specifications.give(self, rt, old)
         if old:   # what the workflow and screen specifications said goes into the record specifications (#785)
@@ -3606,7 +3607,6 @@ class CatalogMixin:
         screen_rows.bring(self)   # and what the shipped screens are shown as goes into Standard (#766)
         if old:
             screen_rows.follow(self)
-        screen_rows.mend(self)    # and a specification that was given lines only Standard may have loses them
 
     def _scopes_given(self, before, did: str) -> None:
         """A type that is, or was, a scope or under one (``[access]``) has changed, or the owner a part
