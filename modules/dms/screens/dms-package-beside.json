@@ -1,0 +1,22 @@
+{
+  "remark": "the cards beside a package's page, and beside that of every kind under it that no line of its own gives another",
+  "id": "dms-package-beside",
+  "title": "Document package: beside its page",
+  "for": "DocumentPackage",
+  "as": ["beside"],
+  "shows": true,
+  "tab": [
+    {
+      "label": "Beside",
+      "fields": [
+        {
+          "widget": "list",
+          "title": "Intentionally left blank, not part of what is sent",
+          "type": "Document",
+          "where": "record.owned_by under of and record.left_blank != null and record.left_blank != ''",
+          "columns": ["title", "blank_because", "blank_by", "blank_on"]
+        }
+      ]
+    }
+  ]
+}

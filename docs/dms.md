@@ -598,7 +598,8 @@ nothing: it is marked **intentionally left blank**, with why.
   mark is on (the code `dms.left-blank`): take the mark off first. Words typed in the office editor are not lost: the
   editor's refused save keeps them, as any refused save does.
 - **It is said.** Its title reads "Letter of support (intentionally left blank)" wherever it is named, so in the package's
-  outline too. Its own page and the package's give the reason, who marked it and when, and so does the dialog of whoever sends the package
+  outline too. Its own page and the package's give the reason, who marked it and when, in a card beside the page
+  (the screens `dms-document-beside` and `dms-package-beside`), and so does the dialog of whoever sends the package
   on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`); a workflow of an organization's own may say it at any
   step with the `warn` `dms-left-blank`, which gives those lines alone. The release signature covers the marks.
 - **The release** of a document so marked, by itself or with its package, leaves it as it is marked, so that the record is whole. It is not part of what is sent,
@@ -680,7 +681,7 @@ picked), and `paused`. It is a record of its own, so a released document stays l
 - **What "changed" means.** The page's readable text, with its whitespace collapsed (`nova/pagewatch.py`). A changed word or date counts;
   a new tracking tag or a menu does not. The first read, and the first after the address is edited, only sets the baseline.
 - **A change is a task.** `dms-page-changed` gives the watcher a task, due in 7 days and escalated to a document controller, with the
-  difference on the record's panel (`dms.page-watch`) and the linked document opening beside it. They revise it under document control
+  difference in a card beside the record (`dms.page-change`, **What changed**) and the linked document opening beside it. They revise it under document control
   (Revise, a reason, review, release), then choose **Updated** (signed), or **No change needed** (not signed; the comment is required).
   A second change while the task is open starts no second task; the difference then shows both, from the text the watcher last
   dealt with.

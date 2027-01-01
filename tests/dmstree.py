@@ -91,6 +91,20 @@ def build_dms(h) -> None:
     h.set_roles(M(h, "rana"), "sam", ["document-author", "agent-sponsor"])   # an author who is no controller: sam builds, the controllers release
 
 
+def cards(h, who: str, ref_: str) -> str:
+    """The cards beside the page of ``ref_`` as ``who`` is given it, "" with none."""
+    import re
+
+    from test_module_added_pages import _get
+    _, found, after = _get(h, who, f"/records/{ref_}").partition('<div class="rec-cards">')
+    deep = 1
+    for m in re.finditer(r"<(/?)div\b", after) if found else ():
+        deep += -1 if m[1] else 1
+        if not deep:
+            return after[:m.start()]
+    return ""
+
+
 def space(h, name="Templates") -> dict:
     return h.create_record(M(h, "rana"), "Space", {**h.space_defaults("Space"), "name": name})
 

@@ -10,7 +10,7 @@ import zipfile
 import pytest
 
 from conftest import M, item_for, tree_org
-from dmstree import decide, doc, read, ref, release, release_contents, space, status, take_off_gate, template
+from dmstree import decide, doc, read, ref, release, release_contents, space, status, take_off_gate, template, cards
 from nova.hub import Invalid
 from test_dms_templates import document_xml, docx, dotx, fake, para, sdt  # noqa: F401 - fake: a Collabora that reads and fills
 from test_dms_xlsx_fill import S1, book, cell, part
@@ -249,7 +249,9 @@ def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_f
     # one that is no longer where its workflow starts has no card, whatever its file holds (the state is written as Nova would move it)
     h.db.records.update({"_id": one}, {"$set": {"data.status": "review"}})
     code, card = call(server, "GET", f"/listed/screen/dms-document-beside/dms.fields-to-fill?of={one}&part=first", tok)
-    assert code == 200 and "data-hide" in card
+    assert code == 404
+    code, page = call(server, "GET", f"/records/{one}", tok)
+    assert code == 200 and "dms.fields-to-fill" not in page
     code, page = call(server, "GET", f"/records/{none}", tok)
     assert code == 200 and 'name="_workflow" value="dms-document-fill"' not in page
     code, card = call(server, "GET", f"/listed/screen/dms-document-beside/dms.fields-to-fill?of={none}&part=first", tok)
@@ -364,8 +366,7 @@ def test_the_warning_of_who_approves_a_package_names_only_the_documents_they_may
     assert said.startswith(f"1 of the 2 documents in {h.key_of(pkg)} still has fields to fill") and f"{h.key_of(cover)} Cover letter" in said
     assert f"Some still have fields to fill among {NOT_HERE}." in said
     assert not [w for w in (h.key_of(costs), "Costs", h.key_of(form), "Safety form", "No lab work") if w in said]
-    panel = next(m for m in h.pack.modules if m.id == "dms").module.lib.left_blank.panel_package
-    assert panel(h, M(h, "sam"), pkg, read(h, pkg)) is None and panel(h, M(h, "amara"), pkg, read(h, pkg))["rows"][0]["ref"] == form
+    assert f'href="/records/{form}"' in cards(h, "amara", pkg)   # (what the card leaves out for a limit: test_limits_packages)
     closed_to_sam(h, monkeypatch, costs, form, cover)
     said = words_about(h, pkg)["dms-still-to-fill"]
     assert said.startswith(f"Some still have fields to fill among {NOT_HERE}.") and h.key_of(cover) not in said

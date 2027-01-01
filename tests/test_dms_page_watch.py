@@ -3,7 +3,9 @@ in the page's readable text gives its named watcher one task with the difference
 gives them another after three failures (dms-page-unreadable), and Check now (dms-check-page-now) reads at the next pass. The
 page is a local server on 127.0.0.1 whose text a test switches, reached only through ``mcp_client._allow_for_tests``; the clock
 is the test's own (``engine.tick(now)``); no real network is used."""
+import html as htmllib
 import json
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,9 +14,10 @@ from pathlib import Path
 import pytest
 
 from conftest import M, give_workflow_to, item_for, tree_org, snapshot_onto
-from dmstree import doc, ref, space
-from nova import internet, mcp_client, remarks
+from dmstree import cards, doc, ref, space
+from nova import internet, list_actions, mcp_client, remarks
 from nova.hub import Invalid
+from test_module_added_pages import _get
 from test_module_workflows import open_run, runs
 
 T0 = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)
@@ -177,9 +180,7 @@ def test_a_change_raises_one_task_for_the_named_watcher_with_the_difference(dms,
     item = task(dms, w)
     assert item["assignee"] == "sam" and item["title"] == "A watched page changed"
     assert "Draft RFP" in dms.db.get_file(got["snapshot"]["blob"])[0].decode()
-    from nova.web.server import App
-    html = str(App(dms, dev=False).page_record({"me": M(dms, "sam"), "query": {}, "path": f"/records/{w}"}, *w.split("/", 1)))
-    assert "Topic X: Draft RFP" in html and "A change is waiting" in html and "Last read: Wed 9 Dec 2026, 13:00" in html and " UTC" not in html.split("Watched page", 1)[1].split("</section>", 1)[0]   # the organization's time, as Details gives it
+    assert "+Topic X: Draft RFP" in what_changed(dms, w)["rows"] and "What changed" in cards(dms, "sam", w)
 
 
 def test_a_second_change_while_the_task_is_open_starts_no_second_run_and_hides_no_change(dms, site):
@@ -214,7 +215,7 @@ def test_a_page_put_back_as_it_was_while_the_task_is_open_says_so(dms, site):
     got = read(dms, w)
     assert got["changes"] == 2 and got["diff"] == "The page changed again: its text is as it was before the change."
     assert got["awaiting"] is True and len(runs(dms, "dms-page-changed", w)) == 1
-    assert got["diff"] in card(dms, w) and "sp-copy" not in card(dms, w)   # nothing to copy
+    assert what_changed(dms, w) == {"rows": [got["diff"]], "notes": []}
 
 
 def test_no_change_needed_asks_for_a_comment_is_unsigned_and_clears_awaiting(dms, site):
@@ -477,8 +478,8 @@ def test_a_stopped_watch_taken_up_again_that_still_cannot_be_read_gives_a_new_ta
     item = failing(dms, w, site)
     dms.engine.claim(M(dms, "sam"), item["id"])
     dms.engine.decide(M(dms, "sam"), item["id"], "stop", "The page is gone for now")
-    got = card(dms, w)
-    assert "Paused: Nova does not read this page." in got and "Could not be read: the page answered with status 500" in got
+    got = details(dms, w)
+    assert "Paused Yes" in got and "Why it could not be read the page answered with status 500" in got
     dms.update_record(M(dms, "sam"), w, {**read(dms, w), "paused": False})
     at = T0 + timedelta(days=10)
     for hours in (0, 1, 7):
@@ -519,7 +520,7 @@ def test_a_page_that_starts_to_redirect_to_a_refused_place_is_a_failed_read_that
     site.goes_to = target
     tick(dms, T0 + timedelta(days=1))
     got = read(dms, w)
-    assert got["failures"] == 1 and word in got["check_error"] and word in card(dms, w)
+    assert got["failures"] == 1 and word in got["check_error"] and word in details(dms, w)
     assert got["fingerprint"] == before["fingerprint"] and got["changes"] == 0 and runs(dms, "dms-page-changed", w) == []
     assert len(site.hits) == 2 and [e["data"].get("error") for e in reads(dms)] == [None, "Blocked"]
 
@@ -551,14 +552,13 @@ def test_a_page_longer_than_is_read_says_so_on_its_record(dms, site, monkeypatch
     site.extra = "<p>" + "word " * 40 + "the old end</p>"
     w = watch(dms, site)
     baseline(dms, w)
-    said = "The page is longer than Nova reads: a change past the part it reads is not noticed."
-    assert read(dms, w)["cut"] is True and said in card(dms, w)
+    assert read(dms, w)["cut"] is True and "Read in part" in details(dms, w)
     site.extra = "<p>" + "word " * 40 + "the new end</p>"
     tick(dms, T0 + timedelta(days=1))
     assert read(dms, w)["changes"] == 0   # what the card says
     site.extra = ""
     tick(dms, T0 + timedelta(days=2))
-    assert read(dms, w)["cut"] is False and said not in card(dms, w)
+    assert read(dms, w)["cut"] is False and "Read in part" not in details(dms, w)
 
 
 def test_fixed_reads_again_at_once_and_a_page_still_failing_gives_a_new_task(dms, site):
@@ -612,40 +612,45 @@ def test_a_page_that_starts_answering_503_is_a_failed_read_never_a_change(dms, s
 
 
 # ------------------------------------------------------------------------------------------------------ the card (#162)
-def card(h, w) -> str:
-    from nova.web.server import App
-    html = str(App(h, dev=False).page_record({"me": M(h, "sam"), "query": {}, "path": f"/records/{w}"}, *w.split("/", 1)))
-    return html.split("Watched page", 1)[1].split("</section>", 1)[0]
+def what_changed(h, w) -> dict:
+    """The card beside a watched page's record, as its watcher has it."""
+    got = list_actions.worked_out(h, M(h, "sam"), "dms.page-change", w)
+    return {"rows": [r["cells"][0] for r in got["rows"]], "notes": got.get("notes") or []}
 
 
-def test_the_card_keeps_the_last_good_read_apart_from_a_failed_attempt(dms, site):
+def details(h, w) -> str:
+    """The words of the record's page."""
+    html = _get(h, "sam", f"/records/{w}").split("<main", 1)[1]
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def test_the_record_keeps_the_last_good_read_apart_from_a_failed_attempt(dms, site):
     w = watch(dms, site)
     baseline(dms, w)
     site.status = 500
     tick(dms, T0 + timedelta(days=1, hours=2))
-    got = card(dms, w)
-    assert "Last read: Tue 8 Dec 2026, 13:00" in got            # the good read of the day before, not the failed one
-    assert "Last attempt: Wed 9 Dec 2026, 15:00, failed" in got   # the try that failed, in the organization's time
-    assert "Could not be read (1 in a row)" in got and " UTC" not in got
+    got = details(dms, w)
+    assert "Last read Tue 8 Dec 2026, 13:00" in got       # the good read of the day before, not the failed one
+    assert "Last checked Wed 9 Dec 2026, 15:00" in got    # the try that failed, in the organization's time
+    assert "Failed reads in a row 1" in got and "Why it could not be read" in got and " UTC" not in got
 
 
-def test_a_page_never_read_well_says_so_and_does_not_claim_a_read(dms, site):
+def test_a_page_never_read_well_does_not_claim_a_read(dms, site):
     site.status = 500
     w = watch(dms, site)
     tick(dms, T0)
-    got = card(dms, w)
-    assert "Last read:" not in got and "Not read yet: every attempt so far has failed." in got
-    assert "Last attempt: Tue 8 Dec 2026, 13:00, failed" in got
+    got = details(dms, w)
+    assert "Last read" not in got and "Last checked Tue 8 Dec 2026, 13:00" in got and "Why it could not be read" in got
+    assert "dms.page-change" not in _get(dms, "sam", f"/records/{w}")   # no difference, so none is asked for
 
 
-def test_the_change_is_drawn_with_its_line_breaks_kept(dms, site):
+def test_the_card_gives_the_difference_a_line_to_a_row(dms, site):
     w = watch(dms, site)
     baseline(dms, w)
+    assert cards(dms, "sam", w) == ""
     site.stage, site.date = "Draft RFP", "2026-03-15"
     tick(dms, T0 + timedelta(days=1))
-    got = card(dms, w)
-    assert '<p class="sp-copy">' in got and "+Topic X: Draft RFP\n" in got   # the lines are separated by real new lines
-    assert got.split("<code>", 1)[1].startswith("-Topic X: RFI\n-Closing date: ")   # no headings of a diff file
-    assert got.count("Topic X: Draft RFP") == 2 and "What changed (- as it was, + as it is now):" in got   # drawn once, and in the button
-    from nova.web import assets
-    assert "white-space:pre-wrap" in assets.PANEL_CSS.split(".sp-copy code", 1)[1].split("}", 1)[0]
+    got = what_changed(dms, w)
+    assert got["rows"][:2] == ["-Topic X: RFI", "-Closing date: 2026-01-31."] and "+Topic X: Draft RFP" in got["rows"]
+    assert got["notes"] == ["- as it was, + as it is now."]
+    assert "What changed" in cards(dms, "sam", w) and "dms.page-change" in _get(dms, "sam", f"/records/{w}")

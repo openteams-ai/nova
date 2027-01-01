@@ -10,6 +10,12 @@
       "label": "Beside",
       "fields": [
         {
+          "widget": "details",
+          "title": "Intentionally left blank, not part of what is sent",
+          "fields": ["blank_because", "blank_by", "blank_on"],
+          "when": "record.left_blank"
+        },
+        {
           "widget": "list",
           "action": "dms.fields-to-fill",
           "title": "Fields still to fill",

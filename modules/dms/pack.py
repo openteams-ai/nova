@@ -940,52 +940,6 @@ def check_page_address(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-def _day(hub, value) -> str:
-    """A moment as the record's Details give it: the organization's own time (Sun 22 Nov 2026, 09:44)."""
-    from nova import clock
-    got = _stamp(value)
-    if not got:
-        return ""
-    d = clock.local(got, hub.engine.zone())
-    return f"{d:%a} {d.day} {d:%b %Y}, {d:%H:%M}"
-
-
-def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a watched page's record: its address, when Nova last read it and when it last changed, why the last read
-    failed, and the last difference (with one button to copy it). Written from the record: the page is never read on view."""
-    lines = []
-    failing = bool(rec.get("check_error"))
-    good = rec.get("read_at") or (None if failing else rec.get("checked_at"))   # a record from before read_at: its last check, if that was good
-    if good:
-        lines.append(f"Last read: {_day(hub, good)}")
-    elif failing:
-        lines.append("Not read yet: every attempt so far has failed.")
-    else:
-        lines.append("Not read yet: Nova reads it at its next pass, or now with Check now.")
-    if failing and rec.get("checked_at"):
-        lines.append(f"Last attempt: {_day(hub, rec['checked_at'])}, failed")
-    if rec.get("changed_at"):
-        lines.append(f"Last changed: {_day(hub, rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
-    if rec.get("paused"):
-        lines.append("Paused: Nova does not read this page.")
-    if rec.get("cut"):
-        lines.append("The page is longer than Nova reads: a change past the part it reads is not noticed.")
-    if rec.get("check_error"):
-        n = int(rec.get("failures") or 0)
-        lines.append(f"Could not be read{f' ({n} in a row)' if n else ''}: {rec['check_error']}")
-    tags = [{"text": "A change is waiting", "tone": "attention"}] if rec.get("awaiting") else []
-    shown = str(rec.get("diff") or "").splitlines()
-    out = {"title": "Watched page", "tags": tags, "lines": lines,
-           "link": {"href": rec.get("address") or "", "text": rec.get("address") or ""}}
-    if shown[:2] == ["--- before", "+++ after"]:   # drawn once, with its line breaks; its headings are for programs
-        shown = ["..." if ln.startswith("@@") else ln for ln in shown[3:]]
-        lines.append("What changed (- as it was, + as it is now):")
-        out["copy"] = [{"label": "Copy the change", "text": "\n".join(shown)}]
-    else:   # said in words: the earlier text was not kept, or the page is as it was again
-        lines.extend(shown)
-    return out
-
-
 # what an organization's own action is told of a file's fields (``nova.fields``)
 FILE_FIELDS = {"dms.fields": lambda data, ext: lib.package_fields.file_fields(data, ext) if ext in ("docx", "xlsx", "pptx") else None}   # noqa: F821
 def answered_by(hub, ref: str, keys: list) -> dict:
@@ -1001,10 +955,7 @@ def answered_by(hub, ref: str, keys: list) -> dict:
 
 FILE_ANSWERS = {"dms.answers": answered_by}
 FILE_FILL = {"dms.fill": {"fields": lambda *a: lib.templates.fields_told(*a), "fill": lambda *a: lib.templates.fill_told(*a)}}   # noqa: F821
-PANELS = {"dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
-          "dms.left-blank-in-package": {"of": "DocumentPackage", "show": lib.left_blank.panel_package},   # noqa: F821
-          "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch},
-          **lib.scores.PANELS,   # noqa: F821 - lib/scores.py: a package's scores and suggestions
+PANELS = {**lib.scores.PANELS,   # noqa: F821 - lib/scores.py: a package's scores and suggestions
           **lib.openchanges.PANELS}   # noqa: F821 - lib/openchanges.py: the tracked changes still open in a file
 TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 

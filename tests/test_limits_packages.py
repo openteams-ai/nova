@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import M, give_workflow_to, off_the_list, tree_org
-from dmstree import NOVA, decide, doc, folder, from_folder, office, output_of, package, read, ref, release, release_contents, space, template, use
+from dmstree import NOVA, decide, doc, folder, from_folder, office, output_of, package, read, ref, release, release_contents, space, template, use, cards
 from nova.hub import HubError
 from nova.limits import SEE
 from nova.web.server import App
@@ -111,6 +111,7 @@ def words(b: Bid, who: str) -> dict[str, tuple[int, str]]:
             out[f"panel {name} as it was"] = (200, json.dumps(p["show"](h, me, b.pkg, {k: v for k, v in read(h, b.pkg).items() if k not in S.SAID}), default=str))
     for name in ("dms-still-to-fill", "dms-package-left", "dms-left-blank", "dms-figures-drawn", "dms-package-score"):
         out[f"warning {name}"] = (200, "\n".join(h.pack.providers[name](h.engine, pkg_run(b), None, me)))
+    out["panel beside the page"] = (200, cards(h, who, b.pkg))   # the cards its screen places
     out["refusal"] = (200, moved(b, who))
     return out
 
@@ -150,7 +151,7 @@ def test_a_package_says_nothing_of_a_document_under_a_limit_and_more_of_them_cha
     assert {what for what, (_, text) in before.items() if NAMED in text} <= only
     assert [what for what, (_, text) in before.items() if what.startswith(("panel", "warning")) and "you may not" in text] == []
     theirs = words(b, "sam")
-    silent = [what for what in ("panel dms.left-blank-in-package", "panel dms.score as it was", "panel dms.suggestions as it was", "panel dms.open-changes", "warning dms-left-blank",
+    silent = [what for what in ("panel beside the page", "panel dms.score as it was", "panel dms.suggestions as it was", "panel dms.open-changes", "warning dms-left-blank",
                                 "warning dms-package-score", "warning dms-still-to-fill") if WORD not in theirs[what][1]]
     assert silent == [], json.dumps(theirs, indent=1)
 

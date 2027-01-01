@@ -5,7 +5,7 @@ import pytest
 from conftest import M
 from nova import mcp
 from nova.web.server import App
-from dmstree import in_force
+from dmstree import in_force, cards
 from test_dms_left_blank import WHY, blank, dms, parts  # noqa: F401 - dms is a fixture
 from test_kept_in_a_place import places, quote  # noqa: F401 - places is a fixture
 
@@ -82,11 +82,11 @@ def test_whoever_decides_on_a_package_is_told_of_the_documents_they_may_open(dms
 
     def told(who: str) -> str:
         me = M(h, who)
-        card = h.pack.panels["dms.left-blank-in-package"]["show"](h, me, pkg, h.records.read(*pkg.split("/", 1)))
-        return "\n".join([*h.pack.providers["dms-still-to-fill"](h.engine, run, None, me), str(card)])
+        return "\n".join(h.pack.providers["dms-still-to-fill"](h.engine, run, None, me))
     whole = told("jo")
-    assert WHY in whole and h.key_of(cover) in whole and h.key_of(costs) in whole and "1 of the 2 documents" in whole
+    assert WHY in cards(h, "jo", pkg)   # the card beside the page: test_limits_packages says what it leaves out
+    assert h.key_of(cover) in whole and h.key_of(costs) in whole and "1 of the 2 documents" in whole
     lists_of(h, monkeypatch, cover, costs)
     said = told("jo")   # that there are some, and nothing of them
-    assert WHY not in said and "documents it holds that are not named here" in said and told("amara") == whole
+    assert "documents it holds that are not named here" in said and told("amara") == whole
     assert not any(h.key_of(r) in said for r in (cover, costs)) and "2 documents" not in said

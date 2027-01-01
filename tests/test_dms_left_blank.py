@@ -8,8 +8,9 @@ import zipfile
 import pytest
 
 from conftest import M
-from dmstree import decide, doc, read, ref, release, release_contents, space, status, template
+from dmstree import decide, doc, read, ref, release, release_contents, space, status, template, cards, folder
 from nova.hub import Denied, Invalid
+from test_dms_templates import docx, para
 from test_dms_required_fields import dlib, dms, docs_of, file_of, fill, made, refusal, send  # noqa: F401 - dms is a fixture
 from test_module_workflows import open_run, runs
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -244,11 +245,23 @@ def test_the_pages_of_the_document_and_of_the_package_say_it(dms, server):  # no
     assert start in page(cover) and "dms-needed-after-all" not in page(cover)
     blank(h, cover)
     got = page(cover)
-    assert start not in got and 'href="/start/dms-needed-after-all?record=' in got and "Not part of what is sent" in got and WHY in got
-    left = lambda r: page(f"listed/screen/dms-document-beside/dms.fields-to-fill?of={r}&part=first")   # noqa: E731
-    assert "data-hide" in left(cover) and "<li>" in left(costs)
-    got = page(pkg)
-    assert "Cover letter (intentionally left blank)" in got and WHY in got and "These documents are not part of what is sent" in got
+    assert start not in got and 'href="/start/dms-needed-after-all?record=' in got
+    assert "Intentionally left blank, not part of what is sent" in cards(h, "sam", cover) and WHY in cards(h, "sam", cover)
+    assert "dms.fields-to-fill" not in page(cover) and "dms.fields-to-fill" in page(costs)   # not asked for on one left blank
+    got = cards(h, "sam", pkg)
+    assert "Intentionally left blank, not part of what is sent" in got and "Cover letter" in got and WHY in got and f'href="/records/{cover}"' in got
+    assert "Costs" not in got
+
+
+def test_the_card_of_a_package_lists_those_of_the_packages_and_folders_in_it(dms):
+    h = dms
+    pkg, _, costs = parts(h)
+    annex = ref(folder(h, "sam", "Annex", pkg))
+    extra = ref(doc(h, "sam", "Extra letter", annex, ("Extra.docx", docx(para("Extra")))))
+    assert cards(h, "sam", pkg) == ""
+    blank(h, extra)
+    got = cards(h, "sam", pkg)
+    assert f'href="/records/{extra}"' in got and f'href="/records/{costs}"' not in got
 
 
 def test_a_reason_is_one_or_two_sentences_whoever_gives_it(dms):

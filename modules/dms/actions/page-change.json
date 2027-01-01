@@ -1,0 +1,18 @@
+{
+  "remark": [
+    "The card beside a watched page's record (#770): the difference Nova found, a line to a row. The record's Details give when it",
+    "was read and why a read failed; the difference is kept out of them so that its lines stay lines."
+  ],
+  "id": "dms.page-change",
+  "title": "What changed",
+  "record": "WatchedPage",
+  "gives": "list",
+  "reads": ["diff"],
+  "output": [
+    {
+      "name": "line",
+      "type": "string",
+      "label": "Line"
+    }
+  ]
+}

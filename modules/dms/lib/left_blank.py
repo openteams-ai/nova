@@ -210,30 +210,6 @@ def lines(hub, pkg: str, member: dict) -> list[str]:
               for (ref, _), d in zip(blank, shown)], *others]
 
 
-def panel_document(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a marked document's page: that it is left blank, why, who marked it and when. None for one that is not."""
-    if not is_blank(rec):
-        return None
-    return {"title": "Intentionally left blank", "tags": [{"text": "Not part of what is sent", "tone": "ended"}],
-            "lines": [_one(rec.get("blank_because")), f"It was {_who(hub, rec)}."],
-            "note": "Its file says only that it is left blank. Someone who may write it brings the form back with Needed after all, "
-                    "where that is offered."}
-
-
-def panel_package(hub, member, ref: str, rec: dict) -> dict | None:
-    """The card of a package's page that lists its documents left blank, each with its reason, of those the reader may be told of.
-    None when none is."""
-    told = lib.package_fields.told_to(hub, member)   # noqa: F821
-    blank = [(r, d) for r, d in in_package(hub, ref) if told(r)]
-    if not blank:
-        return None
-    shown = hub.redact_all(member, [d for _, d in blank])
-    return {"title": "Intentionally left blank",
-            "rows": [{"ref": r, "text": f"{hub.key_of(r) or ''} {d.get('title') or ''}".strip(),
-                      "detail": f"{_one(d.get('blank_because'))} ({_who(hub, d)})"} for (r, _), d in zip(blank, shown)],
-            "note": "These documents are not part of what is sent. They are released as they are marked."}
-
-
 # ------------------------------------------------------------------------------------------------------------- the record
 def check_file(record: dict, hub, before=None) -> list[str]:
     """dms.left-blank, on a document that is marked: its file does not change while the mark is on."""

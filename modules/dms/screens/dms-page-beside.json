@@ -1,0 +1,21 @@
+{
+  "remark": "the card beside a watched page's record; asked for only while there is a difference to show",
+  "id": "dms-page-beside",
+  "title": "Watched page: beside its page",
+  "for": "WatchedPage",
+  "as": ["beside"],
+  "shows": true,
+  "tab": [
+    {
+      "label": "Beside",
+      "fields": [
+        {
+          "widget": "list",
+          "title": "What changed",
+          "action": "dms.page-change",
+          "when": "record.diff != null and record.diff != ''"
+        }
+      ]
+    }
+  ]
+}
