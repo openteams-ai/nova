@@ -182,6 +182,7 @@ class ActionPages:
         R("POST", r"/api/actions/check", self.api_action_check)
         R("GET", r"/actions/new", self.page_action_new)
         R("POST", r"/actions/propose", self.post_action_propose)
+        R("POST", r"/actions/try", self.post_action_try)
         R("POST", r"/actions/from-file", self.post_action_from_file)
         R("GET", rf"/actions/(?P<aid>{AID})", self.page_action)
         R("GET", rf"/actions/(?P<aid>{AID})/edit", self.page_action_edit)
@@ -468,7 +469,7 @@ class ActionPages:
                 "move": json.dumps(a.move), "comments": ", ".join(a.comments), "tell_groups": ", ".join(a.tell_groups), "tell_people": ", ".join(a.tell_people),
                 "comment": a.comment, "notice": a.notice, "code": a.code, **ActionPages._values_more(doc)}
 
-    def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=(), filled: str = ""):
+    def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=(), filled: str = "", tried: str = ""):
         me = req["me"]
         rt = self.hub.record_type(v["record"])
         fields = self._readable_fields(me, rt) if rt else []
@@ -530,6 +531,7 @@ class ActionPages:
                 f'{e(v["code"])}</textarea>'
                 f'<div class="filters"><button type="button" class="secondary" id="ac-check">Check</button></div>'
                 f'<div class="status" id="ac-status" role="status"></div>'
+                f'{self._try_part(me, v, tried)}'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<button>Propose action</button>{self._keep_button("action")}</form>{action_rows.script(self._types_to_ask(me))}{self._editor_script()}')
         title = f"New action: {aid}" if new else f"Edit action: {aid}"
@@ -545,15 +547,51 @@ class ActionPages:
             'const r=await fetch("/api/actions/words?type="+encodeURIComponent(t.dataset.record)+"&params="+encodeURIComponent(ps.join(",")),'
             '{credentials:"same-origin"});list=(await r.json()).words||[]}catch(x){}}')
 
+    def _try_part(self, me, v: dict, tried: str) -> str:
+        """In the editor of a version of a module's action: running it on a record before it is proposed, for whoever may approve it."""
+        if replaced.of_module(self.hub, v["id"]) is None or not replaced.may_try(self.hub, me):
+            return ""
+        return (f'<fieldset id="try"><legend>Try it on a record</legend><p class="muted">It reads what you may read and changes nothing.</p>'
+                f'<label>Record (its key, or Type/id)<input name="try_ref" value="{e(str(v.get("try_ref") or ""))}"></label>'
+                f'<label>Parameters for this try (JSON)<textarea name="try_params" rows="2" class="code" spellcheck="false">'
+                f'{e(str(v.get("try_params") or "{}"))}</textarea></label>'
+                f'<button class="secondary" formaction="/actions/try#try" formnovalidate>Try it</button>{tried}</fieldset>')
+
+    def post_action_try(self, req):
+        f = self.form(req)
+        shown, problems = "", []
+        try:
+            try:
+                params = json.loads(f.get("try_params") or "{}")
+            except (ValueError, RecursionError):
+                params = None
+            if not isinstance(params, dict):
+                raise Invalid("Parameters for this try: a table of name and value, as JSON")
+            done = replaced.try_on(self.hub, req["me"], self._source_of(f), f.get("try_ref", ""), params)
+            lines = "".join(f"<dt>{e(what)}</dt><dd><code>{e(words)}</code></dd>" for what, words in replaced.in_words(done))
+            missing = (f'<p class="warn">The module’s action gives back {e(", ".join(done["missing"]))}, and this try gave nothing for '
+                       f'it.</p>') if done["missing"] else ""
+            shown = (f'<div class="flash info" role="status"><p><b>Nothing was changed.</b> On {e(self.hub.key_of(done["ref"]) or done["ref"])}:</p>'
+                     f'<dl>{lines or "<dt>It would write and give back nothing</dt>"}</dl>{missing}'
+                     f'{f"<pre class=code>{e(done["log"])}</pre>" if done["log"] else ""}</div>')
+        except (Invalid, actionsmod.ActionRefused) as exc:
+            problems = getattr(exc, "problems", None) or [str(exc)]
+            shown = f'<div class="error" role="alert"><p>{e("; ".join(problems))}</p></div>'
+        return self._editor_again(req, f, [], tried=shown)
+
+    def _editor_again(self, req, f: dict, problems, tried: str = ""):
+        """The editor as it was sent, with what there is to say of it."""
+        return self._action_editor(req, {**f, **{k: f.get(k) == "on" for k in ("comment", "notice", "within", "goes_on", "gives")}, "params": f.get("params", "[]"),
+                                         "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
+                                   note=f.get("note", ""), problems=problems, tried=tried)
+
     def post_action_propose(self, req):
         f = self.form(req)
         try:
             source = self._source_of(f)
             out = self._kept_or_proposed(req["me"], "action", source, f.get("note", ""), self._begun(req, "action", None), bool(f.get("keep")))
         except Invalid as exc:
-            return self._action_editor(req, {**f, **{k: f.get(k) == "on" for k in ("comment", "notice", "within", "goes_on", "gives")}, "params": f.get("params", "[]"),
-                                             "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
-                                       note=f.get("note", ""), problems=exc.problems)
+            return self._editor_again(req, f, exc.problems)
         raise _redirect(f"/actions/{out['action_id']}#v{out['version']}")
 
     # ------------------------------------------------------------------------------------------ review

@@ -1,12 +1,14 @@
 """An organization's own version of a module's action, which stands in for the module's everywhere it is used (#769). The
 organization is test_module_kept.py's: "harbour", with the module pump beside it; lee and kai are its policy owners."""
 import html
+import json
+from urllib.parse import urlencode
 
 import pytest
 
 from conftest import M, set_access
-from nova import actions, remarks
-from nova.hub import Invalid
+from nova import actions, remarks, replaced
+from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_module_actions import CODE, FLOW, HELLO, greeted, hub  # noqa: F401 - hub is a fixture
 from test_module_kept import AUTOMATION, _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
@@ -206,3 +208,61 @@ def test_the_module_s_page_lists_what_was_changed_here(tmp_path, mods):  # noqa:
     stand_in(hub, remarks.dumps(PY))
     page = get(hub, "/modules/pump")
     assert 'id="changed-here"' in page and "a version of yours runs in its place" in page
+
+
+# ------------------------------------------------------------------------------------------------ tried on a record
+def pump(hub, name="Bilge") -> str:
+    return f"Pump/{hub.create_record(AUTOMATION, 'Pump', {'name': name})['id']}"
+
+
+def seen(monkeypatch, hub):
+    """``hub``, whose pumps the person trying may open (as their groups' View list would let them)."""
+    monkeypatch.setattr(hub, "read_record", lambda member, ref, **_: hub.face_of(member, hub.records.read(*ref.split("/"))))
+    return hub
+
+
+def test_a_version_is_tried_on_a_record_and_nothing_is_written(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = seen(monkeypatch, python_module(tmp_path, mods))
+    ref = pump(hub)
+    source = remarks.dumps({**PY, "writes": {"set": ["name"]},
+                            "code": 'def run(input):\n    was = input["record"]["fields"]["name"]\n'
+                                    '    return {"set": {"name": was + "!"}, "output": {"said": was}}\n'})
+    done = replaced.try_on(hub, M(hub, "lee"), source, ref, {})
+    assert (done["set"], done["output"], done["missing"]) == ({"name": "Bilge!"}, {"said": "Bilge"}, [])
+    assert hub.records.read(*ref.split("/"))["name"] == "Bilge" and not hub.action_versions("pump.hello")
+
+
+def test_a_try_says_what_the_module_gives_and_it_did_not(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = seen(monkeypatch, python_module(tmp_path, mods))
+    source = remarks.dumps({**PY, "code": 'def run(input):\n    return {}\n'})
+    assert replaced.try_on(hub, M(hub, "lee"), source, pump(hub), {})["missing"] == ["said"]
+
+
+def test_only_a_policy_owner_tries_code_nobody_has_approved(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)
+    with pytest.raises(Denied, match="is for a policy owner"):
+        replaced.try_on(hub, M(hub, "wren"), remarks.dumps(PY), pump(hub), {})
+
+
+def test_a_try_only_reads_while_it_runs(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = seen(monkeypatch, python_module(tmp_path, mods))
+    source = remarks.dumps({**PY, "code": 'def run(input, nova):\n    nova.keep({"a": 1})\n    return {}\n'})
+    with pytest.raises(actions.ActionRefused, match="a try reads, changes nothing"):
+        replaced.try_on(hub, M(hub, "lee"), source, pump(hub), {})
+
+
+def test_the_editor_tries_it_and_keeps_what_was_written(tmp_path, mods, monkeypatch):  # noqa: F811
+    hub = seen(monkeypatch, python_module(tmp_path, mods))
+    ref = pump(hub)
+    form = {"id": "pump.hello", "record": "Pump", "title": "Greet a pump", "params": json.dumps(TO),
+            "output": json.dumps(PY["output"]), "reads": "name", "code": PY["code"], "try_ref": ref, "try_params": "{}"}
+    code, _, body = App(hub, dev=True).handle("POST", "/actions/try", {"cookie": "nova_as=lee", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"},
+                                              urlencode(form).encode())
+    page = html.unescape(body.decode())
+    assert code == 200 and "Nothing was changed." in page and '{"said": "ours"}' in page, page[-3000:]
+
+
+def test_a_try_is_given_only_a_record_its_trier_may_open(tmp_path, mods):  # noqa: F811
+    hub = python_module(tmp_path, mods)   # (no list lets lee open a pump)
+    with pytest.raises(Invalid, match="you may open"):
+        replaced.try_on(hub, M(hub, "lee"), remarks.dumps(PY), pump(hub), {})

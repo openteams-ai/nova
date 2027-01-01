@@ -1710,6 +1710,10 @@ named. A function that stands in for another says which with `functools.wraps`, 
 **An organization can make its own version of a module's action**, which stands in for the module's everywhere a step names it; no
 workflow is changed. **Make your own version** on the action's page opens the editor with what the module says goes in and comes out.
 
+**Try it on a record**, in that editor, runs the text on a record before it is proposed, and says what it would set, make, comment and
+give back. It is for a policy owner, for this runs code nobody has approved: it is given what they may read and nothing more, asks only
+to read (and what the step of a workflow names), reaches nothing outside and changes nothing.
+
 - The version takes every parameter and gives back every output of the module's, under the same name and kind; it may give more.
 - It is an own action in every other way: it reads, asks for and writes what its definition names, and no more.
 - It is judged where it is approved, for nobody approves the workflows again. The approver reads every workflow and step it will run in

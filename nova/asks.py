@@ -93,6 +93,7 @@ class Asks:
         self.run_id = run_id
         self.run: dict | None = None   # the run itself, where it runs in one: what ``agent_for`` finds the work in
         self.pure = False   # it stands between an agent's answer and what is written (``nova/through.py``)
+        self.trying = False   # it is tried before it is proposed (``nova/replaced.py``): it reads, and no more
         self.fetched, self.waited = 0, 0.0   # how often it fetched, and the seconds it waited for the network
         self.outside = False   # it was given a record that holds what an action fetched
         self.actor, self.cause, self.flow = actor, cause, flow
@@ -120,6 +121,8 @@ class Asks:
         fn = CALLS.get(what)
         if fn is None:
             raise Refused(NEVER % str(what)[:40])
+        if self.trying and what not in SHOWING:
+            raise Refused(f"a try reads, changes nothing and reaches nothing outside, so it is not given {what}")
         if self.pure and what in CHANGING:
             raise Refused(f"between an agent's answer and a document it changes nothing and reaches nothing outside, so it is not given {what}")
         try:

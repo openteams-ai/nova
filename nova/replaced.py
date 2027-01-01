@@ -7,7 +7,11 @@ asks for and writes is what its definition names, which is what its approver sig
 
 from __future__ import annotations
 
-from . import actions as actionsmod, schema
+import json
+import types
+
+from . import actions as actionsmod, decimals, schema
+from .db import utcnow
 
 UNSAID = "{name} does not say what {what} this action {does}, so no version of yours can stand in for it yet"
 
@@ -82,3 +86,56 @@ def barred(step, cancel: bool) -> str | None:
     if step.refuses:
         return "lets it refuse the answer being given"
     return "runs it to keep each answer as it is handed in" if step.answers else None
+
+
+def may_try(hub, member: dict) -> bool:
+    """Trying a version runs code nobody has approved, so it is a policy owner's, who could approve it; and a person's."""
+    return member.get("kind") == "person" and member.get("status") == "active" and hub.is_policy_owner(member)
+
+
+def try_on(hub, member: dict, source: str, record: str, params: dict) -> dict:
+    """Run the text of an action on a record and say what it would write. Nothing is written: the code is given what ``member`` may
+    read, may only read while it runs (``asks.SHOWING``), as the first step that names the action would let it, and what it answers is
+    checked and not applied. ``{"ref", "set", "create", "comment", "notice", "output", "missing", "log"}``."""
+    from . import asks as asksmod
+    from .hub import Denied, Invalid, NotFound
+    if not may_try(hub, member):
+        raise Denied("trying code that nobody has approved yet is for a policy owner")
+    a = hub.check_action(source)
+    said = str(record or "").strip()
+    held = hub.records.by_key(said)
+    ref = hub.resolve_ref(f"{held['resourceType']}/{held['id']}" if held else said) if said else None
+    try:
+        rec = hub.read_record(member, ref) if ref else None
+    except (NotFound, Denied):
+        rec = None
+    if rec is None or not hub.is_a(ref.split("/", 1)[0], a.record):
+        raise Invalid(f"name a {schema.mid_sentence(hub.record_type(a.record).label)} you may open, by its key or as Type/id")
+    try:
+        checked = actionsmod.coerce(a.params, params)
+    except actionsmod.FieldError as exc:
+        raise Invalid("the parameters have problems", exc.problems) from None
+    step = next((s for _, s, cancel in uses(hub, a.key) if not barred(s, cancel)), None) \
+        or types.SimpleNamespace(id="try", title="Try", reads=[], writes=[], as_workflow=False, params={})
+    block = actionsmod.OwnBlock(a, 0)
+    block.files = actionsmod.MAX_FILES_BYTES if any(a.file_fields(hub)) else 0
+    block.read, block.quoted, block.given, block.given_limits, block.limits, block.given_under = {}, {}, [], set(), set(), {}
+    block.follows, block.beyond = hub.reach(None).follows(ref), False
+    block.asks = asksmod.Asks(hub, block, step, ref, member, None)
+    block.asks.trying = True
+    given = actionsmod.sandbox_input(hub, a, ref, rec, checked, hub.engine.now().date().isoformat(), utcnow())
+    got = actionsmod.run_sandboxed(block.code, given, answer=block.asks, files=block.files)
+    try:
+        writes = actionsmod.check_writes(hub, a, got.get("output"))
+    except ValueError as exc:
+        raise Invalid(str(exc)) from None
+    theirs = of_module(hub, a.id)
+    return {"ref": ref, **{k: writes[k] for k in ("set", "create", "comment", "notice", "output")}, "log": str(got.get("log") or ""),
+            "missing": [f["name"] for f in (theirs[2] if theirs else ()) if writes["output"].get(f["name"]) is None]}
+
+
+def in_words(done: dict) -> list[tuple[str, str]]:
+    """What a try found it would do, as ``(what, words)``."""
+    say = lambda v: json.dumps(v, default=decimals.jsonable, ensure_ascii=False)   # noqa: E731
+    return [(what, say(done[key])) for key, what in (("set", "It would set"), ("create", "It would make"), ("comment", "It would comment"),
+                                                    ("notice", "It would tell whoever has it"), ("output", "It gives back")) if done[key]]
