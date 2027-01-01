@@ -85,12 +85,12 @@ To check once the providers exist: `sbir-submission` was also refused with "no g
 | check-dossier | 15/60 | action | G3, G15 |
 | write-dossier | 44/636 | `own/write-dossier` through `dms.write-words` into `dossier` (built) | differs, below |
 | without-dossier | 8/16 | action | the history's own comment (`update_record(comment=)`) |
-| pick-changes | 15/54 | action | G15 |
-| save-changes | 53/414 | action | G1, G5, G8 |
+| pick-changes | 15/54 | `own/pick-changes` (built) | see the round of changes, below |
+| save-changes | 53/414 | `dms.save-changes` (built): no own action | see the round of changes, below |
 | start-scoring | 45/131 | `own/start-scoring` and `dms.start-score` (built) | differs: a solicitation profile that a limit holds is not used; something going wrong in it fails the step; weights over 100 are scaled into 100; the organization's own weights are the step's `weights`, not a setting; as `use-template`, it is proposed only where whoever may read a submission may read its profile |
 | save-score | 27/340 | `dms.save-score` (built, dms 144): no own action | differs: no check of statements against company documents, and the documents are one provider read again at each visit |
-| scoring-next | 11/53 | action | only old runs need it |
-| leave-suggestions | 12/38 | action | G1 (comments in files) |
+| scoring-next | 11/53 | no own action | only old runs need it |
+| leave-suggestions | 12/38 | `dms.leave-suggestions` (built): no own action | see the round of changes, below |
 
 - `own/write-dossier` through `dms.write-words` (`into: dossier`; `tests/test_sbir_dossier_write_own.py`) saves the research under
   the module's headings, so the fill reads it as it reads the module's. It differs:
@@ -141,7 +141,7 @@ agent's answer and asks for records outside the run's own tree is refused. fill-
 | providers sbir-batch, sbir-topic, sbir-kept-review, sbir-research-topics | 56 to 212 | `own/batch-topics`, `own/topic`, `own/kept-review`, `own/research-topics` (written; the guard sbir-review is `own/check-review`). See the end of this page | the researcher's step: see the end of this page |
 | providers sbir-changes, -facts, -asks, -solicitation | 41 to 111 | actions that give context | G4, G2 (facts reads a workbook) |
 | providers sbir-research-areas, -dossier, -dossier-notes | 74 to 452 | actions that give context | G4, G3, G15 |
-| providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | actions that give context | G4, G15, `dms-*` providers called from inside |
+| providers sbir-scoring-documents, -scoring-next, -left-to-score, -left-to-check, -before-approval | 5 to 205 | `dms-scoring` with `own/scoring-solicitation`, `dms-left-to-score`, `dms-left-to-check`, and a `warn` that lists `dms-left-blank`, `dms-package-score`, `dms-figures-drawn` | see the round of changes, below |
 | `AGENT_READS` sbir.bid-workbook | 16/47 | said on the facts workbook (dms) | agent-read rule as JSON |
 | `OUTSIDE` (11) | | in each provider action's definition | G4 |
 | `UNREAD` (7) | | in each action's definition | G5 |
@@ -298,3 +298,18 @@ workflow writes); the drop edges take it off again (`record.update`). They diffe
 
 The guard `sbir-template` needs no gate: the chosen template is in the lead's answer, which a gate's action is not given (it gets the record, and
 asks for none), and `own/use-template` already refuses one with no released revision, in the guard's words.
+
+## The round of changes after a score (built; the module does not run it yet)
+
+`own/pick-changes`, `own/scoring-solicitation`, the checks `own/check-score` (`sbir-reviewer`) and `own/check-improve` (`sbir-improve`), and document
+control's `dms-scoring`, `dms-changes`, `dms.save-changes` and `dms.leave-suggestions`; held together by `tests/test_sbir_changes_own.py` and
+`tests/test_dms_suggestion_changes.py`. It differs in this:
+
+- `pick-changes` may wake the agent when a person has since changed every field a suggestion is about; `dms-changes` then shows nothing.
+- What a field's template says beyond its length and choices is asked when the change is written, which leaves it out, not when it is answered.
+- `check-score` compares a quote without Unicode compatibility forms (a full-width letter differs), and then says once that it is not there.
+- `own/scoring-solicitation` reads as whoever does the step: an organization names it only where its reviewer agent may open solicitation profiles
+  (in this module only people's roles may), for an agent that may not waits. `as: workflow` does not serve: its answer may not go to `dms.save-score`.
+- `own/scoring-solicitation` writes `own/start-scoring`'s reading of the profile a second time (an own action imports nothing).
+- A check is shown no statements of what the submission says of the company, and no reasons of documents left blank beyond their own words.
+- `before-approval` is the step's `warn` listing the three providers of document control, which is what the module's provider calls.
