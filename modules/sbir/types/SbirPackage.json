@@ -25,16 +25,6 @@
   "order": 51,
   "title": "{title}",
   "summary": "The package of documents for one SBIR topic: filled by the analyst agent, finished by its SME, approved by management and document control, submitted to the agency, and the agency's answer.",
-  "signature": [
-    {
-      "meaning": "I approve this submission for the agency",
-      "roles": ["sbir-manager"]
-    },
-    {
-      "meaning": "I withdraw this submission",
-      "roles": ["sbir-manager", "document-controller"]
-    }
-  ],
   "field": [
     {
       "name": "batch",

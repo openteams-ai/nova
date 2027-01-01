@@ -118,7 +118,9 @@
         }
       ],
       "contents": "locked",
-      "signatures": ["I release this template for use"]
+      "signatures": [
+        {"meaning": "I release this template for use", "by": ["document-controller"], "not_by": ["record.editors"]}
+      ]
     },
     {
       "id": "released",

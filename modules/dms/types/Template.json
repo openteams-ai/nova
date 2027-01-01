@@ -131,12 +131,5 @@
       "by": "move",
       "show": "record.status in ['retiring', 'withdrawn']"
     }
-  ],
-  "signature": [
-    {
-      "meaning": "I release this template for use",
-      "roles": ["document-controller"],
-      "not_by": ["record.editors"]
-    }
   ]
 }

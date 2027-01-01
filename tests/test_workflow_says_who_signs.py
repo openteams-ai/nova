@@ -9,7 +9,7 @@ from conftest import M, dms_org, make_doc, words_file
 from specs import space
 from test_check_together import in_force
 from nova import approved, workflow_says
-from nova.hub import Denied, Invalid, member_ref
+from nova.hub import Denied, Hub, Invalid, member_ref
 from nova.web.server import App
 from nova.workflows import DefinitionError
 
@@ -262,3 +262,67 @@ def test_the_permission_page_says_who_signs_as_a_usual_workflow_says(docs):
     page = App(hub, dev=True).handle("GET", "/records/PermissionSpecification/standard",
                                      {"cookie": "nova_as=amara", "sec-fetch-site": "same-origin"}, b"")[2]
     assert "Document controller group may sign it while released".encode() in page
+
+
+RELEASE_TEMPLATE = "I release this template for use"
+FORM = {"id": "Form", "extends": "Template", "label": "Form", "plural": "Forms", "key": "FRM"}
+
+
+def template_copy(hub, said: str, **says) -> dict:
+    """The module's template workflow under another name, without who takes its work and what an event starts."""
+    flow = copy_of(hub, "dms-template", said, **says)
+    flow["edge"] = [e for e in flow["edge"] if e["id"] not in ("revised", "proposed-withdrawal")]
+    for state in flow["state"]:
+        state.pop("work", None)
+    return flow
+
+
+def propose_type(hub, doc: dict):
+    version = hub.propose("type", M(hub, "rana"), json.dumps(doc))["version"]
+    hub.approve(M(hub, "amara"), "type", doc["id"], version)
+
+
+def who_signs(hub, tid: str) -> dict:
+    return {g["meaning"]: (sorted(g["roles"]), g["not_by"]) for g in hub.record_type(tid).signatures}
+
+
+def test_a_kind_whose_workflow_says_nothing_has_the_signatures_of_the_type_above(docs):
+    hub = docs
+    propose_type(hub, FORM)
+    flow = template_copy(hub, "forms", record="Form")
+    for state in flow["state"]:
+        if "signatures" in state:
+            state["signatures"] = [x if isinstance(x, str) else x["meaning"] for x in state["signatures"]]
+    approve(hub, flow)
+    propose_type(hub, {**FORM, "workflow": "forms"})
+    assert "signature" not in hub.record_type("Template").doc and hub.record_type("Form").workflow["id"] == "forms"
+    assert who_signs(hub, "Form") == {RELEASE_TEMPLATE: (["document-controller"], ["record.editors"])}
+    assert next(g for g in hub.record_type("Form").signatures if g["meaning"] == RELEASE_TEMPLATE)["states"] == ["review"]
+    # a type under it still adds signatures and never changes one; one it drops is not lent back
+    with pytest.raises(Invalid) as no:
+        hub.propose("type", M(hub, "rana"), json.dumps({**FORM, "signature": [{"meaning": RELEASE_TEMPLATE}]}))
+    assert any("is Template's: a type under it adds signatures, never changes one" in p for p in no.value.problems)
+    propose_type(hub, {"id": "Note", "extends": "Template", "label": "Note", "plural": "Notes", "key": "NTE",
+                       "signature": [{"meaning": RELEASE_TEMPLATE, "drop": True}]})
+    assert who_signs(hub, "Note") == {}
+
+
+def test_what_the_organizations_own_type_says_counts_until_a_workflow_of_its_own_says_it(docs):
+    hub = docs
+    from nova import remarks
+    source = remarks.loads(hub._active_row("type", "Template")["source"])
+    propose_type(hub, {**source, "signature": [{"meaning": RELEASE_TEMPLATE, "roles": ["document-author"]}]})
+    assert who_signs(hub, "Template")[RELEASE_TEMPLATE] == (["document-author"], [])   # not the module workflow's group
+    flow = template_copy(hub, "forms")
+    next(s for s in flow["state"] if s["id"] == "review")["signatures"] = [{"meaning": RELEASE_TEMPLATE, "by": ["document-controller"]}]
+    approve(hub, flow)
+    rec = {"resourceType": "Template", "meta": {"workflow": "forms"}}
+    assert hub.signing_type("Template", rec).signature(RELEASE_TEMPLATE)["roles"] == ["document-controller"]
+
+
+def test_a_pack_installs_whose_kind_says_its_own_signature_beside_one_a_workflow_says(monkeypatch):
+    # the types go in before the workflows: what the package above is signed with is what the module's workflow ships
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    station = Hub(None, pack="tests/packs/station")
+    station.install("tests/packs/station")
+    assert sorted(who_signs(station, "SitePack")) == ["I approve these documents for release", "I approve this pack"]

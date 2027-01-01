@@ -301,12 +301,5 @@
       "type": "text",
       "by": "move"
     }
-  ],
-  "signature": [
-    {
-      "meaning": "I approve these documents for release",
-      "roles": ["document-controller"],
-      "not_by": ["record.editors"]
-    }
   ]
 }
