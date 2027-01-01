@@ -310,9 +310,12 @@ def test_a_kind_whose_workflow_says_nothing_has_the_signatures_of_the_type_above
     with pytest.raises(Invalid) as no:
         hub.propose("type", M(hub, "rana"), json.dumps({**FORM, "signature": [{"meaning": RELEASE_TEMPLATE}]}))
     assert any("is Template's: a type under it adds signatures, never changes one" in p for p in no.value.problems)
-    propose_type(hub, {"id": "Note", "extends": "Template", "label": "Note", "plural": "Notes", "key": "NTE",
+    note = json.dumps({"id": "Note", "extends": "Template", "label": "Note", "plural": "Notes", "key": "NTE",
                        "signature": [{"meaning": RELEASE_TEMPLATE, "drop": True}]})
-    assert who_signs(hub, "Note") == {}
+    assert not workflow_says.signatures_lent(hub, hub._def_parse("type", note, hub)).signatures
+    with pytest.raises(Invalid) as no:   # a package whose signature over what it holds is none of its own
+        hub.propose("type", M(hub, "rana"), note)
+    assert any("not a signature the type carries" in p for p in no.value.problems), no.value.problems
 
 
 def test_what_the_organizations_own_type_says_counts_until_a_workflow_of_its_own_says_it(docs):
@@ -413,3 +416,29 @@ def test_whoever_approves_that_a_workflow_is_not_used_here_reads_who_then_signs(
     assert hub.record_type("Template").signature(RELEASE_TEMPLATE)["states"] == ["review"]   # reading it changes nothing
     hub.approve_leave_out(M(hub, "amara"), "workflow", "dms-template")
     assert hub.record_type("Template").signature(RELEASE_TEMPLATE)["states"] in ([], [None])
+
+
+def test_putting_back_the_modules_type_keeps_the_signatures_the_organizations_own_said(docs):
+    hub = docs
+    kind = remarks_of(hub, "type", "DocumentPackage")
+    kind["signature"] = [{"meaning": "I take these over", "roles": ["document-controller"]}]
+    kind["package"]["signed"] = "I take these over"
+    in_force(hub, ("type", kind))
+    version = hub.propose_default(M(hub, "rana"), "type", "DocumentPackage")["type_id"]
+    row = hub.db.type_versions.find_one({"type_id": "DocumentPackage", "status": "proposed"})
+    hub.approve(M(hub, "amara"), "type", version, row["version"])
+    rt = hub.record_type("DocumentPackage")
+    assert rt.package["signed"] == "I approve these documents for release"
+    assert rt.signature("I take these over")["roles"] == ["document-controller"]
+
+
+def test_a_modules_own_text_proposed_again_also_has_what_is_in_force(docs, monkeypatch):
+    hub = docs
+    shipped = hub.default_text("type", "DocumentPackage")[0]
+    monkeypatch.setattr(workflow_says, "signatures_lent", lambda h, rt: rt)   # (nothing lent: a workflow of its own, from before)
+    written = hub._def_parse("type", shipped, None)
+    held = hub.record_type("DocumentPackage")
+    monkeypatch.setattr(hub, "record_type", lambda tid, *a, **k: held)
+    assert written.package["signed"] and not written.signature(written.package["signed"])
+    assert hub._unsigned_package(written, shipped) == []
+    assert hub._unsigned_package(written, shipped.replace('"Document package"', '"Our package"'))

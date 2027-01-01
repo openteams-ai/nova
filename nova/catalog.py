@@ -2262,6 +2262,24 @@ class CatalogMixin:
                     break
         return out
 
+    def _said_in_force(self, rt: schema.RecordType, meaning: str) -> bool:
+        """Whether the text in force of ``rt``, or of a type above it, says the signature ``meaning``."""
+        rows = (self._active_row("type", tid) for tid in (rt.id, *rt.ancestors))
+        return any(isinstance(g, dict) and g.get("meaning") == meaning and not g.get("drop")
+                   for row in rows if row for g in remarks.loads(row["source"]).get("signature") or [])
+
+    def _unsigned_package(self, rt: schema.RecordType, source: str) -> list[str]:
+        """Why an organization's own text ``source`` of the package type ``rt`` cannot be: ``package.signed`` is no signature of
+        it, also where it has none. A module's text proposed again also has what the version in force has."""
+        signed = (rt.package or {}).get("signed")
+        if not signed or workflow_says.signatures_lent(self, rt).signature(signed):
+            return []
+        if workflow_says.modules_text(self, rt.id, {"source": source}) \
+                and (old := self.record_type(rt.id)) is not None and old.signature(signed):
+            return []
+        return [f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
+                f"{', '.join(repr(g['meaning']) for g in rt.signatures) or 'none'})"]
+
     def check_type(self, rt: schema.RecordType) -> list[str]:
         rt = workflow_says.signatures_lent(self, rt)
         problems = []
@@ -2275,7 +2293,9 @@ class CatalogMixin:
                                 f"(schemes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
         signed = (rt.package or {}).get("signed")
-        if signed and rt.signatures and not rt.signature(signed):
+        # (none at all is let by here: a module's coming version is checked before what it lets go is lent, and an
+        # organization's own text is asked of at ``_unsigned_package``)
+        if signed and rt.signatures and not rt.signature(signed) and not self._said_in_force(rt, signed):
             problems.append(f"package.signed: {signed!r} is not a signature the type carries (its signatures: "
                             f"{', '.join(repr(g['meaning']) for g in rt.signatures)})")
         for g in rt.signatures:
@@ -3533,7 +3553,7 @@ class CatalogMixin:
         if kind == "skill" and d.check and (problems := self.check_problems(d.check, gates.ANSWER)):
             raise DefinitionError(problems)
         if kind == "type" and not legacy:
-            problems = self.unmarked_problems(d) + agent_reads.filled_problems(self, d)
+            problems = self.unmarked_problems(d) + agent_reads.filled_problems(self, d) + self._unsigned_package(d, source)
             if problems:
                 raise DefinitionError(problems)
         return d

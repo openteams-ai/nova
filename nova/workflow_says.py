@@ -89,10 +89,19 @@ def _former(hub, tid: str, key: str) -> dict | None:
                 return None
             if said:
                 kinds = {"workflow": (dict, bool, str), "signature": list}.get(key, (dict, bool))
-                return said if after is not None and after.get("module") and isinstance(said, kinds) else None
+                # (a signature is kept also where the module's text is proposed again: nothing else the organization said is)
+                let_go = after is not None and (modules_text(hub, tid, after) if key == "signature" else after.get("module"))
+                return said if let_go and isinstance(said, kinds) else None
             after = row
         return None
     return hub._worked_out(("former", key, tid), work)
+
+
+def modules_text(hub, tid: str, row: dict) -> bool:
+    """Whether the stored version ``row`` of the type ``tid`` says what a module's version does: it is one, or is the module's
+    text proposed again (going back to what came with the module)."""
+    return bool(row.get("module")) or any(x.get("module") and remarks.same_meaning(x["source"], row["source"])
+                                          for x in hub._type_history().get(tid, []))
 
 
 def _doc(row: dict) -> dict:

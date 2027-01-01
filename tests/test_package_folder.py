@@ -8,13 +8,14 @@ signature covers a manifest of everything below, each record with the version an
 Everything here is made up for the boatyard (the neutral organization): a Binder (the package, in a Shelf), a Section
 (a folder in it) and a Leaf (a page in it, walked by its own workflow, with another to fill it in). Nothing is any
 module's."""
+import shutil
 import tomllib
 
 import pytest
 
 from conftest import M, item_for, off_the_list, set_access, snapshot_hub
 from nova import schema
-from nova.hub import Denied, Invalid
+from nova.hub import Denied, Hub, Invalid
 from nova.schema import DefinitionError
 from test_core_is_neutral import NEUTRAL
 
@@ -376,7 +377,6 @@ def test_a_kind_of_package_may_not_say_other_holds():
     (edited('let_go = ["released"]\n', ""), "every state has a hold"),
     (edited('frozen = ["closed"]', 'frozen = ["closed", "review"]'), "in both locked and frozen"),
     (edited('editable = ["drafting"]', 'editable = ["drafting", "gone"]'), "'gone' is not a state"),
-    (edited('signed = "approved"', 'signed = "agreed"'), "not a signature the type carries"),
     (edited('sign_before = ["released", "closed"]', 'sign_before = ["review"]'), "not a frozen or let_go state"),
     (edited('signed = "approved"\n', ""), "name the signature it needs"),
     (edited('contents = ["Section", "Leaf"]', "contents = []"), "the record types it governs"),
@@ -386,7 +386,7 @@ def test_a_kind_of_package_may_not_say_other_holds():
     (edited('locked = ["review"]', 'lockd = ["review"]'), 'unknown key "lockd"'),
     (BINDER.replace('extends = "Folder"', 'extends = "Page"'), "only a type under the core Folder"),
     (BINDER.replace('extends = "Folder"\n', ""), "only a type under the core Folder"),
-], ids=["a state with no hold", "a state in two holds", "a hold names a state it has not", "signed is no signature",
+], ids=["a state with no hold", "a state in two holds", "a hold names a state it has not",
         "sign_before in a locked state", "sign_before without signed", "no contents", "contents its own kind",
         "contents not a list", "a hold not a list", "a typo in the table", "under Page", "under no base"])
 def test_a_package_that_is_unsound_is_refused_in_words(src, words):
@@ -397,6 +397,28 @@ def test_a_package_needs_a_lifecycle_to_have_states_to_hold():
     bare = "\n".join(line for line in BINDER.splitlines() if not line.startswith(("signed", "sign_before")))
     cut = bare[:bare.index("[[field]]\nname = \"status\"")] + bare[bare.index("[[signature]]"):]
     assert any("needs a lifecycle" in p for p in refused(cut.replace('signed = "approved"', "")))
+
+
+UNSIGNED = edited('[[signature]]\nmeaning = "approved"\n', "")
+
+
+@pytest.mark.parametrize("src", [edited('signed = "approved"', 'signed = "agreed"'), UNSIGNED],
+                         ids=["another meaning than its own", "a type with no signature"])
+def test_a_package_whose_signed_is_no_signature_of_its_type_is_refused(yard, src):
+    with pytest.raises(Invalid) as e:
+        yard.propose("type", M(yard, "una"), src, "checking")
+    assert any("not a signature the type carries" in p for p in e.value.problems), e.value.problems
+
+
+def test_an_organizations_own_package_without_its_signature_is_refused_at_install(monkeypatch, tmp_path):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    pack = tmp_path / "unsigned-yard"
+    shutil.copytree(NEUTRAL, pack)
+    for name, src in (("Shelf", SHELF), ("Binder", UNSIGNED)):
+        (pack / "types" / f"{name}.toml").write_text(src)
+    with pytest.raises(Invalid) as e:
+        Hub(None, pack=str(pack)).install(str(pack))
+    assert any("not a signature the type carries" in p for p in e.value.problems), e.value.problems
 
 
 def test_the_types_a_package_names_must_be_owned_below_it_and_packages_do_not_nest(yard):

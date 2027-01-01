@@ -4937,10 +4937,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._installing = True  # a type's scope lists workflows that go in after it: checked once they are in
         self._codes_to_come = True   # and the code its keys start with may be a field that a module adds: ``_check_codes``
         try:
-            for p, _ in parts:
+            for p, module in parts:
                 for tid in p.type_sources:
                     try:
-                        schema.parse(self._def_row("type", tid)["source"], self)
+                        source = self._def_row("type", tid)["source"]
+                        rt = schema.parse(source, self)
+                        if not module and (bad := self._unsigned_package(rt, source)):
+                            raise wfmod.DefinitionError(bad)   # (the organization's own: its overlay's)
                     except wfmod.DefinitionError as exc:
                         raise Invalid(f"the record type {tid} in {p.id} has problems", exc.problems) from None
         finally:
