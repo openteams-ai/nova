@@ -2824,7 +2824,7 @@ class CatalogMixin:
         def work():
             made: dict[str, list[str]] = {}
             for row in self.db[self.KINDS["screen"][0]].find({"status": "active"}, fields=["pick"]):
-                if (p := row.get("pick")) and p["name"] not in schema.OPS:
+                if (p := row.get("pick")) and p["name"] not in (*schema.OPS, schema.BESIDE):
                     made.setdefault(p["type"], []).append(p["name"])
             return made
         return self._worked_out(("made screen names",), work)
@@ -2917,7 +2917,7 @@ class CatalogMixin:
         """The names screens that are proposed or in force were made for, of the type ``tid`` (``screen_to_pick``)."""
         table = self.KINDS["screen"][0]
         rows = self.db[table].find({"pick.type": tid, "status": {"$in": ["proposed", "active"]}}, fields=["pick"])
-        return sorted({r["pick"]["name"] for r in rows})
+        return sorted({r["pick"]["name"] for r in rows} - {schema.BESIDE})   # (no form that a workflow could ask)
 
     def check_screen(self, sc: schema.Screen) -> list[str]:
         """Why a shared screen cannot come into force: each record type in force that uses it, or is given it by a specification,
