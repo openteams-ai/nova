@@ -977,6 +977,19 @@ def _shipped_records(layers: list[Path]) -> tuple[dict[str, dict], dict[str, lis
     return out, limited
 
 
+def _check_copied_limits(pack, kind: str) -> None:
+    """A space that an action of a module or a connector makes takes the limit (``limits_from``) only of a space the same part ships with
+    one, named ``Type/<the record's id>``: nobody approves which space a name means, as a person does for their own action's."""
+    for aid, src in sorted(pack.action_sources.items()):
+        try:
+            named = remarks.loads(src).get("limits_from")
+        except (ValueError, AttributeError):
+            continue   # refused where the action is read
+        if other := [x for x in named if x not in pack.record_limits] if isinstance(named, list) else []:
+            raise ValueError(f"{kind} {pack.id}: action {aid}: limits_from names only a space the {kind} ships with a limit "
+                             f"({LIMITED_TO}), as Type/id: not {', '.join(map(str, other))}")
+
+
 def _merged_ext(layers: list[Path]) -> dict:
     return {k: v for d in layers for k, v in _extensions(d).items()}
 
@@ -1703,6 +1716,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
             raise ValueError(f"module {pack_id}: settings page ids are {stem!r} or start with {stem + '_'!r}: {', '.join(bad)}")
         if bad := [i for i in pack.action_sources if not i.startswith(pack_id + ".")]:
             raise ValueError(f"module {pack_id}: action ids start with {pack_id + '.'!r}: {', '.join(bad)}")
+    if kind != "organization":
+        _check_copied_limits(pack, kind)
     else:
         # ``run_modules=False``: the modules it lists are read, not run; the hub runs each one's code only if it is
         # the code that was signed in

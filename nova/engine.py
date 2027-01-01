@@ -5190,6 +5190,8 @@ class Engine:
                     if f["type"] == "attachment" and (written := schema.first(made["data"], f["path"])):
                         made = {**made, "data": schema.put(made["data"], f["path"], actionsmod.kept_value(self.hub, actor, ct, f, written))}
                 source = made.get("limits_from")
+                if source in a.limits_from and (why := self.hub.limits_from_gone(actionsmod.id_of(a.key), block.version, source)):
+                    raise ValueError(why)
                 if source and not (block.asks is not None and block.asks.sees_space(source)):
                     raise ValueError(f"there is no space {source} for whoever set it going, so none can take its limits")
                 new_ref = as_run(act_record_create, made)["reference"]

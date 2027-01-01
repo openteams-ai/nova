@@ -14370,8 +14370,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid("the action can't be approved yet", problems)
         return list(dict.fromkeys(out))
 
+    def _of_a_part(self, aid: str, version: int) -> str:
+        """The module or connector whose text this version of the action is, "" for one the organization wrote."""
+        return (self.db.action_versions.get(f"{aid}@{version}") or {}).get("module") or ""
+
+    def limits_from_gone(self, aid: str, version: int, source: str) -> str:
+        """Why a space this version of an action names cannot give its limit to a new one, "" where it can. Only a part's action is
+        asked: it names a space the part ships with a limit, by the id that was made here at the install, and not by a name."""
+        if not (mid := self._of_a_part(aid, version)):
+            return ""
+        if not self.shipped_space_is(mid, source):
+            return f"the {mid} module has put no space {source} here, so none can take its limits"
+        if not limitsmod.holding(self, source):
+            return f"the space {source} is open to everyone who may see spaces now, so no new one can take its limits"
+        return ""
+
     def limits_from_kept(self, aid: str, version: int) -> list[str]:
-        """The spaces the approval of this version of an own action settled (:meth:`_limits_from_settled`), from the sealed track."""
+        """The spaces the approval of this version of an own action settled (:meth:`_limits_from_settled`), from the sealed track; of
+        a part's action, those its file names (``limits_from_gone`` says whether each is there)."""
+        if self._of_a_part(aid, version):
+            return list(actionsmod.parse(self.db.action_versions.get(f"{aid}@{version}")["source"]).limits_from)
         for e in self.track.trusted({"subject": f"action:{aid}", "action": "action.approved", "data.version": version}, sort=[("seq", DESC)]):
             return list((e["data"] or {}).get("limits_from") or ())
         return []
@@ -14407,7 +14425,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     {"runtime": d.runtime, "code_sha256": d.code_sha256} if d.code else {"runtime": d.runtime})
         if kind == "action":
             flows = actionsmod.class_flows(self, d)["listed"]
-            spaces = self._limits_from_settled(actor, d) if d.limits_from else []
+            part = row.get("module")
+            spaces = (list(d.limits_from) if part else self._limits_from_settled(actor, d)) if d.limits_from else []
             return (f"{name}, including its Python code (sha256 {d.code_sha256}) and the writes it declares: {d.writes_in_words()}"
                     + (f"; and what it may ask Nova for while it runs: {d.asks_in_words(self)}" if d.asks else "")
                     + (f"; and the organization's settings it is given: {d.organization_in_words(self)}" if d.organization else "")

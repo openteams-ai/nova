@@ -72,6 +72,10 @@ def code_says(m) -> list[str]:
             said.append(f"what it shows holds words from outside the organization: {a.outside}")
         if a.agent_reads:
             said.append(f"agents get the files of {a.agent_reads} of a {a.record} only as it answers")
+        for ref in a.limits_from:
+            name = m.record_sources.get(ref, {}).get("name") or ref
+            said.append(f"a space it makes takes the limit of the space {name} ({ref}), which the module brings for "
+                        f"{', '.join(m.record_limits.get(ref, ()))}, as that space is limited when it is made")
         said += uses.get(aid, [])
         out.append(f"{a.title} ({aid}): {'; '.join(said)}")
     return out

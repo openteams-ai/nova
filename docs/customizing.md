@@ -1564,6 +1564,10 @@ first item made, so what is made can be kept in what was made before it. A value
 (`input["record"]` is `None`), and `{{run.started_by_kind}}` says whether a person started the run. They are copied as a person set them there, when the space is made and never after,
 and only if whoever set the action going may see that space. If it has none, the new one has none.
 
+An action that a module brings names in `limits_from` only spaces the module itself brings with `@limited_to` (below), each as
+`Space/<the record's id>`. It is the space made at the install, whatever it is called now. If that space is deleted or has been
+opened to everyone, the action fails and says so. The module's page says which limit the action copies before you install it.
+
 #### Refusing
 
 An action with `"refuses": true` may answer `{"refuse": "words"}`, with nothing beside it: it writes nothing, and it is no fault. Use it

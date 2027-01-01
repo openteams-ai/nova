@@ -318,7 +318,10 @@ class ShippedRecordsMixin:
         """Whether ``ref`` is a space that the part ``mid``, as in force, ships with a limit, and that was made here from its files."""
         part = dict(self._shipping_parts()).get(mid)
         row = self.db.shipped_records.get(ref)
-        return bool(part and ref in part.record_limits and row and row["content"] is not None and not row["aside"])
+        if not (part and ref in part.record_limits and row and row["content"] is not None and not row["aside"]):
+            return False
+        rec = self.records.read(*ref.split("/", 1))
+        return rec is not None and not self.is_gone(rec)
 
     def _newer(self, rt, row: dict) -> bool:
         """Whether the part's file says something else than the text that was taken of it (whom a view is for is beside its text)."""

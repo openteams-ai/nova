@@ -36,7 +36,7 @@ def yard_org(tmp_path, *extra, groups=()):
     """test_shipped_records' organization, which lets everyone work with spaces."""
     d = the_yard(tmp_path, *extra)
     doc = json.loads((d / "pack.json").read_text())
-    doc["access"]["schemes"]["spaces"] = {a: ["everyone"] for a in ("view", "create", "edit", "move")}
+    doc["access"]["schemes"]["spaces"] = {a: ["everyone"] for a in ("view", "create", "edit", "move", "delete")}
     write(d / "pack.json", {**doc, "groups": [*doc["groups"], *groups]})
     return d
 
