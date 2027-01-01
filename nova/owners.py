@@ -292,7 +292,7 @@ class OwnersMixin:
     def open_under(self, ref: str) -> list[dict]:
         """The records under ``ref`` whose work is not finished (``finished``), at every level: what sits under it in its tree, what it
         owns, and what is under those. One that is deleted or put aside is not counted, nor is what is under it, nor one there is
-        no work in (a type with no state in which the work is finished, a folder): what is under that is. Asked for Nova itself, so it
+        no work in (a type with no state in which the work is finished, a folder; a state that doesn't count, ``uncounted``): what is under that is. Asked for Nova itself, so it
         holds what a reader may not be told of."""
         seen, layer, out = {ref}, [ref], []
         for _ in range(MAX_OWNER_DEPTH):
@@ -304,7 +304,8 @@ class OwnersMixin:
             done = self.finished(recs)
             for r in recs:
                 rt = self.record_type_for_reading(r["resourceType"])
-                if rt is not None and rt.stages and self.type_for(rt, r).stages.get("terminal") and f"{r['resourceType']}/{r['id']}" not in done:
+                own = self.type_for(rt, r) if rt is not None and rt.stages else None
+                if own is not None and own.stages.get("terminal") and own.counts(own.state_of(r)) and f"{r['resourceType']}/{r['id']}" not in done:
                     out.append(r)
             layer = [f"{r['resourceType']}/{r['id']}" for r in recs]
         return out

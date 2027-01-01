@@ -791,7 +791,7 @@ class MovesMixin:
         options = self.move_options(actor, rt, ref, raw, opened)
         made = opened[2].state if opened and opened[2].kind == "task" and opened[2].state else None
         forward = made or next((o["t"]["to"] for o in options if "*" not in o["t"]["from"]
-                                and o["t"]["by"] != "workflow"), None)
+                                and o["t"]["by"] != "workflow" and o["t"].get("main") is not False), None)
         may, may_not = [], []
         for o in options:
             t, why = o["t"], o["why"]

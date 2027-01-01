@@ -2,6 +2,7 @@
 specification Standard, with who may move taken from who may edit, and nobody doing more or less than before."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -153,8 +154,9 @@ def test_no_organization_of_the_tests_does_more_or_less_by_it(monkeypatch, name)
                        modules=[] if "dms" in (PACKS / name / "pack.json").read_text() else ["spaces", "dms"])
     monkeypatch.undo()
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    was = allowed(hub)
+    was, under = allowed(hub), work_under(hub)
     plain.keep(hub)
+    assert work_under(hub) == under
     now, followed = allowed(hub), lines(hub)
     assert followed, "nothing to compare"
     print(name, sorted(followed), {at[1]: sorted(a["move"] - now[at]["move"]) for at, a in was.items() if a["move"] != now[at]["move"]})
@@ -199,3 +201,53 @@ def test_the_access_pages_say_who_takes_its_ways_by_the_move_lists_of_the_types_
     assert hub.may_take_exit(mover, "plain", "archive")
     (group,) = [f for f in hub.access_of_group("workshop-front-desk")["workflows"] if f["id"] == "plain"]
     assert all(x["can"] and x["via_work"] for x in group["exits"])
+
+
+def work_under(hub) -> dict:
+    """What every record with something under it says of it: what is open there (the gate ``under-finished`` asks this), and how far the
+    work is, on its page's list and bar."""
+    people = list(hub.members("person"))
+    who = next((m for m in people if hub.is_listed(m, "policy_owner", "organization:main")), next(iter(people), None))
+    out = {}
+    for row in hub.db.records.find({}, fields=["_id"]):
+        ref = row["_id"]
+        if hub.record_type(ref.partition("/")[0]) is None or ref == "Setup/setup":   # (where Nova's plain workflow is put)
+            continue
+        left = sorted(f"{r['resourceType']}/{r['id']}" for r in hub.open_under(ref))
+        under = hub.under(who, ref) if who else None   # (an organization with nobody in it has no page of anybody's)
+        if left or under is not None and under.refs:
+            out[ref] = (left, under and under.progress, under and sorted(under.refs))
+    return out
+
+
+def test_what_is_under_a_record_is_counted_as_before(monkeypatch):
+    hub = before(monkeypatch, "plain-under")
+    was = work_under(hub)
+    assert any(ref.startswith("Customer/") and left for ref, (left, _, _) in was.items()), was
+    plain.keep(hub)
+    assert lines(hub) and work_under(hub) == was
+
+
+def test_a_plain_record_is_not_work_of_whoever_has_it(hub):
+    who, owner = desk(hub), next(m for m in hub.members("person") if hub.is_listed(m, "policy_owner", "organization:main"))
+    rec = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{rec['id']}"
+    assert not hub.given.has_work(hub.type_for(hub.record_type("Customer"), rec))
+    hub.assign(who, ref, owner["id"])
+    assert not [e for e in hub.db.events.find({"subject": ref, "action": "given.told"}, fields=["seq"])]
+
+
+def test_no_button_of_a_plain_record_is_filled(hub, server):
+    who = desk(hub)
+    rec = hub.records.search("Customer", limit=1)[0]
+    ref = f"Customer/{rec['id']}"
+    cred = token(hub, who["id"])
+    filled = re.compile(r'(?:name="to" value="[\w-]+">(?:<input[^>]*>)*<button class="primary"|class="btn primary" href="[^"]*/move\?to=)')
+    for state in ("active", "draft", ARCHIVED):
+        if state != "active":
+            hub.move_record(who, ref, state)
+        for address in (f"/records/{ref}", f"/records/{ref}/moves"):
+            page = call(server, "GET", address, cred)[1]
+            assert 'value="' in page and not filled.search(page), (state, address)
+        if state != ARCHIVED:
+            assert not [m for m in hub.transition_screen(who, ref)["may"] if m["forward"]], state

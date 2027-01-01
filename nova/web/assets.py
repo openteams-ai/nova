@@ -4714,7 +4714,8 @@ function editor(root, boot) {
         (v) => { if (v) s.tone = v; else delete s.tone; changed(true); }, { tags: true })),
       F.section("While a record is here", null, F.cards(
         mark("It is finished", "terminal", "flag", busy ? "Remove the work here first." : "What waits goes on, and lists count it as done.", busy),
-        s.terminal || s.uncounted ? mark("Its work was never done", "uncounted", "box", "The work ended here without being done.") : null,
+        s.terminal ? mark("Its work was never done", "uncounted", "box", "The work ended here without being done.")
+          : mark("It doesn't count above", "uncounted", "box", "No part of how far the work above it is: there is no work in it."),
         mark("It is locked", "locked", "lock", "People change nothing on it here."),
         mark("It is in force", "in_force", "check", "This is the one to go by. One state can say so."),
         mark("It is put aside", "put_aside", "box", "Lists of the work leave it out."),

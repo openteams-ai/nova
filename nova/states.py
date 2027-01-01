@@ -578,6 +578,7 @@ def main_way(shape: dict, current: str | None, offered=(), finished=(), aside=()
     offered = set(offered)
     ways = [e for e in shape.get("edges") or [] if e.get("from") == current and e.get("to") in states
             and e["to"] != current and (not e.get("when") or e["id"] in offered)]
+    ways = [e for e in ways if e.get("main") is not False]   # (said to be no way on)
     marked = [e for e in ways if e.get("main")]
     if marked:
         return marked[0] if len(marked) == 1 else None
@@ -1038,7 +1039,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
         problems += wrong
         main = e.get("main", False)
         if not isinstance(main, bool):
-            problems.append(f"{where}: main is true or false: whether this is the way on its records' pages draw as the main button")
+            problems.append(f"{where}: main is true or false: whether this is the way on its records' pages draw as the main button, false that it never is")
         elif main and not e.get("when"):  # (two that each hold only at times may both be marked: one is on offer at a time)
             twice = next((x for x in edges if x.get("main") and x["from"] == frm and not x["when"]), None)
             if twice:
@@ -1049,7 +1050,7 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
             on = None
         edges.append({"id": eid, "label": str(e.get("label") or ON.get(on) or eid.replace("-", " ").capitalize()), **({"on": on} if on else {}),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
-                      **({"main": True} if main is True else {}),
+                      **({"main": main} if "main" in e and isinstance(main, bool) else {}),
                       **({"screen": asked} if (asked := screen_name(e, where, problems)) else {}),
                       **_by_hand_keys(e, where, problems),
                       **_said_keys(e, where, problems),
@@ -1211,8 +1212,6 @@ def compile_states(doc: dict, problems: list[str], after: bool = True) -> tuple[
                 problems.append(f"{state_said(sid)}: it is a step inside {state_said(str(outer))}, which says {', '.join(said)} for it")
         if not isinstance(s.get("uncounted", False), bool):
             problems.append(f"{state_said(sid)}: uncounted is true or false")
-        elif s.get("uncounted") and s.get("terminal") is not True:
-            problems.append(f"{state_said(sid)}: uncounted says the work ended there without being done: mark the state terminal too")
         if not isinstance(s.get("final", False), bool):
             problems.append(f"{state_said(sid)}: final is true or false")
         problems += [f"{state_said(sid)}: {k} is true or false" for k in MARK_KEYS if not isinstance(s.get(k, False), bool)]

@@ -38,7 +38,7 @@ WORDS = {
     "contents": "what it does to what is kept in the record", "contents_go_on": "whether what is kept in the record goes on meanwhile",
     "signatures": "which signatures may be given there", "out_of_use": "whether a record that takes it is out of use",
     "drop_revision": "whether it drops a revision", "escalation": "whether the escalation group may take it", "writes": "what it does",
-    "uncounted": "whether work that ended there counts", "within": "the state it is a step inside", "by_automation": "whether only Nova takes it", "on": "when Nova takes it",
+    "uncounted": "whether it counts in the work above it", "within": "the state it is a step inside", "by_automation": "whether only Nova takes it", "on": "when Nova takes it",
 }
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",

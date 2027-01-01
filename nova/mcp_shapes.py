@@ -39,8 +39,8 @@ TYPE = (
 
 WORKFLOW = (
     [f"A workflow is its record type's states and the ways between them. record: the type. start {{\"to\": state}}: where a new record is.",
-     "state: id, label, tone (waiting, active, attention, done or ended), terminal true where the work is finished, uncounted true for work that "
-     "will not be done, work [..] while a record is there.",
+     "state: id, label, tone (waiting, active, attention, done or ended), terminal true where the work is finished, uncounted true where a record "
+     "is no part of how far the work above it is (it will not be done, or there is no work in it), work [..] while a record is there.",
      f"work: id, title, kind ({', '.join(workflows.KINDS)}). A task for whoever has the record: assign_to \"{{{{record.meta.assignee}}}}\"; add "
      "from_their_chat true to let their chat finish it. A state with one way on and a task for people says gates [{\"gate\": \"a-person\"}] on the work. A signed decision: kind gate, signer \"person\", meaning (what the signature says), "
      "unsigned [edge ids not signed], say_why [edge ids that need a reason]. A gate has at least two ways out. A task takes due (\"2d\"), which "

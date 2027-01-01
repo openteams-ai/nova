@@ -233,8 +233,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     out of a state (of more only when each has its own `when`). Without the mark, the only edge that goes forward is the main
     one: not one back round a loop, not one to a side end (tone `ended`), and not a side step from which every way leads back
     here. Where several go forward and none is marked, or the work is finished in the state (`terminal`), no button is
-    filled: Nova does not guess which is meant. A type whose records people move by hand says the same on its
-    `lifecycle.transition` (`"main": true`).
+    filled: Nova does not guess which is meant. `"main": false` says that an edge is never the main one. A type whose records
+    people move by hand says the same on its `lifecycle.transition` (`"main": true`).
   - From **an automated state**, the record leaves by itself, by the first edge whose `when` holds once the work is
     done. Only the last edge may go without a `when`, as the otherwise. There an edge's `when` routes the record.
     The choice is made once, before any edge moves the record (by a step `<state>--route`, whose output `edge` the
@@ -811,6 +811,8 @@ organization may change or take out; a space's own specification may say another
 - A new record is **active**, and so is one that was there before: nothing is written to it. **Draft** differs in the word alone.
   **Archived** is finished, not deleted: the record is listed and linked as before, and is brought back by hand.
 - Every way asks the **Move** list. **Delete** is beside it, on the Delete list, as for any record.
+- There is no work in such a record: no state of it counts in how far the work above it is (`uncounted`), it holds up nothing
+  above it, it is not in anybody's work, and its page fills no button.
 - When an organization from before gets it, each permission specification's Move list for those types becomes its Edit list, and
   whoever was on the Move list alone is put on View: nobody sees or does more or less. A type that is made later goes by the lists that
   are chosen for it.

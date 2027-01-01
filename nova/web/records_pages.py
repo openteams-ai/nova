@@ -3686,7 +3686,8 @@ class RecordPages:
                     continue  # counted under the record it sits under
                 st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
                 kids = [(k, hub.record_type(k["resourceType"])) for k in hub.children(me, r)]
-                counted = [k for k, krt in kids if krt is not None and krt.lifecycle and not hub.is_gone(k, krt)]
+                counted = [k for k, krt in kids if krt is not None and krt.lifecycle and not hub.is_gone(k, krt)
+                           and (own := hub.type_for(krt, k)).counts(own.state_of(k))]
                 done = len(hub.finished(counted))
                 progress = (f' <span class="back-progress"><progress max="{len(counted)}" value="{done}" '
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")

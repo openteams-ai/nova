@@ -1446,7 +1446,9 @@ Above the rows a bar says how far the work is: how many of the records under it 
 state counts as `lifecycle.progress` says, else by what the state is, as on a board of records of any type. A record of a type with no
 states, or with none in which the work is done (mark one `terminal`), isn't counted, nor is one that was put aside. A finished state
 in which the work was never done (Won't do) is left out of the count where the type says so: `"uncounted": ["wont-do"]` in its
-`lifecycle` (core 1.209). Such a record holds up nothing above it, as any finished one.
+`lifecycle` (core 1.209). Such a record holds up nothing above it, as any finished one. A state that isn't finished may be said to be
+`uncounted` too, where there is no work in a record (a note, a folder): it is counted in no bar, holds up nothing above it, is not in
+anybody's work, and "the work on it" is neither open nor finished.
 
 The status and the assignee are changed from the row, by whoever may change them on the record's own page: the status opens the moves
 the record has now. The page comes back as it was open.

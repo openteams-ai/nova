@@ -55,7 +55,8 @@ class PullBackMixin:
                                                            "seq": {"$gt": done["seq"]}}, fields=["subject"])}
         kids = self.reachable([r for r in self.records.read_many(sorted(back)).values() if self.may_read(member, r["resourceType"])])
         finished = self.finished(kids)
-        return [ref for r in kids if (ref := f"{r['resourceType']}/{r['id']}") not in finished and not self.is_gone(r)]
+        return [ref for r in kids if (ref := f"{r['resourceType']}/{r['id']}") not in finished and not self.is_gone(r)
+                and (own := self.type_for(self.record_type(r["resourceType"]), r)).counts(own.state_of(r))]
 
     # ---------------------------------------------------------------- taking it back
     def _sent(self, member: dict, rt, ref: str, rec: dict) -> dict | None:

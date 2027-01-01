@@ -1155,7 +1155,7 @@ class RecordWork:
                 continue
             for f in t["from"]:
                 if f != "*" and f != t["to"]:
-                    edges.append({"id": f"t{i}-{f}", "from": f, "to": t["to"], "do": [],
+                    edges.append({"id": f"t{i}-{f}", "from": f, "to": t["to"], "do": [], **({"main": False} if t.get("main") is False else {}),
                                   "when": "back" if self._undoing(t) else "its workflow's own" if t.get("edge") else None})
         return {"start": {"to": lc.get("initial") or lc["states"][0]},
                 "states": [{"id": x} for x in lc["states"]], "edges": edges}

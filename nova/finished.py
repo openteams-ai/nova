@@ -42,28 +42,45 @@ class Finished:
         self.types = {t: rt for t in kinds if (rt := hub.record_type(t)) is not None and rt.lifecycle and not rt.only_aside}
         # by type: the states that count, as the workflow the type names has them (None), and as another one its records carry has them
         self.states: dict[str, dict] = {}
+        self.idle: dict[str, dict] = {}   # the same of the states there is no work in: neither open nor finished
         self.apart: dict[str, str] = {}   # by reference: the answer for a record that is asked by itself
         with hub.definitions_read_once():
             for t, rt in self.types.items():
-                mine = self._states(rt)
-                carried = {w: self._states(hub.type_for(rt, {"resourceType": t, "meta": {"workflow": w}}))
-                           for w in sorted(hub.carried_workflows(rt)) if w != (rt.workflow or {}).get("id")}
-                self.states[t] = {None: mine, **{w: s for w, s in carried.items() if s != mine}}
+                types = {None: rt, **{w: hub.type_for(rt, {"resourceType": t, "meta": {"workflow": w}})
+                                      for w in sorted(hub.carried_workflows(rt)) if w != (rt.workflow or {}).get("id")}}
+                said = {w: (self._states(x), self._idle(x)) for w, x in types.items()}
+                by = {w: s for w, s in said.items() if w is None or s != said[None]}
+                self.states[t] = {w: s[0] for w, s in by.items()}
+                self.idle[t] = {w: s[1] for w, s in by.items()}
             refs = sorted({ref for t, rt in self.types.items() for ref in self._asked_alone(t, rt)})
             for i in range(0, len(refs), 1000):
                 recs = [r["data"] for r in hub.db.records.find({"_id": {"$in": refs[i:i + 1000]}}, fields=["data"])]
                 done = hub.finished(recs)
-                self.apart.update({(ref := f"{r['resourceType']}/{r['id']}"): FINISHED if ref in done else OPEN for r in recs})
+                for r in recs:
+                    ref, own = f"{r['resourceType']}/{r['id']}", hub.type_for(self.types[r["resourceType"]], r)
+                    self.apart[ref] = FINISHED if ref in done else OPEN if own.counts(own.state_of(r)) else None
             for ref, row in hub.faces(member, list(self.types)).items():
                 t = ref.partition("/")[0]
                 rt = hub.as_held(self.types[t], row["data"])
                 mine = self.states[t]
                 said = mine.get((row["data"].get("meta") or {}).get("workflow"), mine[None])
-                self.apart[ref] = FINISHED if rt.state_of(row["data"]) in said else OPEN
+                self.apart[ref] = self._answer(t, row["data"], rt.state_of(row["data"]))
 
     @staticmethod
     def _states(rt) -> tuple:
         return tuple(st for st in rt.states() if rt.is_terminal(st))
+
+    @staticmethod
+    def _idle(rt) -> tuple:
+        return tuple(st for st in rt.states() if not rt.is_terminal(st) and not rt.counts(st))
+
+    def _answer(self, t: str, rec: dict, st) -> str | None:
+        """What the state says of a record that follows the workflow ``rec`` carries."""
+        wid = (rec.get("meta") or {}).get("workflow")
+        mine, idle = self.states[t], self.idle[t]
+        if st in mine.get(wid, mine[None]):
+            return FINISHED
+        return None if st in idle.get(wid, idle[None]) else OPEN
 
     def _asked_alone(self, t: str, rt) -> set[str]:
         """The records of the type whose status doesn't say it alone, by the runs of its own workflows: those at a stop that is no
@@ -108,9 +125,8 @@ class Finished:
         rt = self.types.get(t)
         if rt is None or schema.first(rec, rt.lifecycle["path"]) is None and visibility.withheld(rec):
             return None
-        st, mine = rt.state_of(rec), self.states[t]
-        said = self.apart.get(f"{t}/{rec.get('id')}")
-        return said or (FINISHED if st in mine.get((rec.get("meta") or {}).get("workflow"), mine[None]) else OPEN)
+        ref = f"{t}/{rec.get('id')}"
+        return self.apart[ref] if ref in self.apart else self._answer(t, rec, rt.state_of(rec))
 
     def expression(self, masked) -> dict:
         """The same of a stored record, for the database. ``masked(value, rt, path)``: the value at a path of a record of ``rt``, or
@@ -126,11 +142,15 @@ class Finished:
         ends = [{"$and": [{"$eq": ["$type", t]}, {"$in": ["$$st", list(states)]},
                           {"$eq": ["$workflow", w]} if w else {"$not": [{"$in": ["$workflow", [x for x in by if x]]}]}]}
                 for t, by in self.states.items() for w, states in by.items() if states]
-        apart = {a: sorted(ref for ref, said_ in self.apart.items() if said_ == a) for a in (FINISHED, OPEN)}
+        idle = [{"$and": [{"$eq": ["$type", t]}, {"$in": ["$$st", list(states)]},
+                          {"$eq": ["$workflow", w]} if w else {"$not": [{"$in": ["$workflow", [x for x in by if x]]}]}]}
+                for t, by in self.idle.items() for w, states in by.items() if states]
+        apart = {a: sorted(ref for ref, said_ in self.apart.items() if said_ == a) for a in (FINISHED, OPEN, None)}
         return {"$let": {
             "vars": {"st": {"$ifNull": [{"$switch": {"branches": [{"case": {"$in": ["$type", ts]}, "then": e} for e, ts in said.values()],
                                                      "default": None}}, None]}},
             "in": {"$switch": {"branches": [
                 {"case": {"$eq": ["$$st", None]}, "then": None},
                 *({"case": {"$in": ["$_id", {"$literal": refs}]}, "then": a} for a, refs in apart.items() if refs),
-                *([{"case": {"$or": ends}, "then": FINISHED}] if ends else [])], "default": OPEN}}}}
+                *([{"case": {"$or": ends}, "then": FINISHED}] if ends else []),
+                *([{"case": {"$or": idle}, "then": None}] if idle else [])], "default": OPEN}}}}

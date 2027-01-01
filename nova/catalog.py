@@ -1480,7 +1480,7 @@ class CatalogMixin:
                 if e["from"] in states and e["to"] in states:
                     if frm := uncovered([e["from"]], e["to"]):
                         row = schema.move_row(frm, e["to"], by="anyone", label=e["label"], edge=e["id"], hand=True,
-                                              **{"when": e["when"]} if e.get("when") else {}, **{"main": True} if e.get("main") else {})
+                                              **{"when": e["when"]} if e.get("when") else {}, **{"main": e["main"]} if "main" in e else {})
                         row.update(said_of(e))
                         moves.append(filled_in(row, e))
                     else:

@@ -912,13 +912,18 @@ class RecordType:
         return "todo" if st in (None, "", lc.get("initial")) else "doing"
 
     def counts(self, st) -> bool:
-        """Whether a record in state ``st`` is part of how far the work above it is: not one whose work is over and was never done."""
-        return not (self.is_terminal(st) and st in (self.lifecycle.get("uncounted") or []))
+        """Whether a record in state ``st`` is part of how far the work above it is (not ``lifecycle.uncounted``): not one whose work is
+        over and was never done, nor one there is no work in."""
+        return st not in (self.lifecycle.get("uncounted") or [])
+
+    def takes_work(self) -> bool:
+        """Whether some state of it holds work to be done: one that counts, and in which the work isn't finished."""
+        return any(self.counts(st) and not self.is_terminal(st) for st in self.states())
 
     def given_up(self, st) -> bool:
         """Whether a record in state ``st`` was given up: put aside (``gone``), or over and never done (``counts``). A card dropped on
         Done is never moved there: whoever drops it there says that it is done."""
-        return st in ((self.lifecycle or {}).get("gone") or ()) or not self.counts(st)
+        return st in ((self.lifecycle or {}).get("gone") or ()) or self.is_terminal(st) and not self.counts(st)
 
     def marked(self, mark: str) -> tuple[str, ...]:
         """The states that carry ``mark``, one of :data:`MARKS`: the one place that says so. A mark says what a state means, whatever
@@ -1982,9 +1987,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         # marks it (``catalog.unmarked_problems``). The state a record starts in is never taken for an end.
         unmarked = [st for st in states if st not in terminal and st != initial
                     and not any(leaves({"final": final}, t, st) and t["to"] != st for t in trans)]
-        uncounted = lc.get("uncounted") or []  # of those, the ones in which the work was never done: no part of how far the work above it is
+        uncounted = lc.get("uncounted") or []  # states that are no part of how far the work above is: work never done, or no work at all
         if not _strings(uncounted) or not set(uncounted) <= set(states):
-            problems.append("lifecycle.uncounted: a list of its states, those in which the work is over and was never done, "
+            problems.append("lifecycle.uncounted: a list of its states, those that are no part of how far the work above it is, "
                             "e.g. \"uncounted\": [\"wont-do\"]")
             uncounted = []
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones, "progress": dict(progress),

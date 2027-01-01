@@ -47,7 +47,7 @@ class Given:
     def has_work(rt) -> bool:
         """Whether there is work in a record of the type: it goes through stages, and the work is finished in one of them. Never
         in a member's own record, whatever stages an organization gives it, nor in a definition's or a module's."""
-        return bool(rt is not None and not rt.abstract and rt.stages and rt.stages.get("terminal") and not rt.is_a(schema.MEMBER_BASE)
+        return bool(rt is not None and not rt.abstract and rt.stages and rt.stages.get("terminal") and rt.takes_work() and not rt.is_a(schema.MEMBER_BASE)
                     and not is_definition_type(rt) and not is_module_type(rt))
 
     def due_at(self, rt, rec: dict) -> str | None:

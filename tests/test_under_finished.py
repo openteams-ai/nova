@@ -7,6 +7,8 @@ import pytest
 
 from conftest import M
 from gates_yard import FIELDS, a_yard, job_flow, job_type
+from nova import query
+from nova.finished import Finished
 from nova.hub import Invalid
 from nova.limits import SEE
 from nova.web.server import App
@@ -32,7 +34,11 @@ def the_yard(doc):
 
 
 REMARK = {k: v for k, v in part("Remark", "RMK").items() if k != "lifecycle"} | {"field": [{"name": "what", "required": True}]}
-FILES = {"types/Fitting.json": part("Fitting", "FIT"), "types/Quote.json": part("Quote", "QUO", (), scheme="books", owner=["Job", "Fitting"]), "types/Remark.json": REMARK}
+NOTE = part("Note", "NOT", ()) | {"lifecycle": {"field": "state", "initial": "open", "terminal": ["filed"], "uncounted": ["open", "filed"],
+                                               "transition": [{"from": ["open"], "to": "filed"}, {"from": ["filed"], "to": "open"}]},
+                                 "field": [{"name": "what", "required": True}, {"name": "state", "type": "choice", "choices": ["open", "filed"]}]}
+FILES = {"types/Fitting.json": part("Fitting", "FIT"), "types/Quote.json": part("Quote", "QUO", (), scheme="books", owner=["Job", "Fitting"]), "types/Remark.json": REMARK,
+         "types/Note.json": NOTE}
 
 
 @pytest.fixture
@@ -158,3 +164,22 @@ def test_the_page_names_ten_of_them_at_most(hub):
     refs = [owned(hub, top) for _ in range(12)]
     said, = waits(page(hub, "una", top))
     assert [hub.key_of(r) for r in refs if f"{hub.key_of(r)} " in said] == [hub.key_of(r) for r in refs[:10]] and said.endswith(" and 2 more.")
+
+
+def test_a_state_there_is_no_work_in_holds_nothing_up(hub):
+    """A note is open or put in a file, and neither is work to be done: its states don't count (``uncounted``)."""
+    top = working(hub, a_job(hub))
+    note = owned(hub, top, "Note")
+    rt = hub.record_type("Note")
+    assert not hub.given.has_work(rt)
+    assert hub.open_under(top) == [] and hub.under(M(hub, "una"), top).total == 0
+    assert Finished(hub, M(hub, "una"), {"Note": 1}).of(stored(hub, note)) is None
+    for words in ("finished", "finished = false"):
+        assert len(query.run(hub, M(hub, "una"), f"type = Note AND {words}").rows) == (0 if words == "finished" else 1)
+    hub.assign(M(hub, "una"), note, M(hub, "bo")["id"])
+    assert not list(hub.db.events.find({"subject": note, "action": "given.told"}, fields=["seq"]))
+    do(hub, "una", top, "finish")
+    assert stored(hub, top)["stage"] == "done"
+    hub.move_record(M(hub, "una"), note, "filed")
+    assert Finished(hub, M(hub, "una"), {"Note": 1}).of(stored(hub, note)) == "finished"
+    assert hub.under(M(hub, "una"), top).total == 0

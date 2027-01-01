@@ -186,7 +186,7 @@ class UnderPages:
         who, due = hub.assignee_of(r) if rt.stages else None, ""
         when = schema.first(r, rt.due) if rt.due else None
         if when:
-            late = rt.stages and rt.progress(schema.first(r, rt.lifecycle["path"])) != "done" and self._overdue(
+            late = rt.stages and rt.counts(schema.first(r, rt.lifecycle["path"])) and rt.progress(schema.first(r, rt.lifecycle["path"])) != "done" and self._overdue(
                 {"status": "open", "due_at": hub.given.due_at(rt, r)})
             due = e(self._day(when)) + (' <span class="badge overdue">Overdue</span>' if late else "")
         status = stop or self._status_of(rt, r)
