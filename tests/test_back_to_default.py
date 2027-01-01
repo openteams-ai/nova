@@ -116,9 +116,7 @@ def test_the_first_owner_makes_a_space_and_a_document_in_it_with_nothing_set_up(
     owner = hub.make_first_owner("Olivia Owner")
     app, me = App(hub, dev=True), {"cookie": f"nova_as={owner['id']}", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded"}
     form = app.handle("GET", "/records/Space/new", me, b"")[2].decode()
-    kind = "PermissionSpecification"   # the one pick, with Standard chosen; the other two are said beside it
-    assert re.search(rf'<option value="{kind}/{STANDARD}"[^>]*selected|value="{kind}/{STANDARD}"', form)
-    assert "Workflow specification: " in form and "Screen specification: " in form
+    assert re.search(rf'name="space_specification" value="SpaceSpecification/{STANDARD}"[^>]* checked', form)   # the one pick, made already
     space = hub.create_record(owner, "Space", {**hub.space_defaults("Space"), "name": "Field manual"})
     doc = hub.create_record(owner, "Document", {"title": "How to sample", "owned_by": {"reference": f"Space/{space['id']}"}})
     assert hub.records.read("Document", doc["id"])["owned_by"] == {"reference": f"Space/{space['id']}"}
