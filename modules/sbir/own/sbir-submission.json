@@ -37,13 +37,7 @@
         "id": "find",
         "title": "Find the released template of its agency and phase",
         "action": "own.use-template",
-        "reads": [
-          "Agency",
-          "SbirTemplate",
-          "Template",
-          "SbirBatch",
-          "SbirSolicitation"
-        ],
+        "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
         "params": {
           "by": "{{record.lead}}"
         }
@@ -72,13 +66,7 @@
         "id": "make-said",
         "title": "Say what bears on the submission",
         "action": "own.use-template",
-        "reads": [
-          "Agency",
-          "SbirTemplate",
-          "Template",
-          "SbirBatch",
-          "SbirSolicitation"
-        ],
+        "reads": ["Agency", "SbirTemplate", "Template", "SbirBatch", "SbirSolicitation"],
         "params": {
           "by": "{{record.lead}}",
           "made": true,
@@ -92,12 +80,8 @@
         "title": "See whether the submission can be researched in depth",
         "action": "own.check-dossier",
         "when": "find.found == true",
-        "reads": [
-          "SbirPackage"
-        ],
-        "writes": [
-          "SbirPackage"
-        ],
+        "reads": ["SbirPackage"],
+        "writes": ["SbirPackage"],
         "params": {
           "by": "{{record.lead}}"
         }
@@ -134,19 +118,10 @@
           "assign_to": "{{record.sme}}",
           "skill": "sbir-dossier",
           "risk": "low",
-          "internet": [
-            "search",
-            "fetch",
-            "mcp:public-data"
-          ],
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": [
-            "action:own.research-areas",
-            "unsaved.comment"
-          ],
+          "context": ["action:own.research-areas", "unsaved.comment"],
           "in_parts": {
             "over": "action:own.research-areas.parts",
             "key": "ref",
@@ -234,9 +209,7 @@
             }
           ],
           "assign_to": "{{record.sme}}",
-          "context": [
-            "dossier"
-          ],
+          "context": ["dossier"],
           "fields": [
             {
               "name": "comment",
@@ -269,15 +242,9 @@
           "assign_to": "{{record.sme}}",
           "skill": "sbir-fill",
           "risk": "low",
-          "internet": [
-            "search",
-            "fetch",
-            "mcp:public-data"
-          ],
+          "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
           "context": [
             "provider:dms-next-to-fill",
@@ -301,9 +268,7 @@
             "through": {
               "action": "own.fill-document",
               "as": "workflow",
-              "reads": [
-                "Document"
-              ],
+              "reads": ["Document"],
               "params": {
                 "fields": "{{fill.fields}}",
                 "rows": "{{fill.rows}}",
@@ -384,9 +349,7 @@
           "title": "See which documents have fields for a person left to mark",
           "kind": "automation",
           "action": "own.person-fields",
-          "reads": [
-            "Document"
-          ]
+          "reads": ["Document"]
         },
         {
           "id": "mark-persons",
@@ -405,9 +368,7 @@
           "title": "Say what is left",
           "kind": "automation",
           "action": "own.close-fill",
-          "reads": [
-            "Document"
-          ],
+          "reads": ["Document"],
           "params": {
             "by": "{{record.lead}}"
           }
@@ -418,9 +379,7 @@
           "kind": "automation",
           "action": "own.start-scoring",
           "params": {},
-          "reads": [
-            "SbirSolicitation"
-          ]
+          "reads": ["SbirSolicitation"]
         },
         {
           "id": "begin",
@@ -525,14 +484,9 @@
           "assign_to": "{{record.sme}}",
           "skill": "sbir-reviewer",
           "risk": "low",
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": [
-            "provider:dms-scoring",
-            "action:own.dossier-shown"
-          ],
+          "context": ["provider:dms-scoring", "action:own.dossier-shown"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -586,9 +540,7 @@
           "assign_to": "{{record.sme}}",
           "skill": "sbir-improve",
           "risk": "low",
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
           "context": [
             "provider:dms-changes",
@@ -641,9 +593,7 @@
           "params": {
             "after_changes": true
           },
-          "reads": [
-            "SbirSolicitation"
-          ],
+          "reads": ["SbirSolicitation"],
           "when": "pick-changes.improve == true"
         },
         {
@@ -746,13 +696,7 @@
             }
           ],
           "assign_to": "{{record.sme}}",
-          "context": [
-            "fill",
-            "score",
-            "verify",
-            "improve",
-            "rescore"
-          ],
+          "context": ["fill", "score", "verify", "improve", "rescore"],
           "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, on its tab Agent review, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
@@ -768,9 +712,7 @@
               "name": "comment",
               "label": "Note",
               "type": "text",
-              "outcomes": [
-                "to-management"
-              ],
+              "outcomes": ["to-management"],
               "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
             }
           ]
@@ -802,17 +744,9 @@
           ],
           "signer": "person",
           "meaning": "I approve this submission for the agency",
-          "unsigned": [
-            "send-back"
-          ],
-          "say_why": [
-            "send-back"
-          ],
-          "warn": [
-            "dms-left-blank",
-            "dms-package-score",
-            "dms-figures-drawn"
-          ]
+          "unsigned": ["send-back"],
+          "say_why": ["send-back"],
+          "warn": ["dms-left-blank", "dms-package-score", "dms-figures-drawn"]
         }
       ],
       "contents": "locked",
@@ -843,24 +777,14 @@
             {
               "gate": "not-earlier",
               "wrote": true,
-              "fields": [
-                "sme"
-              ],
-              "work": [
-                "manage"
-              ]
+              "fields": ["sme"],
+              "work": ["manage"]
             }
           ],
           "meaning": "I approve these documents for release",
-          "unsigned": [
-            "return"
-          ],
-          "say_why": [
-            "return"
-          ],
-          "context": [
-            "record:documents"
-          ],
+          "unsigned": ["return"],
+          "say_why": ["return"],
+          "context": ["record:documents"],
           "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
@@ -931,9 +855,7 @@
               "kept": "{{dossier.kept}}",
               "agent": "{{dossier.by_name}}"
             },
-            "reads": [
-              "SbirPackage"
-            ],
+            "reads": ["SbirPackage"],
             "as": "workflow"
           }
         }
@@ -955,12 +877,8 @@
           "id": "say-without",
           "title": "Say on the submission that it has no deep research",
           "action": "own.without-dossier",
-          "reads": [
-            "SbirPackage"
-          ],
-          "writes": [
-            "SbirPackage"
-          ],
+          "reads": ["SbirPackage"],
+          "writes": ["SbirPackage"],
           "params": {
             "by": "{{record.lead}}"
           }
@@ -1030,9 +948,7 @@
             "again": true,
             "strict": true
           },
-          "reads": [
-            "SbirSolicitation"
-          ]
+          "reads": ["SbirSolicitation"]
         },
         {
           "id": "begin-asked",
