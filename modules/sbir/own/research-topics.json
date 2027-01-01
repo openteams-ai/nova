@@ -10,7 +10,21 @@
   "record": "SbirBatch",
   "reads": ["topics", "snapshot"],
   "output": [
-    {"name": "topics", "label": "Topics", "type": "table", "columns": [{"name": "ref", "type": "string"}, {"name": "text", "type": "text"}]}
+    {
+      "name": "topics",
+      "label": "Topics",
+      "type": "table",
+      "columns": [
+        {
+          "name": "ref",
+          "type": "string"
+        },
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ]
+    }
   ],
   "outside": "the titles and descriptions of the solicitation topics to research, written by the agencies and whoever republished them"
 }

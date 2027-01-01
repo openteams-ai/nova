@@ -170,7 +170,11 @@ from . import decimals
 #   version of the workflow it named says it (``nova/workflow_says.py``) (#783). A step's ``warn`` may be a list of data providers, five at
 #   most (#770). A space specification that names another workflow specification asks what becomes of the records, as a workflow
 #   specification that takes a line out does: the type SpaceSpecification has a table ``moves`` (``type``, ``from``, ``to``), on no form (#768)
-CORE_CONTRACT = "1.377"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.378: a screen that is shown, and a view of one record, may name a connector's viewer as a widget (``<connector>.viewer``, with ``of``: the field
+#   whose file it shows), and a connector may say where its server converts files (``converter`` in ``EDITING``) (#771). An own action's output
+#   may be a table: rows with named columns, which a later step names in ``context`` and may work through with ``in_parts``; and where its
+#   definition says ``outside``, what it gives a later step is framed for an agent as what it shows one is (#770)
+CORE_CONTRACT = "1.378"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
