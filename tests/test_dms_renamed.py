@@ -15,11 +15,13 @@ from nova.hub import Invalid
 
 HERE = Path(__file__).parent
 NAMES = {"draft": "writing", "review": "checking", "released": "live", "retiring": "leaving", "superseded": "replaced",
-         "discarded": "dropped"}
+         "discarded": "dropped", "withdrawn": "called-off"}
 QUOTED = re.compile(r"""(["'])(%s)\1""" % "|".join(NAMES))
 ABOUT_DOCUMENTS = ("types/Document.json", "workflows/dms-document.json", "workflows/dms-document-fill.json",
                    "workflows/dms-periodic-review.json", "workflows/dms-needed-after-all.json", "workflows/dms-leave-blank.json",
-                   "workflows/dms-template-fill.json", "views/dms-documents.json")
+                   "workflows/dms-template-fill.json", "views/dms-documents.json",
+                   "types/TrainingRecord.json", "workflows/dms-training.json", "workflows/dms-training-due.json",
+                   "workflows/dms-training-ask.json", "types/DocumentPackage.json", "workflows/dms-package.json")
 
 
 def renamed(text: str) -> str:
@@ -100,3 +102,35 @@ def test_the_document_tests_pass_with_every_state_renamed(dms, monkeypatch, name
     if file == "test_dms_control":
         _as_control_has_it(dms)
     getattr(mod, test)(dms)
+
+
+def _renamed_tests(monkeypatch, file):
+    """The helpers of ``file``, over the renamed organization."""
+    monkeypatch.setitem(sys.modules, "dmstree", _load(monkeypatch, "dmstree", HERE / "dmstree.py"))
+    return _load(monkeypatch, f"renamed_{file}", HERE / f"{file}.py")
+
+
+def test_readers_are_asked_and_an_untaken_reading_is_withdrawn_under_new_names(dms, monkeypatch):
+    t = _renamed_tests(monkeypatch, "test_dms_training")
+    h = dms
+    ref = t._in_force(h, "Autoclave", ["noor"])   # asked on the approval's way, before the document is in force
+    (first,) = t._trainings(h, ref)["noor"]
+    h.update_record(M(h, "rana"), ref, {"status": "writing", "revision_reason": "Revised"})
+    t._approve(h, ref)
+    old = h.records.read(*first["ref"].split("/", 1))
+    assert old["status"] == "called-off" and "revision 2" in old["withdrawn_because"]
+    assert [x["revision"] for x in t._trainings(h, ref)["noor"]] == [1, 2]
+
+
+def test_a_package_is_withdrawn_for_a_caller_under_new_names(dms, monkeypatch):
+    t = _renamed_tests(monkeypatch, "test_dms_packages")
+    h = dms
+    act = h.pack.actions["dms.withdraw-package"]
+    caller = t.open_run(h, "dms-document", t.ref(t.doc(h, "sam", "Elsewhere", t.space(h, "Plain"), ("Else.pdf", t.pdf("else")))))
+    actor = h.engine.automation_actor(caller)
+    p = t.a_package(h)
+    t.send(h, p)
+    ask = {"package": p["package"], "reason": "Not needed"}
+    out = act(h.engine, caller, None, ask, actor)
+    assert out["withdrawn"] and h.records.read(*p["package"].split("/", 1))["status"] == "called-off"
+    assert act(h.engine, caller, None, ask, actor)["summary"].endswith("was already withdrawn.")

@@ -85,8 +85,19 @@ def _signed(hub, doc_ref: str, mid: str, revision: int) -> bool:
     return False
 
 
+def _withdrawn_to(hub, rec: dict) -> str | None:
+    """The state a record is withdrawn to from where it stands, by the workflow it follows: the one way on that ends its work with no
+    signature. None: there is no such way, or more than one."""
+    rt, moves = hub.moves_on(rec)
+    ends = {t["to"] for t in moves if not t.get("sign") and rt.is_marked(t["to"], "finished")}
+    return ends.pop() if len(ends) == 1 else None
+
+
 def _withdraw(hub, actor, run, ref: str, rec: dict, why: str) -> None:
-    hub.update_record(actor, ref, {**rec, "status": "withdrawn", "withdrawn_because": why}, run_id=run["id"])
+    to = _withdrawn_to(hub, rec)
+    if to is None:
+        raise ValueError(f"{hub.key_of(ref) or ref} can't be withdrawn: its workflow has no one way from here that ends it unsigned")
+    hub.update_record(actor, ref, {**rec, "status": to, "withdrawn_because": why}, run_id=run["id"])
 
 
 def ask(hub, engine, run, actor, doc_ref: str, doc: dict, days: int) -> dict:
@@ -102,7 +113,7 @@ def ask(hub, engine, run, actor, doc_ref: str, doc: dict, days: int) -> dict:
                                                  f"{_revision(rec)} was read")
             withdrawn += 1
     have = {str(rec.get("trainee")) for _, rec in mine
-            if _revision(rec) == revision and rec.get("status") != "withdrawn"}
+            if _revision(rec) == revision and not rec.get("withdrawn_because")}
     try:
         allowed = int(doc.get("training_days") or days or DAYS)
     except (TypeError, ValueError):
@@ -159,6 +170,12 @@ def _training_run(hub) -> bool:
     return hub._active_workflow("dms-training") is not None and hub.record_type("TrainingRecord") is not None
 
 
+def _comes_into_force(hub, doc: dict) -> bool:
+    """Whether a way on from where the document stands brings it into force: on the approval's way, before its move."""
+    rt, moves = hub.moves_on(doc)
+    return any(rt.is_marked(t["to"], "in_force") for t in moves)
+
+
 def act_ask_trainees(engine, run, step, params, actor):
     """dms.ask-trainees: ask the people a document names to read its revision in force (``document``: the run's own
     record when it is a document, as on dms-document's approve edge, where it is still in review until the edge's move);
@@ -179,7 +196,7 @@ def act_ask_trainees(engine, run, step, params, actor):
         doc = hub.records.read(*one.split("/", 1)) if "/" in one else None
         if doc is None:
             raise ValueError(f"dms.ask-trainees: there is no document {one}")
-        if not hub.marked(doc, "in_force") and doc.get("status") != "review":   # no mark says "about to come into force"
+        if not hub.marked(doc, "in_force") and not _comes_into_force(hub, doc):
             return {"asked": [], "withdrawn": 0, "summary": "The document is not in force: nobody was asked."}
         if unread(hub, doc):
             return {"asked": [], "withdrawn": 0, "summary": "Nobody reads it as a document in force: nobody was asked."}
@@ -250,7 +267,7 @@ def _readers(hub, doc_ref: str, doc: dict) -> list[str]:
     theirs that was not withdrawn), each person it names or whose role it names now, and each who signed that they read it."""
     out: list[str] = []
     for _ref_, rec in _trainings(hub, doc_ref):
-        if rec.get("status") != "withdrawn" and rec.get("trainee"):
+        if not rec.get("withdrawn_because") and rec.get("trainee"):
             out.append(str(rec["trainee"]))
     out += list(_asked(hub, doc))
     out += [e["actor"] for e in hub.db.events.find({"action": "record.signed", "subject": doc_ref})
@@ -472,11 +489,13 @@ def act_withdraw_package(engine, run, step, params, actor):
     if rec is None or not hub.is_a(ref.split("/", 1)[0], "DocumentPackage"):
         return {"withdrawn": False, "summary": f"There is no document package {ref}: nothing was withdrawn."}
     name = hub.key_of(ref) or hub.title(rec) or ref
-    status = rec.get("status")
-    if status == "withdrawn":
+    if rec.get("withdrawn_because") and hub.marked(rec, "finished"):
         return {"withdrawn": False, "package": ref, "summary": f"The document package {name} was already withdrawn."}
-    if status not in ("drafting", "review"):
-        said = {"approved": "approved for release", "released": "released"}.get(status, str(status))
+    rt, moves = hub.moves_on(rec)
+    releases = any(hub.package_hold(rt, t["to"]) == "let_go" for t in moves)   # (approved: what is left of it is its release)
+    to = None if releases else _withdrawn_to(hub, rec)
+    if to is None:
+        said = "approved for release" if releases else schema.mid_sentence(rt.state_label(rt.state_of(rec))) if rt else "under way"
         return {"withdrawn": False, "package": ref,
                 "summary": f"The document package {name} was already {said}: it was left as it is."}
     stopped, told = [], 0
@@ -492,7 +511,7 @@ def act_withdraw_package(engine, run, step, params, actor):
                 engine.stop(actor, r["id"], f"{name} was withdrawn: {why}", None)
                 stopped.append(r["id"])
                 told += r["record"] not in closer   # (nothing is said of what fewer may see than the package: dms 112)
-            hub.update_record(actor, ref, {**rec, "status": "withdrawn", "withdrawn_because": why}, run_id=run["id"])
+            hub.update_record(actor, ref, {**rec, "status": to, "withdrawn_because": why}, run_id=run["id"])
     except Exception as exc:  # noqa: BLE001 - the calling work goes on; what stopped this is said
         said = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
         return {"withdrawn": False, "package": ref, "summary": f"The document package {name} was not withdrawn: {said[:300]}"}

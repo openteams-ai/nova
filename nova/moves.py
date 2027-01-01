@@ -961,6 +961,16 @@ class MovesMixin:
             return False
         return own.is_marked(own.state_of(rec), mark)
 
+    def moves_on(self, rec: dict | None) -> tuple:
+        """The record's type as the workflow it follows has it, and the ways out from the state the record is in, each with where it
+        leads (``to``), whether it is signed (``sign``) and who takes it. For what has to ask where a record can go from here."""
+        rt = self.record_type_for_reading(rec.get("resourceType")) if rec else None
+        own = self.type_for(rt, rec) if rt is not None else None
+        if own is None or not own.lifecycle:
+            return None, []
+        st = own.state_of(rec)
+        return own, [t for t in own.lifecycle.get("transition") or [] if schema.leaves(own.lifecycle, t, st)]
+
     def at_start(self, rec: dict | None) -> bool:
         """Whether the record is in the state it is made in (a document being written), as its type and workflow have it. No mark
         says this: it is where the workflow starts."""
