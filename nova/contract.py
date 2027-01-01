@@ -251,7 +251,12 @@ from . import decimals
 #   alone. What an agent wrote counts as read only where a person says so, or finishes work or moves the record, at a page: off a page the
 #   mark stays, and an unread record is not put into force (#770). Add on a type that its workflow makes from a template (a parameter
 #   ``from_template``) starts that workflow (#792)
-CORE_CONTRACT = "1.389"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.390: a date field may say ``"date": true``: its record is dated by it. The type's own key ``date`` is read as before (#783). A policy owner may
+#   add a web search or an outside tool server on Settings, Where data goes, with no module that asks for it (``Hub.propose_web_search``,
+#   ``Hub.propose_tool_server``; approved as what a module asks for is); the key of one is kept by whoever runs the server, by its host, in
+#   ``NOVA_TOOL_KEYS``; the id of a tool server in a file may not begin with ``added-`` (#770). A name in a step's ``context`` that nothing of the
+#   workflow has is refused when the workflow is proposed; one in force goes on, with a warning. Create workflow starts from a copy (#792)
+CORE_CONTRACT = "1.390"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's

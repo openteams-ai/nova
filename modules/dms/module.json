@@ -135,11 +135,11 @@
       "139: templates and document packages say no stages of their own: their workflows do, with what each stage does to the documents below and the signature it takes. Nothing changes in who may do what. Needs core 1.352.",
       "144: a workflow may score a document package itself: dms.start-score begins a round and dms.save-score keeps one answer on it, as an unread write. Only on the run's own record, while it is open. No stored data changes. Needs core 1.365."
     ],
-    "requires_core": "1.389",
+    "requires_core": "1.390",
     "id": "dms",
     "name": "Document control",
     "connectors": ["collabora"],
-    "version": "164",
+    "version": "165",
     "requires": ["spaces"],
     "hand_over": [
       {
@@ -250,6 +250,7 @@
       }
     },
     "changes": [
+      "165: approving a document marked as a template no longer warns of its own empty fields. The record types name no flag, which was their state, and say on the field which date a record goes by; lists are as they were. Needs core 1.390.",
       "164: which signature covers what a package or a template holds is said by its workflow, and no longer by the record type; the same signature covers the same. Add on a document that is made from a template starts its workflow. Needs core 1.389.",
       "163: who signs a package's release and a template's is said by their workflows, and no longer by the record types; the same people sign the same. Needs core 1.387.",
       "162: the module holds no stand-in answers for its agents' work any more; nothing else changes. Needs core 1.386.",
