@@ -79,7 +79,7 @@ def hidden_fields(hub, member: dict | None, rt, *, write: bool = False, where=No
     ok: dict[str, bool] = {}
     out = []
     moved = field_schemes.moved(hub, rt)   # (who reads those is the specification's to say, below)
-    for f in rt.classed_fields:
+    for f in field_lines.own_classed(hub, rt):
         if f["name"] in moved:
             continue
         dc = f["data_class"]
@@ -165,7 +165,7 @@ def from_files(hub, member: dict | None, rt) -> list[dict]:
     as the file does."""
     if rt is None or not member or member.get("kind") != "agent":
         return []
-    got = [f for f in rt.fields if f.get("from_file")]
+    got = [f for f in (*rt.fields, *field_lines.gone(hub, rt)) if f.get("from_file")]
     return got if got and hub.kept_from_files(member) else []
 
 
@@ -183,6 +183,7 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
     if hidden is None:
         hidden = hidden_fields(hub, member, rt, where=rec, reach=reach) + from_files(hub, member, rt)
     out = strip(rec, hidden) if hidden else rec
+    out = _unread_versions(hub, member, rt, rec, out)
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)
     # asked of the record whole: the field that names its scope may be one the member's data class hides
@@ -190,6 +191,17 @@ def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: li
         return reach.stub(rec)
     out = _original_told(hub, member, _places_told(hub, member, rt, out), reach)
     return _pictures_told(hub, member, rt, _open_rows(hub, member, rt, without_limited(hub, rt, out, reach), reach))
+
+
+def _unread_versions(hub, member: dict | None, rt, rec: dict, out: dict) -> dict:
+    """Where an old version of the type can't be read, nothing says who read a field it may have had: what a record holds under no field
+    of the type is then shown only to one who reads every limited field of the record."""
+    if rt is None or _sees_all(member) or not any(f.get("unread") for f in field_lines.gone(hub, rt)):
+        return out
+    if field_lines.guarded(hub, rt) and not hidden_fields(hub, member, rt, where=rec):
+        return out
+    known = schema.RESERVED | {f["path"].split(".")[0] for f in (*rt.fields, *field_lines.gone(hub, rt))}
+    return {k: v for k, v in out.items() if k in known}
 
 
 # ---------------------------------------------------------------- what a record says of one that a limit keeps from its reader
@@ -1007,7 +1019,7 @@ def input_classes(hub, wf: Workflow) -> dict[str, set[str]]:
         return [rt for t in hub.of_base(str(tid or "")) if (rt := hub.record_type_for_reading(t)) is not None]
 
     def tie(names, types, path: str = "", among=None) -> None:
-        found = among or [f for rt in types for f in fields_at(rt, path)] or [f for rt in types for f in rt.fields]
+        found = among or [f for rt in types for f in fields_at(rt, path)] or [f for rt in types for f in (*rt.fields, *field_lines.gone(hub, rt))]
         for rt in types:
             for f in field_lines.guarded(hub, rt):
                 if any(f["name"] == g["name"] for g in found):
@@ -1065,7 +1077,7 @@ def _step_given(hub, wf: Workflow) -> dict[str, set[str]]:
     which go on with the answer: a step that reads an earlier one whole has that one's too."""
     every = list(hub.record_types_for_reading().values())
     from . import context_actions
-    if not field_lines.limited(hub) and not any(rt.classed_fields for rt in every) and not any(context_actions.entries(s) for s in wf.steps):
+    if not field_lines.limited(hub) and not any(field_lines.own_classed(hub, rt) for rt in every) and not any(context_actions.entries(s) for s in wf.steps):
         return {}
     types = [rt for t in hub.of_base(str(wf.record or "")) if (rt := hub.record_type_for_reading(t)) is not None] if wf.record else []
 

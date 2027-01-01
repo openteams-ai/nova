@@ -32,7 +32,8 @@ def moved(hub, rt) -> set[str]:
     if not found or rt is None:
         return set()
     ids = {rt.id, *rt.ancestors}
-    return {name for (t, name), sid in found.items() if t in ids and (rt.field(name) or {}).get("data_class") == sid}
+    had = {f["name"]: f for f in field_lines.gone(hub, rt)}
+    return {name for (t, name), sid in found.items() if t in ids and (rt.field(name) or had.get(name) or {}).get("data_class") == sid}
 
 
 def classes(hub, scheme: str) -> list[str]:

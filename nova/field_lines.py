@@ -11,13 +11,17 @@ records the member may view closes it; with :data:`SOMEWHERE` (is there a column
 
 A field whose readers are limited has an access class of its own, ``field:<type>.<name>``, so that whatever keeps words by the classes they
 were taken from (a run's steps, a message, a search's words) keeps these too, and a workflow or an action is checked as for a field with a
-scheme of its own (:func:`guards`). A limit on who changes it gives it no such class."""
+scheme of its own (:func:`guards`). A limit on who changes it gives it no such class.
+
+**A record may hold a value under a field its type no longer has** (an edit took the field out, or it left with a connector or a module).
+:func:`gone` says which those are, and they are read as the field was: by the lines that still say something of it, and by the access list
+the newest version of the type that had it put it in."""
 from __future__ import annotations
 
 import contextlib
 import contextvars
 
-from . import schema
+from . import remarks, schema
 
 PREFIX = "field:"
 SOMEWHERE = "somewhere"   # in place of a record: is it open in any space of theirs?
@@ -91,19 +95,75 @@ def limited(hub, write: bool = False) -> dict[str, frozenset]:
     return hub._worked_out(("fields limited", write), work)
 
 
+def gone(hub, rt) -> list[dict]:
+    """The fields that a version of ``rt`` (or of a type above it) had and that it has no longer, each as the newest version that had it says
+    it, ``data_class`` being the access list of its own. One that a record can hold and that some reader may not read stays shut to them."""
+    if rt is None:
+        return []
+    had = hub._worked_out(("fields had", rt.id, rt.ancestors), lambda: _had(hub, rt))
+    if not had:
+        return []
+    here = {f["name"] for f in rt.fields}
+    return [{**f, "data_class": f["data_class"] if f["data_class"] != rt.data_class else None} for name, f in had.items() if name not in here]
+
+
+def _versions(hub, tid: str) -> list[dict | None]:
+    """Each version of the type that has been in force, newest first, as data; None for one that can't be read."""
+    def rows():
+        out: dict[str, list] = {}
+        for row in sorted(hub._type_rows(), key=lambda r: -r["version"]):
+            out.setdefault(row["type_id"], []).append(row["source"])
+        return out
+
+    def read():
+        found = []
+        for source in hub._worked_out(("type sources",), rows).get(tid, ()):
+            try:
+                found.append(remarks.raw(source))
+            except remarks.TextError:
+                found.append(None)
+        return found
+    return hub._worked_out(("type versions read", tid), read)
+
+
+def _had(hub, rt) -> dict[str, dict]:
+    """Each field that any version of ``rt``, or of a type above it, has said, as the newest that said it does. Under "": some version
+    can't be read."""
+    ids = [rt.id, *rt.ancestors]
+    ids += [old for old, new in hub.type_renames().items() if new in ids]
+    out: dict[str, dict] = {}
+    for tid in ids:
+        for doc in _versions(hub, tid):
+            if doc is None:
+                out[""] = {"name": "", "path": "", "label": "", "data_class": None, "unread": True}
+                continue
+            for f in doc.get("field") or []:
+                if (name := f.get("name")) and name not in out:
+                    out[name] = {"name": name, "path": f.get("path") or name, "label": f.get("label") or schema.default_label(name),
+                                 "type": f.get("type") or "string", "rel": f.get("rel"), "list": bool(f.get("list")), "show": True,
+                                 "from_file": f.get("from_file"), "data_class": f.get("scheme") or None}
+    return out
+
+
 def of_type(hub, rt, write: bool = False) -> list[dict]:
     """The fields of ``rt`` that some specification limits (:func:`limited`), each with its access class."""
     found = limited(hub, write)
     if rt is None or not found:
         return []
     names = frozenset().union(*(found.get(t, ()) for t in (rt.id, *rt.ancestors)))
-    return [{**f, "data_class": class_of(rt.id, f["name"]), "limited": True} for f in rt.fields if f["name"] in names] if names else []
+    return [{**f, "data_class": class_of(rt.id, f["name"]), "limited": True} for f in (*rt.fields, *gone(hub, rt))
+            if f["name"] in names] if names else []
 
 
 def guarded(hub, rt) -> list[dict]:
     """Every field of ``rt`` that not everyone who reads a record may read, once for each class that guards it: the type's own
     (``rt.classed_fields``), and the one a specification's limit gives it."""
-    return [*rt.classed_fields, *of_type(hub, rt)] if rt is not None else []
+    return [*own_classed(hub, rt), *of_type(hub, rt)] if rt is not None else []
+
+
+def own_classed(hub, rt) -> list[dict]:
+    """The fields of ``rt``, and those it had (:func:`gone`), that an access list of their own keeps from some who read the record."""
+    return [*rt.classed_fields, *(f for f in gone(hub, rt) if f["data_class"])]
 
 
 def classes(hub, rt, f: dict) -> set[str]:
@@ -192,7 +252,7 @@ def open_to(hub, member: dict | None, rt, name: str, *, write: bool = False, whe
 def hidden(hub, member: dict | None, rt, *, write: bool = False, where=None, reach=None) -> list[dict]:
     """The fields of ``rt`` that a specification keeps from the member (``write``: from being changed by them), as ``rt`` holds them."""
     shut = {f["name"] for f in of_type(hub, rt, write) if not open_to(hub, member, rt, f["name"], write=write, where=where, reach=reach)}
-    return [f for f in rt.fields if f["name"] in shut] if shut else []
+    return [f for f in (*rt.fields, *gone(hub, rt)) if f["name"] in shut] if shut else []
 
 
 def reads_class(hub, member: dict | None, cls: str, where=None, reach=None, under: str | None = None, *, write: bool = False) -> bool:
@@ -209,7 +269,7 @@ def label(hub, cls: str) -> str:
     """A field's access class in words."""
     rtype, _, name = cls[len(PREFIX):].partition(".")
     rt = hub.record_type_for_reading(rtype)
-    f = rt.field(name) if rt is not None else None
+    f = (rt.field(name) or next((g for g in gone(hub, rt) if g["name"] == name), None)) if rt is not None else None
     return f"{f['label']} of {rt.plural.lower()}" if f else cls
 
 
