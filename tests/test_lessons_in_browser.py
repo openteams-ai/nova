@@ -49,6 +49,8 @@ def test_a_person_takes_the_lesson_and_the_organization_is_as_it_was(place, lid,
         while (at := person.step(at)) != "over":
             seen.append(int(at))
             assert person.inside(IN_SIGHT), f"step {at}: what is lit is not in sight"
+            # a canvas checks a moment after a change, and what that draws moves what is below it: nothing is lit before
+            assert not person.inside("!!document.querySelector('[data-redrawing]')"), f"step {at}: lit before the page is still"
             person.do(it.steps[int(at)])
         person.run(TOLD)
         said = [a for a in person.asked if not a[1].startswith(FILES)]

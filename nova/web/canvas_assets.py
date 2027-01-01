@@ -708,8 +708,11 @@ window.PH.canvas = function (root, make) {
       body: JSON.stringify({ ...body, ...kind.extra() }) });
     return r.json();
   }
+  // (while a check is due or under way the canvas is marked as being drawn again: a lesson lights nothing on it until it is still)
+  const redrawing = (due) => root.toggleAttribute("data-redrawing", due);
   async function draft() {
     const mine = ++seq;
+    redrawing(true);
     status.textContent = "Checking…";
     try {
       const res = await post({ doc: clean() });
@@ -719,6 +722,8 @@ window.PH.canvas = function (root, make) {
       return res;
     } catch (err) {
       status.textContent = kind.words.unreachable;
+    } finally {
+      if (mine === seq && !timer) redrawing(false);
     }
   }
   function show(res) {
@@ -756,7 +761,8 @@ window.PH.canvas = function (root, make) {
   }
   function schedule(soft) {
     clearTimeout(timer);
-    timer = setTimeout(draft, soft ? 150 : 400);
+    redrawing(true);
+    timer = setTimeout(() => { timer = 0; draft(); }, soft ? 150 : 400);
   }
   function say(t) { const s = $("dz-say"); if (s) s.textContent = t; }
   root.append(el("div", { id: "dz-say", class: "visually-hidden", "aria-live": "polite" }));

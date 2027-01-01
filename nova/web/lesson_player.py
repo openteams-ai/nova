@@ -242,13 +242,18 @@ FRAME_JS = r"""
     var el = hands.find(at);
     return el || Date.now() > until ? Promise.resolve(el) : soon(50).then(function () { return wait(at, until); });
   }
+  function settled(until) {  // once the page is not about to draw itself again: what is lit then stays where it is
+    if (!document.querySelector("[data-redrawing]") || Date.now() > until) return Promise.resolve();
+    return soon(50).then(function () { return settled(until); });
+  }
   function look(next, quiet) {
     var turn = ++looking;
     step = next; open = false; stood = null;
     dark();
     if (step.if_shown && !hands.find(step.at)) { say("skip", { step: step.n }); return; }
     if (!step.at) { say("lit", { step: step.n }); return; }
-    wait(step.at, Date.now() + 15000).then(function (el) {
+    var until = Date.now() + 15000;
+    settled(until).then(function () { return wait(step.at, until); }).then(function (el) {
       if (turn !== looking) return;
       if (!el) { say("lost", { step: step.n }); return; }
       light(el);
