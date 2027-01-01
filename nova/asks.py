@@ -547,7 +547,7 @@ class Asks:
         send = fetches.sent(place, values or {}, coerce(self.a.settings, {})) if place.get("send") else None
         if not web_access.server_allows():   # the server's own key, over whatever was approved
             raise Refused(f"this server does not reach the internet ({web_access.ENV} is not 1): {place['id']} is not fetched")
-        if not hub.db.action_versions.exists({"action_id": self.a.id, "status": "active"}):
+        if not hub.action_runs(self.a.id):
             raise Refused(f"{self.a.title} is not an approved action any more: it fetches nothing")
         if not hub.place_approved(self.a.id, place):
             raise Refused(f"{place['id']} of {self.a.title} waits for the organization's approval: a policy owner proposes and approves it on "

@@ -13663,8 +13663,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def action_fetches(self, key: str | None) -> bool:
         """Whether the action a step names fetches from the internet, in its version in force."""
-        if not self.action_is_written(key):
-            return False
+        if not self.action_is_written(key):   # (the module's own, but work under way may still run a version that fetches)
+            return bool(key) and any(a.fetches for a in self.kept_versions(key))
         try:
             return bool(self.action(actionsmod.id_of(key))[0].fetches)
         except (NotFound, Invalid):
@@ -15385,6 +15385,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def replaced(self, aid: str) -> bool:
         """Whether the action ``aid`` is a module's Python, so that a version of it here is the organization's own."""
         return bool(self.pack) and aid in self.pack.actions
+
+    def gone_back(self, aid: str) -> bool:
+        """Whether people put a module's own action back in the place of the organization's version (``nova/replaced.py``)."""
+        return (self.replaced(aid) and self._row_once(("ever", aid), lambda: self.db.action_versions.exists({"action_id": aid}))
+                and not self.db.action_versions.exists({"action_id": aid, "status": "active"}) and self._retired_by_people("action", aid))
+
+    def action_runs(self, aid: str) -> bool:
+        """Whether a run on a version of the action ``aid`` still has what a run has of it, fetching and going on: a version is in
+        force, or the organization went back to a module's own, which work under way does not move to."""
+        return self.db.action_versions.exists({"action_id": aid, "status": "active"}) or self.gone_back(aid)
+
+    def kept_versions(self, aid: str) -> list:
+        """The versions of ``aid``, as ``actions.Action``, that work under way goes on running since the organization went back
+        to the module's own."""
+        if not self.gone_back(aid):
+            return []
+        pinned = {v for r in self.db.runs.find({"status": "running"}, fields=["ctx"])
+                  if (v := (((r.get("ctx") or {}).get("run") or {}).get("actions") or {}).get(aid))}
+        return [self.action(aid, v)[0] for v in sorted(pinned)]
 
     def definition_shut(self, actor: dict, kind: str, did: str) -> bool:
         """Whether a definition is not ``actor``'s to open, so that nothing told to them names it."""

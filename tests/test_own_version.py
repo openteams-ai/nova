@@ -3,6 +3,7 @@ organization is test_module_kept.py's: "harbour", with the module pump beside it
 import html
 import json
 import re
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import pytest
@@ -13,6 +14,7 @@ from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_module_actions import CODE, FLOW, HELLO, greeted, hub  # noqa: F401 - hub is a fixture
 from test_module_kept import AUTOMATION, _organization, _pump, _put_in, mods  # noqa: F401 - mods is a fixture
+from test_action_fetches import clock, place, site  # noqa: F401
 
 OURS = 'def run(input):\n    return {"set": {"name": "ours"}, "output": {"said": "ours"}}\n'
 
@@ -403,3 +405,50 @@ def test_a_replaced_action_stands_once_in_the_list_beside_the_page(tmp_path, mod
     assert get(hub, "/actions/pump.hello").count('<li><a href="/actions/pump.hello"') == 1
     stand_in(hub, remarks.dumps(PY))
     assert get(hub, "/actions/pump.hello").count('<li><a href="/actions/pump.hello"') == 1
+
+
+# ------------------------------------------------------------------------------------------ back to the default, under way
+FETCHES = """def run(input, nova):
+    got = nova.fetch('topics')
+    if nova.kept() is None:
+        nova.keep(1)
+        nova.later(5, "once more")
+        return {}
+    return {'output': {'said': 'ours ' + got['text']}}
+"""
+
+
+def fetching_under_way(tmp_path, mods, site, goes: bool):  # noqa: F811
+    """A run under way on the organization's version, which fetches; then the module's own put back. ``goes``: its action has
+    fetched once and goes on; else it comes after a person's task, and has not run."""
+    hub = python_module(tmp_path, mods, flow=FLOW if goes else waiting())
+    if not goes:
+        set_access(hub, "pump-greet", exits={"on": ["kit-lead"]}, by="lee", approved_by="kai")
+    version = remarks.dumps({**PY, "goes_on": True, "fetches": [place(site.url, "/topics")], "code": FETCHES})
+    stand_in(hub, version)
+    asked = hub.propose_internet_asked(M(hub, "lee"), "fetch:pump.hello:topics")
+    hub.approve_policy(M(hub, "kai"), "internet", asked["key"], asked["version"])
+    run = greeted(hub)[1]
+    hub.retire(M(hub, "lee"), "action", "pump.hello", "back to the default")
+    hub.approve_retirement(M(hub, "kai"), "action", "pump.hello")
+    return hub, run
+
+
+def test_work_under_way_goes_on_and_fetches_with_the_version_it_began_with(tmp_path, mods, site):  # noqa: F811
+    hub, run = fetching_under_way(tmp_path, mods, site, goes=True)
+    assert run["steps"]["greet"]["state"] == "waiting" and len(site.hits) == 1, run["steps"]["greet"]
+    assert hub.action_fetches("pump.hello")   # (so what it read is still held as words from strangers)
+    hub.engine.tick(hub.engine.instant() + timedelta(minutes=6))
+    run = hub.engine.run(run["id"])
+    assert run["steps"]["greet"]["state"] == "done", run["steps"]["greet"]
+    assert said(run) == "ours " + site.said and len(site.hits) == 2
+    assert not hub.action_fetches("pump.hello") and hub.places_asked() == []
+
+
+def test_a_step_not_yet_run_fetches_too_and_a_place_can_still_be_stopped(tmp_path, mods, site):  # noqa: F811
+    hub, run = fetching_under_way(tmp_path, mods, site, goes=False)
+    assert [(x["name"], x["state"]) for x in hub.places_asked()] == [("fetch:pump.hello:topics", "approved")]
+    stop = hub.propose_internet_asked(M(hub, "lee"), "fetch:pump.hello:topics", drop=True)
+    hub.approve_policy(M(hub, "kai"), "internet", stop["key"], stop["version"])
+    run = finish(hub, run)
+    assert site.hits == [] and run["steps"]["greet"]["state"] != "waiting"

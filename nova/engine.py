@@ -5261,7 +5261,7 @@ class Engine:
     def _no_longer_goes(self, run: dict, a, later: dict, cause) -> str | None:
         """Why a later go of a step does not run, in words that name nobody and nothing, or None."""
         hub = self.hub
-        if not hub.db.action_versions.exists({"action_id": a.id, "status": "active"}):
+        if not hub.action_runs(a.id):
             return f"{a.title} is not an approved action any more, so it does not go on"
         if not (held := later.get("held")):
             return None

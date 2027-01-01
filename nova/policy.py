@@ -850,11 +850,16 @@ class PolicyMixin:
         """The places the actions in force fetch from (``nova/fetches.py``), each ``{"name", "title", "about", "by", "spec", "state",
         "said"}``. ``state``: ``approved`` while what was approved is what the action says now, else ``asked``."""
         approved = (self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("places") or {}
-        out = []
-        for row in self.db.action_versions.find({"status": "active"}, sort=[("action_id", 1)]):
-            a = actionsmod.parse(row["source"])
+        out, seen = [], set()
+        active = [actionsmod.parse(r["source"]) for r in self.db.action_versions.find({"status": "active"}, sort=[("action_id", 1)])]
+        # and what work under way still fetches from after a module's own action was put back, so that it can be stopped
+        theirs = [a for aid in sorted(self.pack.actions if self.pack else ()) for a in self.kept_versions(aid)]
+        for a in [*active, *theirs]:
             for p, said in zip(a.fetches, a.fetches_in_words()):
                 name, spec = f"fetch:{a.id}:{p['id']}", fetches.spec(p)
+                if name in seen or a in theirs and approved.get(name) != spec:
+                    continue
+                seen.add(name)
                 out.append({"name": name, "title": f"{a.title}: {p['id']}", "about": p["why"], "by": [a.title], "spec": spec, "said": said,
                             "state": "approved" if approved.get(name) == spec else "asked"})
         return out

@@ -1761,7 +1761,9 @@ to read (and what the step of a workflow names), reaches nothing outside and cha
 - It is judged where it is approved, for nobody approves the workflows again. The approver reads every workflow and step it will run in
   (those they may not open only counted), and it passes each check a workflow's proposal makes of an own action there, or it is refused
   and the step is named. A step written for the module names nothing to ask Nova for (`reads`), so a version that asks is refused there.
-- Work under way finishes with the one it began with. **Back to the default** puts the module's own back, approved like any change.
+- Work under way finishes with the one it began with. **Back to the default** puts the module's own back, approved like any change;
+  work under way on yours still finishes on it, going on later and fetching included. The places it fetches from stay listed on
+  Settings under Where data goes until that work is done, so they can still be stopped.
 
 Some can't be replaced yet, and the action's page says why: one whose module doesn't declare what it takes and gives back; one that
 writes an agent's words before anybody has read them; and one a workflow runs when work is cancelled, once for each item of a list, to
