@@ -8,13 +8,11 @@ import pytest
 
 from nova import clock
 from nova import views as viewmod
+from conftest import limit_field
 from yardspace import _kind, basins, html, make, names, shown, view_of
 
-pytestmark = pytest.mark.usefixtures("field_lists_of_old")
-
 TIDE = _kind("Tide", "Tide check", key="TDE", due="by", fields=[{"name": "by", "type": "datetime"}])
-# when a sounding is due is read on another scheme than the sounding: Kit, at the online desk, reads the one and not the other
-SOUNDING = _kind("Sounding", "Sounding", key="SND", due="by", fields=[{"name": "by", "type": "date", "scheme": "berths"}])
+SOUNDING = _kind("Sounding", "Sounding", key="SND", due="by", fields=[{"name": "by", "type": "date"}])
 
 
 @pytest.fixture
@@ -24,6 +22,8 @@ def yard(monkeypatch, tmp_path):
     una, finn = hub.member("una"), hub.member("finn")
     for doc in (TIDE, SOUNDING):
         hub.approve(finn, "type", doc["id"], hub.propose("type", una, json.dumps(doc), "what the tide asks for")["version"])
+    # when a sounding is due is read by fewer than read the sounding: Kit, at the online desk, reads the one and not the other
+    limit_field(hub, "Sounding", "by", "berths")
     ids["High water"] = make(hub, "Tide", "High water", ids["Shelf"], by="2026-12-11T02:45:00Z")      # 22:45 on the 10th in Halifax
     ids["Sound the slip"] = make(hub, "Sounding", "Sound the slip", ids["Shelf"], by="2026-12-09")
     return hub, ids

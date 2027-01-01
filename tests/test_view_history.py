@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 
-from conftest import M
+from conftest import M, limit_field
 from nova import clock
 from nova import views as viewmod
 from nova.web import charts
@@ -302,13 +302,12 @@ def test_a_window_the_record_cannot_give_or_too_many_records_say_so_and_draw_not
 
 def test_a_reader_who_may_not_read_a_field_is_told_what_they_need_and_given_no_number(hub):
     _fixture(hub)
-    _type(hub, PARCEL.replace('name = "cost"\ntype = "decimal"', 'name = "cost"\ntype = "decimal"\nscheme = "workshop-billing"'),
-          "Parcel")
+    limit_field(hub, "Parcel", "cost", "workshop-billing")
     view = viewmod.View(id="t", title="T", widgets=[_widget(days=3, measure="sum(cost)")[0]])
-    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to workshop-billing records"
+    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to a field that not everyone may read"
     assert viewmod.compute(hub, M(hub, "rana"), view)[0]["note"] == "needs access to workshop-service records"
     view = viewmod.View(id="t", title="T", widgets=[_widget(days=3, where="record.cost > 1")[0]])
-    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to workshop-billing records"
+    assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to a field that not everyone may read"
 
 
 SAMPLE = '''id = "Sample"

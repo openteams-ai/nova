@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from conftest import limit_field
 from nova import schema
 from test_under_a_record import WORK, approve, page, section, words, yard  # noqa: F401 (yard is a fixture)
 from yardspace import BASIN, FAULT, make
@@ -67,7 +68,8 @@ def test_numbers_of_different_units_are_not_added_to_each_other(timed):
 
 def test_a_value_the_reader_may_not_read_is_left_out_and_the_total_says_so(timed):
     hub, ids = timed
-    approve(hub, {**FAULT, "field": [*FAULT["field"], {**HOURS, "scheme": "berths"}]})
+    approve(hub, {**FAULT, "field": [*FAULT["field"], HOURS]})
+    limit_field(hub, "Fault", "hours", "berths")
     assert added(hub, "una", ids["Harbour"])["Hours"] == ({"h": Decimal("4.0")}, False)
     assert added(hub, "kit", ids["Harbour"])["Hours"] == ({"h": Decimal("3.5")}, True)
     assert "Hours 3.5 h without what is kept from you" in words(section(page(hub, "kit", ids["Harbour"])))
