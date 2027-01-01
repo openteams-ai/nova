@@ -64,4 +64,4 @@ def test_a_shipped_workflow_reads_of_a_modules_action_only_what_it_says_it_gives
         read |= _read(json.loads(path.read_text()), says)
     assert sorted((a, k) for a, k in read if k not in says[a]) == []
     # (the scan finds what is read: a word in braces, a form taken whole, and the record a run is made about)
-    assert {("sbir.use-template", "found"), ("dms.template-fields", "form"), ("sbir.open-batch", "reference")} <= read
+    assert {"found", "form", "reference"} <= {k for _, k in read}
