@@ -1773,6 +1773,8 @@ own page lists what was changed here.
 
 **When the module moves on**, the organization's version stays in force, and the upgrade is not refused for it:
 
+- Where the module changed an action or a gate you have your own version of, the review shows three texts: the module's before,
+  the module's now and yours. A function is found by its name in the new files, which are read and not run.
 - Where the module's action now takes or gives something else, the upgrade's review page and the action's page say so and name the
   steps: one that passes what the version does not take (it is ignored), one that reads what it does not give, and one that does not
   pass what the version needs (it fails).

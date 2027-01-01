@@ -49,6 +49,7 @@ The core knows no trade: what an organization does is in its modules and overlay
 
 from __future__ import annotations
 
+import ast
 import copy
 import difflib
 import hashlib
@@ -695,6 +696,33 @@ def code_of(fn) -> str | None:
         return None
     lines = io.StringIO(source.decode("utf-8", "replace"), newline=None).readlines()
     return textwrap.dedent("".join(inspect.getblock(lines[code.co_firstlineno - 1:])))
+
+
+def function_in(folder, fn) -> tuple[str | None, bool]:
+    """``(the source of the function that ``fn`` is, as the package in ``folder`` has it, whether any of its code differs from what runs)``,
+    read and not run. It is found by its name, in the file of the same name where two have it; None where there is no one such."""
+    fn = inspect.unwrap(fn)
+    here = getattr(fn, "__code__", None)
+    try:
+        code = _code(Path(folder)) or {}
+    except (OSError, ValueError):
+        return None, True
+    differs = getattr(fn, "__globals__", {}).get(SOURCE) not in code.values()
+    found = []
+    for path, raw in code.items():
+        text = raw.decode("utf-8", "replace")
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        lines = io.StringIO(text, newline=None).readlines()
+        for node in tree.body:
+            if here is not None and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == here.co_name:
+                first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+                found.append((path, textwrap.dedent("".join(lines[first - 1:node.end_lineno]))))
+    if len(found) > 1:
+        found = [x for x in found if Path(x[0]).name == Path(here.co_filename).name]
+    return (found[0][1] if len(found) == 1 else None), differs
 
 
 def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = None):

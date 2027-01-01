@@ -11,8 +11,8 @@ import html
 import inspect
 import re
 
-from .. import pack as packmod, workflows as wfmod
-from .. import replaced, schema
+from .. import actions as actionsmod, pack as packmod, workflows as wfmod
+from .. import gates, replaced, schema
 from ..hub import NotFound
 from ..setup_space import SETUP_REF
 
@@ -26,6 +26,12 @@ def said_by(fn, key: str = "") -> str:
     doc = inspect.getdoc(inspect.unwrap(fn)) or ""
     words = " ".join(doc.split("\n\n")[0].split()).replace("``", "").removeprefix(f"{key}: ")
     return words[:1].upper() + words[1:] if words and not words.startswith(key or " ") else words
+
+
+def _declared(params, outputs) -> str:
+    """What a module's table says its Python action takes and gives back, as lines above its code."""
+    said = lambda fields: ", ".join(f"{f['name']} ({f.get('type', 'string')})" for f in fields) or "nothing"  # noqa: E731
+    return "".join(f"# {word}: {said(fields)}\n" for word, fields in (("takes", params), ("gives back", outputs)) if fields is not None)
 
 
 class ModuleActionPages:
@@ -177,7 +183,65 @@ class ModuleActionPages:
                      + ("with this version, and runs in place of the module’s." if has else "if this version has the action.") + "</p></div>")
             if differs:
                 back += self.drift_html([(aid, differs, steps)], ", as it is coming")
-        return gone + back + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
+        return (gone + back + self.drift_html(replaced.drift(self.hub, me, look, look.action_params, look.action_outputs, coming), ", as it is coming")
+                + self._three_texts_html(me, mid, look))
+
+    def _three_texts_html(self, me, mid: str, look) -> str:
+        """On the review of a module's version: where the module changed an action or a gate that the organization has its own version
+        of, the module's before, the module's now and the organization's."""
+        hub = self.hub
+        part = next((p for p in (hub.pack.modules if hub.pack else ()) if p.id == mid), None)
+        if part is None or not self.may_read_actions(me):
+            return ""
+        folder = hub._module_look(mid).folder
+        out = []
+        for aid, row in sorted(replaced.ours(hub, mid).items()):
+            fn, mine = part.actions.get(aid), row["source"]
+            if fn is not None:
+                now, differs = packmod.function_in(folder, fn)
+                before = _declared(part.action_params.get(aid), part.action_outputs.get(aid)) + (packmod.code_of(fn) or "")
+                if aid in look.action_sources:   # it moved into files: yours is read as they are
+                    now = look.action_sources[aid]
+                else:
+                    a = actionsmod.parse(mine)   # (beside a function, yours reads as one too)
+                    mine = _declared(a.params, a.output) + a.code
+                if now is not None and aid not in look.action_sources:
+                    now = _declared(look.action_params.get(aid), look.action_outputs.get(aid)) + now
+            else:
+                before, now, differs = hub._text_last_shipped("action", aid, mid), look.action_sources.get(aid), False
+                if before is None:
+                    continue
+            out.append(self._compared(f"the action {aid}", before, now, mine, differs, aid in look.action_params))
+        for gid, src in sorted(part.gate_sources.items()):
+            row = hub._active_row("gate", gid)
+            if row is None or row["module"] == mid:
+                continue
+            before, now, differs = src, look.gate_sources.get(gid), False
+            if fn := hub.module_gate_code(gid):
+                code, differs = packmod.function_in(folder, fn)
+                before += "\n" + (packmod.code_of(fn) or "")
+                now = now and code and now + "\n" + code
+            mine = row["source"]
+            if asked := gates.parse(mine).action:
+                try:
+                    mine += "\n" + hub.action(asked)[0].code
+                except (NotFound, wfmod.DefinitionError):
+                    pass
+            out.append(self._compared(f"the gate {gid}", before, now, mine, differs, gid in look.gate_sources))
+        return "".join(out)
+
+    @staticmethod
+    def _compared(what: str, before: str, now: str | None, mine: str, differs: bool, has: bool) -> str:
+        """The three texts of one, or nothing where the module's reads as it did; ``differs``: other code of the module changed."""
+        if now is not None and now.strip() == before.strip():
+            return (f'<p class="muted">The module’s {e(what)}, which you have your own version of, reads as before. Other code of the '
+                    f'module changed, which it may call.</p>') if differs else ""
+        if now is None:
+            now = ("Not found by reading the new files: read the module’s code." if has
+                   else "This version does not say it has it.")
+        texts = "".join(f'<h4>{title}</h4><pre class="code">{e(text.rstrip())}</pre>' for title, text in
+                        (("The module’s before", before), ("The module’s now", now), ("Yours", mine)))
+        return f'<details class="section"><summary>The module changed {e(what)}: compare it with yours</summary>{texts}</details>'
 
     def own_version_offer(self, me, key: str) -> str:
         """On the page of a module's Python action: making a version of it that stands in for it, or why there is none to make."""
