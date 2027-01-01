@@ -1,7 +1,5 @@
 {
-  "remark": [
-    "The provider sbir-topic as an action of an organization's own (#770): a submission's steps name it, context: [\"action:own.topic\"]. The module does not run it yet."
-  ],
+  "remark": "The provider sbir-topic as an action of an organization's own (#770): a submission's steps name it, context: [\"action:own.topic\"]. The module does not run it yet.",
   "id": "sbir.topic",
   "title": "The submission's topic",
   "summary": "The submission's own topic and solicitation in full, as the agency published them.",

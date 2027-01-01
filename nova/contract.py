@@ -156,7 +156,10 @@ from . import decimals
 # 1.374: an organization may write its own version of a module's action, which stands in for it wherever a step names it once it is approved
 #   (``nova/replaced.py``). A part says in the literal table ``ACTION_OUTPUT`` of its pack.py what each action gives back, as
 #   ``ACTION_PARAMS`` says what it is given (``Pack.action_outputs``); one that does not say it cannot be replaced (#769)
-CORE_CONTRACT = "1.374"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+# 1.375: an own action that shows a step is given ``input["step"]``, its parts' names may begin with a word and a colon, and an ask of it that
+#   says ``leaves_out`` holds there too; ``nova.blocks(ref, field)`` gives a file's words with their heading levels, by the rules of
+#   ``nova.text``; a check's words that begin with ``once: `` refuse an agent once, as a guard's do (#770)
+CORE_CONTRACT = "1.375"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
