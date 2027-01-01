@@ -143,6 +143,8 @@ FUNCTIONS = {
     ("nova/state_moves.py", "_write"): "writes each record that the change coming into force moves; nothing read of one is told to anybody",
     ("nova/state_moves.py", "move"): "each record moved is read only to set going what follows from its new state (who may act on it, its work); "
                                      "nothing of it is told to who approved",
+    ("nova/workflow_says.py", "_reached"): "which spaces there are, by id alone: whoever approves is told how many of those they may open follow another workflow "
+                                            "now, and only that there are others",
     ("nova/asks.py", "change"): "the record is read as whoever set the action going first (``_read``), and it is refused as not there where they may not open "
                                 "it; what is read raw after that is only compared and checked (``Hub.change_refusal``), and the code is told nothing of it",
     ("nova/asks.py", "changes_to_make"): "the same, asked again as the changes are made",

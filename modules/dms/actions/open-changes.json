@@ -10,7 +10,16 @@
   "gives": "list",
   "reads": [],
   "output": [
-    {"name": "document", "type": "reference", "target": "*", "label": "In"},
-    {"name": "who", "type": "string", "label": "Changes"}
+    {
+      "name": "document",
+      "type": "reference",
+      "target": "*",
+      "label": "In"
+    },
+    {
+      "name": "who",
+      "type": "string",
+      "label": "Changes"
+    }
   ]
 }

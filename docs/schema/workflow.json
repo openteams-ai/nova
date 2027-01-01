@@ -169,6 +169,7 @@
     "start": {
       "type": "object",
       "properties": {
+        "again": {},
         "do": {
           "type": "array",
           "items": {
@@ -229,6 +230,7 @@
         "makes": {},
         "open": {},
         "to": {},
+        "when": {},
         "remark": {
           "anyOf": [
             {
@@ -531,6 +533,7 @@
       },
       "additionalProperties": false
     },
+    "usual": {},
     "remark": {
       "anyOf": [
         {
