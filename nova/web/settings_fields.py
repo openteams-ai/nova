@@ -72,6 +72,13 @@ DATA_LOCATION = (
     Setting("internet_drop", "Take away", "the addresses agents may no longer read", "Internet access"),
     Setting("internet_tools", "May read the internet with", "the tools an agent reads the internet through", "Internet access"),
     Setting("internet_comments", "May answer a mention of it with a comment", part="Internet access"),
+    Setting("search_about", "What agents search the web for", part="Add a web search"),
+    Setting("search_url", "Address of the search engine (SearXNG)", part="Add a web search"),
+    Setting("server_title", "Name", "what a tool server is called", "Add a tool server"),
+    Setting("server_url", "Address", "where a tool server is reached", "Add a tool server"),
+    Setting("server_about", "What agents use it for", part="Add a tool server"),
+    Setting("server_reads", "Tools that only read, one in each line", part="Add a tool server"),
+    Setting("server_writes", "Tools that change something there, one in each line", part="Add a tool server"),
 )
 
 SIGN_IN_GROUPS = (

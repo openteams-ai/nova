@@ -435,23 +435,26 @@ class PolicyPages:
     def _add_forms(self) -> str:
         """The two things a policy owner adds without a module: a web search and a tool server (``Hub.propose_web_search``,
         ``Hub.propose_tool_server``)."""
+        has = settings_fields.by_key(settings_fields.DATA_LOCATION)
+        label = lambda key: e(has[key].label)  # noqa: E731
+        at = lambda key: f' id="{has[key].id}"'  # noqa: E731
         server = web_access.search_url({"search": {"provider": "searxng"}})
         empty = f"Leave it empty to use the one this server names: {server}" if server else "This server names none, so an address is needed."
         return ('<details class="card settings" style="max-width:760px"><summary>Add a web search</summary>'
                 '<form method="post" action="/settings/data-location/add-search" class="stack">'
-                '<label>What agents search the web for<input name="about" maxlength="300" required></label>'
-                '<label>Address of the search engine (SearXNG)<input name="url" type="url" placeholder="https://search.example.org">'
-                f'<span class="muted">{e(empty)}</span></label>{NOTE}'
+                f'<label>{label("search_about")}<input name="about"{at("search_about")} maxlength="300" required></label>'
+                f'<label>{label("search_url")}<input name="url"{at("search_url")} type="url" placeholder="https://search.example.org">'
+                f'<small class="help">{e(empty)}</small></label>{NOTE}'
                 '<div class="filters"><button class="primary">Propose the web search</button></div></form></details>'
                 '<details class="card settings" style="max-width:760px"><summary>Add a tool server</summary>'
                 '<form method="post" action="/settings/data-location/add-server" class="stack">'
                 '<p class="muted">An outside server that offers tools (MCP). Only the tools you name here are ever given to an agent. '
                 'To change one, add it again under the same name: the old one stays until the new one is approved.</p>'
-                '<label>Name<input name="title" maxlength="60" required></label>'
-                '<label>Address<input name="url" type="url" placeholder="https://tools.example.org/mcp" required></label>'
-                '<label>What agents use it for<input name="about" maxlength="300" required></label>'
-                '<label>Tools that only read, one in each line<textarea name="reads" rows="3"></textarea></label>'
-                '<label>Tools that change something there, one in each line<textarea name="writes" rows="3"></textarea></label>'
+                f'<label>{label("server_title")}<input name="title"{at("server_title")} maxlength="60" required></label>'
+                f'<label>{label("server_url")}<input name="url"{at("server_url")} type="url" placeholder="https://tools.example.org/mcp" required></label>'
+                f'<label>{label("server_about")}<input name="about"{at("server_about")} maxlength="300" required></label>'
+                f'<label>{label("server_reads")}<textarea name="reads"{at("server_reads")} rows="3"></textarea></label>'
+                f'<label>{label("server_writes")}<textarea name="writes"{at("server_writes")} rows="3"></textarea></label>'
                 '<p class="muted">No key is typed here. If the server needs one, whoever runs Nova sets it for that host before you '
                 f'propose.</p>{NOTE}<div class="filters"><button class="primary">Propose the tool server</button></div></form></details>')
 
