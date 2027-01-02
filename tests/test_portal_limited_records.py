@@ -413,7 +413,7 @@ def test_the_policy_owners_are_told_once_that_something_came_in_that_nobody_may_
     h = school
     h.authz.write([("organization:main", "policy_owner", "member:nell")])
     p, ref, _ = signed_in(h)
-    asks = [enrolled(h, ref, "2031"), enrolled(h, ref, "2032")]
+    asks = [enrolled(h, ref, "Spring"), enrolled(h, ref, "Summer")]   # words: digits could stand in an id of what is looked through
     limit(h, asks[0], ["ruth"])
     limit(h, asks[1], ["gus"])
     p.upload(ref, "certificates", [("waiver.pdf", PDF), ("badge.pdf", PDF + b"2")], noticed=True)
@@ -426,7 +426,7 @@ def test_the_policy_owners_are_told_once_that_something_came_in_that_nobody_may_
         all_of_it = json.dumps([one, list(h.db.items.find({"kind": "notice", "assignee": who})), h.db.runs.get(one["run_id"]), h.db.events.find_one({"action": "approval.owners_told"})], default=str)
         for x in (ref, *asks, *papers):
             assert x not in all_of_it and x.partition("/")[2] not in all_of_it and h.key_of(x) not in all_of_it
-        assert not [w for w in ("waiver", "badge", "Hatfield", NUMBER, "2031", "2032", "Certificate", "Enrolment") if w in all_of_it]
+        assert not [w for w in ("waiver", "badge", "Hatfield", NUMBER, "Spring", "Summer", "Certificate", "Enrolment") if w in all_of_it]
     assert told(h, "gus") == []
 
 
