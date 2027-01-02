@@ -10,6 +10,7 @@ import test_sbir_research as theirs
 from builders.sbir_own import APPROVER
 from conftest import say_access
 from dmstree import NOVA
+from nova import acting
 from nova.limits import SEE
 from test_sbir import (assign_topics, company_documents, decide, file_of, firm, firm_of, note_of, opened, read, run_of, word_lib,  # noqa: F401 - firm is a fixture
                        words_of)
@@ -126,6 +127,15 @@ def both(monkeypatch, act, accepting=True):
     return got["module"], got["own"]
 
 
+def close(h, ref, outcome, **answer):
+    """The lead accepts or rejects the month; what an own action wrote from the agent's answer goes into force only once a person says they
+    have read it."""
+    if (read(h, ref).get("meta") or {}).get("unread"):
+        with acting.at_a_page(h.member("priya")):
+            h.mark_read(h.member("priya"), ref)
+    decide(h, "priya", ref, BATCH, "assign", outcome, **answer)
+
+
 def plain(text):
     return " ".join(str(text or "").split())
 
@@ -206,7 +216,7 @@ def test_accepting_writes_the_keys_into_the_table_and_the_summary(monkeypatch):
         agents(h)
         first = read(h, ref)["topics"][0]["topic_number"]
         assign_topics(h, ref, {first: "ethan"})
-        decide(h, "priya", ref, BATCH, "assign", "accept")
+        close(h, ref, "accept")
         batch = read(h, ref)
         assert batch["status"] == "released", run_of(h, ref, BATCH)
         sub = batch["topics"][0]["submission"]["reference"]
@@ -234,7 +244,7 @@ def test_a_submission_fewer_may_see_than_the_batch_is_not_named_in_the_summary(m
             h.set_limit(h.member("priya"), sref, SEE, people=["priya"], why="Kept to the lead (invented)")
         assert h.may(h.member("sophie"), "view", h.records.read(*sref.split("/"))).stopped is not None
         assign_topics(h, ref, {read(h, ref)["topics"][0]["topic_number"]: "ethan"})
-        decide(h, "priya", ref, BATCH, "assign", "accept")
+        close(h, ref, "accept")
         words = summary_of(h, ref)
         assert "accepted the batch" in words and h.key_of(sref) not in words and "KC-001" not in words, words
         return titleless(words[:words.index("Ethan Bouchard")])
@@ -247,7 +257,7 @@ def test_rejecting_the_batch_says_who_and_why_in_the_summary(monkeypatch):
         ref = drafted(h)
         decide(h, "priya", ref, BATCH, "look", "keep")
         agents(h)
-        decide(h, "priya", ref, BATCH, "assign", "reject-all", comment="Nothing for us this month.")
+        close(h, ref, "reject-all", comment="Nothing for us this month.")
         return summary_of(h, ref)
     module, own = both(monkeypatch, act)
     assert "rejected the whole batch" in module
@@ -273,7 +283,7 @@ def test_the_table_is_not_written_into_a_released_document(monkeypatch):
     h = made(monkeypatch, "own")
     ref = drafted(h)
     decide(h, "priya", ref, BATCH, "look", "drop")
-    decide(h, "priya", ref, BATCH, "assign", "reject-all", comment="Nothing for us this month.")
+    close(h, ref, "reject-all", comment="Nothing for us this month.")
     before = file_of(h, ref)
     write = h.pack.actions["dms.write-table"]
     with pytest.raises(Exception, match="only a draft is written"):
