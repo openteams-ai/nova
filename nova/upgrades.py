@@ -367,7 +367,7 @@ class UpgradesMixin:
         new = of("new")
         held = self._held_in(p, name)
         changed, waits, unread = self._fit_beside(name, new, [*of("changed"), *(d[1:] for d in held)],
-                                                  own=bool(held or of("kept", "pending", "stays_retired", "overridden")))
+                                                  own=bool(held or of("kept", "pending", "stays_retired", "overridden")), mid=mid)
         if stuck := [(mod, did, waits[kind, did]) for mod, kind, did, _ in held if (kind, did) in waits]:
             from .hub import Invalid
             raise Invalid(f"{name[:1].lower()}{name[1:]} is not put into force: it needs record types as other modules now have them, "
@@ -453,7 +453,7 @@ class UpgradesMixin:
                               f"and the organization has since changed that type itself")
         return held
 
-    def _fit_beside(self, name: str, new: list, changed: list, own: bool) -> tuple[list, dict, set]:
+    def _fit_beside(self, name: str, new: list, changed: list, own: bool, mid: str) -> tuple[list, dict, set]:
         """Of an upgrade's ``changed`` definitions, those that fit what is in force once they and the ``new`` ones are, of the
         others why not, in words (``{(kind, id): why}``), and those of them that wait only for types under them that cannot be read. Refused, with every problem, when a new one does not fit, or when nothing of
         the organization's ``own`` stands in the way: then the version's definitions do not fit one another."""
@@ -465,7 +465,7 @@ class UpgradesMixin:
         while True:
             wrong, breaks = {}, {}
             coming = {d[:2] for d in [*new, *changed]}
-            with self._as_if_in_force([*new, *changed], shipped=True):
+            with self._as_if_in_force([*new, *changed], shipped=mid):
                 for kind, did, src in [*new, *changed]:
                     try:
                         read = self.check_definition(kind, src, legacy=True)
