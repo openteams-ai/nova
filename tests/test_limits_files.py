@@ -136,6 +136,10 @@ EXPORTS = {  # every GET route that hands out a file made of records: what is as
 }
 
 
+# a GET address with "file" in it that hands out none: when a record's files last changed, and the page that takes definitions in
+NO_EXPORT = {f"/records/{RECORD}/files-stamp", "/define/files"}
+
+
 def numbered(got: str) -> str:
     """The report of who saw what without each event's place among all events, which goes up with whatever anybody does."""
     return re.sub(r",\d+(?=\r?$)", "", got, flags=re.M)
@@ -145,7 +149,7 @@ def exported(y: Yard, who: str) -> dict[str, tuple[int, str]]:
     """All there is to export, as ``who``, each file opened up."""
     app = App(y.hub, dev=True)
     known = set(EXPORTS) - {"/access"}
-    assert patterns(app, "export", "csv", "/file", "trace") - set(FILES) - {f"/records/{RECORD}/files-stamp"} == known, "a new export: give it an address here"
+    assert patterns(app, "export", "csv", "/file", "trace") - set(FILES) - NO_EXPORT == known, "a new export: give it an address here"
     refs, types = list(y.at.values()), ("Document", "Slip", "DocumentFolder", "DocumentPackage", "Kit")
     out, views = {}, [v.id for v in y.hub.record_views(M(y.hub, who), "Document")] or ["all-documents"]
     for some in EXPORTS.values():
