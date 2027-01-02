@@ -63,11 +63,11 @@ def refusals(hub, run) -> str:
     return " ".join(str(ev["data"].get("error") or "") for ev in hub.db.events.find({"run_id": run["_id"]}))
 
 
-def nowhere(hub, ref) -> str:
-    """The run stopped, naming the field, and the value is in no record, comment or track event of it."""
+def nowhere(hub, ref, why: str = "only some may see the hours of yard jobs") -> str:
+    """The run stopped, saying ``why``, and the value is in no record, comment or track event of it."""
     run = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-watch"})
     told = refusals(hub, run)
-    assert "only some may see the hours of yard jobs" in told and "4321" not in told, told
+    assert why in told and "4321" not in told, told
     assert run["status"] != "completed"
     assert stored(hub, ref)["what"] == "Antifoul the hull"
     assert not [c for c in comments(hub, ref) if "4321" in c]
@@ -124,7 +124,12 @@ def test_what_an_action_gives_back_counts_as_what_it_was_given(hub):
     tell = {"id": "tell", "title": "Tell", "action": "own.tell-hours", "params": {"by": "una", "spent": "{{record.hours}}"}}
     use(hub, flow(tell, said("{{tell.said}}")))
     limit(hub)
-    nowhere(hub, painted(hub))
+    ref = painted(hub)
+    # the action's answer is itself written on the job, so it is refused there, before the comment that would quote it
+    nowhere(hub, ref, "not everybody who may read a yard job may read all that the action was given of a yard job: nothing was written")
+    run = hub.db.runs.find_one({"record": ref, "workflow_id": "yard-watch"})
+    assert hub.engine.run(run["_id"])["steps"]["tell"]["state"] == "failed"
+    assert "booked" not in json.dumps(run["ctx"], default=str) and not [c for c in comments(hub, ref) if "booked" in c]
 
 
 def test_an_input_filled_from_the_field_is_written_as_the_field_is(hub):

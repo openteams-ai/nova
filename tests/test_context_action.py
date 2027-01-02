@@ -435,7 +435,8 @@ def test_the_answer_does_not_go_where_more_people_read_than_may_what_it_was_give
     shown(hub, taken(hub, run, person_after=True), AGENT)
     hub.engine.complete(M(hub, AGENT), item(hub, run, "look")["_id"], {"ok": "Thirty"})
     step = hub.engine.run(run["id"])["steps"]["copy"]
-    assert step["state"] == "failed" and "which others may see" in step["error"]
+    assert step["state"] == "failed"
+    assert "not everybody who may read a slip may read all that the action was given of a slip: nothing was written" in step["error"]
     assert hub.records.read(*refs["slip"].split("/"))["title"] == "Slip"
 
 

@@ -7,7 +7,7 @@ import pytest
 from builders import agent_writes as world
 from conftest import M, tree_org
 from dmstree import doc, folder, from_folder, office, read, ref, release, space, status, template, tree_of, use
-from nova import agent_writes, visibility
+from nova import acting, agent_writes, visibility
 from nova.web.server import App
 from test_dms_fill_figures import brief, lib as dms_lib
 from test_dms_templates import dms as filling, fake, release as release_template  # noqa: F401 - fixtures
@@ -52,7 +52,10 @@ def test_a_template_made_from_a_folder_keeps_the_mark_and_stays_a_draft_until_a_
     assert agent_writes.mark_of(made[("Plan",)]) is None
     assert of(h, got["template"])["by"] == "Admin agent" and status(h, got["template"]) == "draft"
     assert of(h, written) == UNREAD   # the source is as it was
-    release(h, got["template"], who="rana")   # people read and release what is in it, then it
+    for r in (ref(copy), got["template"]):   # a person says they have read each, which the marks are waiting for
+        with acting.at_a_page(h.member("amara")):
+            h.mark_read(h.member("amara"), r)
+    release(h, got["template"], who="rana")   # people release what is in it, then it
     assert status(h, got["template"]) == "released" and of(h, got["template"]) is None
 
 

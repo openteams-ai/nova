@@ -7,7 +7,7 @@ import re
 import pytest
 
 import test_sbir_research as theirs
-from nova import agent_writes
+from nova import acting, agent_writes
 from nova.hub import Invalid
 from builders.sbir_own import APPROVER
 from test_sbir import company_documents, decide, file_of, firm, note_of, opened, read, run_of, stop, words_of  # noqa: F401 - firm is a fixture
@@ -99,6 +99,8 @@ def test_a_submission_is_filled_with_its_topic_s_research_as_document_control_ke
     a, b = rated(team, ref)[:2]
     batch = read(team, ref)
     theirs.assign_topics(team, ref, {a: "ethan", b: "chloe"})
+    with acting.at_a_page(team.member("priya")):   # the lead says they have read the batch before it goes into force
+        team.mark_read(team.member("priya"), ref)
     decide(team, "priya", ref, BATCH, "assign", "accept")
     assert _kept(team, ref)                                               # Markdown, not the module's JSON
     for mine, other in ((a, b), (b, a)):
