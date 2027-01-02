@@ -8,6 +8,7 @@ History tab, a CSV and the API will all be given."""
 import pytest
 
 from conftest import M
+from nova import plain
 from nova.hub import Denied
 from nova.history import actor_line, arrange, row_diff, short_form
 from nova.live import live_of
@@ -42,6 +43,13 @@ ENTRY = {
 def keys(doc):
     new_keys(doc)
     doc["access"]["schemes"]["logbooks"]["view"] = ["can-view", "can-all", "can-edit"]
+
+
+@pytest.fixture
+def stateless_vessels(monkeypatch):
+    """Vessels follow no workflow, as records of a type the organization gives none (asked for before ``yard``, which installs them)."""
+    real = plain.unlooked
+    monkeypatch.setattr(plain, "unlooked", lambda hub: [t for t in real(hub) if t != "Vessel"])
 
 
 @pytest.fixture

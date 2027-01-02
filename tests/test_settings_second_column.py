@@ -133,7 +133,7 @@ def test_the_box_filters_the_column_by_keyboard_alone(hub):
           press(box, "Enter"); out.stays = location.pathname;
           press(box, "Escape"); out.whole = [shown().length === all, box.value, document.querySelector(".set-none").textContent];
           return out; })()""")
-        assert got == {"all": 9, "both": ["Customer asks to withhold information"], "accents": 4,
+        assert got == {"all": 10, "both": ["Customer asks to withhold information"], "accents": 4,
                        "first": "Customer asks to withhold information", "second": "Customer follow-up", "last": "New customer intake",
                        "back": True, "none": [[], "No workflows with that in the name"], "stays": "/workflows/workshop-customer-question", "whole": [True, "", ""]}
         # Enter opens the first one found; the box keeps its words there, and not on a page opened from elsewhere
@@ -141,7 +141,7 @@ def test_the_box_filters_the_column_by_keyboard_alone(hub):
         enter = "(() => {" + KEYS + "type('referral'); press(box, 'Enter'); })()"
         assert go(None, look, by=enter) == ["/workflows/workshop-referral", "referral", ["Referral to a specialist"]]
         path, words, whole = go("/workflows/workshop-customer-question", look)
-        assert (path, words, len(whole)) == ("/workflows/workshop-customer-question", "", 9)
+        assert (path, words, len(whole)) == ("/workflows/workshop-customer-question", "", 10)
 
 
 AT = """(() => { const at = (id) => document.getElementById(id), b = (el) => el.getBoundingClientRect();

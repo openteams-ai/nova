@@ -221,7 +221,7 @@ def test_a_module_s_worth_is_built_from_the_chat_and_worked_on_the_pages(org):
                    together_with=[part("type", SECTION), spaces, part("workflow", SIMPLE), part("workflow", REVIEWED)])
     assert hub.record_type("Task") is None and not hub.workflows()   # nothing is in force yet
     org.press(DAVID, out["link"], "/approve")
-    assert hub.record_type("Task") and {w["workflow"].id for w in hub.workflows()} == {"tasks-simple", "tasks-review"}
+    assert hub.record_type("Task") and {w["workflow"].id for w in hub.workflows()} == {"tasks-simple", "tasks-review", "plain"}
     # ---- the action the clock runs
     out = org.call("setup__propose_change", kind="type", id="Task",
                    edits=[TOLD],
