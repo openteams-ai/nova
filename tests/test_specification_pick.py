@@ -215,7 +215,7 @@ def test_a_move_between_spaces_that_shared_one_asks_no_more_than_before_while_th
     def automation_writes_a_note_there() -> None:
         """An own action at work on the loan here, making a note on the one there."""
         old._request_forgets()
-        block = SimpleNamespace(asks=None, follows=old.reach(None).follows(loan), limits=set(), given=[], given_limits=set(), beyond=False,
+        block = SimpleNamespace(asks=None, follows=old.reach(None).follows(loan), limits=set(), given=[], given_limits=set(), beyond=False, said=[],
                                 action=SimpleNamespace(reads=["item"]), when_read=lambda own: {},
                                 quoted={})
         old.engine._own_scope_kept({"record": loan}, block, {"type": "LoanNote", "data": {"owned_by": {"reference": far}}}, note_there)
