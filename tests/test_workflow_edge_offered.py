@@ -6,8 +6,12 @@ The made-up type is a crate: it is inspected at a stop only its run keeps (the r
 by two edges, ship and scrap, each made by the type's own move that only its workflow makes. Shipping is checked: a held
 crate is not shipped.
 """
+import pytest
+
 from conftest import M, item_for, set_access
 from nova.web.server import App
+
+pytestmark = pytest.mark.usefixtures("checks_from_before")
 
 CRATE = '''id = "Crate"
 scheme = "workshop-visits"
