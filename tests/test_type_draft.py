@@ -24,10 +24,16 @@ WRITTEN = ('{"remark": "Lent from the shed",\n\n   "id": "ToolLoan", "label": "T
            ' "lifecycle": {"field": "status", "initial": "out", "terminal": ["back"], "transition": [{"from": ["out"], "to": "back"}]}}')
 
 
+def draft_at(page: str) -> int:
+    """Where the form that holds the draft begins: the page's other form to a record type's address reads one in from a file."""
+    (start,) = [m.start() for m in re.finditer(r'<form method="post" action="/define/types/(?:build|propose)"', page)]
+    return start
+
+
 def posted(page: str) -> dict:
     """What a browser posts for the page's form, whichever of the three it is: its named controls, and those that stand outside
     it and name it (``form=``)."""
-    start = page.index('<form method="post" action="/define/types/')
+    start = draft_at(page)
     read = _Posted()
     read.feed(page[start:page.index("</form>", start)] + "".join(re.findall('<input form="type-draft"[^>]*>', page)))
     return read.fields
@@ -149,7 +155,7 @@ def test_a_draft_is_proposed_from_its_preview(hub, server):  # noqa: F811
 def test_enter_in_a_box_does_not_leave_the_page_for_another_view(hub, server, op, enter):  # noqa: F811
     """A browser presses the first button of the form a box is in."""
     page = build(server, token(hub, "jo"), {"source": [WRITTEN]}, op)
-    first = page.index("<button", page.index('<form method="post" action="/define/types/'))
+    first = page.index("<button", draft_at(page))
     button = page[first:page.index("</button>", first) + 9]
     assert button.endswith(enter) and 'aria-hidden="true"' in button and 'tabindex="-1"' in button
 
