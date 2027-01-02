@@ -273,6 +273,8 @@ class SettingsPages:
             gone |= set() if reads else {"internet_add", "internet_drop"}
             if reads and not hub.internet_allowed()["now"]:
                 gone.add("internet_drop")
+            if not owner:   # a web search and a tool server are added by a policy owner alone
+                gone |= {k for k in has if k.startswith(("search_", "server_"))}
             return [s for k, s in has.items() if k not in gone]
         if page == "/settings/sign-in-groups":
             return list(settings_fields.SIGN_IN_GROUPS) if owner and self.signed_in_by else []
