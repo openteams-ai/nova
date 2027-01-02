@@ -4051,12 +4051,12 @@ class CatalogMixin:
             hooks.editor_follows(self)
 
     @contextlib.contextmanager
-    def _as_if_in_force(self, texts, shipped: bool = False, keep: bool = False):
+    def _as_if_in_force(self, texts, shipped: bool | str = False, keep: bool = False):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
         of its definition (one whose source is None: gone): all are put there in one transaction that is always undone. Another thread that reads the
         database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
         (``_definitions_apart``) and dropped. A check that compares a type with the one in force finds that one in
-        ``_trial.before``. ``shipped``: the texts are a module's, so each is read as a module's version (what a module's version of a
+        ``_trial.before``. ``shipped``: the texts are a part's, so each is read as its version (a new one as ``shipped``'s own when it names the part; what a module's version of a
         type lets go is read from the one before it, ``workflow_says._former``). ``keep``: the transaction is committed and what the
         block wrote stays (the specifications that name what is proposed, ``nova/files_in.py``), with the definitions as they were."""
         from .db import utcnow
@@ -4076,7 +4076,10 @@ class CatalogMixin:
                     table, col = self.KINDS[kind]
                     was_active += [(table, r["_id"]) for r in self.db[table].find({col: did, "status": "active"})] if keep else []
                     version = (self.db[table].max("version", {col: did}) or 0) + 1
-                    module = ((self.db[table].find_one({col: did, "status": "active"}) or {}).get("module") or "module") if shipped else ""
+                    was = self.db[table].find_one({col: did, "status": "active"}) if shipped is not False else None
+                    # (a new one is its part's own, "" the organization's: what it may extend and link to is asked of that)
+                    module = "" if shipped is False else (was.get("module") or "module") if was \
+                        else "module" if shipped is True else shipped
                     self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
                     if source is None:
                         continue
