@@ -38,7 +38,7 @@ def options(hub, who, ref):
     return hub.move_options(M(hub, who), hub.record_type("Chore"), ref, raw)
 
 
-def test_a_move_the_open_steps_own_form_makes_is_refused_in_the_dialogs_words_when_its_checks_would_refuse_it(hub):
+def test_a_move_the_open_steps_own_form_makes_is_refused_in_the_dialogs_words_when_its_checks_would_refuse_it(hub, checks_from_before):
     install(hub, CHORE.replace('requires = ["hours"]\n', BLOCKED), CHORE_FLOW)
     ref = at_working(hub, reason="blocked")
     (refused,) = [o for o in options(hub, "amara", ref) if o["t"]["to"] == "checking"]

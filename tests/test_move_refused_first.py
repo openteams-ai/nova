@@ -137,7 +137,7 @@ HELD = "it is held: release it first"
 
 
 @pytest.fixture
-def parcels(hub, monkeypatch):
+def parcels(hub, monkeypatch, checks_from_before):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_FLOW, "parcels")["version"])
@@ -249,7 +249,7 @@ terminal = true
 """
 
 
-def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_is_signed(hub, monkeypatch):
+def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_is_signed(hub, monkeypatch, checks_from_before):
     """A decision is a person's signature: one whose move would be refused after it is refused at the call, as finishing work
     is, so no signature is recorded for a move that is not made, no step fails and nobody is told."""
     rana, amara = M(hub, "rana"), M(hub, "amara")

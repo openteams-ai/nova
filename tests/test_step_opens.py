@@ -29,7 +29,7 @@ def _flow() -> dict:
         return {"id": wid, "title": "Follow it" if wid == "follow" else "Ring them", "kind": "task", "context": context, "default_to": ["mover"],
                 "fields": [{"name": "note", "label": "Note", "type": "text"}]}
     return {"id": "deal-way", "title": "Sell", "record": "Deal", "summary": "A deal.", "start": {"to": "lead"},
-            "state": [{"id": "lead", "label": "Lead", "work": [work("follow", ["record:documents"]), work("bare", ["record.customer", "record"])]},
+            "state": [{"id": "lead", "label": "Lead", "work": [work("follow", ["record:documents"]), work("bare", [])]},
                       {"id": "won", "label": "Won", "terminal": True}],
             "edge": [{"id": "lead-won", "from": "lead", "to": "won", "label": "Win"}]}
 

@@ -10,7 +10,7 @@ import pytest
 from conftest import M, set_access, snapshot_hub
 from gates_yard import as_written, write
 from nova import export, listing, mcp, state_moves, views
-from nova.hub import Invalid, MoveAsks
+from nova.hub import MoveAsks
 from nova import pack as packmod
 from nova import restrictions, specifications, store
 from nova.workflows import DefinitionError
@@ -190,25 +190,24 @@ def test_an_own_workflow_edited_after_the_upgrade_keeps_its_states_and_ways(tmp_
 
 def test_with_the_older_type_unreadable_nobody_gains_a_way(tmp_path, monkeypatch):
     """The older version of the type is where an organization's own workflow's states are read from; one that is not as it was
-    approved lends nothing. Tasks under the module's workflow are read and moved as before; under the organization's own, they are
-    refused until the version is restored, and what is stored is left alone."""
+    approved is left out (#768). Tasks under the module's workflow are read and moved as before; under the organization's own, they
+    open with no more ways than before, without the ones only that version said, and what is stored is left alone."""
     hub = the_yard(tmp_path, monkeypatch, old=True)
     own_workflow(hub, "yard-errand", title="A yard job")
     set_access(hub, "yard-errand", start=["everyone"], exits={"drop": ["everyone"]}, by="finn", approved_by="una")
     plain = in_each_state(hub, space(hub, "Barn"), approve=False)
     own = in_each_state(hub, reviewed(hub, "Loft", workflow="yard-errand"), approve=False)
-    could, was = moves(hub, plain), stored_states(hub, plain + own)
+    could, was = moves(hub, plain + own), stored_states(hub, plain + own)
     upgrade(hub, tmp_path)
     row = hub.db.type_versions.find_one({"type_id": "Task", "version": 1})
     hub.db.type_versions.set(row["_id"], {"source": row["source"] + " "})   # changed under its seal
     hub._defs_reset()
     assert hub._former_states("Task") is None
     assert stored_states(hub, plain + own) == was
-    now = moves(hub, plain)
-    assert all(set(now[k]) <= set(could[k]) for k in now), (could, now)
-    for ref in own:
-        with pytest.raises(Invalid, match="not as it was approved"):
-            moves(hub, [ref])
+    now = moves(hub, plain + own)   # (each the states that may not be written: more of them is fewer ways)
+    assert all(now[k] == could[k] for k in now if k[0] in plain), (could, now)
+    assert all(now[k] >= could[k] for k in now if k[0] in own), (could, now)
+    assert any(now[k] > could[k] for k in now if k[0] in own), (could, now)   # what that version said is not lent
     assert stored_states(hub, plain + own) == was
 
 

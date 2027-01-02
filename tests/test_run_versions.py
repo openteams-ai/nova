@@ -192,6 +192,8 @@ def test_work_is_not_moved_to_a_version_that_has_no_state_for_where_the_record_i
     doc["state"] = [s for s in doc["state"] if s["id"] != "estimating"]
     doc["start"] = {"to": "agreeing"}
     doc["edge"] = [e for e in doc["edge"] if e["from"] != "estimating"]
+    for w in (w for s in doc["state"] for w in s.get("work", [])):   # nothing reads the step that went with the state
+        w["context"] = [c for c in w.get("context", []) if c != "estimate"]
     out = hub.propose_workflow(una, json.dumps(doc), "no estimating")
     hub.approve_workflow(finn, "yard-job", out["version"])
     assert hub.records.read("Job", job)["stage"] == "estimating"

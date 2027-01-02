@@ -7,6 +7,7 @@ import json
 import pytest
 
 from conftest import M, tree_org
+from nova import named_keys
 from nova.web.server import App
 from gates_yard import a_task
 from test_dms_templates import docx, fake, para, release, sdt, sdt_block, worksheet  # noqa: F401 - ``fake`` is a Collabora on 127.0.0.1
@@ -69,13 +70,15 @@ WORDS = "[...document.querySelectorAll('.link-menu li[role=option] b')].map((n) 
 
 
 @pytest.fixture
-def sums(hub):
+def sums(hub, monkeypatch):
     """A task with an automation before it that gives values back, one after it, and an entry nothing offers."""
     organization_action(hub, "add-up", "Add up the deals", output=SUMS)
     wf = {"id": "deals", "title": "Deals", "record": "Customer", "start": {"to": "asked", "do": [adding("opening", "Opening sums")]},
           "state": [{"id": "asked", "label": "Asked", "work": [a_task("look", context=["opening.unheard"])]},
                     {"id": "done", "label": "Done", "terminal": True}],
           "edge": [{"id": "finish", "label": "Finish", "from": "asked", "to": "done", "do": [adding("late", "Late sums")]}]}
+    # a name nothing has is refused in a new text (#792); the page is to keep one all the same, so it is not asked here
+    monkeypatch.setattr(named_keys, "unread", lambda *a: [])
     out = hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "count")
     hub.approve_workflow(M(hub, "rana"), "deals", out["version"])
     return hub
