@@ -400,7 +400,7 @@ BY_READING = {
         r"/define/(?P<kinds>types|screens|views|skills|gates|setup|settings)/(?P<did>[\w-]+)/edit",
         r"/define/(?P<kinds>types|screens|views|skills|gates|setup|settings)/new", r"/define/types/(?P<did>[\w-]+)/access",
         r"/define/types/(?P<did>[\w-]+)/new-screen", r"/define/types/(?P<did>[\w-]+)/screens/(?P<vid>[\w-]+)", r"/define/views/(?P<did>[\w-]+)/edit",
-        r"/define/views/(?P<vid>[\w-]+)/file", r"/define/views/new"],
+        r"/define/views/(?P<vid>[\w-]+)/file", r"/define/views/new", r"/define/files"],
     "version": [r"/records/R/revisions/(?P<version>\d{1,9})"],
     "changes": [r"/records/R/compare"],
     "history": [r"/records/R/changes", r"/records/R/history\.csv", r"/records/R/journey"],
