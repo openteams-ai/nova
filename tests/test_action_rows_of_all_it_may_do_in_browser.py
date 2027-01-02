@@ -116,5 +116,3 @@ def test_a_setting_a_parameter_what_it_moves_and_a_place_are_added_on_rows_and_p
         assert kept["settings"][0]["default"] == ["open", "late"] and kept["params"][0]["type"] == "member"
         assert (kept["writes"]["move"], kept["writes"]["change"]) == ({"Task": ["done"]}, {"Task": ["priority"]})
         assert kept["fetches"][0]["values"] == {"kind": {"setting": "kinds"}}
-
-
