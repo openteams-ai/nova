@@ -163,7 +163,7 @@ def test_a_view_refuses_a_timeline_whose_dates_or_groups_the_type_does_not_have(
         "(its date fields: opens_on, closes_on, logged_at)"]
     assert _problems(hub, start="customer") and "is not a date or a time (reference)" in _problems(hub, start="customer")[0]
     assert _problems(hub, group_by="nope") == [
-        "widget 1: Window has no field 'nope' (its fields: memo, customer, desk, opens_on, closes_on, logged_at)"]
+        "widget 1: Window has no field 'nope' (its fields: memo, customer, desk, opens_on, closes_on, logged_at, status)"]
     assert _problems(hub, group_by="customer.name") == [
         "widget 1: a timeline groups by a field of its own records, not one a reference reaches (customer.name)"]
     one, _ = viewmod.widget({"kind": "timeline", "type": "Nothing", "start": "a", "end": "b"}, 0)

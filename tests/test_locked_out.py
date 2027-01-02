@@ -90,7 +90,7 @@ def test_whoever_starts_it_is_told_first_and_then_it_is_whole(waits):
     state, hub, refs = waits
     hub.db["records"].c.create_index([("version", 1)], name="by_hand")   # whoever looks after the database added one: it is kept
     before, ran, found_by = everything(hub), runs(hub), indexes(hub, hub.db.collections())
-    with pytest.raises(LockOutNeeded, match=r"It changes about 3 records \(Pumps\).*everyone is locked out.*Nothing was changed"):
+    with pytest.raises(LockOutNeeded, match=r"It changes about 4 records \(Pumps, Workflow specifications\).*everyone is locked out.*Nothing was changed"):
         upgraded(hub)
     is_old(state, hub, refs, before, ran)
     served = Hub(state)
@@ -306,7 +306,7 @@ def test_a_page_says_it_and_starts_it(waits):
     state, hub, refs = waits
     path = "/modules/pump/upgrade"
     code, _, page = _post(hub, "kai", path, **_fields(_get(hub, "kai", "/modules/pump"), path))
-    assert code == 409 and "This changes about 3 records (Pumps)" in page and "Lock everyone out and start" in page
+    assert code == 409 and "This changes about 4 records (Pumps, Workflow specifications)" in page and "Lock everyone out and start" in page
     fields = _fields(page, path)
     assert fields["lock_out"] == "1" and fields["digest"]
     started, start = [], hub.start_locked_out

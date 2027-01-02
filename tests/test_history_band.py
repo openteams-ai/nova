@@ -13,7 +13,7 @@ from chrome_helper import app_css, chrome_json
 from conftest import M
 from nova.web import assets, history_band
 from test_history_page import history, web  # noqa: F401 - the fixture
-from test_history_rows import ann, made, yard  # noqa: F401 - the fixture
+from test_history_rows import ann, made, stateless_vessels, yard  # noqa: F401 - the fixture
 
 DAY0 = datetime(2026, 12, 1, 13, 0, tzinfo=timezone.utc)
 ROOM = history_band.W - 2 * history_band.EDGE
@@ -139,7 +139,7 @@ def test_a_narrow_screen_gets_the_same_stages_as_a_strip_in_place_of_the_drawing
     assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}" in css
 
 
-def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
+def test_a_record_of_a_type_with_no_lifecycle_has_no_band(stateless_vessels, yard, web):
     hub = yard
     vessel = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
     assert hub.record_type("Vessel").lifecycle is None

@@ -13,7 +13,7 @@ import pytest
 from chrome_helper import app_css, chrome_json
 from conftest import M
 from nova.web.server import App, make_handler
-from test_history_rows import ann, made, yard  # noqa: F401 - the fixture
+from test_history_rows import ann, made, stateless_vessels, yard  # noqa: F401 - the fixture
 from test_web import call, token
 
 
@@ -427,7 +427,7 @@ def test_the_compare_page_names_a_workflows_version_by_its_title_and_falls_back_
     assert "· Scheduled work (yard)</option>" in call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
 
 
-def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(yard, web):
+def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(stateless_vessels, yard, web):
     hub = yard
     vessel = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
     assert hub.record_type("Vessel").lifecycle is None
